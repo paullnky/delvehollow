@@ -21,8 +21,8 @@ jobs:
 
       - name: NDK und CMake installieren
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "cmake;3.22.1" "ndk;26.1.10909125" "platforms;android-36" "build-tools;35.0.0"
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;3.22.1" "ndk;26.1.10909125" "platforms;android-36" "build-tools;35.0.0"
 
       - name: local.properties entfernen (cmake.dir gilt nur für AndroidIDE auf dem Handy)
         run: rm -f local.properties
