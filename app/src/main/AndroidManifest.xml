@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+    <!-- Controller werden unterstützt, sind aber nicht nötig (Touch reicht) -->
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <!-- ab 1.73 für Android 16 (API 36): als Spiel eingetragen (bleibt auch auf Tablets und Faltgeräten im Querformat),
+         die Zurück-Taste kommt weiter als Tastendruck im Spiel an (ohne vorhersagende Zurück-Geste) -->
+    <application
+        android:label="Delvehollow"
+        android:icon="@mipmap/ic_launcher"
+        android:hasCode="false"
+        android:allowBackup="false"
+        android:appCategory="game"
+        android:enableOnBackInvokedCallback="false"
+        android:fullBackupContent="false"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:configChanges="orientation|keyboard|keyboardHidden|navigation|screenSize|screenLayout"
+            android:screenOrientation="landscape">
+            <meta-data android:name="android.app.lib_name" android:value="delvehollow" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -1,0 +1,640 @@
+#pragma once
+// Tiere: Skorpion (Wüste), Pinguin (Schneebiom), Wildschwein (normale Biome), Magmakrokodil (Aschebiom), Grottenratte (Höhlen, greift an), Rubinfuchs (Rubinwald), Krabbe (Strände). 10 Herzen (20 Lebenspunkte), laufen langsam umher.
+// Modelle aus Quadern mit den Felltexturen aus der Vorlage; Beine (beim Pinguin auch die Flügel) bewegen sich beim Laufen.
+#include "Mesher.h"
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_COUNT };
+// ab 1.72: Gruftschreiter und Mumie jagen den Spieler von sich aus und verhalten sich gleich; ab 1.73 auch Troll und Yeti
+inline bool mobHunts(int t) { return t == 4 /* MOB_CRYPT */ || t == 11 /* MOB_MUMMY */ || t == 12 /* MOB_TROLL */ || t == 13 /* MOB_YETI */; }
+// ab 1.73: Wesen der Nacht (Geist, Mumie, Troll, Yeti): verschwinden bei Tagesanbruch, nachts bemerken sie den Spieler früher und jagen schneller
+inline bool nightHunter(int t) { return t == 8 /* MOB_GHOST */ || t == 11 || t == 12 || t == 13; }
+// Menschenähnliche Wesen mit Hauttextur (Gruftschreiter-Aufbau): Mumie, Troll, Yeti
+inline bool skinHumanoid(int t) { return t == 11 || t == 12 || t == 13; }
+// Verhalten bei einem Treffer: der Gruftschreiter greift ohnehin an; diese Tiere wehren sich (verfolgen und beißen wie die Ratte),
+// die übrigen (Pinguin) laufen weg.
+inline bool mobDefends(int t) { return t == MOB_FOX || t == MOB_LYNX || t == MOB_CRAB || t == MOB_CROC || t == MOB_BOAR || t == MOB_SCORPION || t == MOB_EAGLE; }
+
+struct MobInfo {
+    float radius, height;  // Kollision und Treffer: halbe Breite, Höhe
+    float speed;           // Laufgeschwindigkeit (Blöcke/s)
+    float stride;          // Beinschwung pro gelaufenem Block (Bogenmaß)
+    float scale;           // Modellgröße
+};
+inline float mobColH(int t);
+inline const MobInfo& mobInfo(int t) {
+    static const MobInfo I[MOB_COUNT] = {
+        {0.36f, 0.45f, 0.75f, 9.0f, 0.85f},   // Skorpion: flach, klein
+        {0.26f, 1.10f, 0.55f, 10.f, 1.0f},    // Pinguin: watschelt langsam
+        {0.36f, 1.10f, 0.85f, 8.0f, 1.0f},    // Wildschwein: gedrungen, trabt
+        {0.48f, 0.60f, 0.50f, 7.0f, 1.0f},    // Magmakrokodil: lang und flach, gemächlich
+        {0.33f, 2.00f, 0.50f, 6.f, 0.9f},     // Gruftschreiter (ab 1.44): so groß wie der Spieler (2,0 x 0,9 = 1,8), jagt den Spieler; ab 1.46 halb so schnell
+        {0.30f, 0.95f, 1.15f, 9.f, 1.0f},     // Rubinfuchs
+        {0.50f, 0.50f, 0.70f, 14.f, 1.3f},    // Krabbe: breit und flach, trippelt
+        {0.30f, 1.05f, 1.15f, 9.f, 1.0f},     // Azurluchs (ab 1.52): wie der Rubinfuchs, etwas hochbeiniger
+        {0.30f, 1.85f, 0.60f, 4.f, 1.0f},     // Geist (ab 1.53): schwebt etwa 0,35 über dem Boden, gleitet langsam
+        {0.55f, 1.25f, 4.0f, 0.f, 1.0f},      // Goldadler (ab 1.61): fliegt langsam (4 Blöcke/s); Trefferbox breiter wegen der Flügel
+        {0.32f, 0.95f, 0.5f, 0.f, 1.0f},      // Qualle (ab 1.62): Schirm oben, Tentakel darunter; treibt langsam
+        {0.33f, 2.00f, 0.42f, 5.f, 0.9f},     // Mumie (ab 1.72): so groß wie der Gruftschreiter, schlurft etwas langsamer
+        {0.40f, 2.00f, 0.40f, 4.5f, 1.25f},   // Troll (ab 1.73): 2,5 Blöcke groß und breit, stapft langsam (stößt mit 2,4 an, siehe mobColH)
+        {0.36f, 2.00f, 0.48f, 4.5f, 1.08f},   // Yeti (ab 1.73): groß, etwas schneller als der Troll
+    };
+    return I[t];
+}
+inline float mobColH(int t) { return t == MOB_TROLL ? 2.4f : mobInfo(t).height; }  // ab 1.73 der Troll passt nicht durch zwei Blöcke hohe Türen
+// ab 1.69: alle Lebens-, Schadens-, Heil- und Manawerte sind zehnmal so groß (gleiche Zahl an Treffern, nur größere Zahlen).
+// Die Tabellen (Schwerter, Essen, Schaden der Tiere ...) bleiben in den alten Einheiten; umgerechnet wird beim Anwenden.
+constexpr float HP_SCALE = 10.f;
+constexpr float MOB_MAX_HP = 20.f * HP_SCALE;  // ab 1.69 200 (vorher 20)
+
+struct Mob {
+    uint8_t type = MOB_BOAR;
+    float x = 0, y = 0, z = 0, yaw = 0, hp = MOB_MAX_HP, vy = 0;
+    float walkT = 0, idleT = 1, phase = 0, speed = 0, targetYaw = 0;
+    float hurt = 0;        // rotes Aufleuchten nach einem Treffer
+    float panicT = 0;      // nach einem Treffer: schnell weglaufen
+    float poisonT = 0, poisonLeft = 0;  // Gift: alle 1 s ein Herz, bis poisonLeft (Lebenspunkte) aufgebraucht ist
+    float chaseT = 0;      // Grottenratte: > 0 = verfolgt gerade den Spieler (Richtung setzt das Spiel in targetYaw)
+    float rage = 0;        // ab 1.73: Wesen der Nacht jagen nachts schneller (0..1)
+    bool inWater = false;  // ab 1.73: schwimmt gerade
+    float attackCD = 0;    // Wartezeit bis zum nächsten Biss (1 s)
+    float aggroT = 0;      // getroffen (Tiere, die sich wehren): so lange verfolgen sie den Spieler
+    float burrowT = 0;     // Krabbe: so lange bleibt sie eingegraben
+    float sink = 0;        // Krabbe: 0 = oben, 1 = halb im Sand (nur fürs Aussehen)
+    float vanish = -1.f;   // Geist (ab 1.53): >= 0 = versinkt gerade im Boden (so viele Blöcke tief)
+    bool onGround = false;
+    // ab 1.61 Goldadler: 0 = sitzt, 1 = fliegt zu einer Insel, 2 = greift an; Ziel (Landeplatz), Flügelschlag, Neigung des Körpers
+    uint8_t mode = 0;
+    float modeT = 0, tx = 0, ty = 0, tz = 0, flapPh = 0, flapAmp = 0, glideT = 0;
+    float pitch = 0;       // Neigung des ganzen Modells um die Querachse (fliegend waagerecht)
+    float callT = 3.f;     // ab 1.62: Zeit bis zum nächsten Ruf (Tierstimmen)
+    float pulse = 0;       // ab 1.62 Qualle: Phase des Schirms (0..1 je Stoß)
+    float fold = 1.f;      // 1 = Flügel angelegt, 0 = ausgebreitet
+    float px = 0, py = 0, pz = 0, pyaw = 0, pphase = 0;  // ab 1.55: Lage vor dem letzten Welttakt (zum weichen Zeichnen)
+    bool hasPrev = false;
+    // ab 1.66: zwischengespeichertes Licht (nur fürs Zeichnen): neu berechnet, wenn das Tier den Block wechselt oder nach 0,5 s
+    mutable int litX = -999999, litY = 0, litZ = 0;
+    mutable float litL = 1.f, litT = 0.f, litB = 0.f, litAge = 0.f;
+    // ab 1.67 Zauberstäbe: Nachschaden (1 Punkt je Sekunde), Brennen, Verlangsamung, Lähmung (Sekunden)
+    float dotT = 0.f, dotTick = 0.f, fireT = 0.f, slowT = 0.f, stunT = 0.f;
+    uint8_t stepN = 1, stepI = 0;  // ab 1.66: ferne, ruhige Tiere rechnen nur jeden 2./4. Welttakt (stepN), stepI = Takte seither
+    uint32_t rng = 1;
+    float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xFFFFFF) / 16777216.f; }
+};
+
+// ---------- Bewegung ----------
+// S: solid(x, y, z) -> bool (fest für Tiere); L: liquid(x, y, z) -> bool
+template <class S>
+inline bool mobBlocked(const S& solid, float x, float y, float z, float r, float h) {
+    const float e = 0.001f;
+    const int x0 = (int)std::floor(x - r), x1 = (int)std::floor(x + r - e);
+    const int y0 = (int)std::floor(y), y1 = (int)std::floor(y + h - e);
+    const int z0 = (int)std::floor(z - r), z1 = (int)std::floor(z + r - e);
+    for (int yy = y0; yy <= y1; ++yy)
+        for (int zz = z0; zz <= z1; ++zz)
+            for (int xx = x0; xx <= x1; ++xx)
+                if (solid(xx, yy, zz)) return true;
+    return false;
+}
+
+// W: water(x, y, z) -> bool (Wasser, ab 1.73: darin schwimmen die Tiere), A: lava(x, y, z) -> bool
+template <class S, class L, class W, class A>
+inline void mobUpdate(Mob& m, float dt, const S& solid, const L& liquid, const W& water, const A& lava) {
+    const MobInfo& mi = mobInfo(m.type);
+    const float PI = 3.14159265f;
+    // Verhalten: abwechselnd stehen (2-7 s) und in eine zufällige Richtung laufen (2-5 s); getroffen: weglaufen
+    bool walking;
+    if (m.chaseT > 0.f) {  // Jagd: immer laufen, Richtung kommt von außen
+        m.chaseT -= dt;
+        walking = true;
+        m.idleT = 0.f;
+        m.walkT = 1.f;
+    } else if (m.burrowT > 0.f) {  // Krabbe im Sand: stillhalten
+        m.burrowT -= dt;
+        walking = false;
+    } else if (m.panicT > 0.f) {
+        m.panicT -= dt;
+        walking = true;
+        if (m.rnd() < dt * 0.8f) m.targetYaw = m.yaw + (m.rnd() - 0.5f) * 2.f;
+    } else if (m.idleT > 0.f) {
+        m.idleT -= dt;
+        walking = false;
+        if (m.idleT <= 0.f) { m.walkT = 2.f + 3.f * m.rnd(); m.targetYaw = m.rnd() * 2.f * PI; }
+        else if (m.type == MOB_CRAB && m.onGround && m.rnd() < dt * 0.12f) m.burrowT = 3.f + 4.f * m.rnd();  // ab und zu eingraben
+    } else {
+        m.walkT -= dt;
+        walking = true;
+        if (m.walkT <= 0.f) m.idleT = 2.f + 5.f * m.rnd();
+    }
+    // zur Zielrichtung drehen
+    float d = m.targetYaw - m.yaw;
+    while (d > PI) d -= 2 * PI;
+    while (d < -PI) d += 2 * PI;
+    const float turn = (m.chaseT > 0.f ? 7.f : 3.f) * dt;
+    m.yaw += std::max(-turn, std::min(turn, d));
+    float want = walking ? mi.speed * (m.chaseT > 0.f ? 2.6f + 0.6f * m.rage : (m.panicT > 0.f ? 2.2f : 1.f)) : 0.f;  // jagende Ratte: ~3,2 Blöcke/s
+    // ab 1.73 schwimmen: im Wasser langsamer, der Kopf bleibt über Wasser
+    const int wfx = (int)std::floor(m.x), wfz = (int)std::floor(m.z);
+    const bool feetWet = water(wfx, (int)std::floor(m.y + 0.1f), wfz);
+    const bool bodyWet = water(wfx, (int)std::floor(m.y + std::min(1.2f, mi.height * mi.scale * 0.55f)), wfz);
+    m.inWater = feetWet;
+    if (feetWet) want *= 0.6f;
+    m.speed += (want - m.speed) * std::min(1.f, dt * 6.f);
+    float dx = std::sin(m.yaw) * m.speed * dt, dz = -std::cos(m.yaw) * m.speed * dt;
+    // nicht freiwillig in Wasser/Lava und nicht über Kanten (mehr als 2 Blöcke tief) laufen. ab 1.73: wer den Spieler jagt oder
+    // verfolgt, folgt ihm auch ins Wasser (nie in Lava) und springt dabei bis zu 3 Blöcke tief hinunter (vorher nur der Gruftschreiter)
+    const bool hunting = m.chaseT > 0.f;
+    if (m.speed > 0.05f && (m.onGround || feetWet)) {
+        const float ax = m.x + std::sin(m.yaw) * (mi.radius + 0.35f), az = m.z - std::cos(m.yaw) * (mi.radius + 0.35f);
+        const int fx = (int)std::floor(ax), fz = (int)std::floor(az), fy = (int)std::floor(m.y + 0.01f);
+        // freier Fall vor dem Tier: so viele Zellen sind unter der nächsten Zelle frei (Wasser bremst den Sturz: zählt als Boden)
+        auto freeBelow = [&](int k) { return !solid(fx, fy - k, fz) && !water(fx, fy - k, fz); };
+        const bool drop = freeBelow(1) && freeBelow(2) && freeBelow(3) && (!hunting || freeBelow(4));
+        const bool wetAhead = liquid(fx, fy, fz) || liquid(fx, fy - 1, fz);
+        const bool lavaAhead = lava(fx, fy, fz) || lava(fx, fy - 1, fz);
+        if (lavaAhead || drop || (wetAhead && !hunting && !feetWet)) {
+            m.targetYaw = m.yaw + PI * (0.6f + 0.8f * m.rnd());
+            m.speed = 0.f;
+            dx = dz = 0.f;
+        }
+    }
+    bool blockedH = false;
+    if (dx != 0.f) { if (!mobBlocked(solid, m.x + dx, m.y, m.z, mi.radius, mobColH(m.type))) m.x += dx; else blockedH = true; }
+    if (dz != 0.f) { if (!mobBlocked(solid, m.x, m.y, m.z + dz, mi.radius, mobColH(m.type))) m.z += dz; else blockedH = true; }
+    if (blockedH && (m.onGround || feetWet)) {  // Stufe von einem Block: hochspringen (auch aus dem Wasser ans Ufer), sonst umdrehen
+        // 7,2 Blöcke/s nach oben reichen bei 22 Blöcken/s² für gut 1,1 Blöcke Höhe: jedes Tier kommt einen Block hoch
+        if (!mobBlocked(solid, m.x + dx * 4.f, m.y + 1.05f, m.z + dz * 4.f, mi.radius, mobColH(m.type))) m.vy = feetWet ? 7.6f : 7.2f;
+        else m.targetYaw = m.yaw + PI * (0.5f + m.rnd());
+    }
+    // Schwerkraft; im Wasser Auftrieb, bis der Körper zur Hälfte herausschaut
+    if (feetWet && bodyWet) m.vy = std::min(2.2f, m.vy + 26.f * dt);
+    else if (feetWet) m.vy = std::max(-2.f, std::min(m.vy, 7.6f) - 10.f * dt);
+    else m.vy = std::max(-30.f, m.vy - 22.f * dt);
+    const float ny = m.y + m.vy * dt;
+    if (mobBlocked(solid, m.x, ny, m.z, mi.radius, mobColH(m.type))) {
+        if (m.vy < 0.f) { m.y = std::floor(ny) + 1.f; m.onGround = true; }
+        m.vy = 0.f;
+    } else {
+        m.y = ny;
+        m.onGround = false;
+    }
+    // Krabbe: langsam ein- bzw. ausgraben (halb sichtbar)
+    const float sinkTo = (m.burrowT > 0.f && m.chaseT <= 0.f) ? 1.f : 0.f;
+    m.sink += (sinkTo - m.sink) * std::min(1.f, dt * 2.5f);
+    m.phase += m.speed * dt * mi.stride;
+    m.hurt = std::max(0.f, m.hurt - dt);
+}
+
+// ---------- Modell ----------
+// Ein Teil = Quader (lokal, Füße in der Mitte bei y = 0, vorn = -Z) mit Kachel je Seite (+X, -X, +Y, -Y, +Z, -Z)
+// und optionaler Drehung um einen Gelenkpunkt (Beine, Flügel, Schwanz).
+// texel > 0: die Kachel wird nicht auf jede Fläche gestreckt, sondern mit fester Pixeldichte (Kachelpixel pro Block) aufgelegt.
+// So bekommen kleine Teile (Borsten, Rückenschuppen) grobe Pixel wie der Rest statt einer winzigen, viel zu feinen Kachel.
+// anchor (ab 1.42): 0 = Ausschnitt oben links (wie bisher), 1 = waagerecht mittig und unten bündig (Beine: Spitze/Fuß bleibt sichtbar),
+// 2 = mittig
+struct MobPart { Box b; int tile[6]; float px, py, pz; int axis; float angle; float texel = 0.f; int anchor = 0; bool flipU = false; };
+
+inline void mobAddPart(std::vector<Vertex>& V, const MobPart& p, const Mob& m, float sc, float roll, float light, float glow = 0.f) {
+    static const float F[6][4][3] = {
+        {{1,0,0},{1,1,0},{1,1,1},{1,0,1}}, {{0,0,1},{0,1,1},{0,1,0},{0,0,0}}, {{0,1,1},{1,1,1},{1,1,0},{0,1,0}},
+        {{0,0,0},{1,0,0},{1,0,1},{0,0,1}}, {{1,0,1},{1,1,1},{0,1,1},{0,0,1}}, {{0,0,0},{0,1,0},{1,1,0},{1,0,0}}};
+    static const float SH[6] = {0.8f, 0.8f, 1.0f, 0.5f, 0.9f, 0.9f};
+    const float inv = 1.f / ATLAS_N, e = 0.02f;
+    const float ca = std::cos(p.angle), sa = std::sin(p.angle), cr = std::cos(roll), sr = std::sin(roll);
+    const float cy = std::cos(-m.yaw), sy = std::sin(-m.yaw);
+    const float cpt = std::cos(m.pitch), spt = std::sin(m.pitch), PIV = 0.6f;  // ab 1.61: ganzes Modell neigen (Goldadler im Flug)
+    auto xf = [&](float x, float y, float z, float& ox, float& oy, float& oz) {
+        // Gelenk drehen
+        x -= p.px; y -= p.py; z -= p.pz;
+        float nx = x, ny = y, nz = z;
+        if (p.axis == 0) { ny = y * ca - z * sa; nz = y * sa + z * ca; }
+        else if (p.axis == 1) { nx = x * ca + z * sa; nz = -x * sa + z * ca; }
+        else if (p.axis == 2) { nx = x * ca - y * sa; ny = x * sa + y * ca; }
+        x = nx + p.px; y = ny + p.py; z = nz + p.pz;
+        if (spt != 0.f) { const float yy = y - PIV, zz = z; y = yy * cpt - zz * spt + PIV; z = yy * spt + zz * cpt; }
+        // Watscheln (Neigung um die Längsachse), Größe, Blickrichtung, Weltposition
+        const float rx = x * cr - y * sr, ry = x * sr + y * cr;
+        x = rx * sc; y = ry * sc; z *= sc;
+        ox = m.x + x * cy + z * sy;
+        oz = m.z - x * sy + z * cy;
+        oy = m.y + y - m.sink * 0.22f - (m.vanish > 0.f ? m.vanish : 0.f);  // eingegrabene Krabbe sitzt halb im Sand; Geist versinkt
+    };
+    for (int f = 0; f < 6; ++f) {
+        const int t = p.tile[f];
+        const float tx = float(t % ATLAS_N), ty = float(t / ATLAS_N);
+        Vertex q[4];
+        for (int k = 0; k < 4; ++k) {
+            const float lx = F[f][k][0] > 0.5f ? p.b.x1 : p.b.x0, ly = F[f][k][1] > 0.5f ? p.b.y1 : p.b.y0, lz = F[f][k][2] > 0.5f ? p.b.z1 : p.b.z0;
+            float cu, cv;
+            if (f < 2)       { cu = F[f][k][2]; cv = 1.f - F[f][k][1]; }
+            else if (f >= 4) { cu = F[f][k][0]; cv = 1.f - F[f][k][1]; }
+            else             { cu = F[f][k][0]; cv = F[f][k][2]; }
+            if (p.flipU) cu = 1.f - cu;
+            if (p.texel > 0.f) {  // Ausschnitt passend zur Größe der Fläche (in Kachelpixeln), höchstens die ganze Kachel
+                const float dx = p.b.x1 - p.b.x0, dy = p.b.y1 - p.b.y0, dz = p.b.z1 - p.b.z0;
+                const float su = (f < 2 ? dz : dx) * p.texel / 16.f, sv = (f < 2 || f >= 4 ? dy : dz) * p.texel / 16.f;
+                const float ku = std::min(1.f, su), kv = std::min(1.f, sv);
+                if (p.anchor == 1) { cu = 0.5f - 0.5f * ku + cu * ku; cv = 1.f - kv + cv * kv; }
+                else if (p.anchor == 2) { cu = 0.5f - 0.5f * ku + cu * ku; cv = 0.5f - 0.5f * kv + cv * kv; }
+                else { cu *= ku; cv *= kv; }
+            }
+            float wx, wy, wz;
+            xf(lx, ly, lz, wx, wy, wz);
+            q[k] = Vertex{wx, wy, wz, (tx + e + cu * (1.f - 2 * e)) * inv, (ty + e + cv * (1.f - 2 * e)) * inv, SH[f] * light, glow, light};
+        }
+        V.insert(V.end(), {q[0], q[1], q[2], q[0], q[2], q[3]});
+    }
+}
+
+// Teile, die ihre ganze Kachel behalten
+inline bool coarseSkip(int type, int idx) {
+    (void)idx;
+    return type == MOB_CRAB && idx == 0;  // ab 1.42 auch Körper und Kopf von Skorpion und Krokodil grob; nur der Krabbenpanzer bleibt
+}
+// ab 1.65: die Teile (Quader) eines Tiers mit Gelenkwinkeln; das Spiel zeichnet sie als Instanzen auf der Grafikkarte,
+// mobMesh baut daraus wie bisher Ecken (für Werkzeuge und Tests). P wird geleert.
+inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& roll, float& glow, float torchLight = 0.f) {
+    const MobInfo& mi = mobInfo(m.type);
+    const float sw = std::sin(m.phase) * std::min(1.f, m.speed / std::max(0.01f, mi.speed)) * 0.7f;  // Beinschwung
+    auto all = [](int t, int* o) { for (int i = 0; i < 6; ++i) o[i] = t; };
+    auto part = [&](Box b, int tAll, float px = 0, float py = 0, float pz = 0, int axis = -1, float ang = 0.f) {
+        MobPart p{b, {}, px, py, pz, axis, ang};
+        all(tAll, p.tile);
+        return p;
+    };
+    P.clear();
+    roll = 0.f;
+    glow = 0.f;
+    if (m.type == MOB_BOAR) {  // Wildschwein nach der Vorlage: Texturen je Seite von Kopf und Körper, Rüssel, Hauer, Borstenkamm
+        MobPart body = part({-0.30f, 0.36f, -0.50f, 0.30f, 0.92f, 0.50f}, TILE_BR_SIDE);
+        body.tile[0] = TILE_BR_SIDE2;
+        body.tile[2] = TILE_BR_TOP;
+        body.tile[3] = TILE_BR_BOT;
+        body.tile[4] = TILE_BR_BACK;
+        body.tile[5] = TILE_BR_FRONT;
+        P.push_back(body);
+        MobPart head = part({-0.24f, 0.42f, -0.88f, 0.24f, 0.88f, -0.48f}, TILE_BR_HLEFT);  // Seiten: Auge und Hauer vorn
+        head.tile[2] = TILE_BR_HTOP;
+        head.tile[3] = TILE_BR_HBOT;
+        head.tile[4] = TILE_BR_HBACK;
+        head.tile[5] = TILE_BR_HFRONT;
+        P.push_back(head);
+        MobPart snout = part({-0.13f, 0.47f, -0.98f, 0.13f, 0.65f, -0.88f}, TILE_BR_PINK);  // Rüssel mit Nasenlöchern
+        snout.tile[5] = TILE_BR_SNOUT;
+        P.push_back(snout);
+        P.push_back(part({-0.19f, 0.46f, -0.97f, -0.13f, 0.63f, -0.90f}, TILE_BR_TUSK));  // Hauer neben dem Rüssel (unter den Augen)
+        P.push_back(part({0.13f, 0.46f, -0.97f, 0.19f, 0.63f, -0.90f}, TILE_BR_TUSK));
+        for (int e = -1; e <= 1; e += 2) {  // Ohren (grobe Pixel)
+            MobPart ear = part({e < 0 ? -0.28f : 0.16f, 0.84f, -0.62f, e < 0 ? -0.16f : 0.28f, 0.98f, -0.55f}, TILE_BR_HBACK);
+            ear.texel = 16.f;
+            P.push_back(ear);
+        }
+        static const float MH[8] = {0.10f, 0.16f, 0.12f, 0.20f, 0.14f, 0.18f, 0.11f, 0.07f};  // Borstenkamm über Kopf und Rücken
+        for (int i = 0; i < 8; ++i) {
+            const float z0 = -0.82f + 0.14f * i, top = (z0 < -0.48f ? 0.88f : 0.92f);
+            MobPart br = part({-0.07f, top - 0.02f, z0, 0.07f, top + MH[i], z0 + 0.13f}, TILE_ANTLER);
+            br.texel = 16.f;  // grobe Pixel wie beim Körper
+            P.push_back(br);
+        }
+        const float ts = std::sin(time * 3.f + m.phase) * 0.35f;  // Ringelschwänzchen pendelt
+        MobPart tail = part({-0.035f, 0.60f, 0.50f, 0.035f, 0.86f, 0.56f}, TILE_ANTLER, 0.f, 0.86f, 0.53f, 2, ts);
+        tail.texel = 16.f;
+        P.push_back(tail);
+        const float lx[2] = {-0.17f, 0.17f}, lz[2] = {-0.33f, 0.33f};
+        for (int i = 0; i < 2; ++i)
+            for (int j = 0; j < 2; ++j) {  // kurze, kräftige Beine mit dunklen Hufen (diagonal gegengleich)
+                const float a = ((i + j) % 2 == 0 ? 1.f : -1.f) * sw;
+                P.push_back(part({lx[i] - 0.09f, 0.f, lz[j] - 0.09f, lx[i] + 0.09f, 0.40f, lz[j] + 0.09f}, TILE_BR_LEG, lx[i], 0.40f, lz[j], 0, a));
+            }
+    } else if (m.type == MOB_CROC) {  // Magmakrokodil: flach und lang, dunkle Schuppen mit glühenden Rissen, leuchtet leicht
+        glow = 0.35f;
+        MobPart body = part({-0.30f, 0.18f, -0.55f, 0.30f, 0.50f, 0.55f}, TILE_CR_SIDE);
+        body.tile[2] = TILE_CR_TOP;
+        body.tile[3] = TILE_CR_BELLY;
+        P.push_back(body);
+        for (int i = 0; i < 4; ++i) {  // Rückenhöcker: grobe Pixel (feste Pixeldichte statt der ganzen Kachel)
+            MobPart rd = part({-0.12f, 0.50f, -0.45f + 0.26f * i, 0.12f, 0.58f, -0.33f + 0.26f * i}, TILE_CR_TOP);
+            rd.texel = 16.f;
+            P.push_back(rd);
+        }
+        MobPart head = part({-0.22f, 0.20f, -1.05f, 0.22f, 0.44f, -0.55f}, TILE_CR_SIDE);  // lange Schnauze
+        head.tile[2] = TILE_CR_TOP;
+        head.tile[3] = TILE_CR_BELLY;
+        head.tile[5] = TILE_CR_FACE;
+        P.push_back(head);
+        P.push_back(part({-0.20f, 0.44f, -0.72f, -0.10f, 0.52f, -0.62f}, TILE_MOB_ORANGE));  // Augen
+        P.push_back(part({0.10f, 0.44f, -0.72f, 0.20f, 0.52f, -0.62f}, TILE_MOB_ORANGE));
+        const float ts = std::sin(m.phase * 0.5f + time * 1.5f) * 0.18f;  // Schwanz schwingt
+        MobPart t1 = part({-0.22f, 0.22f, 0.55f, 0.22f, 0.44f, 0.98f}, TILE_CR_TAIL, 0.f, 0.32f, 0.55f, 1, ts);
+        t1.tile[2] = TILE_CR_TOP;
+        P.push_back(t1);
+        P.push_back(part({-0.15f, 0.24f, 0.96f, 0.15f, 0.39f, 1.38f}, TILE_CR_TAIL, 0.f, 0.32f, 0.55f, 1, ts * 1.6f));
+        P.push_back(part({-0.08f, 0.26f, 1.36f, 0.08f, 0.34f, 1.78f}, TILE_CR_TAIL, 0.f, 0.32f, 0.55f, 1, ts * 2.2f));
+        const float lx[2] = {-0.36f, 0.36f}, lz[2] = {-0.36f, 0.36f};
+        for (int i = 0; i < 2; ++i)
+            for (int j = 0; j < 2; ++j) {  // kurze, seitlich abstehende Beine
+                const float a = ((i + j) % 2 == 0 ? 1.f : -1.f) * sw;
+                const float x0 = i == 0 ? -0.48f : 0.28f, x1 = i == 0 ? -0.28f : 0.48f;
+                P.push_back(part({x0, 0.f, lz[j] - 0.09f, x1, 0.26f, lz[j] + 0.09f}, TILE_CR_LEG, lx[i], 0.26f, lz[j], 0, a));
+            }
+    } else if (m.type == MOB_CRYPT) {  // Gruftschreiter nach der Vorlage: Skelett mit Helm, Lederfetzen und Eisenschwert
+        // Teile in Originalpixeln (16 je Block, Ausschnitt oben links der Kachel): Kopf 8x8, Rumpf 8x12x4, Arme und Beine 4x12x4
+        auto limb = [&](Box b, int f, int bk, int sd, float px, float py, float pz, float ang) {
+            MobPart p = part(b, sd, px, py, pz, 0, ang);
+            p.tile[5] = f; p.tile[4] = bk;
+            p.texel = 16.f;
+            return p;
+        };
+        MobPart body = part({-0.25f, 0.75f, -0.125f, 0.25f, 1.50f, 0.125f}, TILE_GS_ARM_S);
+        body.tile[5] = TILE_GS_BODY_F; body.tile[4] = TILE_GS_BODY_B; body.tile[2] = TILE_GS_BODY_F; body.tile[3] = TILE_GS_BODY_F;
+        body.texel = 16.f;
+        P.push_back(body);
+        MobPart head = part({-0.25f, 1.50f, -0.25f, 0.25f, 2.00f, 0.25f}, TILE_GS_HEAD_S);
+        head.tile[5] = TILE_GS_HEAD_F; head.tile[4] = TILE_GS_HEAD_B; head.tile[2] = TILE_GS_HEAD_T; head.tile[3] = TILE_GS_HEAD_T;
+        head.texel = 16.f;
+        P.push_back(head);
+        const float legA = sw * 1.1f;
+        P.push_back(limb({-0.25f, 0.f, -0.125f, 0.f, 0.75f, 0.125f}, TILE_GS_LEG_F, TILE_GS_LEG_B, TILE_GS_LEG_S, -0.125f, 0.75f, 0.f, legA));
+        P.push_back(limb({0.f, 0.f, -0.125f, 0.25f, 0.75f, 0.125f}, TILE_GS_LEG_F, TILE_GS_LEG_B, TILE_GS_LEG_S, 0.125f, 0.75f, 0.f, -legA));
+        // linker Arm schwingt beim Gehen, rechter Arm hält das Schwert nach vorn und holt beim Angriff aus
+        P.push_back(limb({-0.50f, 0.75f, -0.125f, -0.25f, 1.50f, 0.125f}, TILE_GS_ARM_F, TILE_GS_ARM_B, TILE_GS_ARM_S, -0.375f, 1.40f, 0.f, -legA * 0.8f));
+        const float atk = m.attackCD > 0.6f ? std::sin((1.f - m.attackCD) / 0.4f * 3.14159265f) : 0.f;  // Schlag in den ersten 0,4 s
+        const float armA = 0.55f + 1.0f * atk;  // positiver Winkel: Arm nach vorn
+        P.push_back(limb({0.25f, 0.75f, -0.125f, 0.50f, 1.50f, 0.125f}, TILE_GS_ARM_F, TILE_GS_ARM_B, TILE_GS_ARM_S, 0.375f, 1.40f, 0.f, armA));
+        // Eisenschwert in der rechten Hand (ab 1.45 das echte Eisenschwert-Bild): dünne Platte in der Ebene des Arms, der Griff
+        // (Bild unten links) liegt in der Hand, die Spitze zeigt nach vorn oben; dreht mit dem Arm
+        MobPart sword = part({0.372f, 0.70f, -0.62f, 0.378f, 1.42f, 0.10f}, TILE_ITEM0 + 51 /* IRON_SWORD */, 0.375f, 1.40f, 0.f, 0, armA);
+        sword.flipU = true;  // Bild-u läuft sonst nach hinten (+Z)
+        P.push_back(sword);
+    } else if (skinHumanoid(m.type)) {  // ab 1.72 Mumie, ab 1.73 Troll und Yeti: Körper wie der Gruftschreiter, Teile aus der Hauttextur
+        const int T0 = m.type == MOB_MUMMY ? TILE_MM_HEAD_F : (m.type == MOB_TROLL ? TILE_TR0 : TILE_YT0);  // gleiche Reihenfolge (SKN_*)
+        auto limb = [&](Box b, int f, int bk, int sd, float px, float py, float pz, float ang) {
+            MobPart p = part(b, sd, px, py, pz, 0, ang);
+            p.tile[5] = f; p.tile[4] = bk;
+            p.texel = 16.f;
+            return p;
+        };
+        MobPart body = part({-0.25f, 0.75f, -0.125f, 0.25f, 1.50f, 0.125f}, T0 + SKN_ARM_S);
+        body.tile[5] = T0 + SKN_BODY_F; body.tile[4] = T0 + SKN_BODY_B; body.tile[2] = T0 + SKN_BODY_F; body.tile[3] = T0 + SKN_BODY_F;
+        body.texel = 16.f;
+        P.push_back(body);
+        MobPart head = part({-0.25f, 1.50f, -0.25f, 0.25f, 2.00f, 0.25f}, T0 + SKN_HEAD_S);
+        head.tile[5] = T0 + SKN_HEAD_F; head.tile[4] = T0 + SKN_HEAD_B; head.tile[2] = T0 + SKN_HEAD_T; head.tile[3] = T0 + SKN_HEAD_T;
+        head.texel = 16.f;
+        P.push_back(head);
+        const bool mummy = m.type == MOB_MUMMY;
+        const float legA = sw * (mummy ? 0.8f : 1.0f);  // Mumie: kurze, schlurfende Schritte
+        P.push_back(limb({-0.25f, 0.f, -0.125f, 0.f, 0.75f, 0.125f}, T0 + SKN_LEG_F, T0 + SKN_LEG_B, T0 + SKN_LEG_S, -0.125f, 0.75f, 0.f, legA));
+        P.push_back(limb({0.f, 0.f, -0.125f, 0.25f, 0.75f, 0.125f}, T0 + SKN_LEG_F, T0 + SKN_LEG_B, T0 + SKN_LEG_S, 0.125f, 0.75f, 0.f, -legA));
+        const float atk = m.attackCD > 0.6f ? std::sin((1.f - m.attackCD) / 0.4f * 3.14159265f) : 0.f;
+        float armL, armR;
+        if (mummy) {  // Arme waagerecht nach vorn (wie in den Filmen), leicht gegeneinander wippend; beim Angriff kurz nach unten schlagend
+            const float bob = 0.06f * std::sin(time * 2.2f + m.phase);
+            const float armA = 1.50f - 0.55f * atk;
+            armL = armA + bob; armR = armA - bob;
+        } else if (m.type == MOB_TROLL) {  // Troll: lange, schwere Arme pendeln beim Stapfen; zum Angriff holt er mit beiden aus und schlägt zu
+            armL = -legA * 0.9f + 0.15f + 1.7f * atk; armR = legA * 0.9f + 0.15f + 1.7f * atk;
+        } else {  // Yeti: Arme halb erhoben (drohend), beim Angriff hoch und nach vorn
+            const float bob = 0.08f * std::sin(time * 3.0f + m.phase);
+            armL = 0.55f - legA * 0.5f + bob + 1.2f * atk; armR = 0.55f + legA * 0.5f - bob + 1.2f * atk;
+        }
+        P.push_back(limb({-0.50f, 0.75f, -0.125f, -0.25f, 1.50f, 0.125f}, T0 + SKN_ARM_F, T0 + SKN_ARM_B, T0 + SKN_ARM_S, -0.375f, 1.40f, 0.f, armL));
+        P.push_back(limb({0.25f, 0.75f, -0.125f, 0.50f, 1.50f, 0.125f}, T0 + SKN_ARM_F, T0 + SKN_ARM_B, T0 + SKN_ARM_S, 0.375f, 1.40f, 0.f, armR));
+    } else if (m.type == MOB_FOX) {  // Rubinfuchs nach der Vorlage: rotes Fell, helle Brust und Schnauze, dunkle Pfoten, Schwanz mit heller Spitze
+        MobPart body = part({-0.17f, 0.38f, -0.44f, 0.17f, 0.70f, 0.42f}, TILE_FX_SIDE);
+        body.tile[2] = TILE_FX_TOP;
+        body.tile[3] = TILE_FX_CHEST;
+        body.tile[4] = TILE_FX_TOP;
+        body.tile[5] = TILE_FX_CHEST;
+        P.push_back(body);
+        MobPart head = part({-0.19f, 0.55f, -0.74f, 0.19f, 0.90f, -0.42f}, TILE_FX_HSIDE);
+        head.tile[2] = TILE_FX_TOP;
+        head.tile[3] = TILE_FX_CHEST;
+        head.tile[5] = TILE_FX_FACE;
+        P.push_back(head);
+        MobPart snout = part({-0.07f, 0.56f, -0.83f, 0.07f, 0.67f, -0.74f}, TILE_FX_CHEST);  // helle Schnauze
+        snout.tile[5] = TILE_MOB_DARK;   // schwarze Nase vorn
+        snout.texel = 16.f;
+        P.push_back(snout);
+        for (int e = -1; e <= 1; e += 2) {  // spitze Ohren, innen rosa
+            MobPart ear = part({e < 0 ? -0.18f : 0.06f, 0.90f, -0.60f, e < 0 ? -0.06f : 0.18f, 1.08f, -0.53f}, TILE_FX_EAR);
+            ear.texel = 16.f;
+            P.push_back(ear);
+        }
+        const float ts = std::sin(m.phase * 0.6f + time * 2.2f) * 0.25f;
+        MobPart tail = part({-0.09f, 0.50f, 0.40f, 0.09f, 0.69f, 0.84f}, TILE_FX_TAIL, 0.f, 0.62f, 0.40f, 1, ts);  // buschiger Schwanz
+        tail.tile[2] = TILE_FX_TAIL;
+        tail.tile[4] = TILE_FX_TIP;
+        P.push_back(tail);
+        const float lx[2] = {-0.10f, 0.10f}, lz[2] = {-0.32f, 0.30f};
+        for (int i = 0; i < 2; ++i)
+            for (int j = 0; j < 2; ++j) {
+                const float a = ((i + j) % 2 == 0 ? 1.f : -1.f) * sw;
+                P.push_back(part({lx[i] - 0.055f, 0.f, lz[j] - 0.055f, lx[i] + 0.055f, 0.40f, lz[j] + 0.055f}, TILE_FX_LEG, lx[i], 0.40f, lz[j], 0, a));
+            }
+    } else if (m.type == MOB_LYNX) {  // Azurluchs nach der Vorlage (ab 1.52): blaugrau gesprenkelt, helle Brust, Pinselohren, kurzer Stummelschwanz
+        MobPart body = part({-0.18f, 0.46f, -0.44f, 0.18f, 0.80f, 0.42f}, TILE_LX_SIDE);
+        body.tile[2] = TILE_LX_TOP;
+        body.tile[3] = TILE_LX_CHEST;
+        body.tile[4] = TILE_LX_TOP;
+        body.tile[5] = TILE_LX_CHEST;
+        P.push_back(body);
+        MobPart head = part({-0.20f, 0.62f, -0.76f, 0.20f, 1.00f, -0.42f}, TILE_LX_HSIDE);
+        head.tile[2] = TILE_LX_TOP;
+        head.tile[3] = TILE_LX_CHEST;
+        head.tile[5] = TILE_LX_FACE;
+        P.push_back(head);
+        for (int e = -1; e <= 1; e += 2) {  // spitze Ohren mit dunklen Pinseln, innen rosa
+            MobPart ear = part({e < 0 ? -0.19f : 0.07f, 1.00f, -0.62f, e < 0 ? -0.07f : 0.19f, 1.24f, -0.55f}, TILE_LX_EAR);
+            P.push_back(ear);
+        }
+        const float ts = std::sin(m.phase * 0.6f + time * 2.2f) * 0.20f;
+        MobPart tail = part({-0.07f, 0.66f, 0.40f, 0.07f, 0.80f, 0.62f}, TILE_LX_TAIL, 0.f, 0.74f, 0.40f, 1, ts);  // kurzer Schwanz
+        tail.tile[2] = TILE_LX_TAIL;
+        tail.tile[4] = TILE_LX_TIP;
+        P.push_back(tail);
+        const float lx[2] = {-0.11f, 0.11f}, lz[2] = {-0.32f, 0.30f};
+        for (int i = 0; i < 2; ++i)
+            for (int j = 0; j < 2; ++j) {
+                const float a = ((i + j) % 2 == 0 ? 1.f : -1.f) * sw;
+                P.push_back(part({lx[i] - 0.06f, 0.f, lz[j] - 0.06f, lx[i] + 0.06f, 0.48f, lz[j] + 0.06f}, TILE_LX_LEG, lx[i], 0.48f, lz[j], 0, a));
+            }
+    } else if (m.type == MOB_GHOST) {  // Geist nach der Vorlage (ab 1.53): Kopfwürfel über einem Körper aus Fransen, schwebt und wiegt sich
+        const float hover = 0.35f + 0.06f * std::sin(time * 2.1f + m.phase * 0.3f + float(m.rng % 13));
+        const float lean = std::sin(time * 1.3f + float(m.rng % 7)) * 0.06f;
+        MobPart body = part({-0.26f, hover, -0.26f, 0.26f, hover + 0.92f, 0.26f}, TILE_GH_BL, 0.f, hover + 0.92f, 0.f, 0, lean);
+        body.tile[0] = TILE_GH_BR; body.tile[1] = TILE_GH_BL; body.tile[2] = TILE_GH_BT; body.tile[3] = TILE_GH_BD;
+        body.tile[4] = TILE_GH_BB; body.tile[5] = TILE_GH_BF;
+        P.push_back(body);
+        MobPart head = part({-0.30f, hover + 0.90f, -0.30f, 0.30f, hover + 1.50f, 0.30f}, TILE_GH_HL);
+        head.tile[0] = TILE_GH_HR; head.tile[1] = TILE_GH_HL; head.tile[2] = TILE_GH_HT; head.tile[3] = TILE_GH_HD;
+        head.tile[4] = TILE_GH_HB; head.tile[5] = TILE_GH_HF;
+        P.push_back(head);
+        for (int k = 0; k < 4; ++k) {  // kleine Fetzen, die um den Körper nach unten treiben
+            const float ph = std::fmod(time * 0.35f + float(k) * 0.25f + float(m.rng % 17) * 0.05f, 1.f);
+            const float a = float(k) * 1.7f + float(m.rng % 5), r = 0.34f + 0.06f * float(k % 2);
+            const float cx = std::cos(a) * r, cz = std::sin(a) * r, cy = hover + 1.0f - ph * 1.0f, s = 0.045f + 0.015f * float(k % 2);
+            P.push_back(part({cx - s, cy - s, cz - s, cx + s, cy + s, cz + s}, TILE_GH_BT));
+        }
+    } else if (m.type == MOB_CRAB) {  // Krabbe nach der Vorlage: flacher Panzer, Stielaugen, zwei große Scheren, je Seite drei Beine
+        MobPart body = part({-0.32f, 0.14f, -0.26f, 0.32f, 0.36f, 0.26f}, TILE_CB_SIDE);
+        body.tile[2] = TILE_CB_TOP;
+        body.tile[3] = TILE_CB_UNDER;
+        body.tile[5] = TILE_CB_FRONT;
+        P.push_back(body);
+        for (int e = -1; e <= 1; e += 2) {
+            const float sx = float(e);
+            auto bx = [&](float x0, float y0, float z0, float x1, float y1, float z1) { return Box{std::min(sx * x0, sx * x1), y0, z0, std::max(sx * x0, sx * x1), y1, z1}; };
+            MobPart eye = part(bx(0.09f, 0.36f, -0.25f, 0.17f, 0.47f, -0.17f), TILE_CB_EYE);  // Stielauge
+            P.push_back(eye);
+            const float cl = std::sin(time * 3.f + m.phase + sx) * 0.12f;  // Scheren bewegen sich leicht
+            MobPart arm = part(bx(0.26f, 0.18f, -0.42f, 0.40f, 0.29f, -0.18f), TILE_CB_ARM, sx * 0.33f, 0.23f, -0.20f, 1, -sx * cl);
+            P.push_back(arm);
+            MobPart claw = part(bx(0.25f, 0.12f, -0.60f, 0.42f, 0.30f, -0.40f), TILE_CB_CLAW, sx * 0.33f, 0.23f, -0.20f, 1, -sx * cl);
+            claw.tile[5] = TILE_CB_CLAW;
+            P.push_back(claw);
+            for (int k = 0; k < 3; ++k) {  // Beine: waagerechtes Stück nach außen, dann nach unten (orange Spitzen)
+                const float zc = -0.13f + 0.15f * k;
+                const float a = ((k + (e > 0 ? 1 : 0)) % 2 == 0 ? 1.f : -1.f) * sw * 0.6f;
+                MobPart up = part(bx(0.30f, 0.20f, zc - 0.035f, 0.50f, 0.27f, zc + 0.035f), TILE_CB_LEG, sx * 0.32f, 0.23f, zc, 1, a);
+                P.push_back(up);
+                MobPart dn = part(bx(0.46f, 0.f, zc - 0.035f, 0.53f, 0.25f, zc + 0.035f), TILE_CB_LEG, sx * 0.32f, 0.23f, zc, 1, a);
+                P.push_back(dn);  // ganze Kachel: unten die orange Spitze
+            }
+        }
+    } else if (m.type == MOB_PENGUIN) {
+        roll = std::sin(m.phase) * 0.10f * std::min(1.f, m.speed / mi.speed);  // watscheln
+        MobPart body = part({-0.22f, 0.12f, -0.18f, 0.22f, 0.80f, 0.18f}, TILE_PG_BACK);
+        body.tile[5] = TILE_PG_BELLY;
+        P.push_back(body);
+        MobPart head = part({-0.17f, 0.80f, -0.16f, 0.17f, 1.10f, 0.16f}, TILE_PG_BACK);
+        head.tile[5] = TILE_PG_FACE;
+        P.push_back(head);
+        P.push_back(part({-0.05f, 0.85f, -0.28f, 0.05f, 0.93f, -0.16f}, TILE_MOB_ORANGE));    // Schnabel
+        const float flap = 0.15f + std::fabs(sw) * 0.5f;
+        P.push_back(part({-0.27f, 0.30f, -0.10f, -0.22f, 0.76f, 0.10f}, TILE_PG_WING, -0.22f, 0.76f, 0.f, 2, -flap));  // Flügel
+        P.push_back(part({0.22f, 0.30f, -0.10f, 0.27f, 0.76f, 0.10f}, TILE_PG_WING, 0.22f, 0.76f, 0.f, 2, flap));
+        P.push_back(part({-0.14f, 0.f, -0.25f, -0.02f, 0.12f, 0.04f}, TILE_PG_FEET, -0.08f, 0.12f, 0.f, 0, sw));        // Füße
+        P.push_back(part({0.02f, 0.f, -0.25f, 0.14f, 0.12f, 0.04f}, TILE_PG_FEET, 0.08f, 0.12f, 0.f, 0, -sw));
+    } else if (m.type == MOB_EAGLE) {  // Goldadler nach der Vorlage (ab 1.61): goldgelbes Gefieder, helle Brust, dunkler Hakenschnabel
+        // Modell aufrecht (sitzend); im Flug neigt m.pitch den ganzen Vogel nach vorn, die Flügel sind dann ausgebreitet und schlagen
+        auto tex = [](MobPart p) { p.texel = 16.f; p.anchor = 2; return p; };
+        MobPart body = part({-0.22f, 0.36f, -0.20f, 0.22f, 0.94f, 0.20f}, TILE_EG_BODY);
+        body.tile[5] = TILE_EG_BIB;     // vorn: helle Brust oben, gelber Bauch unten
+        body.tile[3] = TILE_EG_CHEST;
+        P.push_back(body);
+        MobPart head = part({-0.17f, 0.90f, -0.22f, 0.17f, 1.20f, 0.10f}, TILE_EG_HEADS);
+        head.tile[5] = TILE_EG_HEADF; head.tile[2] = TILE_EG_HEADT; head.tile[4] = TILE_EG_HEADT; head.tile[3] = TILE_EG_CHEST;
+        P.push_back(head);
+        for (int k = 0; k < 3; ++k) {  // zerzauste Haube hinten am Kopf
+            const float x0 = -0.11f + 0.075f * k;
+            P.push_back(tex(part({x0, 1.17f, -0.02f + 0.03f * (k % 2), x0 + 0.07f, 1.28f + 0.03f * (k == 1), 0.10f}, TILE_EG_HEADT, 0.f, 1.18f, 0.06f, 0, 0.35f)));
+        }
+        P.push_back(tex(part({-0.065f, 0.99f, -0.37f, 0.065f, 1.11f, -0.21f}, TILE_EG_BEAK)));   // Schnabel
+        P.push_back(tex(part({-0.050f, 0.93f, -0.37f, 0.050f, 1.00f, -0.30f}, TILE_EG_BEAK)));   // Haken
+        MobPart tail = part({-0.17f, 0.04f, 0.04f, 0.17f, 0.44f, 0.15f}, TILE_EG_TAIL, 0.f, 0.44f, 0.10f, 0, -0.45f);
+        P.push_back(tail);
+        for (int sd = -1; sd <= 1; sd += 2) {  // befiederte Beine, dunkle Krallen
+            const float lx = 0.10f * sd;
+            P.push_back(tex(part({lx - 0.055f, 0.08f, -0.06f, lx + 0.055f, 0.40f, 0.06f}, TILE_EG_BODY)));
+            P.push_back(tex(part({lx - 0.065f, 0.0f, -0.17f, lx + 0.065f, 0.08f, 0.05f}, TILE_EG_FOOT)));
+            P.push_back(tex(part({lx - 0.06f, -0.03f, -0.21f, lx + 0.06f, 0.04f, -0.15f}, TILE_EG_FOOT)));
+        }
+        if (m.fold > 0.5f) {  // angelegte Flügel an den Körperseiten, Spitzen hinten unten
+            for (int sd = -1; sd <= 1; sd += 2) {
+                const float x0 = sd < 0 ? -0.31f : 0.22f, x1 = sd < 0 ? -0.22f : 0.31f;
+                MobPart w = part({x0, 0.22f, -0.15f, x1, 0.92f, 0.24f}, TILE_EG_WING, 0.f, 0.92f, 0.f, 0, -0.12f);
+                w.tile[2] = TILE_EG_BODY;
+                P.push_back(w);
+            }
+        } else {  // ausgebreitete Flügel: schlagen um das Schultergelenk (im Flug ist "vorn" des aufrechten Modells unten)
+            const float a = m.flapAmp * std::sin(m.flapPh + time * 4.4f) + 0.10f;  // Schlag nach der Zeichenzeit (weich)
+            for (int sd = -1; sd <= 1; sd += 2) {
+                // ab 1.61 (überarbeitet): ein durchgehender Flügel je Seite (vorher zwei Stücke, die sich am Knick überlappten)
+                const float x0 = sd < 0 ? -1.80f : 0.18f, x1 = sd < 0 ? -0.18f : 1.80f;
+                MobPart w = part({x0, 0.40f, -0.035f, x1, 0.92f, 0.035f}, TILE_EG_WING, 0.18f * sd, 0.70f, 0.f, 1, a * float(sd));
+                w.flipU = sd > 0;
+                P.push_back(w);
+            }
+        }
+    } else if (m.type == MOB_JELLY) {  // Qualle nach der Vorlage (ab 1.62): Schirm, der sich beim Schwimmstoß zusammenzieht; Tentakel wehen nach
+        glow = 0.30f;  // leuchtet leicht (auch im trüben Wasser zu sehen)
+        const float k = std::sin(m.pulse * 6.2831853f);
+        const float sq = 0.10f * std::max(0.f, k);            // zusammenziehen: schmaler und höher
+        const float r = 0.32f - sq * 0.6f, y0 = 0.50f - sq * 0.3f, y1 = 0.92f + sq * 0.4f;
+        MobPart bell = part({-r, y0, -r, r, y1, r}, TILE_JF_SIDE);
+        bell.tile[2] = TILE_JF_TOP; bell.tile[3] = TILE_JF_BOTTOM;
+        P.push_back(bell);
+        MobPart cap = part({-r * 0.72f, y1, -r * 0.72f, r * 0.72f, y1 + 0.07f, r * 0.72f}, TILE_JF_TOP);  // gewölbte Kuppe
+        cap.texel = 16.f; cap.anchor = 2;
+        P.push_back(cap);
+        const float sway = std::sin(time * 1.7f + float(m.rng % 13)) * 0.18f - k * 0.12f;
+        for (int q = 0; q < 2; ++q) {  // zwei gekreuzte Tentakel-Flächen (die Kachel zeigt vier Tentakel)
+            MobPart t = q == 0 ? part({-r * 0.9f, 0.f, -0.004f, r * 0.9f, y0 + 0.02f, 0.004f}, TILE_JF_TENT, 0.f, y0, 0.f, 0, sway)
+                               : part({-0.004f, 0.f, -r * 0.9f, 0.004f, y0 + 0.02f, r * 0.9f}, TILE_JF_TENT, 0.f, y0, 0.f, 2, sway);
+            P.push_back(t);
+        }
+    } else {  // Skorpion
+        MobPart body = part({-0.17f, 0.10f, -0.25f, 0.17f, 0.26f, 0.25f}, TILE_SC_SIDE);
+        body.tile[2] = TILE_SC_TOP;
+        body.tile[3] = TILE_SC_BELLY;
+        P.push_back(body);
+        MobPart head = part({-0.13f, 0.10f, -0.40f, 0.13f, 0.24f, -0.25f}, TILE_SC_TOP);
+        head.tile[5] = TILE_SC_HEAD;
+        P.push_back(head);
+        const float pinch = std::sin(time * 3.f + float(m.rng % 7)) * 0.12f;  // Scheren bewegen sich leicht
+        P.push_back(part({-0.25f, 0.13f, -0.52f, -0.13f, 0.20f, -0.36f}, TILE_SC_CLAW, -0.17f, 0.16f, -0.38f, 1, pinch));
+        P.push_back(part({-0.32f, 0.10f, -0.70f, -0.12f, 0.22f, -0.52f}, TILE_SC_CLAW, -0.17f, 0.16f, -0.38f, 1, pinch));
+        P.push_back(part({0.13f, 0.13f, -0.52f, 0.25f, 0.20f, -0.36f}, TILE_SC_CLAW, 0.17f, 0.16f, -0.38f, 1, -pinch));
+        P.push_back(part({0.12f, 0.10f, -0.70f, 0.32f, 0.22f, -0.52f}, TILE_SC_CLAW, 0.17f, 0.16f, -0.38f, 1, -pinch));
+        const float tsw = std::sin(time * 2.f + float(m.rng % 11)) * 0.08f;  // Schwanz wiegt sich
+        P.push_back(part({-0.05f, 0.18f, 0.24f, 0.05f, 0.30f, 0.40f}, TILE_SC_TAIL, 0.f, 0.24f, 0.25f, 0, tsw));
+        P.push_back(part({-0.05f, 0.28f, 0.34f, 0.05f, 0.45f, 0.46f}, TILE_SC_TAIL, 0.f, 0.24f, 0.25f, 0, tsw));
+        P.push_back(part({-0.05f, 0.43f, 0.28f, 0.05f, 0.57f, 0.42f}, TILE_SC_TAIL, 0.f, 0.24f, 0.25f, 0, tsw));
+        P.push_back(part({-0.045f, 0.50f, 0.16f, 0.045f, 0.61f, 0.29f}, TILE_SC_STING, 0.f, 0.24f, 0.25f, 0, tsw));
+        for (int s = -1; s <= 1; s += 2)
+            for (int i = 0; i < 3; ++i) {  // 3 Beine je Seite, schwingen versetzt
+                const float zc = -0.15f + 0.15f * i;
+                const float a = std::sin(m.phase + float(i) * 2.1f + (s > 0 ? 3.14159f : 0.f)) * 0.45f * std::min(1.f, m.speed / mi.speed);
+                const float xi = s < 0 ? -0.43f : 0.17f, xo = s < 0 ? -0.17f : 0.43f;
+                P.push_back(part({xi, 0.02f, zc - 0.025f, xo, 0.07f, zc + 0.025f}, TILE_SC_LEG, s * 0.17f, 0.07f, zc, 1, a));
+            }
+    }
+    // ab 1.42: Skorpion, Magmakrokodil und Krabbe bekommen auf kleinen Teilen (Beine, Schwanz, Scheren ...) dieselbe grobe
+    // Pixeldichte wie das Wildschwein (16 Kachelpixel je Block in der Welt) statt einer auf das Teil gestauchten ganzen Kachel
+    if (m.type == MOB_SCORPION || m.type == MOB_CROC || m.type == MOB_CRAB)
+        for (size_t i = 0; i < P.size(); ++i) {
+            MobPart& p = P[i];
+            if (p.texel > 0.f || coarseSkip(m.type, int(i)) || p.tile[0] == TILE_CB_EYE) continue;  // Stielaugen behalten ihr Bild
+            p.texel = 16.f * mi.scale;
+            const bool upright = p.b.y1 - p.b.y0 > std::max(p.b.x1 - p.b.x0, p.b.z1 - p.b.z0);
+            p.anchor = (upright && p.tile[0] == TILE_CB_LEG) || p.tile[0] == TILE_CR_LEG || p.tile[0] == TILE_SC_CLAW ? 1 : 2;  // Beine: Fuß unten; Skorpionscheren: helle Spitze
+        }
+    glow = std::max(glow, torchLight);  // Fackellicht in der Nähe (ab 1.45)
+}
+inline void mobMesh(const Mob& m, float time, float light, std::vector<Vertex>& V, float torchLight = 0.f) {
+    thread_local std::vector<MobPart> P;
+    float roll = 0.f, glow = 0.f;
+    mobParts(m, time, P, roll, glow, torchLight);
+    const float sc = mobInfo(m.type).scale;
+    for (const MobPart& p : P) mobAddPart(V, p, m, sc, roll, light, glow);
+}
+
+// Strahl gegen den Quader eines Tiers; Entfernung oder -1
+inline float mobRayHit(const Mob& m, float ox, float oy, float oz, float dx, float dy, float dz, float maxD) {
+    const MobInfo& mi = mobInfo(m.type);
+    if (m.vanish >= 0.f) return -1.f;  // ein versinkender Geist ist nicht mehr zu treffen
+    const float lo[3] = {m.x - mi.radius, m.y, m.z - mi.radius}, hi[3] = {m.x + mi.radius, m.y + mi.height, m.z + mi.radius};
+    const float o[3] = {ox, oy, oz}, d[3] = {dx, dy, dz};
+    float t0 = 0.f, t1 = maxD;
+    for (int a = 0; a < 3; ++a) {
+        if (std::fabs(d[a]) < 1e-6f) { if (o[a] < lo[a] || o[a] > hi[a]) return -1.f; continue; }
+        float ta = (lo[a] - o[a]) / d[a], tb = (hi[a] - o[a]) / d[a];
+        if (ta > tb) std::swap(ta, tb);
+        t0 = std::max(t0, ta); t1 = std::min(t1, tb);
+        if (t0 > t1) return -1.f;
+    }
+    return t0;
+}

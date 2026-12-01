@@ -1,0 +1,695 @@
+#pragma once
+#include "Chunk.h"
+#include "Furniture.h"
+#include "Noise.h"
+#include "WorldGen.h"
+#include <cmath>
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+#include <limits>
+#include <memory>
+#include <unordered_map>
+
+// --- kleine Binär-Helfer (Little Endian) fürs Speichern ---
+inline void putU32(std::vector<uint8_t>& o, uint32_t v) {
+    for (int i = 0; i < 4; ++i) o.push_back(uint8_t(v >> (8 * i)));
+}
+inline bool getU32(const uint8_t*& p, const uint8_t* e, uint32_t& v) {
+    if (e - p < 4) return false;
+    v = 0;
+    for (int i = 0; i < 4; ++i) v |= uint32_t(p[i]) << (8 * i);
+    p += 4;
+    return true;
+}
+inline void putF32(std::vector<uint8_t>& o, float f) { uint32_t v; std::memcpy(&v, &f, 4); putU32(o, v); }
+inline bool getF32(const uint8_t*& p, const uint8_t* e, float& f) {
+    uint32_t v;
+    if (!getU32(p, e, v)) return false;
+    std::memcpy(&f, &v, 4);
+    return true;
+}
+
+constexpr int SEA_LEVEL = 63;  // höchste Wasserzelle (Meeresspiegel: Wasser bis y = 63)
+constexpr int ROCK_Y = 100;    // nur für die Startpunkt-Suche: höher gelegene Stellen sind kein guter Start
+
+struct RayHit {
+    bool hit = false;
+    int x = 0, y = 0, z = 0;      // getroffener Block (abbauen)
+    int nx = 0, ny = 0, nz = 0;   // Flächennormale (neuer Block = x+nx, ...)
+    int nliq = 0;                 // Wasser-/Lavazellen, die der Strahl vorher durchquert hat (zum Setzen in Flüssigkeiten)
+    float fy = 0.f;               // ab 1.73: Höhe des Treffpunkts in der Zelle (0..1; umgedrehte Treppen)
+    int liq[6][3] = {};
+};
+
+class World {
+public:
+    explicit World(uint32_t seed = 1337) : seed_(seed), gen_(int64_t(seed)) {}
+
+    uint32_t seed() const { return seed_; }
+    float ashSkyAt(int x, int z) const { return gen_.ashSkyAt(x, z); }
+    // ab 1.61: fliegende Inseln in einem Gebiet (Goldadler suchen sich dort Landeplätze)
+    void islandsNear(double x0, double z0, double x1, double z1, std::vector<wgen::Gen::Island>& out) const { gen_.islandsNear(x0, z0, x1, z1, out); }  // grauer Himmel im Aschebiom (ab 1.43)
+    bool torchesNear(int cx, int cz) const {  // gibt es Fackeln in den 3x3 Chunks um (cx, cz)?
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dz = -1; dz <= 1; ++dz) {
+                const Chunk* c = find(cx + dx, cz + dz);
+                if (c && !c->torches.empty()) return true;
+            }
+        return false;
+    }
+    bool lavaLightNear(int cx, int cz, int y) const {  // kann Lavalicht aus den 3x3 Chunks um (cx, cz) die Höhe y erreichen?
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dz = -1; dz <= 1; ++dz) {
+                const Chunk* c = find(cx + dx, cz + dz);
+                if (c && c->lavaTop >= 0 && y <= c->lavaTop + 15) return true;
+            }
+        return false;
+    }
+    bool loaded(int x, int z) const { return find(floorDiv(x, CX), floorDiv(z, CZ)) != nullptr; }
+
+    // Oberster fester Block (Wasser zählt nicht) in einer geladenen Spalte, sonst -1
+    int surfaceHeight(int wx, int wz) const {
+        const Chunk* c = find(floorDiv(wx, CX), floorDiv(wz, CZ));
+        if (!c) return -1;
+        int lx = wx - c->cx * CX, lz = wz - c->cz * CZ;
+        for (int y = CY - 1; y >= 0; --y) {
+            uint8_t b = c->get(lx, y, lz);
+            if (b != AIR && !isLiquid(b)) return y;
+        }
+        return -1;
+    }
+
+    static int floorDiv(int a, int b) {
+        int q = a / b;
+        if ((a % b != 0) && ((a < 0) != (b < 0))) --q;
+        return q;
+    }
+
+    // Holt den Chunk, erzeugt ihn bei Bedarf
+    Chunk& chunk(int cx, int cz) {
+        int64_t k = key(cx, cz);
+        auto it = chunks_.find(k);
+        if (it == chunks_.end()) {
+            auto c = std::make_unique<Chunk>(cx, cz);
+            gen_.generate(cx, cz, c->raw(), c->biome.data(), c->rawMeta());  // Gelände, Höhlen, Erze, Bäume
+            c->scanLights();  // ab 1.71 mit Fackeln
+            c->markAll();
+            it = chunks_.emplace(k, std::move(c)).first;
+            markAround(cx, cz);
+        }
+        return *it->second;
+    }
+
+    // Fertig erzeugten Chunk übernehmen (aus dem Hintergrund-Thread). false = gab es schon (dann verworfen)
+    bool insertGenerated(std::unique_ptr<Chunk> c) {
+        const int cx = c->cx, cz = c->cz;
+        const int64_t k = key(cx, cz);
+        if (chunks_.count(k)) return false;
+        c->markAll();
+        chunks_.emplace(k, std::move(c));
+        markAround(cx, cz);
+        return true;
+    }
+    Chunk* findMut(int cx, int cz) {
+        auto it = chunks_.find(key(cx, cz));
+        return it == chunks_.end() ? nullptr : it->second.get();
+    }
+
+    const Chunk* find(int cx, int cz) const {
+        auto it = chunks_.find(key(cx, cz));
+        return it == chunks_.end() ? nullptr : it->second.get();
+    }
+
+    // Weltkoordinaten
+    uint8_t get(int x, int y, int z) const {
+        if (y < 0 || y >= CY) return AIR;
+        const Chunk* c = find(floorDiv(x, CX), floorDiv(z, CZ));
+        return c ? c->get(x - c->cx * CX, y, z - c->cz * CZ) : uint8_t(AIR);
+    }
+
+    uint8_t getMeta(int x, int y, int z) const {  // ab 1.53: Blockzustand (Richtung einer Treppe, Seite einer Stufe)
+        if (y < 0 || y >= CY) return 0;
+        const Chunk* c = find(floorDiv(x, CX), floorDiv(z, CZ));
+        return c ? c->getMeta(x - c->cx * CX, y, z - c->cz * CZ) : uint8_t(0);
+    }
+
+    // Block setzen; der Zustand wird dabei immer mit gesetzt (Standard 0), damit kein alter Zustand am neuen Block hängt
+    void set(int x, int y, int z, uint8_t b, uint8_t meta = 0) {
+        if (y < 0 || y >= CY) return;
+        int cx = floorDiv(x, CX), cz = floorDiv(z, CZ);
+        Chunk& c = chunk(cx, cz);
+        int lx = x - cx * CX, lz = z - cz * CZ;
+        const uint8_t old = c.get(lx, y, lz);
+        c.set(lx, y, lz, b);
+        c.setMeta(lx, y, lz, meta);
+        c.edited = true;
+        if (isLightBlock(old) && !isLightBlock(b)) {
+            auto& t = c.torches;
+            t.erase(std::remove(t.begin(), t.end(), std::array<int, 3>{x, y, z}), t.end());
+        }
+        if (isLightBlock(b) && !isLightBlock(old)) c.torches.push_back({x, y, z});
+        // Lava in der Nähe muss nachfließen (oder zurückweichen): diese Zelle und lavahaltige Nachbarn vormerken
+        static const int N7[7][3] = {{0,0,0},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+        for (auto& d : N7) {
+            const uint8_t nb = get(x + d[0], y + d[1], z + d[2]);
+            if (isLava(nb)) lavaNext_.push_back({x + d[0], y + d[1], z + d[2]});
+            else if (nb == WATER || nb == OIL) waterNext_.push_back({x + d[0], y + d[1], z + d[2]});  // ab 1.68: Wasser fließt ebenso, ab 1.69 Erdöl
+        }
+        // Licht reicht bis zu 14 Blöcke weit: Nachbar-Chunks neu meshen, wenn eine Fackel oder Lava im Spiel ist
+        // Himmelslicht (ab 1.32) breitet sich ebenfalls bis zu 14 Blöcke seitlich aus: ändert sich, ob die Zelle Licht durchlässt,
+        // und liegt sie nicht tief unter der Oberfläche, bekommen auch die Nachbar-Chunks ein neues Mesh
+        auto skyKind = [](uint8_t v) { return (v == AIR || isTorch(v) || isCrossPlant(v) || isLadder(v) || v == GLASS || isShaped(v) || isConnBlock(v) ||
+                                               v == ANVIL || v == RESPAWN_CORE || v == GRAVE || isDoor(v)) ? 0 : (isLeaves(v) ? 1 : (v == WATER ? 2 : (isLava(v) ? 3 : 4))); };
+        const bool skyChange = skyKind(old) != skyKind(b) && y >= surfaceHeight(x, z) - 15;
+        // ab 1.65 nur die betroffenen Höhenabschnitte: +-15 Blöcke (Lichtweite); fällt Himmelslicht neu hinein (oder nicht mehr),
+        // ändert sich die ganze Säule darunter
+        uint8_t mask = Chunk::sectionsNear(y);
+        if (skyChange) mask |= uint8_t((2u << (y >> 4)) - 1u);
+        c.dirtyMask |= mask;
+        if (skyChange || isLightBlock(b) || isLightBlock(old) || isLava(b) || isLava(old) || torchesNear(cx, cz) || lavaLightNear(cx, cz, y))
+            for (int dx = -1; dx <= 1; ++dx)
+                for (int dz = -1; dz <= 1; ++dz)
+                    if (dx || dz) markDirty(cx + dx, cz + dz, mask);
+        // Nachbar-Chunks am Rand ebenfalls neu meshen
+        if (lx == 0)      markDirty(cx - 1, cz, mask);
+        if (lx == CX - 1) markDirty(cx + 1, cz, mask);
+        if (lz == 0)      markDirty(cx, cz - 1, mask);
+        if (lz == CZ - 1) markDirty(cx, cz + 1, mask);
+    }
+
+    // Speichert nur vom Spieler veränderte Chunks (RLE-komprimiert). Der Rest
+    // wird beim Laden aus dem Seed neu erzeugt.
+    // ab 1.53: Die Anzahl trägt das oberste Bit als Kennung des neuen Formats: Nach den Blöcken folgt je Chunk der Blockzustand
+    // (nur die Bytes ungleich 0: Anzahl, dann je Byte Position (2 Byte) und Wert). Ohne Kennung (bis 1.52) werden die alten
+    // gedrehten Treppen-IDs beim Laden in Grundform + Zustand umgerechnet.
+    static constexpr uint32_t META_FLAG = 0x80000000u, ORIENT_FLAG = 0x40000000u;  // ab 1.60: Werkbank/Recycler-Richtung im Zustand
+    static constexpr uint32_t META8_FLAG = 0x20000000u;  // ab 1.73: ein Byte Zustand je Block (vorher 4 Bit)
+    // ab 1.66: jeder Chunk wird nur neu kodiert, wenn er sich seit dem letzten Speichern geändert hat (modSeq);
+    // sonst kommt sein fertiger Block aus dem Zwischenspeicher. Format unverändert.
+    struct SaveBlob { uint32_t uid = 0, seq = 0; std::vector<uint8_t> data; };
+    mutable std::unordered_map<int64_t, SaveBlob> saveCache_;
+    mutable int saveEncoded = 0;  // (für Tests: zuletzt neu kodierte Chunks)
+    static void encodeChunk(const Chunk& c, std::vector<uint8_t>& out) {
+        out.clear();
+        putU32(out, uint32_t(c.cx));
+        putU32(out, uint32_t(c.cz));
+        const size_t rcPos = out.size();
+        putU32(out, 0);
+        uint32_t rc = 0;
+        const uint8_t* d = c.raw();
+        for (int i = 0; i < Chunk::SIZE;) {
+            int j = i + 1;
+            while (j < Chunk::SIZE && d[j] == d[i] && j - i < 65535) ++j;
+            out.push_back(d[i]);
+            out.push_back(uint8_t(j - i));
+            out.push_back(uint8_t((j - i) >> 8));
+            ++rc;
+            i = j;
+        }
+        for (int k = 0; k < 4; ++k) out[rcPos + size_t(k)] = uint8_t(rc >> (8 * k));
+        const uint8_t* md = c.rawMeta();
+        uint32_t nm = 0;
+        for (int i = 0; i < Chunk::META_BYTES; ++i) if (md[i]) ++nm;
+        putU32(out, nm);
+        for (int i = 0; i < Chunk::META_BYTES; ++i)
+            if (md[i]) { out.push_back(uint8_t(i)); out.push_back(uint8_t(i >> 8)); out.push_back(md[i]); }
+    }
+    void serialize(std::vector<uint8_t>& out) const {
+        uint32_t n = 0;
+        size_t bytes = 0;
+        saveEncoded = 0;
+        for (auto& kv : chunks_) {
+            const Chunk& c = *kv.second;
+            if (!c.edited) continue;
+            ++n;
+            SaveBlob& b = saveCache_[kv.first];
+            if (b.seq != c.modSeq || b.uid != c.uid || b.data.empty()) { encodeChunk(c, b.data); b.seq = c.modSeq; b.uid = c.uid; ++saveEncoded; }
+            bytes += b.data.size();
+        }
+        out.reserve(out.size() + bytes + 4);
+        putU32(out, n | META_FLAG | ORIENT_FLAG | META8_FLAG);
+        for (auto& kv : chunks_) {
+            if (!kv.second->edited) continue;
+            const auto& d = saveCache_[kv.first].data;
+            out.insert(out.end(), d.begin(), d.end());
+        }
+    }
+
+    // Liest erst alles und prüft es; verändert die Welt nur, wenn die Daten gültig sind.
+    bool deserialize(const uint8_t*& p, const uint8_t* e) {
+        struct Saved { int cx, cz; std::vector<uint8_t> data, meta; };
+        std::vector<Saved> list;
+        uint32_t n;
+        if (!getU32(p, e, n)) return false;
+        const bool withMeta = (n & META_FLAG) != 0;  // ab 1.53
+        const bool orientMeta = (n & ORIENT_FLAG) != 0;  // ab 1.60
+        const bool meta8 = (n & META8_FLAG) != 0;  // ab 1.73
+        n &= ~(META_FLAG | ORIENT_FLAG | META8_FLAG);
+        if (n > 100000) return false;
+        for (uint32_t k = 0; k < n; ++k) {
+            uint32_t ucx, ucz, rc;
+            if (!getU32(p, e, ucx) || !getU32(p, e, ucz) || !getU32(p, e, rc)) return false;
+            if (rc > uint32_t(Chunk::SIZE)) return false;
+            Saved s{int(ucx), int(ucz), {}, {}};
+            s.data.reserve(Chunk::SIZE);
+            for (uint32_t r = 0; r < rc; ++r) {
+                if (e - p < 3) return false;
+                uint8_t v = p[0];
+                uint32_t len = uint32_t(p[1]) | (uint32_t(p[2]) << 8);
+                p += 3;
+                uint8_t lb, ld;
+                const bool ok = withMeta ? (validBlockId(v) || (!orientMeta && legacyOriented(v, lb, ld))) : (validBlockId(v) || legacyStair(v, lb, ld));
+                if (!ok || len == 0 || s.data.size() + len > size_t(Chunk::SIZE)) return false;
+                s.data.insert(s.data.end(), len, v);
+            }
+            if (s.data.size() != size_t(Chunk::SIZE)) return false;
+            // bis 1.72 4 Bit je Block (zwei Blöcke je Byte); wird erst so gelesen und umgerechnet und am Ende auf ein Byte je Block verteilt
+            const uint32_t metaBytes = meta8 ? uint32_t(Chunk::META_BYTES) : uint32_t(Chunk::META_BYTES_OLD);
+            s.meta.assign(metaBytes, 0);
+            if (withMeta) {
+                uint32_t nm;
+                if (!getU32(p, e, nm) || nm > metaBytes) return false;
+                for (uint32_t k2 = 0; k2 < nm; ++k2) {
+                    if (e - p < 3) return false;
+                    const uint32_t i = uint32_t(p[0]) | (uint32_t(p[1]) << 8);
+                    if (i >= metaBytes) return false;
+                    s.meta[i] = p[2];
+                    p += 3;
+                }
+            } else {  // bis 1.52: gedrehte Treppen hatten eigene IDs -> Grundform + Richtung im Zustand
+                for (int i = 0; i < Chunk::SIZE; ++i) {
+                    uint8_t base, dir;
+                    if (legacyStair(s.data[size_t(i)], base, dir)) {
+                        s.data[size_t(i)] = base;
+                        s.meta[size_t(i >> 1)] = uint8_t(s.meta[size_t(i >> 1)] | (dir << ((i & 1) * 4)));
+                    }
+                }
+            }
+            if (!orientMeta)  // bis 1.59: Werkbank/Recycler mit Richtung in der ID -> Grundform + Zustand
+                for (int i = 0; i < Chunk::SIZE; ++i) {
+                    uint8_t base, m;
+                    if (legacyOriented(s.data[size_t(i)], base, m)) {
+                        s.data[size_t(i)] = base;
+                        uint8_t& mb = s.meta[size_t(i >> 1)];
+                        mb = uint8_t((mb & ~(15 << ((i & 1) * 4))) | (m << ((i & 1) * 4)));
+                    }
+                }
+            if (!meta8) {  // ab 1.73: 4 Bit je Block -> ein Byte je Block
+                std::vector<uint8_t> m8(size_t(Chunk::META_BYTES), 0);
+                for (int i = 0; i < Chunk::SIZE; ++i) m8[size_t(i)] = uint8_t((s.meta[size_t(i >> 1)] >> ((i & 1) * 4)) & 15);
+                s.meta.swap(m8);
+            }
+            list.push_back(std::move(s));
+        }
+        for (auto& s : list) {
+            Chunk& c = chunk(s.cx, s.cz);
+            std::memcpy(c.raw(), s.data.data(), Chunk::SIZE);
+            std::memcpy(c.rawMeta(), s.meta.data(), Chunk::META_BYTES);
+            for (int i = 0; i < Chunk::SIZE; ++i)  // entfernte Blöcke (Eisenblock aus 1.24) verschwinden
+                if (c.raw()[i] == CACTUS) c.raw()[i] = AIR;  // ab 1.48 Kakteen (die frühere Eisenblock-ID ist ab 1.63 der Geleeblock)
+            c.torches.clear();  // Fackelliste aus den geladenen Blöcken neu aufbauen
+            for (int y = 0; y < CY; ++y)
+                for (int z = 0; z < CZ; ++z)
+                    for (int x = 0; x < CX; ++x)
+                        if (isLightBlock(c.get(x, y, z))) c.torches.push_back({s.cx * CX + x, y, s.cz * CZ + z});
+            c.scanLava();
+            c.edited = true;
+            c.markAll();
+            markAround(s.cx, s.cz);
+        }
+        return true;
+    }
+
+    // ab 1.59: Verbindungen von Zaun/Scheibe und Form (lokal 0..1) für Auswahl und Anvisieren, auch für kleine Blöcke
+    int connAt(int x, int y, int z, uint8_t b) const {
+        return connMask(b, x, y, z, [&](int a, int b2, int c) { return get(a, b2, c); }, [&](int a, int b2, int c) { return int(getMeta(a, b2, c)); });
+    }
+    bool shapeAt(int x, int y, int z, uint8_t b, Box& o) const {
+        Box bx[5];
+        if (isFence(b)) { o = unionBoxes(bx, fenceBoxes(connAt(x, y, z, b), bx, false)); o.y0 = 0.f; o.y1 = 1.f; return true; }
+        if (isGate(b)) { o = unionBoxes(bx, gateBoxes(getMeta(x, y, z), bx, false)); return true; }
+        if (isFurniture(b)) {  // ab 1.69 Möbel und Sägetisch
+            Box pb[6];
+            const int n = furn::collision(isFurnB(b) ? furnKind(b) : int(FK_SAWTABLE), getMeta(x, y, z), pb);
+            o = unionBoxes(pb, n);
+            return true;
+        }
+        if (isPane(b)) {
+            PanePart pp[6];
+            Box pb[6];
+            const int n = isFreePane(b) ? paneFreeParts(paneSegMask(b, getMeta(x, y, z)), pp) : paneParts(connAt(x, y, z, b), getMeta(x, y, z), pp);
+            for (int i = 0; i < n; ++i) pb[i] = pp[i].b;
+            o = unionBoxes(pb, n);
+            return true;
+        }
+        return smallShape(b, o, getMeta(x, y, z));
+    }
+    // ab 1.73: Form einer Treppe (gerade oder Ecke, siehe stairShapeAt) und ihre Quader
+    int stairShapeHere(int x, int y, int z, int meta) const {
+        return stairShapeAt(x, y, z, meta, [this](int a, int b, int c) { return get(a, b, c); }, [this](int a, int b, int c) { return int(getMeta(a, b, c)); });
+    }
+    int stairBoxesAt(int x, int y, int z, Box out[3]) const {
+        const int m = getMeta(x, y, z);
+        return stairShapeBoxes(m, stairShapeHere(x, y, z, m), out);
+    }
+    // Kollisionsquader (lokal) von Zaun, Tor und Scheibe; -1 = kein solcher Block
+    int connCollision(int x, int y, int z, uint8_t b, Box out[6]) const {  // ab 1.69 bis zu 6 Quader (freie Scheiben)
+        if (isFence(b)) return fenceBoxes(connAt(x, y, z, b), out, true);
+        if (isGate(b)) return gateOpen(getMeta(x, y, z)) ? 0 : gateBoxes(getMeta(x, y, z), out, true);
+        if (isFurniture(b)) return furn::collision(isFurnB(b) ? furnKind(b) : int(FK_SAWTABLE), getMeta(x, y, z), out);  // ab 1.69
+        if (isPane(b)) {
+            PanePart pp[6];
+            const int n = isFreePane(b) ? paneFreeParts(paneSegMask(b, getMeta(x, y, z)), pp) : paneParts(connAt(x, y, z, b), getMeta(x, y, z), pp);
+            for (int i = 0; i < n; ++i) out[i] = pp[i].b;
+            return n;
+        }
+        return -1;
+    }
+
+    // Strahl durch die Voxel (Amanatides & Woo). Richtung muss normiert sein.
+    RayHit raycast(float ox, float oy, float oz,
+                   float dx, float dy, float dz, float maxDist) const {
+        const float INF = std::numeric_limits<float>::infinity();
+        RayHit r;
+        int x = (int)std::floor(ox), y = (int)std::floor(oy), z = (int)std::floor(oz);
+        int sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
+        float tdx = dx != 0 ? std::fabs(1.f / dx) : INF;
+        float tdy = dy != 0 ? std::fabs(1.f / dy) : INF;
+        float tdz = dz != 0 ? std::fabs(1.f / dz) : INF;
+        float tmx = dx != 0 ? (dx > 0 ? (x + 1 - ox) : (ox - x)) * tdx : INF;
+        float tmy = dy != 0 ? (dy > 0 ? (y + 1 - oy) : (oy - y)) * tdy : INF;
+        float tmz = dz != 0 ? (dz > 0 ? (z + 1 - oz) : (oz - z)) * tdz : INF;
+        int nx = 0, ny = 0, nz = 0;
+        float t = 0;
+        while (t <= maxDist) {
+            uint8_t hb = get(x, y, z);
+            if (isLiquid(hb) && r.nliq < 6) { r.liq[r.nliq][0] = x; r.liq[r.nliq][1] = y; r.liq[r.nliq][2] = z; ++r.nliq; }
+            Box sb;
+            if (hb != AIR && !isLiquid(hb) && shapeAt(x, y, z, hb, sb)) {  // kleiner Block: nur getroffen, wenn der Strahl seine Form schneidet
+                const float bmin[3] = {x + sb.x0, y + sb.y0, z + sb.z0}, bmax[3] = {x + sb.x1, y + sb.y1, z + sb.z1};
+                const float o[3] = {ox, oy, oz}, dv[3] = {dx, dy, dz};
+                float t0 = 0.f, t1 = maxDist;
+                int ax0 = -1;  // Achse, über die der Strahl in die Form eintritt
+                for (int a = 0; a < 3 && t0 <= t1; ++a) {
+                    if (std::fabs(dv[a]) < 1e-8f) { if (o[a] < bmin[a] || o[a] > bmax[a]) t1 = -1.f; continue; }
+                    float ta = (bmin[a] - o[a]) / dv[a], tb = (bmax[a] - o[a]) / dv[a];
+                    if (ta > tb) std::swap(ta, tb);
+                    if (ta > t0) { t0 = ta; ax0 = a; }
+                    t1 = std::min(t1, tb);
+                }
+                if (t0 <= t1) r.fy = std::min(1.f, std::max(0.f, oy + dy * t0 - float(y)));
+                if (t0 > t1) hb = AIR;  // daneben: weiter durch die Zelle
+                else if (isSlab(hb) && ax0 >= 0) {  // ab 1.53 Stufe: getroffene Fläche der Hälfte (auch die innere), nicht die Zellwand
+                    nx = ny = nz = 0;
+                    (ax0 == 0 ? nx : ax0 == 1 ? ny : nz) = dv[ax0] > 0 ? -1 : 1;
+                }
+            }
+            if (hb != AIR && !isLiquid(hb)) {  // Wasser und Lava sind nicht anwählbar
+                if (!shapeAt(x, y, z, hb, sb)) r.fy = std::min(1.f, std::max(0.f, oy + dy * t - float(y)));
+                r.hit = true; r.x = x; r.y = y; r.z = z;
+                r.nx = nx; r.ny = ny; r.nz = nz;
+                return r;
+            }
+            if (tmx < tmy && tmx < tmz) { x += sx; t = tmx; tmx += tdx; nx = -sx; ny = nz = 0; }
+            else if (tmy < tmz)         { y += sy; t = tmy; tmy += tdy; ny = -sy; nx = nz = 0; }
+            else                        { z += sz; t = tmz; tmz += tdz; nz = -sz; nx = ny = 0; }
+        }
+        return r;
+    }
+
+    // ---------- Fließende Lava (alle 1,5 s ein Schritt, höchstens 3 Blöcke weit) ----------
+    // Lava fällt nach unten; liegt sie auf festem Grund, breitet sie sich zur Seite aus (jede Stufe einen Block weiter).
+    // Fließende Lava ohne Nachschub (keine Quelle/höhere Stufe daneben, nichts von oben) weicht Schritt für Schritt zurück.
+    // Trifft Lava auf Wasser, wird daraus Stein. Nur in geladenen Chunks.
+    // Liefert true, wenn sich in diesem Schritt etwas verändert hat.
+    bool tickLava(float dt) {
+        lavaClock_ += dt;
+        if (lavaClock_ < LAVA_TICK) return false;
+        lavaClock_ = 0.f;
+        if (lavaNext_.empty()) return false;
+        std::vector<std::array<int, 3>> cur;
+        cur.swap(lavaNext_);
+        std::sort(cur.begin(), cur.end());
+        cur.erase(std::unique(cur.begin(), cur.end()), cur.end());
+        const size_t MAXN = 4096;  // Obergrenze je Schritt, der Rest kommt im nächsten dran
+        if (cur.size() > MAXN) { lavaNext_.insert(lavaNext_.end(), cur.begin() + MAXN, cur.end()); cur.resize(MAXN); }
+        bool changed = false;
+        for (auto& p : cur) changed |= lavaStep(p[0], p[1], p[2]);
+        return changed;
+    }
+
+    // ---------- ab 1.68: fließendes Wasser (wie Lava, aber alle 0,5 s ein Schritt) ----------
+    // Wasser hat keine eigenen Block-IDs für die Fließstufen mehr frei: die Stufe steht im Blockzustand (0 = Quelle, wie alle
+    // Wasser aus der Weltentstehung; 1..3 = fließend). Es fällt nach unten, breitet sich auf festem Grund bis zu 3 Blöcke weit
+    // aus und weicht ohne Nachschub zurück. Trifft es auf Lava, wird diese zu Stein.
+    bool tickWater(float dt) {
+        waterClock_ += dt;
+        if (waterClock_ < WATER_TICK) return false;
+        waterClock_ = 0.f;
+        if (waterNext_.empty()) return false;
+        std::vector<std::array<int, 3>> cur;
+        cur.swap(waterNext_);
+        std::sort(cur.begin(), cur.end());
+        cur.erase(std::unique(cur.begin(), cur.end()), cur.end());
+        const size_t MAXN = 4096;
+        if (cur.size() > MAXN) { waterNext_.insert(waterNext_.end(), cur.begin() + MAXN, cur.end()); cur.resize(MAXN); }
+        bool changed = false;
+        for (auto& p : cur) changed |= waterStep(p[0], p[1], p[2]);
+        return changed;
+    }
+    int waterLevel(int x, int y, int z) const { return get(x, y, z) == WATER ? int(getMeta(x, y, z)) : -1; }  // -1 = kein Wasser
+    int fluidLevel(uint8_t f, int x, int y, int z) const { return get(x, y, z) == f ? int(getMeta(x, y, z)) : -1; }  // ab 1.69 (Wasser, Erdöl)
+    size_t waterPending() const { return waterNext_.size(); }
+
+    // Unveränderte Chunks weit weg vom Spieler freigeben (sie werden bei Bedarf identisch neu erzeugt).
+    // Vom Spieler veränderte Chunks bleiben im Speicher, weil der Spielstand sie von hier speichert.
+    int unloadFar(int pcx, int pcz, int keepR) {
+        int n = 0;
+        for (auto it = chunks_.begin(); it != chunks_.end();) {
+            const Chunk& c = *it->second;
+            if (!c.edited && (std::abs(c.cx - pcx) > keepR || std::abs(c.cz - pcz) > keepR)) {
+                const int cx = c.cx, cz = c.cz;
+                it = chunks_.erase(it);
+                markDirty(cx - 1, cz); markDirty(cx + 1, cz); markDirty(cx, cz - 1); markDirty(cx, cz + 1);
+                ++n;
+            } else {
+                ++it;
+            }
+        }
+        return n;
+    }
+    size_t loadedCount() const { return chunks_.size(); }
+    void markAllChunks() { for (auto& kv : chunks_) kv.second->markAll(); }  // ab 1.67: alles neu bauen (z. B. Leistungsmodus)
+
+    // Welt neu beginnen (anderer Seed); alle erzeugten Chunks werden verworfen
+    void reset(uint32_t seed) { *this = World(seed); }
+    void setTerrain(int t) { gen_.setTerrain(t); }  // ab 1.64: Geländestand der Welt (0 bis 1.62, 1 = Berge (1.63), 2 = breitere Flüsse (1.64))
+    int terrain() const { return gen_.terrain(); }
+    bool mountains() const { return gen_.mountains(); }
+
+    // Startpunkt: von (0,0) nach außen suchen, bis eine Stelle mit Gras, Sand oder Schnee oben über dem Meeresspiegel liegt
+    // (Ozeane und Wälder werden übersprungen). Die Suche läuft in Schritten, damit die App dabei nicht einfriert.
+    struct SpawnSearch {
+        int ring = 0, idx = 0;
+        std::vector<std::pair<int, int>> cells;  // Chunks des aktuellen Rings
+        double best = 1e18;
+        bool found = false, done = false;
+        int sx = 8, sy = SEA_LEVEL + 2, sz = 8;
+        // ab 1.47: Suche um einen Mittelpunkt (Chunk ocx/ocz, Block tx/tz) und nur in einem bestimmten Biom (-1 = egal)
+        int biome = -1, ocx = 0, ocz = 0, tx = 0, tz = 0;
+    };
+
+    // ab 1.47: Start-Biom suchen, ohne Chunks zu erzeugen (nur das Biom-Rauschen): Ringe auf einem 48er-Raster um 0/0,
+    // bevorzugt eine Stelle, deren Umgebung (40 Blöcke in alle vier Richtungen) dasselbe Biom hat.
+    struct BiomeFind {
+        int biome = 0, ring = 0, idx = 0;
+        bool done = false, found = false, edgeFound = false;
+        int x = 0, z = 0, ex = 0, ez = 0;  // Treffer im Inneren bzw. erster Treffer am Rand
+    };
+    static constexpr int BIOME_STEP = 48, BIOME_RINGS = 110;  // bis etwa 5000 Blöcke weit
+    wgen::Biome biomeAt(int x, int z) const { return gen_.biomeAt(x, z); }
+    bool findBiomeStep(BiomeFind& f, int maxPoints) {
+        for (int n = 0; n < maxPoints && !f.done; ++n) {
+            const int r = f.ring, side = 2 * r + 1, cnt = r == 0 ? 1 : 4 * (side - 1);
+            int i = 0, j = 0;  // Punkt idx auf dem Rand des Quadrats mit Radius r
+            if (r > 0) {
+                const int k = f.idx, s = side - 1;
+                if (k < s) { i = -r + k; j = -r; }
+                else if (k < 2 * s) { i = r; j = -r + (k - s); }
+                else if (k < 3 * s) { i = r - (k - 2 * s); j = r; }
+                else { i = -r; j = r - (k - 3 * s); }
+            }
+            const int x = i * BIOME_STEP, z = j * BIOME_STEP;
+            if (int(biomeAt(x, z)) == f.biome) {
+                const int D = 40;
+                const bool inner = int(biomeAt(x + D, z)) == f.biome && int(biomeAt(x - D, z)) == f.biome &&
+                                   int(biomeAt(x, z + D)) == f.biome && int(biomeAt(x, z - D)) == f.biome;
+                if (inner) { f.x = x; f.z = z; f.found = true; f.done = true; break; }
+                if (!f.edgeFound) { f.edgeFound = true; f.ex = x; f.ez = z; }
+            }
+            if (++f.idx >= cnt) {
+                f.idx = 0;
+                if (++f.ring > BIOME_RINGS) {  // nichts im Inneren gefunden: notfalls der erste Randtreffer
+                    f.done = true;
+                    if (f.edgeFound) { f.found = true; f.x = f.ex; f.z = f.ez; }
+                }
+            }
+        }
+        return f.done;
+    }
+
+    // Prüft höchstens maxChunks Chunks weiter; true, wenn die Suche fertig ist (gefunden oder aufgegeben)
+    bool findSpawnStep(SpawnSearch& s, int maxChunks) {
+        for (int n = 0; n < maxChunks && !s.done; ++n) {
+            if (s.cells.empty()) {
+                s.idx = 0;
+                for (int dcx = -s.ring; dcx <= s.ring; ++dcx)
+                    for (int dcz = -s.ring; dcz <= s.ring; ++dcz)
+                        if (std::max(std::abs(dcx), std::abs(dcz)) == s.ring) s.cells.push_back({dcx, dcz});
+            }
+            const int dcx = s.ocx + s.cells[s.idx].first, dcz = s.ocz + s.cells[s.idx].second;
+            Chunk& c = chunk(dcx, dcz);
+            for (int lz = 2; lz < CZ; lz += 4)
+                for (int lx = 2; lx < CX; lx += 4) {
+                    int top = -1;
+                    for (int y = CY - 1; y >= 0; --y)
+                        if (c.get(lx, y, lz) != AIR) { top = y; break; }
+                    if (top < SEA_LEVEL + 1 || top > ROCK_Y) continue;
+                    uint8_t b = c.get(lx, top, lz);
+                    if (b != GRASS && b != SAND && b != SNOW && !(b == ASH && s.biome == int(wgen::ASH_WASTE))) continue;
+                    if (c.get(lx, top + 1, lz) != AIR || c.get(lx, top + 2, lz) != AIR) continue;
+                    int wx = dcx * CX + lx, wz = dcz * CZ + lz;
+                    if (s.biome >= 0 && int(biomeAt(wx, wz)) != s.biome) continue;
+                    double d = double(wx - s.tx) * (wx - s.tx) + double(wz - s.tz) * (wz - s.tz);
+                    if (d < s.best) { s.best = d; s.sx = wx; s.sy = top + 1; s.sz = wz; s.found = true; }
+                }
+            if (++s.idx >= int(s.cells.size())) {  // Ring fertig
+                s.cells.clear();
+                s.idx = 0;
+                if (s.found || ++s.ring > 24) s.done = true;
+            }
+        }
+        return s.done;
+    }
+
+    bool findSpawn(int& sx, int& sy, int& sz) {
+        SpawnSearch s;
+        while (!findSpawnStep(s, 64)) {}
+        if (s.found) { sx = s.sx; sy = s.sy; sz = s.sz; }
+        return s.found;
+    }
+
+private:
+    static constexpr float LAVA_TICK = 1.5f;
+
+    bool lavaStep(int x, int y, int z) {
+        uint8_t b = get(x, y, z);
+        if (!isLava(b) || !loaded(x, z)) return false;
+        bool changed = false;
+        static const int H4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int lv = lavaLevel(b);
+        if (lv > 0) {  // fließende Lava: Stufe aus der Umgebung neu bestimmen
+            int want = 99;
+            if (isLava(get(x, y + 1, z))) want = 1;  // von oben gespeist (fallende Lava)
+            for (auto& d : H4) {
+                uint8_t n = get(x + d[0], y, z + d[1]);
+                if (isLava(n)) want = std::min(want, lavaLevel(n) + 1);
+            }
+            if (want > 3) { set(x, y, z, AIR); return true; }  // kein Nachschub: zurückweichen
+            if (want != lv) { set(x, y, z, uint8_t(LAVA + want)); lv = want; changed = true; }
+        }
+        // nach unten fallen
+        if (y > 0) {
+            uint8_t below = get(x, y - 1, z);
+            if (below == AIR || (isLava(below) && lavaLevel(below) > 1)) {
+                set(x, y - 1, z, LAVA_FLOW1);
+                return true;
+            }
+            if (below == WATER || below == OIL) { set(x, y - 1, z, STONE); return true; }
+            if (isTorch(below) || isSaplingB(below)) { set(x, y - 1, z, LAVA_FLOW1); return true; }  // verbrennt
+            if (isLava(below)) return changed;  // liegt auf Lava: nicht zur Seite ausbreiten
+        }
+        // zur Seite ausbreiten
+        if (lv >= 3) return changed;
+        const uint8_t next = uint8_t(LAVA + lv + 1);
+        for (auto& d : H4) {
+            const int nx = x + d[0], nz = z + d[1];
+            if (!loaded(nx, nz)) continue;
+            uint8_t n = get(nx, y, nz);
+            if (n == AIR || isTorch(n) || isSaplingB(n) || (isLava(n) && lavaLevel(n) > lv + 1)) {
+                set(nx, y, nz, next);
+                changed = true;
+            } else if (n == WATER || n == OIL) {
+                set(nx, y, nz, STONE);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    static constexpr float WATER_TICK = 0.5f;
+    static constexpr int WATER_MAX = 3;  // so weit wie Lava
+    void setFluid(uint8_t f, int x, int y, int z, int lv) { set(x, y, z, f, uint8_t(lv)); waterNext_.push_back({x, y, z}); }
+    static bool waterCanFill(uint8_t b) { return b == AIR || b == WILD_GRASS; }
+    // Wasser und (ab 1.69) Erdöl: gleiche Regeln. Treffen sie auf Lava, wird daraus Stein; untereinander mischen sie sich nicht.
+    bool waterStep(int x, int y, int z) {
+        const uint8_t f = get(x, y, z);
+        if ((f != WATER && f != OIL) || !loaded(x, z)) return false;
+        bool changed = false;
+        static const int H4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int lv = getMeta(x, y, z);
+        if (lv > 0) {  // fließend: Stufe aus der Umgebung neu bestimmen
+            int want = 99;
+            if (get(x, y + 1, z) == f) want = 1;  // von oben gespeist (fallend)
+            for (auto& d : H4) {
+                const int nl = fluidLevel(f, x + d[0], y, z + d[1]);
+                if (nl >= 0) want = std::min(want, nl + 1);
+            }
+            if (want > WATER_MAX) { set(x, y, z, AIR); return true; }  // kein Nachschub: zurückweichen
+            if (want != lv) { set(x, y, z, f, uint8_t(want)); lv = want; changed = true; }
+        }
+        if (y > 0) {  // nach unten fallen
+            const uint8_t below = get(x, y - 1, z);
+            const int bl = fluidLevel(f, x, y - 1, z);
+            if (waterCanFill(below) || bl > 1) { setFluid(f, x, y - 1, z, 1); return true; }
+            if (isLava(below)) { set(x, y - 1, z, STONE); return true; }
+            if (bl >= 0 || below == WATER || below == OIL) return changed;  // liegt auf Flüssigkeit: nicht zur Seite ausbreiten
+        }
+        if (lv >= WATER_MAX) return changed;
+        for (auto& d : H4) {
+            const int nx = x + d[0], nz = z + d[1];
+            if (!loaded(nx, nz)) continue;
+            const uint8_t n = get(nx, y, nz);
+            const int nl = fluidLevel(f, nx, y, nz);
+            if (waterCanFill(n) || nl > lv + 1) { setFluid(f, nx, y, nz, lv + 1); changed = true; }
+            else if (isLava(n)) { set(nx, y, nz, STONE); changed = true; }
+        }
+        return changed;
+    }
+
+    static int64_t key(int cx, int cz) { return (int64_t(cx) << 32) ^ uint32_t(cz); }
+
+    // ab 1.54 alle acht Nachbarn: Licht (Himmel bis 8, Fackeln bis 14 Blöcke) reicht auch in die schräg angrenzenden Chunks.
+    // Vorher wurden nur die vier direkten Nachbarn neu gemesht; ein Chunk, dessen schräger Nachbar erst später kam, behielt
+    // falsches Himmelslicht in seinen Höhlen.
+    void markAround(int cx, int cz) {
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dz = -1; dz <= 1; ++dz)
+                if (dx || dz) markDirty(cx + dx, cz + dz);
+    }
+    void markDirty(int cx, int cz, uint8_t mask = 0xFF) {
+        auto it = chunks_.find(key(cx, cz));
+        if (it != chunks_.end()) { it->second->dirty = true; it->second->dirtyMask |= mask; }
+    }
+
+    uint32_t seed_;
+    wgen::Gen gen_;
+    std::vector<std::array<int, 3>> lavaNext_;  // Zellen, die im nächsten Lava-Schritt geprüft werden
+    float lavaClock_ = 0.f;
+    std::vector<std::array<int, 3>> waterNext_;  // ab 1.68: Wasserzellen für den nächsten Schritt
+    float waterClock_ = 0.f;
+    std::unordered_map<int64_t, std::unique_ptr<Chunk>> chunks_;
+};

@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.example.delvehollow'
+    compileSdk 36  // ab 1.73 Android 16
+
+    defaultConfig {
+        applicationId "com.example.delvehollow"
+        minSdk 26
+        targetSdk 36
+        versionCode 74
+        versionName "1.73"
+        externalNativeBuild {
+            cmake { cppFlags '-std=c++17' }
+        }
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+    // ab 1.73: NDK fest vorgegeben (passend zum ARM-NDK in AndroidIDE); keine feste CMake-Version, damit die CMake-Installation
+    // aus local.properties (cmake.dir) genommen wird
+    ndkVersion "26.1.10909125"
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+        }
+    }
+    // Fester Signaturschlüssel (app/delvehollow.keystore; ab 1.61 umbenannt, derselbe Schlüssel): Jede neue Version hat dieselbe Signatur und lässt sich
+    // einfach über die alte installieren, ohne Deinstallieren - die Welten bleiben erhalten.
+    // (Ohne diesen Eintrag erzeugt jeder GitHub-Build einen neuen, zufälligen Debug-Schlüssel.)
+    // Das Repository ist privat; wer den Schlüssel hat, kann Updates für diese App signieren.
+    signingConfigs {
+        delvehollow {
+            storeFile file('delvehollow.keystore')
+            storePassword 'fSvfWEXUaMi2x4vNG0QPpqXp'
+            keyAlias 'delvehollow'
+            keyPassword 'fSvfWEXUaMi2x4vNG0QPpqXp'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.delvehollow }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.delvehollow
+        }
+    }
+}

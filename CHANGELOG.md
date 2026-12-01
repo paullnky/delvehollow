@@ -1,0 +1,1316 @@
+# Delvehollow – Changelog
+
+Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
+
+## 1.73 – 01.12.2026
+
+### Neu
+- **Kunststoff:** Der neue **Polymerisator** macht aus Erdöl Kunststoffgranulat. Er entsteht an der Werkbank aus einem Amboss mit einem
+  Diamanten darauf. Ein Erdöleimer und eine Kohle ergeben in 20 Sekunden 16 weißes Granulat; der leere Eimer bleibt im Feld. Während
+  er arbeitet, leuchtet seine Anzeige.
+- **14 Kunststofffarben:** Granulat wird an der Werkbank gefärbt (4 weiße und ein Farbstoff: Kohle schwarz, Rubingrassamen rot, gelbe
+  Grassamen gelb, Grassamen grün, Azurgrassamen blau, Ektoplasma türkis) und gemischt (je 2 und 2: pink, hellblau, hellgrün, mint, orange,
+  violett, magenta).
+- **Kunststoffblöcke, -stufen, -treppen und -möbel:** Aus 4 Granulat entstehen 2 Kunststoffblöcke, daraus Stufen, Treppen sowie Stuhl,
+  Hocker, Tisch, Kommode, Bank und Couch, alle in der Farbe des Kunststoffs.
+- **Rubriken an der Werkbank:** Die Rezeptliste lässt sich nach Alles, Werkzeuge, Blöcke, Möbel und Sonstiges filtern. Kunststoff-Rezepte
+  anderer Farben erscheinen in der Gesamtansicht erst, wenn man Kunststoff dieser Farbe besitzt; alle Färberezepte
+  sind sichtbar, sobald man Granulat hat.
+- **Troll:** streift nachts durch Wald, Rubinwald und Azurwald und jagt den Spieler. Mit 2,5 Blöcken Größe zäh (15 Herzen) und langsam,
+  schlägt aber hart zu (dreieinhalb Herzen) und passt nicht durch zwei Blöcke hohe Türen. Beute: 1 bis 3 Leder.
+- **Yeti:** taucht ab und zu nachts im Winterwald auf und jagt den Spieler, so stark wie der Gruftschreiter. Beute: 1 bis 3 Schneebälle und
+  1 bis 2 Leder. Troll und Yeti versinken bei Tagesanbruch im Boden.
+- **Treppen umgedreht und über Eck:** An die Unterseite eines Blocks oder in die obere Hälfte einer Seitenfläche gesetzt, hängen Treppen
+  umgedreht. Benachbarte Treppen verbinden sich automatisch zu Innen- und Außenecken, für schönere Dächer.
+- **Einstellungen im Spiel:** Ein Zahnrad links neben dem Handbuch-Knopf im Inventar öffnet die Einstellungen (Allgemein, Grafik, Sound);
+  der Pfeil führt zurück ins Inventar.
+- **Lautstärkeregler WETTER** im Reiter Sound. Regen und Sandsturm sind außerdem leiser.
+
+### Geändert
+- **Wesen der Nacht:** Geister erscheinen häufiger (bis zu vier in der Nähe) und kosten mit einem Treffer drei Herzen. Geister, Mumien,
+  Trolle und Yetis bemerken den Spieler nachts schon von Weitem und jagen schneller.
+- **Schwimmende Gegner:** Wer den Spieler jagt, folgt ihm jetzt auch ins Wasser und schwimmt; von sich aus gehen Tiere weiterhin nicht
+  ins Wasser. Jagende Gegner springen bis zu drei Blöcke tief hinunter, statt an der Kante stehen zu bleiben.
+- **Sandsturm:** deutlich weitere Sicht (etwa 45 statt 25 Blöcke), und Sandstürme gibt es nur noch tagsüber.
+- **Sondererze** (Obsidianit, Glasit, Frostium, Rubin, Azurit, Voltarit) lassen sich wie Diamanterz schon mit der Eisenspitzhacke abbauen.
+- **Holztüren** entstehen aus drei Brettern statt drei Stämmen (weiterhin in jeder Holzart).
+- **Baumfällen** nur noch bei gewachsenen Bäumen: Selbst gesetzte Stämme fallen nicht mehr als ganzer Stamm, Bauwerke bleiben heil.
+- **Unterirdische Räume** sind nochmals häufiger.
+- **Android 16:** Das Spiel ist auf die neueste Android-Version ausgerichtet. Auf Geräten, die bis an den Bildschirmrand zeichnen, bleiben
+  Kameraausschnitt und Navigationsleiste frei; die Zurück-Taste funktioniert wie gewohnt.
+
+### Behoben
+- **Wetter nach dem Neuladen:** Ein laufender Regen (und jedes andere Wetter) ist nach dem Verlassen und erneuten Betreten der Welt weiter da.
+- **Kurzer Blick ins Leere beim Abbauen:** An der Grenze zweier Gebiete erscheinen die angrenzenden Blöcke jetzt im selben Moment, in dem
+  der abgebaute Block verschwindet.
+- **Schneeziegeltreppen** klingen beim Darüberlaufen nach Schnee statt nach Holz.
+- **Herstellungsliste:** Lange Mengenangaben unter den Zutaten werden verkleinert, statt in die Nachbarzahl zu laufen.
+
+## 1.72 – 13.11.2026
+
+### Neu
+- **Wetter:** Jedes Biom hat sein eigenes Wetter, das ab und zu für einige Minuten aufzieht: Regen in Wald, Sonnenheide, Rubinwald und
+  Azurwald, Schneefall im Winterwald, Ascheregen in der Ascheöde und Sandstürme in der Wüste. Der Himmel wird grauer, die Sichtweite sinkt,
+  im Sandsturm auf wenige Blöcke. Unter Dächern, Bäumen und in Höhlen bleibt es trocken. Regen und Sandsturm haben eigene Geräusche, Schnee
+  und Asche fallen lautlos. Beim Wechsel in ein anderes Biom geht das Wetter fließend über.
+- **Welteinstellung WETTER:** normal (Standard), immer an oder immer aus. Die Zeile Tag/Nacht teilt sich dafür in zwei Felder.
+- **Mumie:** Neuer Gegner, der nachts in der Wüste aus dem Sand steigt, die Arme nach vorn streckt und auf den Spieler zuschlurft. Bei
+  Tagesanbruch versinkt sie wieder. Sie ist so stark wie der Gruftschreiter (gleiche Leben, gleicher Schaden) und klingt wie er.
+  Beute: 0 bis 3 Stoff.
+- **Schnee-Erde:** Der Schneeblock ist jetzt ein Grasblock mit Schneedecke. Abgebaut ergibt er einen Erdblock und einen **Schneeball**.
+  Ein Schneeball auf einem Erdblock verwandelt ihn in Schnee-Erde.
+- **Schneeziegel:** 4 Schneebälle ergeben 2 Schneeziegel, daraus entstehen Schneeziegeltreppen und Schneeziegelstufen.
+- **Handbuch im Spiel:** Bei geöffnetem Inventar öffnet ein Buch-Knopf oben rechts (neben der Perspektive) das Handbuch. Der Pfeil führt
+  zurück ins Inventar.
+
+### Geändert
+- **Savanne heißt jetzt Sonnenheide.**
+- **Werkbank und Inventar** zeigen Werkzeuge, Schwerter und Rüstungen ab Diamant nicht mehr an, auch nicht in der Ansicht aller Rezepte.
+  Diese Gegenstände findet man ausschließlich am Amboss.
+- **Unterirdische Räume** sind etwa 50 % häufiger.
+- **Blockauswahl:** eine dünne schwarze Umrandung an allen Kanten statt der weißen, durchsichtigen Fläche.
+
+### Behoben
+- **Knacken und Rauschen im Ton:** Musik und Geräusche setzen nicht mehr kurz aus, wenn gleichzeitig ein neues Geräusch startet. Die Musik
+  läuft in Stereo und mit größerem Vorlauf, auch während des Speicherns und in Menüs. Geräusche werden an Anfang und Ende weich ein- und
+  ausgeblendet, laute Stellen werden nicht mehr verzerrt, und die Audioausgabe hat mehr Puffer gegen Aussetzer.
+
+## 1.71 – 09.11.2026
+- **Kein Crafting-Gitter mehr:** Die Werkbank öffnet beim Antippen gleich die Liste aller Rezepte, im Inventar führt der Knopf mit dem
+  Buch zu den einfachen Rezepten. Die Liste zeigt, was man gerade herstellen kann; der Knopf unter der Liste zeigt alle Gegenstände (fehlende
+  grau). Rechts stehen nur noch die Zutaten mit ihrer Menge nebeneinander und darunter, wie viel man davon hat (wie beim Sägetisch); die
+  Mengen sind dieselben wie vorher. Auch das Handbuch zeigt die Zutaten so. Die Werkbank hat eine neue Oberseite ohne 3x3-Feld (Hammer und
+  Winkel). Herstellen-Knopf und Seitenpfeile im Stil der anderen Menüs.
+- **X-Ray** zeigt auch die unterirdischen Räume: Ziegel, Bretter, Möbel, Werkbank, Ofen, Truhen und Fackeln.
+- **Noclip** ohne Flackern: Bei Noclip und X-Ray werden Höhlen und Gelände immer vollständig gezeichnet.
+- **Fackeln in den Räumen leuchten** (die Welterzeugung trug sie bisher nicht als Lichtquelle ein).
+- **Welteinstellung TAG/NACHT:** normal, immer Tag oder immer Nacht. Zurück auf NORMAL läuft die Zeit von dort weiter.
+- **Lichtungen:** In neuen Welten haben die Wälder ab und zu kleine Lichtungen (zwei bis vier Bäume fehlen).
+- **Polarlichter** in allen Biomen außer der Ascheöde; jede Nacht eine andere Spielart: grün, violett, blau, blaugrün, grün-violett oder
+  grün-rosa, mit zwei bis vier Bändern in anderer Lage, Höhe und mit anderen Farbübergängen.
+- **Amboss als zweite Werkbank:** Antippen öffnet seine Rezeptliste (wie an der Werkbank, mit Zutaten und Mengen, auch aus Truhen im
+  Umkreis). Alle Werkzeuge, Schwerter und Rüstungen ab Diamant (Diamant, Obsidianit, Glasit, Frostium, Rubin, Azurit, Voltarit) entstehen
+  nur noch hier, ebenso die Schattenteile, die jetzt als gewöhnliche Rezepte in der Liste stehen (sieben Rüstungsteile bzw. sechs
+  Werkzeuge derselben Art). An der Werkbank gibt es Werkzeuge, Schwerter und Rüstung nur noch aus Holz, Stein und Eisen; bei ALLE stehen
+  die Amboss-Sachen dort grau mit Amboss-Symbol am Knopf.
+- **Holztüren in allen Holzarten:** drei Stämme derselben Holzart übereinander ergeben eine Tür in deren Farbe (Eiche, Rubin, Palme,
+  Nadelholz, Azur, Gold). Die Holzart bleibt beim Öffnen und Abbauen erhalten.
+- **Giftflasche** ohne Gitter: im Inventar auf ein Schwert ziehen vergiftet es (5 Ladungen).
+- **Fehler behoben:** Teilen eines Stapels (Doppeltippen) vergaß bei Möbeln, Steinziegeltreppen und -stufen das Material.
+
+## 1.70 – 09.11.2026
+- **Unterirdische Räume:** etwa so selten wie die fliegenden Inseln, tief unter der Erde, mit einem Gang aus einer Höhle. Wände und Decke
+  aus einer Ziegelart (alle Gesteinsziegel und die neuen Steinziegel), der Boden aus einer Holzart, alle Möbel aus einer anderen (für mehr
+  Kontrast). Alles steht an den Wänden: Tisch mit Fackel und Stühlen daneben, Werkbank, Ofen, Truhe, manchmal Kommode, Bank oder Couch.
+  Die Truhe enthält 1-3 Diamanten, 5-10 Eisenbarren, 3-5 Goldbarren, 5-15 Kohle, bis zu 5 Stoff, 1-3 Chitinverbände und mit je 10 %
+  eine Bonus-Kette und einen Feuer-, Frost- oder Blitzkern, zufällig in der Truhe verteilt (auch aufgeteilt).
+- **Steinziegel** aus 4 Stein (4 Stück), dazu Steinziegeltreppe und Steinziegelstufe; zwei Stufen ergeben wieder einen Steinziegel.
+- **Welteinstellungen:** NOCLIP (durch Blöcke fliegen, Höhensteuerung wie im Ballon, kein Fall- und Ertrinkungsschaden) und X-RAY
+  (alles außer den Erzen wird durchsichtig).
+- **Weltenliste** mit quadratischem Bild vom letzten Moment je Welt.
+- **Kommode** zwei Blöcke breit mit vier Schubladen, wie ihr Symbol.
+- **Nadelholzblätter** so dicht wie die anderen Blätter, mit Nadelstrichen.
+- **Quallen** schwimmen in allen Tiefen umher statt am Grund.
+- **Fehler behoben:** Der Schlitz im Sägetisch liegt jetzt in jeder Richtung unter dem Blatt; das Zauntor schließt oben mit dem Zaun ab;
+  Glasit, Glasit-Spitzhacke, -Axt und -Schaufel ließen sich seit 1.69 als Glasscheibe setzen.
+
+## 1.69 – 08.11.2026
+- **Schaden, Leben und Mana zehnfach:** Spieler und Tiere haben 200 statt 20 Leben, Mana 200 (10 je Sekunde zurück, 50 je Zauber),
+  Schwerter, Zauber, Steinschleuder, Gift, Brand, Lava, Fallschaden und Ertrinken machen zehnmal so viel Schaden. Die Zahl der Treffer
+  bleibt in beide Richtungen genau gleich, mit jeder Rüstung (auch nur einzelnen Teilen) und jedem Schwert. Alte Spielstände werden beim Laden umgerechnet (Leben, Mana, Tiere, Statistik).
+- **Möbel und Sägetisch:** Der Sägetisch (oben 3 Eisenbarren, darunter 6 Bretter jeder Holzart, auch gemischt) hat einen eigenen Bildschirm
+  ohne Crafting-Gitter: links alle Möbel in allen sechs Holzarten, rechts nur die Kosten und ein Haken zum Herstellen. Stuhl (3 Bretter +
+  2 Stöcke), Hocker (2 + 2), Tisch mit vier Beinen (3 Bretter + 4 Stöcke), Kommode mit Schubladen (6 Bretter), Bank (4 Bretter + 2 Stöcke,
+  zwei Blöcke breit) und Couch mit Stoffpolster (4 Bretter + 3 Stoff, zwei Blöcke breit), jeweils im Muster der Bretter. Das Sägeblatt
+  steht gerade.
+- **Sitzen:** Stuhl, Hocker, Bank oder Couch antippen; Bank und Couch haben links und rechts je einen Platz. Aufstehen mit dem Knopf über
+  dem Sprung-Knopf (wie beim Ballon), am Controller mit A.
+- **Fackeln** und Phantomfackeln kann man auf Tisch und Kommode stellen.
+- **Glasscheiben** stehen am nahen Rand, in der Mitte oder am fernen Rand des Blocks (auf den Boden zielen: genau dort; auf eine Wand: an
+  die Wand). Mehrere in einem Block: bis zu vier an den Rändern und dazu in der Mitte, als Ecke, T-Form oder Kreuz.
+- **Erdöl:** kleine, seltene Teiche tief unter der Erde. Fließt wie Wasser, ist aber schwarz; man schwimmt langsamer darin und bekommt
+  keine Luft.
+- **Eimer** aus 5 Eisenbarren in U-Form: nimmt Quellen aus Wasser, Lava und Erdöl auf und gießt sie wieder aus. Ein
+  Erdöleimer brennt im Ofen für 128 Stück, danach liegt der leere Eimer im Brennstoffplatz.
+- **Unterirdische Seen:** 10 bis 20 Blöcke groß, bis 3 Blöcke tief, mit flacher Höhle darüber, in unregelmäßigen Formen (gedrehte Ovale
+  mit welligem Rand, oft mit Ausbuchtung). Dort leben Quallen.
+- **Polarlichter** wehen nachts über dem Winterwald am Nordhimmel.
+- **Optionen > Grafik:** Regler 0-100 für die Transparenz der Oberfläche (Schnellleiste, Inventar, Knöpfe).
+- Wieder **drei Welten** statt fünf, und wer eine Welt verlässt, landet wieder im **Hauptmenü**.
+- Handbuch (Deutsch und Englisch) ergänzt: Möbel und Sägetisch, Sitzen, Eimer und Erdöl, unterirdische Seen, Polarlichter, Glasscheiben,
+  alle neuen Gegenstände und die neuen Werte.
+
+## 1.68 – 02.11.2026
+- **Hauptmenü neu:** untereinander die Knöpfe WELTEN, OPTIONEN, STATISTIKEN, HANDBUCH und SPIEL VERLASSEN. Die Welten liegen jetzt auf
+  einer eigenen Seite, mit **fünf statt drei** Plätzen. Beim Erstellen (und später übers Zahnrad) bekommt eine Welt einen **eigenen Namen**
+  über die Bildschirmtastatur; ohne Namen heißt sie "Welt 1", "Welt 2" usw. Der Name steht in der Weltenauswahl und beim Laden.
+- **Zurück-Pfeil** oben links auf jeder Seite unter dem Hauptmenü (Welten, Neue Welt/Einstellungen, Optionen, Statistiken, Handbuch); die
+  bisherigen ZURÜCK-Knöpfe unten sind weg. Wer eine Welt verlässt, landet in der Weltenauswahl.
+- **Optionen in drei Rubriken** (Reiter oben): ALLGEMEIN (Blickempfindlichkeit, Sprache, Koordinaten, Uhr, Auto-Springen, neu **Blick
+  umkehren**), GRAFIK (Sichtweite, FPS-Limit, Helligkeit, Sichtfeld, FPS-Anzeige, Leistungsmodus, Texturdrehung) und SOUND.
+  Unter SOUND neben Gesamtlautstärke und Musik eigene Regler für **Blöcke und Schritte, Tiere, Kampf und Zauber, Wasser und Umgebung,
+  Einsammeln sowie Menüs und Knöpfe**.
+- **Handbuch** (neu im Hauptmenü): Grundlagen (Steuerung, Abbauen, Herstellen, Ofen, Leben und Essen, Tag und Nacht, Tod und Grabstein,
+  Rüstung und Sets, Amboss, Ketten, Mana und Zauberstäbe, Truhen und Sortieren, Recycler, Angeln, Ballon, Karte und Wegpunkte, fliegende
+  Inseln, Wasser und Lava, Biome und Sondererze, Pflanzen), alle Gegenstände (mit Rezept als Gitter, Werten und Wirkung), Blöcke mit
+  besonderer Funktion und alle Erze sowie alle Tiere (Lebensraum, Verhalten, Beute, Leben). Deutsch und Englisch; jeder Gegenstand und jedes Tier hat einen
+  Eintrag.
+- **Wasser fließt wie Lava:** fällt nach unten, breitet sich auf festem Grund bis zu 3 Blöcke weit aus (alle 0,5 s ein Schritt) und weicht
+  ohne Nachschub zurück; fließendes Wasser ist je Stufe niedriger. Trifft es auf Lava, entsteht Stein. Seen und Meere bleiben, wie sie sind,
+  bis man daneben etwas verändert.
+- **Neue Bilder:** Kohle und Glasit. Die Rüstung (Helm, Brustpanzer, Hose, Stiefel) im neuen Stil, aus der Eisenrüstung
+  für alle neun Materialien in deren Farben umgefärbt. Alles 16 x 16 Pixel.
+- **Zauberstäbe:** nur noch 1 Sekunde Pause statt 3.
+- **Fehler behoben:** Voltariterz fehlte im Rezeptbuch (Modus "alle Rohstoffe"); jetzt ist es dort und lässt sich setzen. Nach erneutem
+  Betreten einer Welt ließen sich keine Leuchtstäbe werfen (ebenso blieben Tierrufe eine Weile stumm). Geworfene Leuchtstäbe wurden im
+  Modus "alle Rohstoffe" nicht verbraucht.
+
+## 1.67 – 02.11.2026
+- **Zauberstäbe:** Feuer-, Frost- und Blitzstab. Rezept: Kern oben, darunter zwei Stöcke. Jeder Treffer macht 7 Schaden
+  und danach 3 Sekunden lang 1 Schaden je Sekunde. Der Feuerstab setzt das Ziel sichtbar in Brand, der Froststab verlangsamt es, der
+  Blitzstab lähmt es (keine Bewegung, kein Angriff), jeweils 3 Sekunden. Feuer- und Frostkugel fliegen leuchtend geradeaus mit Schweif,
+  der Blitz trifft sofort als flackernde Zickzack-Linie; alle reichen höchstens 16 Blöcke. Nach einem Schuss braucht ein Stab 3 Sekunden
+  Pause (gelber Balken unter dem Platz in der Schnellleiste). Jeder Schuss kostet 5 Mana.
+- **Kerne:** Feuerkern aus 9 Obsidianit, Frostkern aus 9 Frostium (Bild neu gezeichnet: Schneekristall), Blitzkern aus 9 Voltarit.
+- **Manabalken:** blau, rechts über der Schnellleiste, im Stil des Lebensbalkens mit 20 Punkten; 1 Mana je Sekunde zurück. Die
+  Rüstungsanzeige rückt darüber.
+- **Voltarit:** neues Sondererz nur auf den fliegenden Inseln, in kleinen Nestern, etwa dreimal so dicht wie die Sondererze im Untergrund. Gelbe **Voltaritrüstung**, so stark wie die anderen
+  Sonderrüstungen. Volles Set: **Gleiten** – in der Luft die Sprungtaste halten, dann segelt man langsam nach vorn und unten (6 Blöcke je
+  Sekunde vorwärts, 2 abwärts, kein Fallschaden). Die Wirkung steht wie bei den anderen Rüstungen unter dem Namen.
+- **Amboss** mit sieben Feldern: Für ein Schattenteil kommt ein Voltaritteil dazu; die Schattenrüstung kann damit auch gleiten.
+  Schattenwerkzeuge brauchen weiter sechs Teile.
+- **Blitzkette** (Garn über dem Blitzkern): **Doppelsprung**. Dafür gibt es einen vierten Kettenplatz im Inventar.
+- **Leuchtstäbe**: drei Ektoplasma oder drei Quallengelee in einer Reihe (waagerecht, senkrecht oder schräg) ergeben
+  16 Stück. Antippen wirft einen ein paar Meter weit; er bleibt am Boden liegen, leuchtet hellblau wie eine Phantomfackel und verschwindet
+  nach 5 Minuten (auch über Speichern und Laden hinweg). Aufheben durch Abbauen.
+- **Tag und Nacht:** ein ganzer Tag dauert 24 Minuten, eine Spielstunde eine Minute. Sonnenaufgang 06:00, Sonnenuntergang 22:00, die Nacht
+  dazwischen (8 Minuten). Neue **Uhr** oben in der Mitte, in den Optionen ein- und ausschaltbar.
+- **Optionen:** Regler für die **Blickempfindlichkeit**, Schalter für den **Leistungsmodus** (weniger Partikel, keine Wolken, keine
+  Flächen zwischen benachbartem Laub – in Baumkronen etwa ein Viertel der Flächen). Die Schalter stehen jetzt in zwei Reihen.
+- **Treppen für alle Gesteine:** neu Treppen aus Serpentinit, Gneis, Fluorit, Rhyolith, Limonit, Marmor und Blauschiefer (aus dem rohen
+  Gestein) und die Sandsteintreppe. Holz- und Ziegeltreppen sowie alle Stufen gab es schon. Die bisherigen
+  heißen jetzt eindeutig "...ziegeltreppe".
+- **Wegpunkte auf der Karte:** Fähnchen-Knopf unten links setzt einen Wegpunkt am Fadenkreuz in der Kartenmitte und öffnet eine
+  Bildschirmtastatur für den Namen. Antippen eines Wegpunkts: in der Welt an/aus, umbenennen, Farbe, löschen. Eingeschaltete Wegpunkte
+  sieht man in der Welt durch Wände mit Name und Entfernung. **Dein Grabstein** erscheint so ebenfalls, aber nur, wenn beim Tod Sachen
+  zurückgeblieben sind.
+- **Rüstung sichtbar** am Spielermodell in der Außenansicht (in den Farben des Materials, das Gesicht bleibt frei).
+- **Schadenszahlen** steigen über getroffenen Tieren auf.
+- **Magnet:** Gegenstände bis 4,5 Blöcke Entfernung fliegen zum Spieler, wenn im Inventar Platz ist.
+- **Sortieren** auch im Inventar (ohne Schnellleiste) und im Rucksack, mit demselben Knopf wie bei den Truhen.
+- **Goldadler** hat jetzt 20 statt 16 Lebenspunkte.
+- **Nachtrag (gleiche Version):**
+  - **Fehler behoben: flackernde riesige Flächen und Dreiecke am Himmel** nach dem Zurückkehren in die App.
+  - **Wolken wieder einfach:** eine einzige Schicht aus flachen, 4 Blöcke dicken Kästen statt der Stufenwolken. Das beseitigt das Ruckeln.
+  - **Kartenknöpfe** im Stil der übrigen Bedienflächen (eckige Felder mit Nieten statt grauer Kreise). "Wegpunkt hinzufügen" zeigt eine
+    gelbe Wegpunkt-Raute mit grünem Plus-Abzeichen.
+  - **Zauberstäbe und Leuchtstab** werden wie Werkzeuge schräg in der Hand gehalten (Ich-Sicht und Außenansicht).
+  - **Liegender Leuchtstab** kleiner (60 % der Blockbreite, mittig).
+  - **Voltaritwerkzeuge:** Spitzhacke, Axt, Schaufel und Schwert (Muster wie bei Azurit, Werte wie die anderen Sonderwerkzeuge, Schwert
+    10 Schaden). Für Schattenwerkzeuge am Amboss werden sie nicht gebraucht.
+  - **Doppeltipp auf Rüstung oder eine Kette** (Inventar, Schnellleiste, Rucksack) zieht sie an; was dort schon getragen wird, tauscht den
+    Platz. Ketten kommen in den ersten freien Kettenplatz, sonst wird die erste getauscht.
+  - **Truhe:** neben dem Sortierknopf für die Truhe jetzt auch einer für das eigene Inventar (ebenso im Rucksack).
+  - **Optionen:** neuer Schalter **Texturdrehung** (Vorgabe an). Aus: Stein, Erde, Sand, Erze usw. werden nicht mehr zufällig gedreht und
+    gespiegelt. Die Schalter stehen in zwei Reihen zu je vier.
+  - **Zaubergeräusche:** Neue Aufnahmen für Feuer-, Frost- und Blitzstab.
+
+## 1.66 – 01.11.2026
+- **Fehler behoben: riesige, sich drehende Flächen mit Tier-Texturen** auf manchen Geräten (man sah nichts mehr). Tiere werden wieder
+  zuverlässig auf allen Grafikchips dargestellt.
+- **Fehler: Sonne und Mond vor den Blöcken.** Seit der gebündelten Oberfläche (1.65) wurden Sterne, Sonne und Mond erst nach der Welt
+  gezeichnet. Der Himmel wird jetzt sofort gezeichnet; das Bündel setzt beim Zeichnen sein Programm und seinen Zustand selbst.
+- **Neue Sonne und neuer Mond** (16 x 16), beide gleich groß am Himmel.
+- **Kletterkrallen:** Lederhandschuhe mit Stahlkrallen (Textur, 16 x 16). Rezept: oben 3 Eisenbarren, darunter
+  3 Leder. Sind sie in der Schnellleiste ausgewählt, klettert man an jeder festen Wand wie an einer Leiter (Springen halten oder nach
+  vorn drücken = hoch, loslassen = langsam hinunterrutschen, kein Fallschaden beim Klettern).
+- **Statistiken:** neu "Mit dem Ballon geflogen" (waagerechte Strecke) und "Geklettert" (Höhe an Leitern und mit Krallen). Schaden und
+  Tode stehen jetzt rechts über den Tieren; die Zeilen passen sich der Höhe an.
+- **Leistung:** Gespeichert wird im Hintergrund, ohne Ruckeln. Ferne, ruhige Tiere brauchen weniger Rechenzeit, Gebiete in Blickrichtung
+  laden zuerst, die Welt entsteht schneller, und unberührte Gegenden kosten fast keine Rechenzeit mehr.
+- **Karte:** Neu erkundete Gebiete erscheinen sofort, wenn die Karte offen ist.
+- **Weniger Berge, mehr Ebenen** (neue Welten, Geländestand 4): Berggebiete berühren etwa 23 statt 33 % der Fläche, und um sie herum liegt ein
+  Band, in dem das Gelände zur Ebene geglättet wird. Bestehende Welten behalten ihr Gelände.
+
+## 1.65 – 01.11.2026
+- **Kein Ruckeln mehr beim Setzen und Abbauen:** Nur der betroffene Teil der Welt wird neu aufgebaut, und das im Hintergrund.
+- **Leistung:** Bedienoberfläche, Gelände und Tiere werden mit deutlich weniger Aufwand gezeichnet.
+- **Heißluftballon** taucht nicht mehr ins Wasser (auch Lava): er setzt auf der Wasseroberfläche auf. Ein Ballon, der schon im
+  Wasser steckt, wird auf die Oberfläche gehoben.
+- **Sanftere Gewässerböden** (neue Welten, Geländestand 3): Unter dem Meeresspiegel wirkt die Berg-Zerklüftung nicht mehr (keine
+  Steilwände und tiefen Schächte unter Wasser), und Gewässer werden weniger stark vertieft (kleine Gewässer bleiben flach).
+  Stufen von 3 Blöcken und mehr am Gewässergrund: etwa 3 % statt 7-10 %; keine Löcher tiefer als 18 Blöcke mehr.
+
+## 1.64 – 01.11.2026
+- **Sichtweite bis 32 Chunks** (vorher 16). Alle Chunks werden voll gezeichnet; große Sichtweiten brauchen entsprechend Leistung und
+  Speicher. (Vereinfachte ferne Chunks waren kurz eingebaut, sind aber wieder entfernt.)
+- **Bessere Leistung:** Was von der Kamera aus nicht zu sehen ist, etwa Höhlen hinter Fels, wird nicht mehr gezeichnet.
+- **Optionen:** neuer Regler **Sichtfeld** (60-120 Grad, Vorgabe 70) und neuer Schalter **FPS-Anzeige** (standardmäßig aus; zeigt
+  oben in der Mitte die Bilder pro Sekunde, grün ab 50). Die Regler sind dafür etwas kompakter.
+- **Ziegel:** Alle sieben Ziegelsorten haben jetzt Struktur: jeder Ziegel zeigt einen anderen Ausschnitt des Gesteins, oben und links
+  eine helle, unten und rechts eine dunkle Kante, leicht unterschiedliche Helligkeit je Ziegel. Fluoritziegel sehen wieder aus wie das
+  Fluoritgestein (violett und mintgrün gesprenkelt). Gneis bleibt hell, Blauschiefer blau. Die Ziegelstruktur ist dieselbe.
+- **Tierstimmen** nur noch in der Nähe (bis 14 statt 28 Blöcke); der Höhenunterschied zählt doppelt, sodass man Gruftschreiter
+  tief unter der Erde an der Oberfläche nicht mehr hört.
+- **Flüsse** (nur neue Welten): doppelt so breit, mit breiterem, flacherem Tal, und deutlich verschnörkelter (stärkere Bögen und
+  eine dritte, feine Verzerrung für Schlingen).
+- **Quallen leuchten** wie Geister hellblau in ihre Umgebung (bis zu 8 Lichter von Geistern und Quallen gleichzeitig).
+- **Fehler behoben:** Seit 1.63 entstanden beim Erkunden auch in älteren Welten Berge. Ältere Welten behalten jetzt ihr ursprüngliches
+  Gelände, neue Welten bekommen das neueste.
+
+## 1.63 – 01.11.2026
+- **Berge (neu, nur in neuen Welten):** Etwa ein Fünftel der Landschaft sind jetzt Berggebiete mit zerklüfteten Klötzchen-Bergen: steile Felswände mit freiliegendem Stein und Erdflecken, Überhänge, Felsbögen, Schluchten und
+  vereinzelte schwebende Brocken – jedes Mal zufällig anders, bewusst nicht realistisch. Ein eigenes, großräumiges Rauschen
+  bestimmt, wo Berge liegen (weicher Übergang zum flachen Land). Gipfel
+  bleiben unter den fliegenden Inseln (ab y = 96 werden sie heruntergedrückt). Flüsse schneiden Schluchten hinein.
+  Welten aus älteren Versionen behalten ihr Gelände (sonst entstünden an bebauten Stellen Kanten).
+- **Quallengelee (neu):** Quallen lassen beim Tod 1-3 Quallengelee fallen (Symbol, 16x16).
+- **Geleeblock (neu):** 9 Quallengelee im 3x3-Gitter (Werkbank). Halbdurchsichtig (Textur, 16x16), aneinander
+  liegende Geleeblöcke verschmelzen. Landet man darauf, gibt es keinen Fallschaden: man federt wie von Gummi zurück, jeder
+  Hüpfer etwa ein Drittel so hoch wie der vorige (aus 15 Blöcken: gut 5, knapp 2, gut ½ Block), danach steht man normal.
+- **Schwimmgeräusch:** Eine neue Aufnahme ersetzt das alte Plätschern. Sie läuft als nahtlose Schleife, solange man sich im Wasser
+  bewegt, und blendet weich ein und aus (im Menü stumm). Der Platsch beim Hineinspringen bleibt.
+- **Quallen leichter zu finden:** Als See oder Fluss gilt jetzt Wasser, das in mindestens 5 von 8 Richtungen binnen 64 Blöcken
+  Ufer hat (1.62: 6 von 8 binnen 32 – das schloss die meisten Seen aus); 2 Blöcke Tiefe reichen. Alle 5 s bis zu 24 Versuche
+  (vorher 8 s, 12), bis zu 8 Quallen in der Nähe.
+- **Goldadler** fliegen nur noch Inseln in der Nähe des Spielers an (weiter weg blieben sie in der Luft stehen, weil dort nichts
+  mehr bewegt wird).
+- **Wildgras** steht jetzt auf dem Boden: Vier der zwölf Formen hatten unten eine leere Pixelreihe und schwebten.
+- **Ziegel:** Gneisziegel deutlich heller, Blauschieferziegel kräftig blau, Fluoritziegel bunt wie das Gestein (jeder Ziegel
+  violett, mintgrün, türkis oder flieder). Die Ziegelstruktur ist dieselbe.
+
+## 1.62 – 01.11.2026
+- **Qualle (neu)**: Schirm, der sich beim Schwimmstoß zusammenzieht, darunter wehende Tentakel, leuchtet leicht.
+  Erscheint nur in Seen und Flüssen (mindestens 3 Blöcke tief; offenes Meer zählt nicht: in mindestens 6 von 8 Richtungen muss binnen
+  32 Blöcken Ufer liegen), 1-3 zusammen, höchstens 6 in der Nähe. Treibt langsam (etwa ein Stoß alle 2,4 s), bleibt immer im Wasser,
+  greift nie an und wehrt sich nicht. 20 HP wie die anderen Tiere, lässt (noch) nichts fallen. In der Statistik als "Qualle".
+- **Tierstimmen (neu)**: Goldadler, Rubinfuchs (auch der Azurluchs), Wildschwein und Gruftschreiter rufen alle
+  paar Sekunden (zufällig einer von 3 Rufen) und haben ein eigenes Todesgeräusch. Leiser mit der Entfernung (bis 28 Blöcke),
+  nie mehrere Rufe übereinander.
+- **Blut:** Ein Treffer auf ein Tier oder einen Gegner lässt kleine rote Pixelpartikel spritzen (nicht beim Geist und bei der Qualle).
+- **Wildgras (neu):** wächst zufällig als gekreuzte Flächen auf allen Grasarten (Gras, Rubin-, Azur- und gelbes Gras) und hat deren
+  Farbe (12 Formen). Die Auswahlbox ist nur so groß wie das Gras. Abbauen gibt zu 50 % **Wildgrassamen** (eine Sorte);
+  gesät auf eine beliebige Grasart wächst Wildgras in deren Farbe. Wird der Block darunter abgebaut, fällt das Wildgras mit ab;
+  ein gesetzter Block ersetzt es.
+- **Werkbank holt sich Zutaten aus Truhen:** An der Werkbank zählen alle Truhen (auch Phantomtruhen) im Umkreis von 16 Blöcken mit.
+  Das Rezeptbuch zeigt Rezepte als baubar und nimmt fehlende Zutaten aus diesen Truhen (zuerst aus dem Inventar).
+- **Karte: letzter Tod.** Wo man zuletzt gestorben ist, zeigt die Karte ein Grabstein-Symbol mit "LETZTER TOD" – nur das letzte
+  Grab und nur, solange es noch steht (leer geräumt verschwindet der Punkt). Gespeichert im Zusatzblock FCXI.
+- **Perspektive:** Der Knopf im Inventar schaltet jetzt in drei Stufen: Ich-Sicht -> von hinten -> von vorn (Blick ins Gesicht der
+  Figur) -> Ich-Sicht. Das Symbol zeigt Auge, Figur bzw. Gesicht.
+- **Heißluftballon:** Die Höhensteuerung ist so durchsichtig wie der Sprungknopf; der Aussteigeknopf hat jetzt denselben Stil
+  (Pixelrahmen, gleich durchsichtig) und sitzt direkt über der Steuerung.
+- **Grundgestein:** nur noch eine flache Schicht ganz unten (y = 0); darüber normaler Untergrund.
+- **Bäume:** Die Äste in manchen Kronen waren Holzstämme neben dem Stamm, die nach dem Fällen mit Blättern in der Luft blieben.
+  Sie sind jetzt Blätter (Blätter bleiben bis 8 Blöcke vom Stamm erhalten).
+- **Goldadler:** bleibt nicht mehr unter Baumkronen hängen (weicht seitlich, nach unten oder zurück aus) und landet auch, wenn
+  Äste neben dem Landeplatz das letzte Stück Sinkflug behindern; Wildgras am Landeplatz stört nicht.
+- **Neue Ziegeltexturen** für die 7 Spezialgesteine (Serpentinit, Gneis, Fluorit, Rhyolith, Limonit, Marmor, Blauschiefer): dieselbe
+  Ziegelstruktur, jeweils in der Farbe des Gesteins.
+
+## 1.61 – 26.10.2026
+- **Neuer Name: Delvehollow.** Durch den neuen Namen ist 1.61 für Android eine neue App: Sie installiert sich neben der alten Version und
+  beginnt ohne die alten Welten (die alte App kann deinstalliert werden).
+- **Goldadler (neu)**: goldgelbes Gefieder, helle Brust, dunkler Hakenschnabel, große Flügel (einfache, grobe
+  Texturen mit 8x8 Pixeln je Fläche; jeder Flügel ist ein durchgehendes Stück ohne Fransen). Er lebt auf den
+  fliegenden Inseln (bis zu 3 in der Nähe, nie mehr als Inseln da sind): sitzt 8-22 s auf dem Gras oder einer Baumkrone, fliegt
+  dann langsam (4 Blöcke/s) in Reiseflughöhe über den Inseln zu einer anderen Insel in der Nähe und landet dort. Im Flug schlägt
+  er mit den Flügeln und gleitet zwischendurch. Er greift nur an, wenn man ihn angreift: dann verfolgt er den Spieler und hackt
+  alle 1,5 s für 2 HP zu (30 s lang, im friedlichen Modus nie). 8 HP. Besiegt lässt er zu 50 % eine **Feder** fallen.
+  In der Statistik als "Goldadler".
+- **Federkette (neu):** Garn und 3 Federn, beliebig im 2x2- oder 3x3-Gitter. Getragen gibt es keinen Fallschaden.
+  Dafür hat das Inventar einen **dritten Kettenplatz** (neben den beiden anderen, der Rucksack rückt eins nach rechts).
+- **Steinschleuder (neu)**: oben Garn, Leder, Garn; Mitte links und rechts je ein Stock; unten in der Mitte ein Stock. Mit ihr in der Hand
+  schießt Antippen einen **kleinen Stein** (1 Bruchstein = 9 kleine Steine) mit 26 Blöcken/s; er fällt im Flug leicht ab
+  (nach 13 Blöcken etwa 0,9 Blöcke tiefer). Treffer: 2 HP, Pause zwischen zwei Schüssen 1 s. Die Steine kommen aus Hotbar,
+  Inventar oder Rucksack. Ein Stein, der einen Block trifft, zerbröselt.
+- **Stoff (neu):** 4 Garn im Quadrat. **Heißluftballon (neu)**: unten 3 Bretter (jede Holzsorte), in der Mitte
+  eine Fackel, der Rest Stoff. Als Gegenstand im Inventar; antippen setzt ihn auf den angetippten Block, wenn ringsum genug Platz
+  ist (Korb 1,5 Blöcke breit, Hülle 3 Blöcke breit, gut 5 Blöcke hoch). Den Ballon antippen: Man steigt in den Korb. Dann bewegt
+  der Joystick den Ballon (5 Blöcke/s, in Blickrichtung), und statt des Sprung-Knopfs erscheint die **Höhensteuerung**:
+  obere Hälfte gedrückt halten = steigen, untere = sinken (3 Blöcke/s); die gedrückte Hälfte leuchtet. Losgelassen hält der
+  Ballon seine Höhe. Er stößt an Blöcke und kommt nicht über die Baugrenze. Aussteigen: im Korb nach unten auf den Boden oder die
+  Wand tippen, man steht dann neben dem Korb. Abbauen: gedrückt halten (1 s), der Ballon kommt ins Inventar. Ballons und der Platz
+  im Korb werden gespeichert. Am Controller: A steigen, X sinken. Solange man im Ballon sitzt, gibt es über der Höhensteuerung
+  einen **Aussteigen-Knopf** im Stil des Inventar-Knopfs (Figur, die aus dem Korb steigt). Der Ballon ist schlicht gehalten: ohne
+  Sandsäcke und ohne Laterne.
+- **Stapel bis 128** (vorher 64), auch beim Herstellen und Sortieren.
+- **Spielermodell (neu)** mit eigener Textur für jede Seite von Kopf, Rumpf, Armen und Beinen:
+  hellbraune Haare, schwarzer Mantel mit Riemen, schwarze Hose und Stiefel; schmale Arme (3 Pixel), 1,8 Blöcke hoch.
+  In der Ich-Sicht ist der rechte Arm zu sehen. **Werkzeuge** (Spitzhacke, Axt, Schaufel, Schwert, Angel) hält er wie die Figur in der
+  Außenperspektive: der Griff liegt im rechten Winkel in der Faust, Kopf bzw. Klinge zeigen nach vorn. Ein Schlag holt kurz nach oben
+  aus und schlägt dann nach vorn unten durch (um die Schulter, leicht zur Bildmitte). Mit leerer Hand derselbe Arm; Blöcke und andere
+  Gegenstände bleiben, wo sie waren, mit dem Arm darunter. Auch die **Steinschleuder** hält der Arm jetzt genau wie ein Werkzeug
+  (Griff in der Faust, Gabel nach oben). Der Arm sitzt tiefer (auch unter Blöcken), die Werkzeuge sind gut 10 % größer, und die **Angel** ist am
+  Stiel gedreht, so dass die Schnur nach unten hängt.
+- **Außenperspektive (neu):** Der Knopf links neben dem Inventar-Knopf (Auge; nur bei geöffnetem Inventar sichtbar und wählbar) schaltet die Kamera hinter den Spieler (bis 4 Blöcke,
+  nie in eine Wand hinein); dann sieht man die ganze Figur, die beim Laufen Arme und Beine schwingt und mit dem Blick nickt.
+  Sie hält den gewählten Gegenstand in der rechten Hand (Werkzeuge und Schwerter nach vorn oben, Blöcke klein vor der Faust,
+  andere Gegenstände aufrecht), der Arm ist dabei leicht angehoben und schlägt beim Abbauen und Angreifen mit.
+  Noch einmal drücken: zurück in die Ich-Sicht (das Symbol zeigt dann eine Figur).
+- **Bernsteinkette:** 20 % schneller laufen (vorher 10 %).
+- **Koordinaten** sind jetzt standardmäßig aus (auch wenn sie vorher an waren); in den Optionen lassen sie sich wieder einschalten.
+- **Federkette:** neues Symbol, die Feder ist jetzt groß und deutlich zu sehen.
+- **HP statt Herzen:** Die Statistik zeigt Schaden in HP.
+- **Neue Glastextur** (Metallrahmen, Lichtreflexe in zwei Ecken); verbundene Glasblöcke und Scheiben nutzen sie mit.
+- **Sonne und Mond stehen fest am Himmel:** Bisher waren sie unendlich weit weg und machten jede Bewegung mit (beim Springen
+  wanderten sie mit nach oben). Jetzt ziehen sie auf einem Bogen von 250 Blöcken Halbmesser um einen Punkt in fester Höhe langsam
+  von Aufgang bis Untergang über den Spieler. Springt oder fliegt man nach oben, bleiben sie stehen und rutschen im Bild ein wenig nach unten.
+- **Statistik-Korrektur:** Gezählt wird "abgebaut" nur, wenn wirklich ein Block abgebaut wurde. Ein kurzes Tippen zum Setzen konnte
+  aber als Halten (= Abbauen) gelten, wenn das Spiel gerade ein langes Bild hatte (nach dem Setzen wird der Chunk sofort neu gebaut).
+  Halten zählt jetzt erst, wenn der Finger mindestens drei Bilder lang liegt.
+
+## 1.60 – 20.10.2026
+- **Fliegende Inseln (neu).** Über allen Biomen schweben ab und zu Inseln (in gut jeder dritten Zelle von 112x112 Blöcken
+  eine), so hoch, dass die höchste Baumkrone gerade noch unter die Baugrenze passt (Gras auf y = 112-113). Jede Insel hat
+  ihre eigene Form (unregelmäßiger Rand, etwas länglich, 6-12 Blöcke Radius) und läuft nach unten zapfenartig zu: oben gelbes
+  Gras, darunter Erde, dann Stein mit etwas Kohle. Auf vielen liegt ein kleiner Teich. Auf den Inseln wachsen Goldbäume.
+- **Gelbes Gras (neu):** wächst auf den Inseln; abgebaut fallen mit 20 % gelbe Grassamen (wie bei den anderen Grassorten),
+  die man auf Erde säen kann und die sich ausbreiten.
+- **Goldholz (neu):** Goldholzstamm (dunkle Rinde, innen gelbes Holz), Goldblätter, Goldbretter (4 aus einem Stamm),
+  Goldholztreppe, Goldholzstufe, Gold-Setzling (aus den Blättern; wächst mit denselben Kronenformen wie die anderen Bäume).
+- **Einheitlicher Boden:** Erdblock, der Erdteil aller Grasseiten und der verbrannten Erde und alle Unterseiten sind dieselbe
+  Erde. Normales Gras, Rubingras, Azurgras, gelbes Gras und verbrannte Erde haben dasselbe Muster, nur ihre eigene Farbe.
+- **Glasblöcke verbinden sich** wie Glasscheiben: der Metallrahmen läuft nur am Außenrand einer Glasfläche.
+- **Wasser und Lava sind gar nicht mehr anwählbar**, auch die Oberfläche nicht: Blöcke lassen sich nicht mehr auf Wasser setzen.
+- **Glasscheiben:** neues Rezept 4 Glas im Quadrat ergeben 8 Scheiben (geht auch im Inventar). Das Rezept mit Eisen entfällt.
+- **Statistiken (neu):** Knopf STATISTIKEN zwischen OPTIONEN und SPIEL VERLASSEN, Hintergrund wie im Hauptmenü. Spielzeit, abgebaute und gesetzte Blöcke, meistgenutzter
+  Block, gelaufene und geschwommene Strecke, Sprünge, hergestellte Gegenstände, geangelte Fische, gegessene Mahlzeiten,
+  erhaltener und ausgeteilter Schaden, Tode und besiegte Mobs (gesamt und je Art). Über alle Welten zusammen, gespeichert in
+  stats.dat.
+- **Lebensbalken:** ein roter Balken ersetzt die 10 Herzen (20 Stufen: 0 bis 10 in Schritten von 0,5). Das Leben selbst
+  funktioniert wie bisher.
+- **Ketten zeigen ihre Wirkung** unter dem Namen (wie Rüstungen): Bernsteinkette „10 PROZENT SCHNELLER“, Kreuzkette
+  „ERMOEGLICHT AUF WASSER LAUFEN“.
+
+## 1.59 – 19.10.2026
+- **Zaun und Zauntor (neu).** Texturen (geflochtenes Holz, Pfosten mit Moos, Pfostenkopf mit Jahresringen).
+  Zäune verbinden sich von selbst mit Nachbarzäunen, Toren und festen Blöcken und gehen um die Ecke. Das Tor öffnet und
+  schließt durch Anklicken und schwingt vom Spieler weg auf; offen kann man hindurchgehen. Spieler können über Zaun und
+  geschlossenes Tor springen (1 Block hoch), Tiere nicht. Rezepte: 9 Stöcke ergeben 3 Zäune; Zauntor aus Stock, Brett,
+  Stock in zwei Reihen (an der Werkbank).
+- **Glasscheiben (neu)** mit Metallrahmen. Benachbarte Scheiben (auch übereinander) verschmelzen zu einem
+  Fenster, der Rahmen läuft nur am Außenrand. Scheiben verbinden sich mit Scheiben, Glas und festen Blöcken, auch um Ecken.
+  Rezept: 4 Eisenbarren in den Ecken, die übrigen 5 Felder Glas ergeben 9 Scheiben. Abgebaut fällt die Scheibe heraus.
+- **Glasblock** mit der neuen 16x16-Textur (Rahmen) auf allen Seiten.
+- **Verbrannte Erde:** neue Textur; der Erdteil der Seite ist pixelgenau der Erdteil der Grasseiten, die
+  Unterseite ist Erde.
+- **Block in der Hand** sitzt jetzt so weit rechts wie die Werkzeuge (vorher auf breiten Bildschirmen zu weit links).
+- **Wasser:** Wasser unter der Oberfläche ist nicht mehr anwählbar (kein Auswahlrahmen), Blöcke lassen sich dort nicht mehr
+  schwebend setzen, nur an den Grund oder an andere Blöcke. Die Wasseroberfläche bleibt anwählbar.
+- **Unter Wasser gibt es kein Gras und keine verbrannte Erde mehr:** der Weltgenerator legt dort Erde, und im Spiel wird
+  überflutetes Gras bzw. überflutete verbrannte Erde nach kurzer Zeit zu Erde.
+- **Flachere Ufer:** Am Übergang vom Land ins Wasser ist das Wasser jetzt etwa zwei Blöcke breit nur 1 Block tief, dann 2,
+  dann 3, erst danach die volle Tiefe (Meere, Seen und Flüsse). Aufgefüllt wird mit Sand neben Sandstränden, sonst mit dem
+  Boden des Gewässers. Bereits veränderte Chunks bleiben, wie sie sind.
+- Die Werkbank bleibt bei 4 Brettern (9 Bretter würden ins 2x2-Feld des Inventars nicht passen).
+
+## 1.58 – 19.10.2026
+- **Weltgenerator wieder wie in 1.55 (Perlin-Rauschen).** OpenSimplex2, die Gebirgszüge mit Schneegipfeln (1.56) und die
+  breiteren Flüsse (1.57) sind entfernt; Gelände, Flüsse, Biome und ihre Anteile entsprechen wieder 1.55. Behalten wurde nur
+  die Korrektur der Spiralkrone (Laub direkt über dem Stamm), weil sie die Baumform betrifft. Alle übrigen Änderungen aus 1.56
+  und 1.57 (Karte, liegende Stämme, Amboss, Recycler, Licht usw.) bleiben.
+- **Verbrannte Erde ersetzt den Ascheblock.** Neue Texturen: Oberseite und vier gleiche Seiten, die Unterseite sieht aus wie
+  Erde. Auf den Seiten ist nur der Rand grau, der Erdteil ist genau der Erdteil der Grasseite
+  (kein sichtbarer Schnitt zu Grasblöcken). Im Aschebiom liegt verbrannte Erde nur noch oben, darunter normale Erde (auch in den Aschesäulen und an den
+  aufgefüllten Seeufern). Wird verbrannte Erde zugedeckt, wird sie wie Gras nach kurzer Zeit zu Erde. Bestehende Welten
+  behalten ihre Blöcke (gleiche ID), sie sehen jetzt wie verbrannte Erde aus; bereits erzeugte Chunks werden nicht neu erzeugt. Abbauen ergibt Erde und mit 20 % (wie Grassamen
+  bei Grasblöcken) zusätzlich **Asche**.
+- **Asche (neues Item, eigene Textur):** wie Grassamen auf Erde pflanzbar und macht daraus verbrannte Erde, breitet sich aber
+  nicht aus. Mit Asche in der Hand kann man jeden Grasblock (normal, Rubin, Azur) anklicken und in verbrannte Erde verwandeln.
+- **Fehler behoben:** Bei offener Karte ließ sich der MENÜ-Knopf oben links nicht drücken.
+- **Rezeptbuch:** Werkzeuge, Schwerter und Rüstungen sind nach Material geordnet (Holz, Stein, Eisen, … Diamant, …), je Material
+  erst Werkzeuge, dann Schwert, dann Rüstung.
+- **Truhen: Sortierknopf** unter den Pfeilen. Fasst gleiche Stapel zusammen und ordnet den Inhalt in der Reihenfolge des
+  Rezeptbuchs (gilt auch für die Phantomtruhe).
+
+## 1.57 – 19.10.2026
+- **Fehler behoben: unruhiges Gelände mit vielen 2 Blöcke hohen Stufen (seit 1.56).** Ursache: OpenSimplex2 hat bei gleichen
+  Koordinaten deutlich feinere Formen als das vorherige Perlin-Rauschen (etwa 1,7-mal so fein). Das Gelände wurde dadurch unruhig und an Hängen stufig. Jetzt werden die Koordinaten gestreckt (3D um
+  0,61, 2D um 0,58), sodass die Formgröße wieder der von 1.55 entspricht. 2 und mehr Blöcke hohe
+  Stufen sind wieder so selten wie vor 1.56; der Meeresanteil ist neu abgestimmt (26 %), die Biomanteile bleiben 20/20/12 %.
+- **Breitere Flüsse mit sanften Ufern:** Das Flussprofil wird jetzt in Blöcken berechnet statt in Einheiten des Fluss-Rauschens
+  (das sich je nach Ort bis zu viermal so schnell ändert, darum waren manche Flüsse schmal und von Steilhängen eingefasst).
+  Das Bett ist etwa 14 Blöcke breit (vorher oft 6-10), am Rand flaches Wasser und ein Ufer auf Wasserhöhe, danach steigt der
+  Hang gleichmäßig an (1 Block je 1,6 Blöcke), egal wie hoch das Gelände daneben ist.
+- Die Gebirgszüge aus 1.56 bleiben; durch das ruhigere Gelände sind ihre Hänge jetzt ebenfalls gleichmäßiger.
+- Wie in 1.56 gilt das für neue Welten und in alten Welten für alle Chunks, die noch nicht verändert wurden. Chunks, die mit
+  1.56 schon gespeichert wurden (weil dort etwas verändert wurde), bleiben, wie sie sind; an ihrem Rand kann es Kanten geben.
+
+## 1.56 – 19.10.2026
+- **Weltgenerator mit OpenSimplex2:** Alle Rauschen des Generators (Gelände, Oberfläche, Klima, Biome, Flüsse) beruhen jetzt auf
+  OpenSimplex2 statt auf Perlin- bzw. dem alten Simplex-Rauschen. Weniger Rasterstruktur, weichere Formen. Die Werte sind so skaliert, dass Höhen, Meeresanteil (etwa 26 %)
+  und die Schwellen des Generators passen; die Biomanteile sind neu abgestimmt (Wald und Savanne je 20 %, die
+  anderen fünf je 12 %). Die Welt entsteht etwa ein Drittel schneller. Gilt für neue Welten und in alten Welten für alle
+  Chunks, die noch nicht verändert wurden (an der Grenze zu veränderten Chunks kann es Kanten geben).
+- **Gebirgszüge:** Ein eigenes, großräumiges Grat-Rauschen hebt das Land entlang langer Bergketten an (bis etwa 30 Blöcke,
+  dazu einzelne Gipfel und Sättel). Eine noch gröbere Maske entscheidet, wo es überhaupt Gebirge gibt, so entstehen einzelne
+  Ketten quer durch alle Biome statt eines Netzes (etwa 13 % der Fläche liegt im Einflussbereich). Gipfel erreichen 100 bis gut
+  115 Blöcke (vorher waren über 95 selten); oberhalb von etwa 100 liegt Schnee, an steilen Hängen ab 90 nackter Fels. Die Form
+  der Hügel bleibt erhalten (die Landspalten werden als Ganzes angehoben), Meer und Seen bleiben, an der Küste läuft die
+  Anhebung aus. Flüsse schneiden tiefe Schluchten durch die Ketten. Biomanteile und Meeresanteil ändern sich dadurch nicht.
+- **Holzstämme seitlich setzen:** Ein Stamm liegt quer zur angetippten Seite (Achse im Blockzustand); die Rinde läuft entlang des
+  Stamms, die Jahresringe sind an den Enden. Alle fünf Holzarten.
+- **Laub über dem Stamm:** Bei der Spiralkrone (in Wald, Rubinwald und Azurwald) war der oberste Stamm oben offen. Bei
+  allen Kronenformen, Fichten und Palmen ist er jetzt bedeckt (bereits gewachsene Bäume bleiben, wie sie sind).
+- **Bretter je Holzart:** Normale Bretter gibt es nur noch aus normalen Stämmen; aus Rubin-, Palmen-, Nadel- und Azurholz nur die
+  passenden Bretter. Das Rezeptbuch hatte bisher jede Holzart für das Bretter-Rezept genommen; ebenso behalten Stufen ihre
+  Holzart. Alles andere aus Holz (Stöcke, Werkbank, Truhe...) geht weiterhin mit jeder Holzart.
+- **Höhlen dunkler als die Nacht:** Neues Lichtmodell: Grundlicht (wie ganz ohne Himmel) plus Himmelsanteil darüber, und nur der
+  Himmelsanteil wird nachts dunkel. Vorher waren Höhlen nahe am Eingang nachts heller als draußen. Jetzt ist es nachts draußen
+  etwas heller (bläulich) als in jeder Höhle, auch am Eingang.
+- **Karte:** Neuer Knopf KARTE links unter MENU im Inventar. Zeigt alles Erkundete von oben (Norden oben, nicht gedreht,
+  rechteckig, etwa so groß wie das Inventar): Biome in den Farben ihrer Blöcke, Höhen schattiert, Wasser nach Tiefe, Gebautes
+  (Bretter, Ziegel, Glas, Bruchstein, Truhen...) mit dunklem Rand. Startpunkt (rot), Respawnkerne (hellblau) und der Spieler
+  (Pfeil in Blickrichtung) sind markiert; liegen sie außerhalb, stehen sie am Rand. Verschieben mit einem Finger, Zoomen mit
+  zwei Fingern oder + und -, ein Knopf springt zum Spieler, der Pfeil oben links führt zurück ins Inventar. Mit Controller:
+  Select öffnet, Stick verschiebt, LB/RB zoomen, X zum Spieler, B zurück. Die Karte wird im Spielstand gespeichert (je
+  erkundetem Chunk etwa 280 Byte).
+- **Recycler:** Die Rückgabe richtet sich nach der Abnutzung (das war schon so, aber abgerundet: fast neue Teile verloren Zutaten).
+  Jetzt gerundet: Diamantspitzhacke neu oder kaum benutzt 3 Diamanten, halb verbraucht 2, fast kaputt 0. Kohleverbrauch gleich.
+- **Amboss mit sechs Feldern:** Schattenteile brauchen jetzt zusätzlich das Diamantteil (Rüstung, Spitzhacke, Axt, Schaufel,
+  Schwert): Diamant + Obsidianit + Glasit + Frostium + Rubin + Azurit.
+- **Sonderwirkung im Namen:** Hält man im Inventar ein Rüstungsteil aus Sondererz, steht unter seinem Namen die Wirkung des vollen
+  Sets (Obsidianit: immun gegen Lava und Feuer, Glasit: 30 Prozent schneller, Frostium: kein Fallschaden, Rubin: Gegner und Tiere
+  können nicht schaden, Azurit: unter Wasser atmen, Schatten: unzerstörbar und alle Wirkungen).
+
+## 1.55 – 18.10.2026
+- **Truhen:** Die Pfeile oben rechts (alles hinein / alles heraus) gibt es jetzt auch bei geöffneter Truhe und Phantomtruhe:
+  Sie räumen den Rucksackteil des Inventars in die Truhe bzw. aus der Truhe zurück.
+- **Phantomfackel in der linken Hand:** leuchtet wie die Fackel um den Spieler, nur hellblau.
+- **Licht:** Höhlen sind dunkler (Grundlicht ohne Himmel 0,17 statt 0,26), Nächte draußen etwas heller, damit eine Höhle
+  nachts nicht heller ist als draußen. Tiere und Splitter in Höhlen sind ebenfalls dunkler.
+- **Helligkeitsregler** in den Einstellungen (0–100, Standard 50), wird in options.cfg gespeichert.
+- **Tag und Nacht:** Der Himmel hat jetzt einen Verlauf (Horizont heller, oben kräftiger blau) und kräftiges Morgen- und
+  Abendrot: Um die tief stehende Sonne leuchtet der Himmel orange bis rot (morgens eher rosa-golden), der ganze Horizont
+  färbt sich, oben wird es violett, und die Welt bekommt warmes Licht. Die Dämmerung richtet sich nach der Höhe der Sonne
+  und dauert deutlich länger als die bisherige eine Minute; das Rot glüht nach Sonnenuntergang noch etwas nach.
+- **Gewässer tiefer:** Meere und Seen sinken um gut die Hälfte ihrer Tiefe (mittlere Tiefe 4,0 → 6,4 Blöcke), die Küsten
+  bleiben genau gleich; Flussbetten 3–6 statt 2–4 Blöcke tief.
+- **Biome 20 % größer**, die Anteile bleiben gleich. Das gilt für neue Welten und in alten Welten für alle Chunks, die noch nicht verändert wurden; an der Grenze zu
+  veränderten (gespeicherten) Chunks kann es Kanten geben. Steht man beim Laden in einem neu entstandenen Chunk im Gestein,
+  kommt man auf den nächsten freien Platz darüber.
+- **Splitter beim Abbauen** in der Farbe des Blocks (Ausschnitte seiner Textur) gab es schon; neu: sie nehmen das Licht ihrer
+  Umgebung an und leuchten in dunklen Höhlen nicht mehr.
+- **Neue Chunks blenden sanft ein** (0,7 s aus der Himmelsfarbe) statt aufzuploppen.
+- **Fester Takt:** Die Welt (Tiere, Gegenstände am Boden, Wachstum, Laub, Lava, Öfen, Recycler) rechnet mit 20 Takten pro
+  Sekunde, unabhängig von der Bildrate; Tiere und Gegenstände werden zwischen zwei Takten weich gezeichnet. Die Bewegung des
+  Spielers läuft in festen Schritten von 1/240 s: Sprunghöhe bei 20, 30, 60 und 144 Bildern/s gleich.
+
+## 1.54 – 18.10.2026
+- **Fehler behoben: Licht in Höhlen ohne Fackel oder Lava.** Manche Höhlen wurden fälschlich aufgehellt, wenn ein angrenzendes Gebiet
+  beim Aufbau noch fehlte. Das passiert nicht mehr.
+- **Geist:** 10 statt 8 Herzen, lässt beim Besiegen zu 50 % **Ektoplasma** fallen, schimmert hellblau und strahlt ein schwaches
+  hellblaues Licht in seine Umgebung. Er erscheint häufiger: alle 20 s eine Chance von 50 %, höchstens zwei in der Nähe; im Wald
+  wird jetzt unter den Baumkronen gesucht (vorher scheiterte dort fast jeder Versuch am Laub). Vorher war er nachts außerdem kaum zu sehen, weil er so dunkel wie die Umgebung gezeichnet wurde.
+- **Phantomfackel** (Ektoplasma über einem Stock = 4 Stück): wie die Fackel, mit hellblauer Flamme und hellblauem Licht
+  (eigener Lichtkanal), stehend oder an der Wand.
+- **Phantomtruhe** (8 Ektoplasma rings um eine Truhe), Textur: alle Phantomtruhen einer Welt teilen sich einen
+  Inhalt (32 Plätze). Wird die letzte abgebaut, bleiben die Sachen erhalten und sind mit der nächsten gesetzten wieder da.
+- **Schwertschaden neu:** Holz 1 Herz, Stein 2, Eisen 3, alle anderen 5 Herzen.
+- **Rezeptbuch** ohne Lücken zwischen den Gruppen (weiter nach Art sortiert): weniger Seiten.
+- Ektoplasma.
+
+## 1.53 – 18.10.2026
+- **Stufen (halbe Blöcke)** aus allen Brettern (Holz, Rubin, Palme, Nadelholz, Azur), Stein, Bruchstein, Sandstein, den sieben
+  Gesteinen und ihren Ziegeln (22 Sorten). 3 Blöcke nebeneinander ergeben 6 Stufen. Eine Stufe liegt an der angetippten Seite:
+  auf dem Boden unten, an einer Decke oben, an einer Wand senkrecht an dieser Wand. Zwei passende Hälften derselben Sorte
+  ergeben wieder den ganzen Block. Man steht auf unteren Stufen auf halber Höhe und steigt sie wie Treppen hinauf.
+- **Spielstände:** Alte Welten laden weiter, ihre Treppen werden dabei umgerechnet. Ältere Spiel-Versionen können Welten aus 1.53
+  nicht mehr öffnen.
+- **Neues Wesen: der Geist** (Textur). Erscheint nur nachts an Stellen ohne jedes Fackel- oder Lavalicht,
+  selten (alle 30 s eine Chance von 30 %, höchstens zwei in der Nähe), schwebt etwas über dem Boden, verfolgt den Spieler und
+  macht ohne Rüstung 2 Herzen Schaden. Besiegt oder bei Tagesanbruch versinkt er langsam im Boden und ist weg, sobald nichts
+  mehr von ihm zu sehen ist. Friedlich: Er greift nicht an.
+- **Neue Texturen:** blaues Gras (Azurgras und das Gras im Azurwald) und Lava.
+- **Abbau-Risse** wieder wie vor 1.52.
+- **Schwerter** stoßen Tiere doppelt so weit zurück (1,2 statt 0,6 Blöcke).
+- **Schattenwerkzeuge** sind jetzt schwarz/dunkelgrau wie die Schattenrüstung (auch der Stiel).
+- **Werkzeuge in der Hand** zeigen nach links (z. B. die Axtklinge) und schlagen nach links vorn.
+- Kleinigkeit: Ein Block wird nur noch in eine freie Zelle (oder Wasser/Lava) gesetzt; vorher konnte er in seltenen Fällen eine
+  Fackel oder einen Setzling ersetzen.
+
+## 1.52 – 18.10.2026
+- **Neues Biom Azurwald:** Wald mit blauem Holz (Stamm, Bretter, Blätter, Setzlinge) und blauem Gras.
+  Bäume so dicht wie im Wald und Rubinwald. Aus Azurholz entstehen Azurbretter, Azurholztreppen und wie aus jedem Holz Stöcke,
+  Werkbank, Truhe, Tür, Leiter, Werkzeuge usw. Der Azurwald ist auch als Start-Biom wählbar.
+- **Neue Biom-Anteile:** Wald 20 %, Savanne 20 %, Rubinwald, Azurwald, Wüste, Ascheöde und Winterwald je 12 %.
+- **Neues Tier Azurluchs** (Textur): lebt nur im Azurwald, verhält sich wie der Rubinfuchs (wehrt sich, wenn
+  man ihn angreift) und lässt dieselben Sachen fallen (1–3 Fleisch, 1–3 Leder).
+- **Neues Sondererz Azurit** (tief königsblau, deutlich anders als Diamant, Frostium und Blauschiefer): nur unter dem Azurwald,
+  so selten wie Obsidianit, Glasit, Frostium und Rubin. Aus Azurit: Spitzhacke, Axt, Schaufel, Schwert und eine Azuritrüstung,
+  so stark wie die Rubin-Sachen. **Volle Azuritrüstung: unter Wasser atmen.**
+- **Grassamen:** Beim Abbau jedes Grasblocks fällt zu 20 % ein Samen derselben Sorte (Grassamen, Rubingrassamen, Azurgrassamen;
+  natürliches Gras im Rubin- und Azurwald zählt als dessen Sorte). Ein Samen auf einen freien Erdblock gesetzt macht ihn sofort
+  zum passenden Grasblock. Rubin- und Azurgras behalten ihre Farbe überall und breiten sich wie normales Gras aus.
+- **Neue Baumkronen:** Alle Laubbäume (Wald, Savanne, Rubinwald, Azurwald und aus Setzlingen) wachsen mit einer der 13 Kronen aus
+, alle gleich wahrscheinlich: Kugel, Scheibe, Kegel, Säule, Kuppel, Etagen, Spitze, Raute, Spirale, Windform,
+  Kleeblatt, Würfelabstufung, Sternform. Palmen und Fichten bleiben, wie sie sind.
+- **Neue Abbau-Animation** (8 Bilder; die 10 Abbaustufen verteilen sich darauf).
+- **Schattenrüstung unzerstörbar** und kann jetzt zusätzlich unter Wasser atmen. Der **Amboss hat fünf Felder**: je ein Teil aus
+  Obsidianit, Glasit, Frostium, Rubin und Azurit derselben Art ergibt das Schattenteil – jetzt auch für Spitzhacke, Axt,
+  Schaufel und Schwert. Die Schattenwerkzeuge sind unzerstörbar, aber nicht stärker als die einzelnen Sonderwerkzeuge.
+- **Truhen haben 32 statt 24 Plätze** (vier Reihen). Alte Truhen bekommen eine leere vierte Reihe dazu.
+- **Fehler behoben:** Der Inhalt von Recyclern wurde seit 1.44 beim Laden nicht mehr eingelesen (der Block stand in der Datei an
+  einer anderen Stelle als erwartet). Die Zusatzblöcke werden jetzt in beliebiger Reihenfolge gelesen; Recycler-Inhalte aus
+  älteren Spielständen sind damit wieder da.
+- Rezeptbuch: neun Spalten, damit jede Werkzeugart von Holz bis Azurit in eine Zeile passt.
+
+## 1.51 – 18.10.2026
+- **Fünf neue Gesteine:** Fluorit, Rhyolith, Limonit, weißer Marmor und Blauschiefer (Texturen, zufällig
+  gedreht wie Stein). Sie entstehen wie Serpentinit und Gneis als Blasen mit 16–32 Blöcken im Untergrund und ersetzen nur Stein,
+  nie Erze, Höhlen, Wasser oder Lava. Alle sieben Gesteine sind gleich häufig (je etwa 0,65 % des Untergrunds); zusammen sind es
+  jetzt etwa 4,5 % statt vorher 3,6 %. Stein bleibt mit etwa 74 % klar vorherrschend. Abbau mit der Spitzhacke.
+- **Ziegel und Treppen** für alle fünf: 4 Gestein im 2×2-Quadrat ergeben 2 Ziegel, 6 Ziegel im Treppenmuster 4 Treppen.
+  Die Ziegel zeigen die Farben des jeweiligen Gesteins mit dem Fugenmuster der anderen Ziegel.
+- **Rezeptbuch:** Alle Gesteinsziegel und -treppen stehen jetzt in einer eigenen Gruppe (je Gestein Ziegel neben Treppe).
+
+## 1.50 – 17.10.2026
+- **Fehler behoben: Tiere ließen sich nach erneutem Öffnen einer Welt nicht mehr schlagen.** Ursache: Die Spieluhr beginnt
+  beim Öffnen wieder bei 0, der Zeitpunkt des letzten Schlags aber nicht. Die Sperre "höchstens ein Schlag alle 0,5 s" hielt
+  deshalb so lange, bis die Uhr die alte Zeit wieder erreicht hatte. Jetzt werden beim Öffnen alle Zeitpunkte zurückgesetzt
+  (Schlag, Angel, grauer Himmel, Rucksack-Hinweis).
+- **Gruftschreiter** lässt sein Eisenschwert nur noch mit 25 % Wahrscheinlichkeit fallen.
+- **Musik:** Zehn eigene Musikstücke sind im Spiel (als Ogg-Vorbis in den App-Daten, dekodiert mit stb_vorbis). Etwa alle 10 Minuten
+  Spielzeit (9–11 Minuten nach dem Beginn des letzten Stücks; das erste nach etwa 1,5 Minuten) beginnt ein zufälliges Stück:
+  nachts Laternenweg, Grubenlampe, Dämmerlicht, Mondsee, Schlummerblock; tagsüber Kiesel, Fernes Dorf, Regenfenster, Uferwind,
+  Werkbank. Nie zweimal hintereinander dasselbe. Beim Verlassen der Welt hört die Musik auf. Der Ton-Knopf schaltet auch die
+  Musik stumm.
+- **Optionen:** zwei Lautstärke-Regler: "GERÄUSCHE" (wie bisher) und neu "MUSIK" (0–100, Start 60), unabhängig voneinander.
+- **Werkzeuge, Schwerter und Angel in der Hand:** wieder sichtbar, gehalten wie (Griff unten rechts, Kopf
+  nach links oben), klein ganz unten rechts in der Ecke (nachgebessert: 30 % kleiner, damit sie die Sicht nicht versperren; der Griff sitzt
+  jetzt bei jedem Seitenverhältnis direkt in der unteren rechten Bildschirmecke, vorher bei breiten Handys zu weit links).
+  Beim Schlagen und Abbauen kippen sie in einem ruhigen Bogen um den Griff nach vorn, vom Spieler weg, und zurück (ohne
+  Nachwippen, nicht zur Seite); beim Abbauen wiederholt sich der Schlag ohne Pause.
+- **Neue Gesteine Serpentinit und Gneis** (Texturen, zufällig gedreht wie Stein): als Blasen mit 16–32
+  Blöcken im Untergrund, beide gleich oft. Sie ersetzen nur Stein, nie Erze, Höhlen, Wasser oder Lava. Abbau mit der Spitzhacke.
+- **Serpentinitziegel und Gneisziegel** (nicht gedreht): 4 Gestein im 2×2-Quadrat ergeben 2 Ziegel (geht auch im Inventar).
+  Aus den Ziegeln gibt es **Serpentinit- und Gneistreppen** (6 Ziegel im Treppenmuster ergeben 4, wie bei den anderen Treppen).
+  Polierte Varianten gibt es bewusst nicht.
+
+## 1.49 – 17.10.2026
+- **Palme:** Palmblätter lassen jetzt (wie anderes Laub, 5 %) einen **Palmen-Setzling** fallen. Er wächst auf Gras, Erde und
+  auch auf Sand zu einer Palme. Palmenstämme ergeben jetzt eigene **Palmenbretter** (Textur), daraus gibt es
+  **Palmenholztreppen**.
+- **Nadelholz im Winterwald:** Die Fichten bestehen jetzt aus **Nadelholzstamm** und **Nadelholzblättern** (neue Texturen;
+  die Stirnseite zeigt Jahresringe in den Farben des Nadelholzes). Dazu **Nadelholzbretter**, **Nadelholztreppen** und
+  **Nadelholz-Setzlinge** (wachsen auf Gras, Erde und Schnee zu Fichten). Die Setzlinge von Palme und Nadelholz haben eigene
+  kleine Pixelbilder. In schon besuchten, veränderten Chunks bleiben vorhandene Bäume, wie sie sind.
+- **Alle Holzarten gleichwertig:** Bretter aus normalem Holz, Rubin-, Palmen- oder Nadelholz (auch gemischt im Gitter)
+  ergeben Stöcke, Werkbank, Truhe, Holzwerkzeuge, Holzschwert usw.; jeder Holzstamm ergibt die Tür. Die Ergebnisse sehen aus wie
+  bisher (keine neuen Texturen). Das Rezeptbuch nimmt dafür automatisch die Holzart, von der genug da ist. Treppen behalten ihr
+  eigenes Holz. Alle neuen Hölzer brennen im Ofen wie Holz und werden mit der Axt abgebaut.
+- **Steinkreise in der Savanne:** Ring (Radius 5–6) aus Stein und Bruchstein: 2–3 Tore aus zwei Pfeilern mit Deckstein (manchmal
+  fehlt er), einzelne, teils abgebrochene oder doppelte Pfeiler und ein paar umgefallene Steine. Nur auf ebenem Grund; etwa so
+  selten wie Oasen.
+
+## 1.48 – 17.10.2026
+- **Oasen in der Wüste:** kleiner, unregelmäßiger See (Radius 3–4, innen 2 Blöcke tief), rundherum ein etwa 2 Blöcke breiter
+  Grasring mit Erde darunter und 2–4 Palmen am Ufer. Dünen werden dafür eingeebnet, mit einer Böschung zum Rand hin. Zwei Oasen
+  liegen nie direkt nebeneinander.
+- **Palmen**: neuer Palmenstamm und neue Palmblätter (neue Texturen), Krone aus vier langen,
+  herabhängenden Wedeln und vier kurzen schrägen. Ein Palmenstamm ergibt 4 normale Holzbretter und zählt überall als Holzstamm
+  (z. B. für die Tür, als Brennstoff, Baumfällen, Laubzerfall). Palmblätter lassen keinen Setzling fallen.
+- **Kakteen entfernt:** Sie werden nicht mehr erzeugt, verschwinden aus gespeicherten Welten und aus Inventaren/Truhen und
+  stehen nicht mehr im Katalog. Das übrige Gelände bleibt bei gleichem Seed exakt gleich.
+- **Rezeptbuch neu geordnet:** nach Art statt nach Material. Jede Gruppe beginnt in einer neuen Zeile: Grundlagen, Bauen,
+  Spitzhacken, Äxte, Schaufeln, Schwerter (jeweils Holz bis Rubin in einer Zeile), Helme, Brustpanzer, Hosen, Stiefel,
+  Besonderes; im Katalog danach Blöcke, Rohstoffe und Essen. Die Rubinholztreppe steht jetzt bei den anderen Treppen.
+  Gleiche Ergebnisse (Bretter aus Holz oder Palmenstamm) erscheinen nur einmal.
+- **Name im Rezeptbuch:** Der Name des gewählten Rezepts steht jetzt über dem Buch, wie beim Inventar.
+- **Ladebalken auch beim Öffnen** einer vorhandenen Welt ("WELT 1 WIRD GELADEN"): Das Spiel beginnt, wenn die Umgebung
+  erzeugt und gezeichnet ist.
+- **Friedlich:** Man kann Mobs weiterhin angreifen; getroffene Mobs fliehen nur und schlagen nie zurück.
+- **Feste Schriftgröße:** Auf den Knöpfen der Optionen und der Welt-Einstellungen bleibt die Schrift immer gleich groß,
+  egal welche Einstellung gewählt ist.
+- **Namen:** Hinweis "MOBS GREIFEN NICHT AN" (statt "TIERE …"), Schneebiom heißt jetzt Winterwald (englisch "WINTER FOREST"),
+  Aschebiom heißt Ascheöde.
+
+## 1.47 – 17.10.2026
+- **Block bricht:** neues Geräusch, für alle Blöcke (auch für jeden Stamm beim Baumfällen).
+- **Schwimmen:** Sobald Füße, Körper oder Kopf Wasser berühren, gibt es nur noch Schwimmgeräusche. Auch beim Auf und Ab an der
+  Oberfläche mit gehaltener Sprungtaste kommen keine Schritte und kein Aufprall mehr. Nach dem Verlassen des Wassers bleibt es
+  0,5 s still, damit das Wippen an der Oberfläche keine Schritte auslöst. Das Platschen beim Eintauchen kommt nur noch beim
+  echten Hineingehen.
+- **Sonne und Mond:**
+  - Das helle Quadrat um die Sonne (ihr "Schein") ist weg.
+  - Beide sind jetzt feste Flächen am Himmel. Sie drehen sich nicht mehr mit dem Blick mit, sondern liegen wie ein Gegenstand
+    in der Welt: Wer unter ihnen den Kopf dreht, sieht sie schräg.
+- **Optionen (neu angeordnet):**
+  - **Sprache:** Deutsch oder Englisch. Alle Menüs, Hinweise und Gegenstandsnamen gibt es auf Englisch.
+  - **FPS-Limit:** Regler von 30 bis 120 (in 5er-Schritten, mit [-]/[+] in 10er-Schritten). Bei 120 bestimmt wie bisher nur das
+    Display die Bildrate.
+  - **Auto-Springen:** springt beim Laufen automatisch auf Kanten, die 1 Block hoch sind (nur wenn über der Kante Platz ist).
+  - Alles wird gespeichert.
+- **Neue Welt erstellen:**
+  - **Seed eingeben** über einen Ziffernblock (bis 4294967295). Bleibt das Feld leer, gibt es einen zufälligen Seed.
+  - **Start-Biom:** zufällig, Wald, Savanne, Wüste, Rubinwald, Aschebiom oder Schneebiom. Das Spiel sucht im Biom-Rauschen eine
+    Stelle mitten im gewählten Biom (bis etwa 5000 Blöcke weit) und setzt den Startpunkt dorthin.
+  - **Schwierigkeit:** normal oder friedlich. Im friedlichen Modus greift kein Tier und kein Gruftschreiter an; bei normal bleibt
+    alles wie gewohnt. Die Schwierigkeit lässt sich über das Zahnrad auch später ändern, Seed und Start-Biom nicht.
+  - **Ladebildschirm mit Ladebalken:** Prozentanzeige und Stufe (Startpunkt suchen, Gelände erzeugen, Welt aufbauen). Das Spiel
+    beginnt erst, wenn alle Chunks im Umkreis von 4 Chunks erzeugt und fertig gezeichnet sind (vorher war die Welt am Anfang
+    kaum zu sehen).
+- **Spiel verlassen** schließt die App jetzt ganz: speichern, die App aus der Liste der letzten Apps entfernen, Prozess beenden.
+- Schrift: neue Zeichen = , / und <.
+
+## 1.46 – 17.10.2026
+- **Rucksack-Knopf** sitzt jetzt rechts neben dem Rucksack, statt darüber (überschnitt sich mit dem Crafting-Feld). Der
+  Inventarrahmen ist dafür etwas breiter.
+- **Leere Kettenplätze** sehen verschieden aus: der erste zeigt blass die Bernsteinkette, der zweite die Kreuzkette.
+- **Gruftschreiter:**
+  - Ohne Licht ist er nicht mehr ganz schwarz, sondern so dunkel wie die Blöcke um ihn herum (Grundhelligkeit wie Blöcke ohne
+    Himmelslicht). Die Textur bleibt erkennbar.
+  - Er springt auch von Kanten, unter denen es 3 Blöcke hinuntergeht. Erst bei 4 Blöcken dreht er um.
+  - Er läuft nur noch halb so schnell.
+- **Schnee** mit neuer Textur.
+- **Geräusche:**
+  - Schritte auf Stein, Sand (gilt auch für Asche und Kies), Holz, Erde, Gras und Schnee: aus jeder Aufnahme sind 4 einzelne
+    Schritte geschnitten, die abwechselnd mit leicht schwankender Tonhöhe abgespielt werden.
+  - Schwimmen.
+  - Beim Abbauen: die Spitzhacke für alle Blöcke, die man mit der Spitzhacke abbaut, die Schaufel für alle Schaufelblöcke.
+    Das gilt auch beim Schlagen mit der Faust. Holz und Laub behalten ihre bisherigen Geräusche.
+  - Treffer an Tieren (alle Tiere).
+  - Gras hat dafür ein eigenes Schrittgeräusch (vorher wie Erde).
+- **Sonne und Mond** mit neuen Texturen (Sonne mit schwachem Schein, Mond blendet mit der Nacht ein). Sie ziehen
+  genau über den Spieler hinweg (Osten -> Zenit -> Westen). Vorher war ihre Bahn seitlich versetzt.
+
+## 1.45 – 17.10.2026
+- **Gruftschreiter:**
+  - Sein Schwert ist jetzt das echte Eisenschwert-Bild (eine dünne Platte in der Hand) statt eines silbernen Streifens.
+  - Er leuchtet in Höhlen nicht mehr. Ursache: Tiere bekamen unter der Oberfläche immer mindestens 45 % Himmelslicht und
+    wirkten dadurch in dunklen Höhlen hell.
+  - Jetzt fällt das Himmelslicht für Tiere ab etwa 4 Blöcken Tiefe schnell auf 0. Fackeln in der Nähe beleuchten sie wie
+    die Blöcke (eine Stufe je Block Abstand). Das gilt für alle Tiere.
+- **Angelhaken:** Ein silberner Haken als Bild, das wie ein liegender Gegenstand immer zum Spieler zeigt.
+  Er schwimmt halb im Wasser; beißt etwas an, wird er hinabgezogen und zuckt.
+- **Wassertextur**, durchsichtig wie bisher.
+
+## 1.44 – 17.10.2026
+- **Goldenes Kreuz und Kreuzkette** (Symbole):
+  - Angeln ergibt jetzt 90 % Fisch, 5 % Bernstein und 5 % goldenes Kreuz.
+  - Kreuzkette: 1 Garn über 1 goldenem Kreuz, wie die Bernsteinkette (geht auch im 2x2-Feld).
+  - Wer die Kreuzkette trägt, kann auf Wasser laufen: Von oben kommend steht man auf der Oberfläche wie auf festem Boden.
+    Wer schon im Wasser ist, schwimmt normal.
+- **Zweiter Kettenplatz:**
+  - Reihe neben den Stiefeln: Kette 1, Kette 2, Rucksack. Der Knopf zum Öffnen des Rucksacks sitzt jetzt darüber.
+  - Beide Plätze nehmen Bernstein- und Kreuzkette an; beide Wirkungen gelten zusammen.
+  - Y am Controller legt eine Kette in einen freien Kettenplatz.
+  - Der zweite Platz wird gespeichert (Zusatzblock FCXC) und landet beim Tod im Grabstein.
+- **Angelhaken:** Statt des rot-weißen Schwimmers liegt ein kleiner silberner Haken flach auf dem Wasser. Beißt etwas an,
+  wird er unter Wasser gezogen und zuckt.
+- **Gruftschreiter statt Grottenratte:**
+  - Die Ratte ist entfernt. Ein Skelettkrieger mit Helm, glühenden Augen und Lederfetzen (Texturen) ersetzt sie.
+  - So groß wie der Spieler (1,8 Blöcke), mit derselben groben Pixeldichte wie die anderen Tiere (16 Pixel je Block).
+  - 20 Lebenspunkte.
+  - Er hält ein Eisenschwert, holt damit beim Angriff aus und trifft so stark wie ein Eisenschwert (3 Herzen). Beim Tod
+    lässt er das Schwert fallen.
+  - Er erscheint genau wie bisher die Ratte: nur in Höhlen, auf Stein, in völliger Dunkelheit (kein Himmels-, Fackel- oder
+    Lavalicht), mit derselben Rate.
+  - Ratten aus alten Spielständen werden beim Laden zu Gruftschreitern.
+
+## 1.43 – 17.10.2026
+- **Aschebiom mit neuer Landschaft**:
+  - Zerklüftete Felsnadeln und gestufte Tafeln aus Asche. Die Spitzen sind meist mittelhoch, einzelne ragen bis knapp unter
+    die Höhengrenze.
+  - Grundlage ist ein Raster aus 12x12-Zellen, von denen 40 % eine Spitze tragen. Lage, Breite und Höhe sind fest aus der
+    Weltposition, also nahtlos über Chunk-Grenzen.
+  - Am Rand steigt das Gelände weich an: Die Höhe wächst von der Biomgrenze nach innen über etwa 20-30 Blöcke von 0 auf den
+    vollen Wert, mit flachen Hügeln zuerst.
+  - Das Magmakrokodil und die toten Baumstämme bleiben.
+- **Ascheblock** mit neuer Textur (dunkles Gestein mit rostroten Flecken).
+- **Glühstrauch** statt verbranntem Busch: rote, korallenartige Zweige mit glühenden Spitzen. Er leuchtet leicht von selbst.
+- **Lavaseen:**
+  - Etwa jeder 4. hat die 2-3-fache Fläche.
+  - Alle Ufer sind unregelmäßig statt rund.
+  - Ein bis zu 2 Blöcke tieferer Rand wird zu einem Aschewall aufgefüllt.
+- **Grauer Himmel im Aschebiom:**
+  - Der Himmel wird zu Grau. Nachts ist er entsprechend dunkler, weil die Helligkeit des normalen Himmels erhalten bleibt.
+  - Der Übergang beginnt kurz vor der Grenze und ist nach etwa 60 Blöcken vollständig.
+  - Zusätzlich wird über mehrere Stichproben um den Spieler gemittelt und über die Zeit geglättet. So wechselt der Himmel
+    flüssig von Blau zu Grau.
+- Die neue Landschaft gilt nur für neu erzeugte Chunks.
+
+## 1.42 – 16.10.2026
+- **Erzmengen nach neuen Zielwerten** (im Mittel):
+  - Kohle 167,8, Eisen 91,8 und Gold 10,1 pro Chunk (vorher 109 / 64 / 6,6).
+  - Tiefe Erze pro Chunk im eigenen Biom: Diamant 4,9 (Wald und Savanne), Frostium 4,8, Glasit 5,3, Obsidianit 5,4, Rubin 5,3.
+  - Rubin ist damit so häufig wie die anderen (vorher etwa 0,5).
+  - Eingeschlossenes Erz bleibt jetzt vollständig. An Höhlenwänden bleibt weiterhin nur die Hälfte (bei den tiefen Erzen ein Viertel).
+  - Die zusätzlichen Kohle-, Eisen- und Goldadern an Höhlenwänden entfallen; dafür gibt es 21 statt 20 Kohle- und Eisenadern
+    und mit 20 % Wahrscheinlichkeit eine dritte Goldader.
+  - Die Zusatzader der tiefen Erze kommt in 27 % der Chunks (vorher 50 %).
+- **Baumwolle** wächst jetzt auch in der Savanne, genauso oft wie im Wald.
+- **Gröbere Pixel bei Skorpion, Magmakrokodil und Krabbe:**
+  - Beine, Scheren, Schwänze, Arme sowie Körper und Kopf von Skorpion und Krokodil zeigen die Textur jetzt mit derselben Pixeldichte
+    wie das Wildschwein (16 Pixel je Block). Vorher war die Textur auf die kleinen Teile gestaucht.
+  - Beine zeigen dabei den unteren Rand ihrer Textur (Fuß bzw. Spitze).
+  - Panzer und Stielaugen der Krabbe bleiben wie bisher.
+- **Flüsse schlängeln sich stärker:**
+  - Großräumige Verzerrung 45 statt 30 Blöcke, dazu eine zweite, feinere Verzerrung (14 Blöcke) für engere Schlingen.
+  - Das Flussbett ist etwas breiter, damit die Flüsse in den Kurven nicht abreißen.
+- Alle Änderungen an der Welt gelten nur für neu erzeugte Chunks.
+
+## 1.41 – 16.10.2026
+- **Truhe:**
+  - Neue Texturen: vorne mit Schloss, hinten, links, rechts, oben und unten.
+  - Beim Setzen zeigt das Schloss immer zum Spieler.
+  - Schon gesetzte Truhen zeigen nach Süden.
+- **Tiefe Erze gleich häufig:** Frostium (Schneebiom), Glasit (Wüste) und Obsidianit (Aschebiom) entstehen jetzt genau wie Diamant
+  unter Wald und Savanne: dieselben Adern auf Höhe 0-16, dieselbe Zusatzader und dieselben Höhlenwand-Adern.
+  - Sie sind damit etwa achtmal so häufig wie vorher.
+  - Rubin im Rubinwald bleibt bei der bisherigen, selteneren Verteilung (etwa 50).
+  - Gilt nur für neu erzeugte Chunks.
+
+## 1.40 – 16.10.2026
+- **Nur noch sechs Biome:**
+  - Regenwald, Sumpf, Buschland, Laubwald, Ebene und Taiga werden nicht mehr erzeugt.
+  - Die Anteile sind über 8 Welten zu je 12 x 12 km abgestimmt: Wald 20 %, Savanne 20 %, Wüste 15 %, Rubinwald 15 %,
+    Aschebiom 15 %, Schneebiom 15 %. Je Welt weichen sie höchstens etwa 1 Prozentpunkt davon ab.
+  - Das Klima entscheidet nur noch zwischen Wald (feucht) und Savanne (trocken). Wüste, Rubinwald, Aschebiom und Schneebiom
+    kommen wie bisher aus eigenen Rauschen.
+  - Zwischen Wüste und Schnee liegt weiterhin immer ein Streifen Wald oder Savanne.
+  - Seen und Flüsse sind unverändert.
+- **Schneebiom:**
+  - Nadelbäume aus normalem Holz und Laub.
+  - Pinguine.
+  - Frostium im Untergrund.
+  - Schnee liegt nur noch dort, nicht mehr in kalten Gegenden oder auf Bergen anderer Biome.
+- **Wald und Savanne:**
+  - Hier leben die Wildschweine, in der Savanne nur noch halb so viele.
+  - Diamanten gibt es nur noch unter diesen beiden Biomen. Die übrigen Biome haben ihr eigenes Erz.
+- **Keine kahlen Steinflecken mehr** an der Oberfläche: Es liegt immer mindestens eine dünne Schicht Erde, Sand oder Asche.
+- **Tür im Inventar:** Das Symbol ist jetzt die verkleinerte Vorderseite der gesetzten Tür.
+- **Controller:**
+  - Y verschiebt Gegenstände aus dem ganzen Inventar in den geöffneten Behälter, nicht nur aus der Hotbar.
+    Der Fehler lag in der Grenze des Inventarbereichs: Sie umfasste nur die Hotbar. Deshalb landeten Gegenstände aus dem
+    Inventar falsch.
+  - Y auf einem leeren Platz (oder auf dem MENU-Knopf) tut nichts mehr. Das Inventar schließt B.
+- In schon bestehenden Welten werden nur neue Chunks nach den neuen Regeln erzeugt. An den Grenzen zu alten Gebieten
+  können daher Kanten entstehen.
+
+## 1.39 – 16.10.2026
+- **Controller, Y in Kiste, Ofen, Recycler, Rucksack und Grabstein:**
+  - Ein gewählter Gegenstand aus Inventar oder Hotbar wandert immer in den geöffneten Behälter.
+  - Im Ofen landet Schmelzbares im Eingang und Brennbares im Brennstoffplatz.
+  - Im Recycler landet Kohle im Kohleplatz und Recycelbares in den Eingängen.
+  - Passt der Gegenstand nicht (nicht brennbar, nicht recycelbar, voll), passiert nichts.
+  - Aus dem Behälter geht es zurück ins Inventar, dann in die Hotbar.
+  - Das Verschieben ist neu geschrieben: Was nicht passt, bleibt immer im Quellplatz. Vorher konnten Gegenstände verschwinden.
+- **Controller, MENU-Knopf:** Der Knopf im Inventar ist jetzt mit dem gelben Rahmen anwählbar (vom Inventar nach oben links).
+- **Seltene Erze in Höhlen:** Diamant und die Sondererze (Obsidianit, Glasit, Frostium, Rubin) liegen an Höhlenwänden deutlich seltener.
+  - An Wänden bleibt nur ein Viertel statt der Hälfte.
+  - Diamant-Wandadern gibt es nur noch in jedem 4. Chunk, Sondererz-Wandadern in jedem 8.
+- **Gegenstand in der Hand** wird nicht mehr gespiegelt, sondern so gezeigt wie im Inventar.
+- **Tür:**
+  - Neue Texturen: Vorderseite mit Griff, Rückseite, beide Kanten, Ober- und Unterseite. Der Griff sitzt immer
+    auf der Schlossseite.
+  - Beim Setzen kommt das Scharnier auf die Seite mit einem Block daneben.
+  - Steht daneben schon eine Tür, kommt das Scharnier auf die andere Seite. So öffnen Doppeltüren nach außen und behindern sich nicht.
+  - Alte Türen behalten ihr Scharnier.
+- **Recycler:** alle vier Seiten mit dem hellblauen Ring (oben und unten wie bisher).
+- **Sandstein** passt jetzt zur neuen Sandtextur: gleiche Farben, etwas ruhiger, Seiten mit Schichtfugen, Oberseite mit Rand.
+
+## 1.38 – 16.10.2026
+- **Wasser:** wieder die alte Textur. Die Textur aus 1.37 ist entfernt.
+- **Laub:**
+  - Laub, das von selbst zerfällt, ist lautlos. Nur Laub, das der Spieler abbaut, macht noch ein Geräusch.
+  - Es zerfällt 20 % langsamer: nach 2,4 bis 30 statt 2 bis 25 Sekunden.
+  - Laub lässt nur noch in 5 % statt 25 % der Fälle einen Setzling fallen, beim Zerfallen und beim Abbauen.
+- **Recycler** (neuer Block, Textur):
+  - Rezept an der Werkbank: 8 Eisenbarren im Kreis, 1 Diamant in der Mitte.
+  - Er zerlegt hergestellte Gegenstände wieder in ihre Zutaten. Liefert ein Rezept mehrere Stück, braucht der Recycler genauso viele,
+    zum Beispiel 4 Fackeln für 1 Kohle und 1 Stock.
+  - Es läuft immer nur ein Gegenstand gleichzeitig. Jeder dauert 10 s wie ein Stück im Ofen und kostet 1 Kohle.
+  - Der Bildschirm hat oben 8 Eingangsplätze, rechts daneben den Kohleplatz, darunter einen Fortschrittsbalken und 16 Ausgabeplätze.
+    Der Platz, der gerade zerlegt wird, ist türkis umrandet.
+  - Abgenutzte Werkzeuge, Schwerter, Rüstung und Angeln geben nur den noch übrigen Anteil zurück (abgerundet).
+  - Gegenstände ohne Rezept (Erze, Barren, Schattenrüstung) bleiben liegen.
+  - Er arbeitet weiter, auch wenn man weit weg ist, und wird gespeichert (Zusatzblock FCXB). Beim Abbauen fällt der Inhalt heraus.
+- **Werkbank** mit neuen Texturen, jede Seite eigen und je 16x16 Pixel.
+  - Werkbank und Recycler zeigen beim Setzen ihre Vorderseite zum Spieler.
+  - Schon gesetzte Werkbänke zeigen nach Süden.
+- **Schaufeln** bauen Sand, Kies, Erde und Gras höchstens so schnell ab wie eine Diamantspitzhacke Stein (0,28 s).
+- **Grottenratten:** In dunklen Höhlen erscheinen mehr. Es gibt doppelt so viele Versuche und bis zu 10 statt 4 Ratten in der Nähe.
+- **Erze an Höhlenwänden:**
+  - Etwa halb so viel Erz an Höhlenwänden, insgesamt aber gleich viel. Dafür ist eingeschlossenes Erz wieder häufiger.
+  - Gesamt vorher -> nachher: Kohle 21430 -> 22152, Eisen 13005 -> 12799, Gold 1438 -> 1375, Diamant 1089 -> 1037.
+  - Gilt nur für neu erzeugte Chunks.
+- **Controller:**
+  - Der weiße Zeiger ist entfernt. Hauptmenü, Optionen, Welt-Einstellungen und Rezeptbuch springen wie das Inventar mit
+    Steuerkreuz oder linkem Stick von Knopf zu Knopf. Der gewählte Knopf ist gelb umrandet, A drückt ihn.
+  - **Y im Inventar:**
+    - Rüstung, Rucksack und Bernsteinkette werden angezogen. Getragenes tauscht dabei den Platz.
+    - Getragenes wird abgelegt.
+    - Alles andere wandert von der Hotbar ins Inventar bzw. umgekehrt. In Truhe, Ofen und Recycler kommt es ins Inventar.
+    - Auf einem leeren Platz schließt Y das Inventar wie bisher.
+  - **Tauschen:** Legt man einen aufgenommenen Stapel mit A auf einen anderen Gegenstand, tauschen die beiden die Plätze, wenn der
+    Herkunftsplatz noch frei ist. Gleiche Gegenstände werden weiterhin zusammengelegt.
+  - **LB/RB** blättern im Rezeptbuch.
+  - **RT greift Tiere an.** Gehalten schlägt man alle 0,5 s zu; ohne Tier im Visier baut RT wie bisher ab. LT setzt nur noch.
+
+## 1.37 – 16.10.2026
+- **Neue Wassertextur**, als 16x16-Ausschnitt, der sich nahtlos wiederholt. Durchsichtig wie bisher (80 % deckend).
+- **Angel:**
+  - Die Angel wird nicht mehr in der Hand gezeigt, und die Schnur gibt es nicht mehr. Nur der Schwimmer im Wasser bleibt.
+  - Neues Rezept an der Werkbank: 3 Stöcke diagonal von unten links nach oben rechts, Garn rechts in der Mitte, Eisenbarren unten rechts.
+- **Edle Werkzeuge angeglichen:** Werkzeuge und Schwerter aus Obsidianit, Glasit, Frostium und Rubin bauen genauso schnell ab und
+  machen genauso viel Schaden wie Diamant. Bisher bauten sie gut ein Drittel schneller ab, und die Schwerter machten 8 statt 7 Schaden.
+  Haltbarkeit, Abbaustufe und Sonderwirkungen bleiben.
+- **Rucksack-Knopf:** Das Symbol ist nur noch ein Pfeil nach rechts, also der Zurück-Pfeil aus dem Rucksack gespiegelt.
+
+## 1.36 – 16.10.2026
+- **Ferne Tiere verschwinden:** Tiere außerhalb von 4 Chunks werden nicht mehr gezeichnet (bisher standen sie dort still herum).
+  Sie bleiben gespeichert und tauchen an derselben Stelle wieder auf, sobald man wieder näher als 4 Chunks ist.
+- **Rucksack-Knopf:** Der Knopf zum Öffnen ist jetzt ein grüner Knopf mit kleinem Rucksack und weißem Pfeil und sieht damit nicht
+  mehr aus wie der Rucksack selbst. Im Rucksack-Bildschirm führt oben rechts ein Pfeil-Knopf zurück zum normalen Inventar
+  (die beiden Umräum-Pfeile sitzen darunter).
+- **Leistung:** Die Welt wird schneller aufgebaut und braucht weniger Grafikspeicher; auch die Weltgenerierung ist etwas schneller.
+- **Neue Gegenstände** (Texturen):
+  - **Angel:** Werkbank, 3 Stöcke schräg und 2 Garn als Schnur. Hält 64 Fänge.
+  - **Bernstein**
+  - **Fisch** und **gebratener Fisch:** wie Fleisch. Roh heilt Fisch 1 Herz, gebraten 4. Rohen Fisch im Ofen braten.
+  - **Bernsteinkette:** 1 Garn über 1 Bernstein, geht auch im 2x2-Feld.
+- **Angeln:** Mit der Angel in der Hand aufs Wasser tippen (bis 16 Blöcke weit). Der rot-weiße Schwimmer landet an der Oberfläche
+  und hängt an einer Schnur. Nach 5–10 Sekunden beißt etwas an und der Schwimmer taucht ab. Dann nochmals tippen zum Einholen:
+  - Mit 95 % Wahrscheinlichkeit ein Fisch, mit 5 % ein Bernstein.
+  - Wer zu früh einholt, fängt nichts.
+  - Ein Wechsel des Gegenstands, mehr als 24 Blöcke Abstand oder der Tod holen die Schnur ein.
+- **Schmuckplatz:** neuer Platz neben den Stiefeln, nur für die Bernsteinkette. Rucksack-Platz und Rucksack-Knopf rücken eins weiter.
+  - Die getragene Kette macht 10 % schneller.
+  - Mit voller Glasit-Rüstung zusammen 1,3 × 1,1 = 43 % schneller.
+  - Wird gespeichert (Zusatzblock FCXA) und landet beim Tod im Grabstein.
+- **Sand und Kies** haben neue Texturen. Sie werden weiterhin zufällig gedreht.
+
+## 1.35 – 16.10.2026
+- **Tiere nur in der Nähe:** Tiere bewegen sich und werden animiert nur bis 4 Chunks um den Spieler; weiter entfernte stehen still.
+  Neue Tiere entstehen ebenfalls nur bis 4 Chunks Entfernung (Chunks weiter weg bekommen ihre Tiere erst, wenn man näher kommt).
+- **Schlagen höchstens alle 0,5 Sekunden.** Antippen dazwischen trifft nicht, setzt aber auch keinen Block.
+- **Tiere schieben:** Läuft man gegen ein Tier, schiebt man es langsam (höchstens 1,5 Blöcke/s) in die Laufrichtung; man selbst wird
+  dabei entsprechend gebremst.
+- **Leder:** Wildschwein und Rubinfuchs lassen zusätzlich zum Fleisch 1-3 Leder fallen (Symbol).
+- **Baumwolle:** neue, 2 Blöcke hohe Pflanze, nur im normalen Wald und selten.
+  Abbauen ergibt 1-2 **Garn** und 0-1 **Baumwollsamen**. Samen auf Gras oder Erde säen: Es erscheint ein kleiner Spross auf
+  aufgelockerter Erde, nach 5 Minuten wächst daraus eine neue Baumwollpflanze (wenn darüber Platz ist). Bricht der Block darunter
+  weg, fällt die Pflanze mit ab. Texturen.
+- **Rucksack:** 8 Leder im Kreis und 1 Garn in der Mitte. Er hat im Inventar einen eigenen Platz neben den Stiefeln; liegt er dort,
+  öffnet der Knopf daneben den Rucksack mit 32 weiteren Plätzen (so viele wie das Inventar ohne Hotbar). Dort lassen sich Stapel
+  zwischen Inventar und Rucksack hin- und herlegen; der Pfeil nach oben bringt alles aus dem Inventar (ohne Hotbar) in den Rucksack,
+  der Pfeil nach unten alles zurück. Ein Rucksack mit Inhalt lässt sich nicht abnehmen. Beim Tod (ohne „Inventar behalten“) kommt
+  auch der Rucksack samt Inhalt in den Grabstein; reichen 48 Plätze nicht, entsteht darüber ein weiterer Grabstein.
+- **Rubinholztreppe:** 6 Rubinbretter als Stufe ergeben 4 Rubinholztreppen.
+
+## 1.34 – 16.10.2026
+- **Grottenratten** erscheinen nur noch in Höhlen auf Steinblöcken und nur in völliger Dunkelheit (kein Himmels-, Fackel- oder
+  Lavalicht, berechnet wie beim Zeichnen), in allen Biomen.
+- **Erze an Höhlenwänden:** Erz, das rundum in Stein eingeschlossen ist, kommt nur noch etwa halb so oft vor; dafür gibt es zusätzliche
+  Adern direkt an Höhlenwänden (auch an Lavahöhlen).
+  Gilt auch für Obsidianit, Glasit, Frostium und Rubin.
+- **Neues Tier: Rubinfuchs** im Rubinwald, 10 Herzen. Friedlich, wehrt sich aber, wenn man ihn angreift:
+  dann verfolgt er den Spieler und beißt wie die Ratte (2 Herzen, höchstens einmal pro Sekunde). Lässt 1-3 Fleisch fallen.
+- **Neues Tier: Krabbe** an Stränden auf Sand, nie in der Wüste. 10 Herzen, wehrt sich wie der Fuchs.
+  Gräbt sich ab und zu für ein paar Sekunden halb in den Sand ein und kommt dann wieder heraus (bei einem Angriff sofort).
+  Lässt 1-3 **Chitin** fallen.
+- **Wildschwein, Magmakrokodil und Skorpion** wehren sich jetzt ebenfalls, wenn man sie angreift (Schaden wie die Ratte), statt
+  wegzulaufen. Nach 30 s oder wenn man mehr als 32 Blöcke Abstand hat, lassen sie ab. Der Pinguin läuft weiter weg.
+  Der Skorpion lässt jetzt zusätzlich zur Giftflasche 1-3 Chitin fallen.
+- **Chitin und Chitinverband** (Symbole): 4 Chitin (2x2) ergeben einen Chitinverband. Antippen mit dem Verband in
+  der Hand heilt alle fehlenden Herzen (wie Essen, nur bei fehlendem Leben).
+- Die volle Rubin- bzw. Schattenrüstung schützt weiterhin vor allen Tierbissen.
+
+## 1.33 – 14.10.2026
+- **Grottenratte**: lebt nur in Höhlen, 10 Herzen. Sie jagt den Spieler in der Nähe (bis 14 Blöcke) und beißt
+  höchstens einmal pro Sekunde für 2 Herzen (Rüstung fängt wie bei jedem Schaden einen Teil ab). Getroffen flieht sie nicht.
+  Alle 5 s kann 12-40 Blöcke entfernt in einer Höhle eine neue Ratte erscheinen (höchstens 4 in der Nähe); weit entfernte Ratten
+  verschwinden. Sie lässt nichts fallen. Modell: graubraunes Fell, rote Augen, rosa Ohren, Nase, Füße und ein langer,
+  schlängelnder Schwanz aus vier Gliedern.
+- **Neues Biom: Rubinwald.** So selten und groß wie die Wüste (rund 9-10 % der Welt), aufgebaut wie der Wald: gleiche Baumformen
+  und Dichte, aber **Rubinholz** (fast schwarze Rinde, innen rotes Holz) und **rotes Laub**. Das Gras hat die normale Textur, nur in
+  weichem Altrosa. Kein Schnee auf dem Rubinwald.
+  * Rubinholz ergibt 4 **Rubinbretter**. Rubinbretter und Rubinholz gehen in allen Rezepten für Bretter bzw. Holz (Stöcke, Werkbank,
+    Truhe, Tür...) und brennen im Ofen. Rubinlaub lässt **Rubin-Setzlinge** fallen, die zu Rubinbäumen wachsen.
+  * **Rubinerz** nur unter dem Rubinwald, auf derselben Höhe und ebenso selten wie Glasit, Frostium und Obsidianit. Die anderen Sondererze gibt es dort nicht.
+- **Rubin-Werkzeuge, Rubin-Schwert, Rubinrüstung:** gleiche Rezepte wie bei den anderen Materialien, so stark wie Glasit, Frostium und
+  Obsidianit. Die volle Rubinrüstung macht **immun gegen Angriffe von Tieren**.
+- **Amboss mit 4 Feldern** im Quadrat: Obsidianit + Glasit + Frostium + Rubin (je ein Teil derselben Art) ergeben ein Schattenteil.
+  Die volle Schattenrüstung hat damit auch den Rubin-Schutz.
+- **Flüsse:** schmale, gewundene Flüsse ziehen sich durch alle Biome (auch Wüste, Schnee und Rubinwald) und münden ins Meer.
+  Das Flussbett liegt 2-4 Blöcke unter dem Meeresspiegel, die Ufer steigen zum Gelände an (in Bergen als Schlucht).
+  Im Aschebiom und an seinem Rand laufen sie aus.
+- **Stufenwolken:** an der obersten Baugrenze ziehen langsam eckige Wolken über den Himmel. Statt einer flachen Schicht haben sie bis zu
+  drei Stufen übereinander (unten breit, nach oben eingerückt). Nachts werden sie dunkel, in der Ferne verschwinden sie im Nebel.
+
+## 1.32 – 14.10.2026
+- **Weicheres Licht und weichere Schatten:**
+  * Neues Himmelslicht: Es fällt von oben bis zum ersten festen Block, Laub schluckt einen Teil, und von dort breitet es sich zur Seite
+    und nach unten aus. Unter Bäumen, Dächern und Überhängen liegen dadurch weiche Schatten (vorher blieb es bis 4 Blöcke unter
+    einem Dach voll hell), Höhleneingänge werden nach innen allmählich dunkel.
+  * „Weiches Licht“: Jede Ecke einer Fläche mittelt das Licht der angrenzenden freien Zellen. Fackel- und Lavalicht
+    verlaufen dadurch fließend statt in Stufen je Block.
+  * Ecken-Verdunklung und die dunkleren Seiten/Unterseiten sind etwas sanfter.
+  * Fackellicht und Tageslicht werden weich überlagert, ohne harten Rand.
+  * Tiere unter Bäumen oder Dächern werden je nach Tiefe sanft dunkler statt schlagartig.
+- **Gröbere Pixel bei kleinen Tierteilen:** Borstenkamm, Schwänzchen und Ohren des Wildschweins sowie die Rückenhöcker des
+  Magmakrokodils zeigen nicht mehr die ganze Textur verkleinert, sondern einen Ausschnitt mit derselben Pixelgröße wie der Körper.
+- **Respawnkern-Symbol** mit nur noch einem Kristall.
+- **Mehr Tannen im Schneebiom:** überall lockere Tannengruppen, über Wald-Gegenden dichter Tannenwald. Tannen wachsen jetzt auch dort,
+  wo schon Schnee liegt (deswegen gab es bisher kaum welche).
+- **Rand des Aschebioms am Wasser:** Statt einer senkrechten Aschewand bis zum Meeresgrund steigt die Asche jetzt mit dem Abstand zur
+  Grenze stufenweise vom Grund bis zur Ascheebene an.
+
+## 1.31 – 14.10.2026
+- **Wildschwein statt Reh** (friedlich, 10 Herzen, 1-3 Fleisch): mit eigenen Texturen für jede Seite von Kopf und
+  Körper, rosa Rüssel mit Nasenlöchern, hellen Hauern, Ohren, dunklem Borstenkamm über Kopf und Rücken, pendelndem Schwänzchen und kurzen
+  Beinen mit dunklen Hufen. Spawnt wie vorher das Reh auf Grasboden. Rehe aus alten Spielständen werden zu Wildschweinen.
+- **Größere Aschebiome:** die einzelnen Aschegebiete sind jetzt etwa 110-200 Blöcke groß (vorher 80-150), ihr Anteil an der Welt bleibt
+  ungefähr gleich (rund 5 %).
+- **Schnee und Wüste getrennt:** Auf Sand liegt nie mehr Schnee, und um jede Wüste liegt ein Gürtel ohne Schnee (Grasland), auch wo das
+  Klima kalt ist. Schneebiom und Wüste grenzen nie direkt aneinander.
+- **Volle Glasit-Rüstung:** 30 % schneller laufen (vorher 20 %).
+- **Luft unter Wasser:** Ist der Kopf unter Wasser, leert sich über den Herzen ein blauer Balken in 10 Sekunden. Danach verliert man jede
+  Sekunde ein Herz (Rüstung hilft nicht), der leere Balken blinkt. Über Wasser füllt er sich in 2 Sekunden wieder und verschwindet.
+
+## 1.30 – 14.10.2026
+- **Reh neu gestaltet**: geflecktes Fell, helle Brust und heller Bauch, Kopf mit Gesicht (Augen), großen Ohren mit rosa
+  Innenseite und eigener Schnauze mit dunkler Nase, verzweigtes dunkles Geweih (Stange mit mehreren Sprossen), heller Schwanz, kräftigere
+  Beine mit braun-hellem Verlauf und dunklen Hufen.
+- **Neues Tier: Magmakrokodil** (friedlich, 10 Herzen) – nur im Aschebiom. Langer, flacher Körper mit dunklen Schuppen und glühenden Rissen
+  (Texturen), Rückenhöcker, lange Schnauze, orange Augen, dreiteiliger Schwanz, der hin und her schwingt, kurze seitlich
+  abstehende Beine. Es leuchtet leicht warm.
+- **Nur noch eine Fleischsorte:** „Fleisch“ und „Gebratenes Fleisch“ (roh 1 Herz, gebraten 4 Herzen). Reh, Pinguin und Magmakrokodil
+  lassen zufällig 1-3 Fleisch fallen; der Skorpion weiterhin eine Giftflasche. Reh- und Pinguinfleisch aus alten Spielständen wird beim
+  Laden automatisch zu Fleisch bzw. gebratenem Fleisch.
+- **Rehe überall in normalen Biomen:** Sie spawnen auf jedem Grasboden, nicht mehr nur im Wald unter Bäumen.
+- **Alle Tiere springen einen Block hoch** (höherer Sprung; vorher schafften kleine Tiere die Stufe nicht immer).
+- **Werkzeuge und Schwerter werden nicht mehr in der Hand** unten rechts gezeigt. Blöcke und andere Gegenstände schon.
+
+## 1.29 – 14.10.2026
+- **Tiere (friedlich, 10 Herzen):** Skorpione in der Wüste, Pinguine im Schneebiom, Rehe im Wald. Modelle aus Quadern mit den Felltexturen aus
+ ; Rehe mit Geweih und Schwanz, Pinguine mit Schnabel, Flügeln und Füßen, Skorpione mit Scheren,
+  6 Beinen und gebogenem Stachelschwanz. Sie stehen herum und laufen langsam in zufällige Richtungen; Beine (Pinguin: auch Flügel, dazu
+  Watscheln) bewegen sich beim Laufen. Sie meiden Wasser, Lava und tiefe Kanten und springen auf Stufen von einem Block.
+  * Erscheinen: Beim ersten Laden eines Chunks mit 10 % Wahrscheinlichkeit eine Gruppe von 2-4 Tieren
+    (passender Boden: Sand, Schnee bzw. Gras unter Bäumen), dazu alle 20 s eine Gruppe 3-8 Chunks entfernt, solange in der Nähe weniger
+    als 10 Tiere sind. Tiere werden gespeichert.
+  * Angreifen: ein Tier antippen (Reichweite 4). Faust ½ Herz, Werkzeuge 1-2 Herzen, Schwerter je nach Material 2-4 Herzen. Getroffene
+    Tiere leuchten rot auf, werden zurückgestoßen und laufen ein paar Sekunden schnell weg.
+  * Beute: Reh 1-2 Rehfleisch, Pinguin 1-2 Pinguinfleisch, Skorpion eine Giftflasche.
+- **Essen:** Fleisch in der Hand und antippen: roh 1 Herz, im Ofen gebraten 4 Herzen (gilt für Reh- und Pinguinfleisch).
+- **Keine Erholung mehr von allein:** Leben kommt nur noch durch Essen zurück.
+- **Gift-Schwert:** Schwert und Giftflasche zusammen ins Crafting-Gitter legen (auch 2x2) ergibt ein vergiftetes Schwert mit 5 Ladungen.
+  Jeder Treffer verbraucht eine Ladung und vergiftet das Tier: 1 Herz Schaden pro Sekunde, bis zu 5 Herzen (vergiftete Tiere sind leicht
+  grün). Solange Gift drauf ist, zeigt das Schwertsymbol oben rechts einen kleinen grünen Punkt (im Namen „+GIFT n“).
+  Schwerter nutzen sich beim Schlagen ab.
+- **Neue Schlagbewegung:** Die Hand schwingt zur Mitte und nach unten und dreht sich dabei bis zu 80 Grad nach vorn (0,3 s je Schlag).
+- **Brennender Ofen gut sichtbar:** Solange er brennt, ist er ein eigener Block mit hellem Feuer in der Öffnung und glühendem Rand und
+  leuchtet wie eine Fackel; danach wird er wieder zum normalen Ofen.
+- **Rezeptbuch sortiert:** Grundlagen, Bauen, Werkzeuge (je Material Spitzhacke, Axt, Schaufel), Schwerter, Rüstung, Besonderes.
+
+## 1.28 – 14.10.2026
+- **Tür ohne unsichtbare Wand:** Fest ist nur noch die dünne Türplatte (3/16 Block). Geschlossen versperrt sie den Durchgang, offen steht sie an
+  der Angelseite und man läuft daneben durch. Ebenso stoßen Amboss, Respawnkern und Grabstein nur noch mit ihrer wirklichen Form an.
+- **Volle Baumkronen:** Laub zeigt jetzt auch die Flächen zu benachbartem Laub. Von hinten und durch Lücken sieht man die inneren Blätter
+  statt leerer Löcher (mehr Dreiecke in Wäldern).
+- **Gegenstand in der Hand räumlich:** Werkzeuge, Schwerter und Items werden als 1/16 dickes Pixelmodell gezeichnet (Vorder-, Rückseite
+  und Kanten), Blöcke als kleiner Würfel; mit eigener Projektion vor der Welt und mit Tageslicht und Handfackel beleuchtet.
+- **Schlag nach vorn:** Der Gegenstand kippt um den Griff vom Spieler weg nach vorn unten und bewegt sich dabei etwas in die Tiefe
+  (statt nach links zu schwenken).
+- **Weichere Geräusche:** Schritte, Schläge beim Abbauen und das Zerbrechen sind dumpfer (Höhen deutlich gedämpft), setzen langsamer ein
+  und sind etwa halb so laut.
+- **App-Symbol:** die Bruchstein-Textur aus dem Spiel (Launcher-Symbol in allen Auflösungen, auch als adaptives Symbol ab Android 8).
+
+## 1.27 – 14.10.2026
+- **Rezeptbuch so groß wie das Inventar:** 8 Spalten x 4 Reihen = 32 Rezepte pro Seite (vorher 18).
+- **Hotbar halb durchsichtig** (Rahmen und Felder; das gewählte Feld bleibt deutlich, die Gegenstände voll sichtbar).
+- **Neue Werkzeug- und Schwertbilder** (Spitzhacke, Schwert, Axt, Schaufel mit schwarzem Umriss), Kopf bzw. Klinge in den
+  Farben des Materials (Holz, Stein, Eisen, Diamant, Obsidianit, Glasit, Frostium), Stiel und Griff aus Holz.
+- **Inventar-Knopf oben rechts im neuen Stil:** kleines Schiefer-Feld mit 2x2-Raster statt des grauen Kreises; der MENU-Knopf im Inventar
+  ebenso.
+- **Holztür:** Rezept 3 Holzstämme übereinander (Werkbank). Wird als zwei Blöcke hoch gesetzt (zwei freie Zellen, fester Boden darunter) und
+  sitzt an der Seite der Zelle, in die man schaut. Antippen öffnet und schließt sie (sie dreht sich um die Angel); offen kann man
+  hindurchgehen. Oben ein kleines Fenster mit Sprossen zum Durchschauen. Abbauen (beide Hälften) gibt eine Tür; wird der Block darunter
+  abgebaut, fällt die Tür heraus.
+- **Grabstein beim Tod:** Statt alles auf den Boden fallen zu lassen, steht am Todesort ein Grabstein (erste freie oder flüssige Zelle ab
+  den Füßen) mit allen Sachen: Inventar, Hotbar, Rüstung, Zweithand. Antippen öffnet ihn wie eine Truhe (48 Plätze); der Knopf mit dem Pfeil
+  nimmt alles auf einmal (Rüstung direkt in freie Rüstungsplätze). Ein leerer Grabstein verschwindet beim Schließen; abgebaut fällt sein
+  Inhalt heraus. Gilt nicht mit „Inventar behalten“. Grabsteine werden im Spielstand gespeichert.
+
+## 1.26 – 14.10.2026
+- **Gegenstand in der rechten Hand:** Der gewählte Hotbar-Gegenstand wird unten rechts gezeigt (links neben dem Sprung-Knopf).
+  Werkzeuge und Schwerter mit dem Griff unten rechts und dem Kopf nach oben, Blöcke als kleiner Würfel (Oberseite hell, Seiten dunkler),
+  andere Items (Barren, Fackeln …) aufrecht. Beim Laufen wippt die Hand mit.
+- **Schlaganimation:** Beim Abbauen schlägt die Hand im Takt des Schlaggeräuschs (alle 0,27 s) nach vorn unten; Werkzeuge und Schwerter
+  kippen dabei um den Griff. Beim Setzen eines Blocks gibt es einen einzelnen Schlag.
+- **Neuer Stil für Inventar und Hotbar** (Aufteilung wie bisher): dunkler Schiefer mit Pixelrahmen und Eckbeschlägen,
+  Felder dunkel eingesetzt mit hellerer Kante und kleinen Nieten in den Ecken, gewähltes Feld mit hellem, blaugrauem Rahmen. Gilt für
+  Inventar, Werkbank, Ofen, Truhe, Amboss, Rezeptbuch, Hotbar und Zweithand. Leere Rüstungsplätze zeigen blasse Symbole.
+- **Respawnkern:** neuer Block (Sockel mit Säule und türkisem Kristall). Rezept an der Werkbank: 8 Eisenbarren im Kreis, ein Diamant in
+  der Mitte. Ist ein Respawnkern gesetzt, wird man nach dem Tod oben auf ihm wiederbelebt; bei mehreren auf einem zufälligen. Wird ein Kern
+  abgebaut, zählt er nicht mehr. Ohne Kern wie bisher am Startpunkt der Welt. Die Kerne werden im Spielstand gespeichert.
+- **Wasser dunkler und weniger durchsichtig** (Deckkraft 0,80 statt 0,65, Farbe etwa ein Viertel dunkler).
+
+## 1.25 – 14.10.2026
+- **Flüssigeres Nachladen:** Neue Gebiete werden im Hintergrund erzeugt und aufgebaut; beim Laufen ruckelt das Spiel kaum noch.
+  Abbauen und Setzen direkt beim Spieler erscheinen weiterhin sofort.
+- **Amboss:** Das Symbol im Inventar zeigt jetzt einen Amboss (Arbeitsfläche mit Horn, Hals, Fuß). Rezept: 9 Eisenbarren im 3x3-Gitter.
+- **Eisenblock entfernt:** Rezepte, Katalog und Block sind weg. Eisenblöcke aus 1.24 verschwinden beim Laden (in der Welt und im Inventar).
+- **Schattenrüstung statt freiem Kombinieren:** Der Amboss hat drei Felder. Je ein Obsidianit-, Glasit- und Frostium-Teil derselben Art
+  (z.B. drei Helme, Reihenfolge egal) ergeben ein Schattenteil: Schattenhelm, Schattenbrustpanzer, Schattenhose, Schattenstiefel.
+  Die Schattenrüstung ist schwarz, hat die Rüstungspunkte von Obsidianit, hält anderthalbmal so lange und zählt für die Set-Wirkungen als
+  Obsidianit, Glasit und Frostium zugleich: Eine volle Schattenrüstung macht immun gegen Lava, schneller und immun gegen Fallschaden.
+  Teile aus 1.24 mit übertragenen Wirkungen behalten diese, neue lassen sich so nicht mehr bauen.
+
+## 1.24 – 14.10.2026
+- **Goldschwert entfernt** (Rezept, Katalog). Ein vorhandenes Goldschwert verschwindet beim Laden des Spielstands.
+- **Koordinaten abschaltbar:** neuer Schalter „KOORDINATEN: AN/AUS“ in den Optionen des Hauptmenüs.
+- **Neuer Sprung-Knopf** (dunkle Fläche, heller Rahmen, weißer Pfeil), halb durchsichtig; beim Drücken etwas deutlicher.
+- **Ton-Knopf oben links entfernt.** Die Lautstärke (0 = stumm) steht in den Optionen. Der MENU-Knopf im Inventar und die Koordinaten
+  rücken an den linken Rand.
+- **Texturen zufällig gedreht:** Flächen ohne Richtung (Stein, Erde, Sand, Kies, Asche, Schnee, Bruchstein, Grundgestein, Laub, Erze,
+  Grasoberseite, Baumstamm-Schnitt, Sandstein-Oberseite) werden je Block zufällig um 0/90/180/270 Grad gedreht und evtl. gespiegelt
+  (fest je Position). Große Flächen sehen dadurch nicht mehr wie ein Raster aus. Grasseiten, Holz, Bretter, Öfen usw. bleiben ausgerichtet.
+- **Eisenblock und Amboss:**
+  * Eisenblock: 9 Eisenbarren im 3x3-Gitter (und zurück: Eisenblock allein ergibt 9 Barren). Abbau mit mindestens Steinspitzhacke.
+  * Amboss: 9 Eisenblöcke im 3x3-Gitter (an der Werkbank). Eigene Form aus Fuß, Hals und Arbeitsfläche. Antippen öffnet den Amboss.
+  * Im Amboss legt man zwei Rüstungsteile derselben Art (z.B. zwei Helme) ein. Das Ergebnis ist das Teil mit mehr Rüstungspunkten, und es
+    trägt zusätzlich die Sonderwirkungen beider Teile: Obsidianit (Lava), Glasit (Tempo), Frostium (kein Fallschaden). So lässt sich z.B.
+    ein Obsidianit-Helm mit Frostium und Glasit bauen. Eine Wirkung gilt, wenn alle vier getragenen Teile sie haben (eigenes Material
+    oder übertragen). Übertragene Wirkungen zeigen farbige Punkte oben rechts am Symbol und stehen im Namen (z.B. „OBSIDIANIT-HELM +FROSTIUM“).
+    Rüstungswert und Abnutzung kommen vom Grundteil.
+
+## 1.23 – 13.10.2026
+- **Einstellungen je Welt über ein Zahnrad:** Auf jeder vorhandenen Weltkarte im Startmenü sitzt unter dem Löschen-Kreuz ein gleich großer
+  Knopf mit Zahnrad. Er öffnet „WELT N: EINSTELLUNGEN“ mit drei Schaltern: „Alle Rohstoffe“, „Unsterblich“ und „Inventar behalten“, dazu
+  SPEICHERN und ZURUECK. Dieselben drei Schalter gibt es beim Erstellen einer neuen Welt.
+  * Die Einstellungen stehen in einer eigenen kleinen Datei je Welt und gelten ab dem nächsten Betreten der Welt.
+  * „Inventar behalten“ gilt jetzt je Welt; der bisherige Schalter in den Optionen entfällt. Welten ohne eigene Einstellung übernehmen
+    beim ersten Öffnen den alten Optionen-Schalter, Welten aus 1.21/1.22 ihren Gottmodus.
+- **Das Wort „Gottmodus“ ist weg:** keine Anzeige mehr unter den Koordinaten, der Erstellen-Bildschirm heißt „NEUE WELT N“.
+- **Unsterblich:** Herzen und Rüstungsanzeige über der Hotbar werden ausgeblendet.
+
+## 1.22 – 12.10.2026
+- **Frostium gibt weiße Kristalle:** Das Frostium-Erz lässt jetzt „Frostium-Kristall“ fallen, ein Büschel aus drei weißen Eiskristallen
+  (vorher ein einzelner, erzartiger Brocken). Vorhandenes Frostium im Inventar wird automatisch zu Kristallen (gleicher Gegenstand,
+  neues Bild und neuer Name). Rezepte bleiben gleich.
+- **Schwerter** für Holz, Stein, Eisen, Gold, Diamant, Obsidianit, Glasit und Frostium. Rezept: zwei Material
+  übereinander, darunter ein Stock (Werkbank nötig). Schaden je Treffer und Haltbarkeit sind schon festgelegt (Holz 2 Herzen/59, Stein
+  2,5/131, Eisen 3/250, Gold 2/32, Diamant 3,5/1561, Obsidianit/Glasit/Frostium 4/3122), werden aber erst mit Gegnern wichtig.
+
+## 1.21 – 12.10.2026
+- **Gottmodus, wählbar beim Erstellen einer Welt:** Tippt man im Startmenü auf „NEUE WELT“, erscheint erst ein Bildschirm mit zwei Schaltern
+  (beide zunächst aus), dann „ERSTELLEN“ oder „ZURUECK“:
+  * **Alle Rohstoffe:** Das Rezeptbuch wird zum Katalog aller 80 Blöcke und Items (Erze, Edelsteine, Werkzeuge, Rüstung, Treppen, Leitern …),
+    alles gratis und ohne Werkbank. Karte antippen wählt gleich einen ganzen Stapel (Werkzeuge und Rüstung einzeln), der grüne Haken legt
+    ihn ins Inventar. Das normale Crafting-Gitter funktioniert weiter wie gewohnt.
+  * **Unsterblich:** kein Schaden durch Fallen, Lava oder Brennen.
+  Die Einstellung gehört zur Welt, wird im Spielstand gespeichert und lässt sich danach nicht mehr ändern. Im Spiel steht unter den Koordinaten,
+  welcher Gottmodus aktiv ist. Bestehende Welten bleiben normal.
+
+## 1.20 – 12.10.2026
+- **Fackeln direkt aus der Zweithand setzen:** Hält die Hand (gewählter Hotbar-Platz) keinen Block, also leer, ein Werkzeug oder ein Item,
+  setzt kurzes Antippen eine Fackel aus der Zweithand (an die Wand oder auf den Boden). Mit einem Block in der Hand wird wie bisher der Block
+  gesetzt. Die Fackel wird aus der Zweithand verbraucht.
+- **Name des Gegenstands in der Hand:** Solange im Inventar ein Stapel „in der Hand“ schwebt (angetippt oder mit dem Controller aufgenommen),
+  steht sein Name mittig über dem Inventar, z.B. „BRUCHSTEIN“ oder „DIAMANTSPITZHACKE“. Alle Blöcke und Items haben deutsche Namen
+  (Umlaute als AE/OE/UE, weil die Pixelschrift keine Umlaute hat).
+
+## 1.19 – 12.10.2026
+- **Seltene Erze auf y = 0 bis 16:** Diamant, Frostium, Glasit und Obsidianit entstehen jetzt alle auf dieser Höhe (vorher Diamant 0-15,
+  die anderen drei 0-11). Gilt für neu erzeugte Chunks. Die untersten Schichten bleiben teils Grundgestein.
+- **Zweithand:** neuer Platz links neben der Hotbar, nur für Fackeln. Liegen dort Fackeln, leuchtet es rund um den Spieler wie eine
+  gesetzte Fackel (mit dem Abstand schwächer werdend, etwa 12 Blöcke weit). Das Licht wirft keine Schatten und scheint daher auch durch
+  dünne Wände. Die Fackeln werden dabei nicht verbraucht.
+  * Im Spiel: Zweithand antippen tauscht sie mit dem gewählten Hotbar-Platz (wenn dort Fackeln liegen oder er leer ist).
+  * Im Inventar: eigener Platz in der Ausrüstungsspalte unter den Rüstungsplätzen (auf Höhe der Hotbar), in der Truhe links der Hotbar;
+    hineinziehen lassen sich nur Fackeln. Auch mit dem Controller erreichbar.
+  * Beim Tod fällt die Zweithand mit heraus (außer mit „Inventar behalten“). Sie wird im Spielstand gespeichert.
+- Todesbildschirm: Mit „Inventar behalten“ steht dort jetzt „DEINE SACHEN SIND NOCH IM INVENTAR“.
+
+## 1.18 – 12.10.2026
+- **Mehr Höhleneingänge in Wüste, Schneebiom und Aschebiom.** Bisher fraßen sich Höhlen nur durch Stein, Erde und Gras, also nie durch die
+  Sand- und Sandsteinschicht der Wüste oder die Ascheschicht. Jetzt gehen sie auch durch Sand, Sandstein, Asche und Schnee. Dazu kommen in
+  diesen drei Biomen eigene schräge Stollen (45-60 Grad), die von der Oberfläche bis auf y = 28-45 hinabführen und unten in einer kleinen
+  Kammer enden. Gilt für neu erzeugte Chunks.
+- **Schalter „Inventar behalten“** in den Optionen des Hauptmenüs: Ist er an, fällt beim Tod nichts heraus. Inventar, Hotbar und Rüstung
+  sind nach dem Wiederbeleben vollständig da. Die Einstellung gilt für alle Welten.
+- **Fünfte Inventarreihe:** 8 Plätze mehr (jetzt 4 Reihen Rucksack plus Hotbar, 40 Plätze), auch im Truhen-Bildschirm. Die Rüstungsplätze
+  stehen jetzt in den oberen vier Reihen. Alte Spielstände laden normal, die neue Reihe ist dann leer.
+- **Fackeln an der Wand:** Tippt man mit einer Fackel die Seite eines ganzen Blocks an, hängt sie schräg an der Wand.
+  Oben auf einen Block gesetzt, steht sie wie bisher. Wird der Block abgebaut, fällt die Fackel herunter. Sie leuchtet genauso hell.
+- **Rezeptbuch und Hotbar:** Zutaten in Hotbar und Rucksack werden mitgezählt. Behoben: Ein Stapel, den man gerade „in der Hand“ hielt (z.B. mit
+  dem Controller aus der Hotbar aufgenommen), wurde beim Öffnen des Buchs nicht mitgezählt. Jetzt kommt er vorher ins Inventar zurück.
+
+## 1.17 – 12.10.2026
+- **Welten bleiben bei Updates erhalten:** Jede neue Version lässt sich einfach über die alte installieren, ohne vorher zu deinstallieren.
+  Die automatische Sicherung von Android ist abgeschaltet, sie spielte beim Neuinstallieren alte Stände der Welten zurück.
+  **Einmalig** muss die alte Version noch deinstalliert werden.
+- **Koordinatenanzeige** oben links neben dem Ton-Knopf: X, Y und Z (Blockposition der Füße), im Spiel bei geschlossenem Inventar.
+- **Knopf „SPIEL VERLASSEN“** im Startmenü (rechts neben OPTIONEN) beendet die App; auch mit dem Controller-Cursor bedienbar.
+
+## 1.16 – 12.10.2026
+- **Bessere Leistung: nur noch Sichtbares zeichnen.** Gezeichnet wird nur noch, was im Blickfeld liegt, auch beim Wasser. Geradeaus
+  blickend ist das nur noch etwa ein Drittel der Welt.
+- **Neue Asche-Textur** vom 12.10. (dunkles Grau mit orange glimmenden Glutnestern).
+- **Karge, abgestorbene Bäume im Aschebiom:** nackte Stämme (3–6 Blöcke hoch) ohne Krone, teils mit 1–2 kurzen Aststummeln;
+  im Schnitt etwa ein Baum auf 1,5 Chunks. Sie lassen sich wie andere Bäume fällen.
+- **Neue Axt-Symbole:** hohes Blatt links vom Stiel mit heller Schneide und dunklem Hals, für alle Materialien.
+
+## 1.15 – 12.10.2026
+- **Rezeptbuch stellt direkt her:** Rezept wählen (mehrfach antippen = mehrfach herstellen) und den grünen Haken unten antippen: Die Gegenstände
+  werden sofort hergestellt und ins Inventar gelegt; das Buch bleibt offen. Die Zutaten kommen aus dem Inventar. Fehlen Zutaten oder passt
+  das Ergebnis nicht mehr ins Inventar, passiert nichts (leises Klicken). Rezepte mit 3x3-Muster brauchen weiterhin die Werkbank.
+- **Inventar mit dem Controller:** In Inventar, Werkbank, Ofen und Truhe springt die Auswahl (gelber Rahmen) mit dem linken Stick oder dem
+  Steuerkreuz von Feld zu Feld. **A** nimmt einen Stapel auf; der Stapel bleibt in der Hand, bis man ihn mit **A** auf einem Feld ablegt
+  (zusammenführen oder tauschen). **X** nimmt den halben Stapel bzw. legt ein einzelnes Stück ab. Auf dem Ergebnisfeld stellt A her, auf der
+  Ofen-Ausgabe entnimmt A, auf dem Mülleimer löscht A den Stapel in der Hand, der Buch-Knopf öffnet das Rezeptbuch (dort mit Zeiger).
+  **B** geht zurück bzw. schließt (der Stapel in der Hand kommt ins Inventar), **Y** schließt das Inventar.
+
+## 1.14 – 12.10.2026
+- **Controller-Unterstützung** (Xbox, PlayStation und andere Android-Gamepads, per Bluetooth oder Kabel; jederzeit an- und abstecken):
+
+  | Xbox | PlayStation | Funktion |
+  |---|---|---|
+  | linker Stick | linker Stick | laufen (in Menüs/Inventar: Zeiger bewegen) |
+  | rechter Stick | rechter Stick | umsehen |
+  | A | Kreuz | springen / hochklettern (in Menüs/Inventar: antippen, gehalten ziehen) |
+  | RT | R2 | gedrückt halten = abbauen |
+  | LT | L2 | setzen bzw. Werkbank/Ofen/Truhe öffnen (gehalten wiederholt) |
+  | LB / RB | L1 / R1 | Hotbar links / rechts (auch Steuerkreuz links/rechts) |
+  | Y | Dreieck | Inventar öffnen/schließen |
+  | B | Kreis | zurück (Rezeptbuch, Inventar, Optionen) |
+  | Start / Menü | Options | speichern und ins Hauptmenü |
+
+  Auf dem Todesbildschirm belebt A wieder. Der Touch-Joystick hat Vorrang, wenn beides gleichzeitig benutzt wird.
+- **Kleinere Auswahl bei kleinen Blöcken:** Fackeln, Setzlinge, verbrannte Büsche und Leitern bekommen einen Auswahlrahmen (und Risse)
+  in ihrer eigenen Größe statt eines ganzen Würfels. Man trifft sie auch nur noch dort; daneben zielt man durch sie hindurch.
+- **Optionen im Hauptmenü:** Sichtweite 4–16 Chunks (Standard 8) und Lautstärke 0–100 (Standard 80), per Regler oder [-]/[+];
+  wird gespeichert. Der Nebel passt sich der Sichtweite an. Damit große Sichtweiten nicht den Speicher füllen, werden
+  unveränderte Chunks weit außerhalb wieder freigegeben (veränderte bleiben für den Spielstand im Speicher).
+- **Neue Bruchstein-Textur** (auch als Grundlage der Ofenseite).
+
+## 1.13 – 10.10.2026
+- **Aschebiom wesentlich kleiner:** eigenes, feineres Rauschen und höhere Schwelle.
+  Wüste und Schneebiom bleiben bei rund 11 %.
+- **Übergang nicht mehr fleckig:** Statt verstreuter Asche- und Erdflecken gibt es jetzt eine zusammenhängende, leicht gewellte Grenze
+  (glattes Rauschen mit etwa 9 Blöcken Wellenlänge): Asche, davor ein schmaler Saum verbrannter Erde, dann der normale Boden.
+  Auch die Küste ist jetzt eine glatte Linie statt einzelner Asche-Inselchen. Lava hält weiterhin Abstand zu Wasser.
+
+## 1.12 – 10.10.2026
+- **Gegenstände fallen heraus:** Beim Abbauen landet nichts mehr direkt im Inventar. Alles, was ein Block hergibt, fällt als schwebender
+  Gegenstand heraus und wird eingesammelt, wenn man nah genug herangeht: der Block selbst bzw. sein Ertrag, Setzlinge aus
+  Laub, Fackeln, Setzlinge und Leitern, die daran hingen, sowie der ganze Inhalt von Truhen und Öfen. Truhen und Öfen lassen sich dadurch
+  auch mit vollem Inventar abbauen. Gegenstände am Boden verschwinden nach 5 Minuten; höchstens 256 liegen gleichzeitig herum.
+- **Bäume fällen:** Baut man einen Baumstamm ab, fallen alle Stammblöcke direkt darüber mit (bis zur ersten Lücke, höchstens 32).
+  Jeder lässt einen Stamm fallen und nutzt das Werkzeug in der Hand um 1 ab (zerbricht es, hört das Fällen auf).
+  Seitliche Äste großer Bäume bleiben stehen; das Laub zerfällt danach wie gewohnt.
+- **Sandstrände statt Kiesstränden:** Wo früher Kiesstrände lagen, ist jetzt Sand; nur stellenweise liegen kleine Kiesflecken darin
+  (etwa ein Siebtel der früheren Kiesstellen).
+
+## 1.11 – 10.10.2026
+- **Weicher Übergang am Aschebiom:** Statt einer harten Kante läuft das Biom über etwa 15–25 Blöcke aus. Davor liegen Ascheflecken und
+  verbrannte, kahle Erde im Gras, Sand oder Kies; im Wasser davor entstehen kleine Asche-Inselchen (unregelmäßige Küste); innen am Rand
+  mischen sich Flecken verbrannter Erde unter die Asche. Das Muster ist fleckig (grobe 3x3-Flecken plus Einzelpixel), nicht gestreift.
+- **Wasser und Lava berühren sich nicht mehr:** Ein Lavasee entsteht nur, wenn im Umkreis von 3 Blöcken (auch etwas darunter und darüber)
+  kein Wasser ist.
+- **Seltene Erze etwas häufiger:** Obsidianit, Glasit und Frostium in jedem 2. statt jedem 3. Chunk ihres Bioms; Diamant bekommt zusätzlich
+  zur bisherigen Ader in jedem 2. Chunk eine weitere.
+
+## 1.10 – 09.10.2026
+- **Häufigere Höhlen:** Statt jedem 15. Gebiet bekommt jetzt jedes 5. ein Höhlensystem.
+- **Schönere Erztexturen:** Die Erze sind jetzt 4–5 einzelne Klumpen mit dunklem Rand und hellem Glanz links oben, die alle mindestens
+  2 Pixel vom Rand entfernt liegen. Dadurch ziehen sich keine Flecken mehr über die Blockkanten.
+
+## 1.9 – 09.10.2026
+- **Neue Asche-Textur:** dunkles, fleckiges Grau mit orange glimmenden Glutnestern (16x16).
+- **Kein Wasser mehr im Aschebiom:** Meere und Seen werden dort bis zum Meeresspiegel mit Asche aufgefüllt (flache Ascheebenen).
+- **Etwas mehr Lava:** 3 Versuche je Gebiet zu je 1/2 (vorher 2 zu je 2/3), und Lavaseen entstehen jetzt auch auf den Ascheebenen in Höhe
+  des Meeresspiegels. Seen berühren sich nicht, damit sie klein bleiben.
+- **Wüste, Schneebiom und Aschebiom je etwa 10 %** der Fläche (je Welt etwa 7–17 %).
+
+## 1.8 – 09.10.2026
+- **Wüste, Schneebiom und Aschebiom haben jetzt je ein eigenes Rauschen** und sind deutlich häufiger: im Mittel Wüste und Asche je etwa 15 %,
+  Schnee etwa 18 %. Je Welt schwankt das etwa zwischen 11 und 24 %. Die Wüste aus dem Klima wird zur Savanne.
+- **Schneebiom abwechslungsreicher:** Liegt es über einer Wald-Gegend, wachsen dort verschneite Fichten (etwas lichter als im Wald), und das
+  Gelände ist dort hügeliger; sonst bleibt es eine offene, flachere Schneelandschaft.
+- **Glasit und Frostium getauscht:** volle **Glasit**-Rüstung lässt einen jetzt 20 % schneller laufen, volle **Frostium**-Rüstung macht immun
+  gegen Fallschaden. Nur volle Obsidianit-Rüstung schützt weiterhin vor Lava.
+- **Neue Texturen:** Gras (Seite), Erde, Stein, Baumstamm, Holzplanken und Blätter sind neu gestaltet
+   (16x16). Gras oben und die Jahresringe des Stamms sind passend dazu berechnet.
+  Alle Erze liegen jetzt auf der neuen Steintextur; die Werkbank benutzt die neuen Bretter.
+- Hinweis: In bestehenden Welten bleibt das Gelände dort, wo schon gebaut wurde; anderswo entstehen die neuen Biome (Kanten möglich).
+
+## 1.7 – 09.10.2026
+- **Neues Erz Frostium** nur unter dem Schneebiom (Tundra), genauso selten wie Obsidianit unter der Asche und Glasit unter der Wüste:
+  Stein mit weißen Punkten, nur mit Diamant- (oder besserer) Spitzhacke abbaubar. Es lässt **Frostium** fallen (weiß-eisblauer Kristall),
+  das ohne Schmelzen direkt verarbeitet wird.
+  - **Frostium-Werkzeuge** (Spitzhacke, Axt, Schaufel) so stark wie Obsidianit und Glasit.
+  - **Frostium-Rüstung** mit denselben Rüstungspunkten wie Obsidianit und Glasit; **volle Frostium-Rüstung lässt einen 20 % schneller laufen**
+    (an Land). Sie schützt nicht vor Fall- oder Lavaschaden über den normalen Rüstungsschutz hinaus.
+- Im Schneebiom liegt jetzt überall eine Schneedecke (vorher hing das an der Temperatur der einzelnen Spalte).
+- **Wüste, Schneebiom und Aschebiom sind gleich häufig:** im Mittel bedecken sie je etwa 7 % der Fläche.
+  Dafür wurde das Aschebiom etwas seltener. Wüste und Tundra entstehen weiter aus dem Klima, deshalb schwankt ihr Anteil
+  von Welt zu Welt; gleich ist er im Durchschnitt.
+
+## 1.6 – 09.10.2026
+- **Neues Biom „Aschebiom“:** heruntergekommene Ödnis aus **Asche** (neuer Block, mit Schaufel abbaubar). Liegt über einem eigenen,
+  großräumigen Rauschen über allen anderen Biomen; etwa 6 % der Welt, in Gebieten von ein paar hundert Blöcken. Keine Bäume, kein Schnee.
+  - **Lavaseen:** klein und flach (Radius 2–4 Blöcke, 1–2 Blöcke tief, am Rand nur 1), nur auf ebenem Grund, damit die Lava ringsum gehalten wird.
+  - **Verbrannte Büsche:** 1 Block groß, braun, auf der Asche; man läuft hindurch, sie brechen sofort und lassen nichts fallen.
+- **Obsidianit** entsteht nur noch unter dem Aschebiom (in etwa jedem dritten Chunk dort eine kleine Ader unter y = 12).
+- **Volle Obsidianit-Rüstung macht immun gegen Lava** (kein Lavaschaden, kein Nachbrennen).
+- **Neues Erz Glasit** nur unter der Wüste, genauso selten wie Obsidianit unter der Asche: Stein mit hellgrünen Punkten, nur mit
+  Diamant- (oder besserer) Spitzhacke abbaubar. Es lässt **Glasit** fallen (grünes Erz), das ohne Schmelzen direkt verarbeitet wird.
+  - **Glasit-Werkzeuge** (Spitzhacke, Axt, Schaufel) so stark wie Obsidianit (Geschwindigkeit 11, Haltbarkeit 3122).
+  - **Glasit-Rüstung** mit denselben Rüstungspunkten wie Obsidianit; **volle Glasit-Rüstung macht immun gegen Fallschaden** (aber nicht gegen Lava).
+- Hinweis: In bestehenden Welten erscheinen Aschebiom und Glasit nur in Gegenden, die noch nicht verändert wurden; an Stellen, an denen schon gebaut
+  oder abgebaut wurde, bleibt das alte Gelände (dort kann eine Kante zum neuen Gelände entstehen).
+
+## 1.5 – 09.10.2026
+- **Mehrfach herstellen:** Im Rezeptbuch wählt das erste Antippen einer Rezeptkarte das Rezept, jedes weitere Antippen derselben Karte
+  erhöht die Menge um eins (so oft die Zutaten reichen). Der grüne Knopf legt dann entsprechend viele Zutaten je Feld ins Gitter, und das
+  Ergebnisfeld zeigt die ganze Menge (z.B. 2x Werkbank). Beim Herausnehmen werden alle Sätze auf einmal hergestellt.
+  Das gilt auch, wenn man die Zutaten von Hand mehrfach je Feld hineinlegt. Werkzeuge und Rüstung stapeln nicht und gehen weiterhin einzeln.
+- **Gras wächst nach:** Erde, die Licht von oben bekommt und Gras in der Nähe hat (1 Block seitlich, 1 tiefer bis 3 höher), wird mit der Zeit
+  wieder zu Gras – einzelne Lücken nach etwa einer Minute, größere Flächen wachsen langsam von den Rändern her zu.
+  Gras unter einem darauf gesetzten festen Block wird mit der Zeit zu Erde.
+- **Leitern:** Rezept 6 Stöcke, 2 breit und 3 hoch (an der Werkbank) = 1 Leiter. Leitern hängen an der Seite eines ganzen Blocks
+  (dorthin tippen). Hochklettern: Springen halten oder den Joystick nach vorn drücken; sonst rutscht man langsam hinunter.
+  Auf der Leiter gibt es keinen Fallschaden. Wird der Block dahinter abgebaut, fällt die Leiter ab (ins Inventar).
+
+## 1.4 – 09.10.2026
+- **Leben:** 10 Herzen (20 Punkte) über der Hotbar, halbe Herzen möglich. Bei wenig Leben zittern die Herzen, bei Schaden blitzt der Bildschirm rot.
+- **Fallschaden:** 1 Punkt (halbes Herz) je Block über 3,5 Blöcken Fallhöhe. Wasser und Lava fangen den Fall ab.
+- **Lavaschaden:** beim Eintauchen sofort und dann alle 0,5 s 4 Punkte (2 Herzen). Danach brennt man noch 8 s weiter (1 Punkt je Sekunde),
+  Wasser löscht das Feuer. Ohne Rüstung ist man nach etwa 2,5 s in Lava tot.
+- **Erholung:** nach 6 s ohne Schaden 1 Punkt alle 3 s (es gibt keinen Hunger).
+- **Tod:** „DU BIST GESTORBEN“ mit Knopf „WIEDERBELEBEN“. Man erscheint am Startpunkt der Welt; alles aus Inventar und Rüstung fällt am Ort des Todes zu Boden
+  (in Lava verbrennt es). Liegengebliebene Sachen verschwinden nach 5 Minuten und werden nicht gespeichert.
+- **Rüstung aus Eisen, Diamant und Obsidianit:** Helm, Brustpanzer, Hose, Stiefel (an der Werkbank).
+  Im Inventar gibt es links neben dem 2x2-Gitter vier Rüstungsplätze (leere Plätze zeigen blass, was hineingehört).
+  Rüstungspunkte: Eisen 15, Diamant 20, Obsidianit 24; jeder Punkt fängt 3,5 % Schaden ab (Eisen 52 %, Diamant 70 %, Obsidianit 84 %).
+  Gilt für Lava, Brennen und auch für Fallschaden. Rüstung nutzt sich bei Treffern ab (Haltbarkeitsbalken).
+  Über der Hotbar rechts zeigt eine Rüstungsleiste die Punkte an.
+- **Treppen aus Holz, Stein und Bruchstein:** 6 Blöcke als Stufe ergeben 4 Treppen (auch gespiegelt). Die hohe Seite zeigt beim Setzen in Blickrichtung.
+  Man läuft Treppenstufen (und andere Kanten bis 0,6 Block) ohne Springen hoch.
+- **Blöcke in Wasser und Lava setzen:** Trifft der Blick keinen festen Block in Reichweite (tiefes Wasser, Lavasee), wird der Block in die erste
+  Wasser-/Lavazelle gesetzt, auf die man schaut (sie wird umrandet). Wie bisher ersetzt ein Block auch Flüssigkeit, wenn man an einen festen Block setzt.
+- **Lichtfehler behoben:** Nachts leuchteten die Ecken von Blöcken an der Oberfläche.
+- Alte Spielstände laden weiter (ohne Rüstung, mit vollem Leben; der Startpunkt wird beim ersten Wiederbeleben gesucht).
+
+## 1.3 – 09.10.2026
+- Spitzhacke, Axt und Schaufel aus Obsidianit (Geschwindigkeit 11, Haltbarkeit 3122).
+
+## 1.2 – 09.10.2026
+- Neues Erz **Obsidianit** (dunkelviolette Punkte, nur unter y = 12, etwa 7-mal seltener als Diamant, nur mit Diamant-Spitzhacke abbaubar).
+- Gras etwas dunkler und weniger grell.
+- Seed-Hinweis im Startmenü entfernt, dafür Versionsnummer im Startmenü.
+- Glas (Sand im Ofen) war schon vorhanden und ist durchsichtig.
+
+## 1.1 – 09.10.2026
+- Neue Touch-Steuerung: rechts gedrückt halten = abbauen, kurz tippen = setzen bzw. Werkbank/Ofen/Truhe öffnen; nur noch der Sprung-Knopf rechts.
+- Lava in Höhlen unter y = 10, leuchtend, fließend (bis 3 Blöcke, nach unten fallend), wird an Wasser zu Stein.
+- In Lava: langsam, Bildschirm orange.
+
+## 1.0 – 07.10.2026
+- Stand vor der Versionierung: Weltgenerierung, Höhlen, Erze, Bäume, Biome, Tag und Nacht, Inventar, Crafting mit Rezeptbuch,
+  Werkzeuge (Holz bis Diamant), Ofen, Truhen, Fackeln, Setzlinge, Geräusche, Startmenü mit drei Weltplätzen.

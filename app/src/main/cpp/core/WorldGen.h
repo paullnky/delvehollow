@@ -1,0 +1,2543 @@
+#pragma once
+// Weltgenerierung:
+//  * 48-Bit-LCG als Zufallsgenerator, Perlin-Oktaven (Gelände, Oberfläche) und Simplex-Oktaven (Temperatur/Feuchtigkeit)
+//  * Dichteraster 5x17x5 je Chunk mit Interpolation (Gelände, Ozeane bei y < 64)
+//  * Biome aus Temperatur und Feuchtigkeit, Oberflächenschichten (Gras, Sand, Kies, Sandstein, Grundgestein)
+//  * Höhlen als gewundene Gänge
+//  * Erze (Venen), Bäume, Kakteen, Schnee
+//  * Lava: Höhlen unter y = 10 füllen sich mit Lava
+// Nicht enthalten: Lavaseen/-quellen an der Oberfläche, Eis, Seen/Verliese/Ton, Pflanzen, Redstone/Lapis (dafür fehlen Blöcke oder Spielregeln).
+#include "Chunk.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace wgen {
+
+// ---------- java.util.Random ----------
+struct JRandom {
+    uint64_t seed = 0;
+    explicit JRandom(int64_t s = 0) { setSeed(s); }
+    void setSeed(int64_t s) { seed = (uint64_t(s) ^ 0x5DEECE66DULL) & ((1ULL << 48) - 1); }
+    int next(int bits) {
+        seed = (seed * 0x5DEECE66DULL + 0xBULL) & ((1ULL << 48) - 1);
+        return int(int32_t(uint32_t(seed >> (48 - bits))));
+    }
+    int nextInt() { return next(32); }
+    int nextInt(int n) {
+        if ((n & -n) == n) return int((int64_t(n) * int64_t(next(31))) >> 31);
+        int bits, val;
+        do {
+            bits = next(31);
+            val = bits % n;
+        } while (int32_t(uint32_t(bits) - uint32_t(val) + uint32_t(n - 1)) < 0);
+        return val;
+    }
+    int64_t nextLong() {
+        int64_t hi = next(32);
+        int64_t lo = next(32);
+        return int64_t((uint64_t(hi) << 32) + uint64_t(lo));
+    }
+    float nextFloat() { return float(next(24)) / float(1 << 24); }
+    double nextDouble() { return double((int64_t(next(26)) << 27) + next(27)) * (1.0 / double(1LL << 53)); }
+};
+
+// ---------- Sinus-Tabelle ----------
+struct SinTable {
+    float t[65536];
+    SinTable() { for (int i = 0; i < 65536; ++i) t[i] = float(std::sin(double(i) * 3.141592653589793 * 2.0 / 65536.0)); }
+};
+inline const SinTable& sinTable() { static SinTable s; return s; }
+inline float jsin(float f) { return sinTable().t[int(f * 10430.378f) & 0xFFFF]; }
+inline float jcos(float f) { return sinTable().t[int(f * 10430.378f + 16384.0f) & 0xFFFF]; }
+inline int floorD(double d) { int i = int(d); return d < double(i) ? i - 1 : i; }
+inline int64_t floorL(double d) { int64_t l = int64_t(d); return d < double(l) ? l - 1 : l; }
+
+// ---------- Perlin-Rauschen (NoiseGeneratorPerlin) ----------
+struct Perlin {
+    int perm[512];
+    double xc, yc, zc;
+    explicit Perlin(JRandom& r) {
+        xc = r.nextDouble() * 256.0;
+        yc = r.nextDouble() * 256.0;
+        zc = r.nextDouble() * 256.0;
+        for (int i = 0; i < 256; ++i) perm[i] = i;
+        for (int j = 0; j < 256; ++j) {
+            int k = r.nextInt(256 - j) + j;
+            int l = perm[j];
+            perm[j] = perm[k];
+            perm[k] = l;
+            perm[j + 256] = perm[j];
+        }
+    }
+    static double lerp(double t, double a, double b) { return a + t * (b - a); }
+    static double fade(double t) { return t * t * t * (t * (t * 6.0 - 15.0) + 10.0); }
+    static double grad2(int i, double d, double d1) {
+        int j = i & 15;
+        double d2 = double(1 - ((j & 8) >> 3)) * d;
+        double d3 = j < 4 ? 0.0 : (j != 12 && j != 14 ? d1 : d);
+        return ((j & 1) == 0 ? d2 : -d2) + ((j & 2) == 0 ? d3 : -d3);
+    }
+    static double grad(int i, double d, double d1, double d2) {
+        int j = i & 15;
+        double d3 = j < 8 ? d : d1;
+        double d4 = j < 4 ? d1 : (j != 12 && j != 14 ? d2 : d);
+        return ((j & 1) == 0 ? d3 : -d3) + ((j & 2) == 0 ? d4 : -d4);
+    }
+
+    // Einzelner Punkt
+    double point(double x, double y, double z) const {
+        double d3 = x + xc, d4 = y + yc, d5 = z + zc;
+        int i = int(d3); if (d3 < double(i)) --i;
+        int j = int(d4); if (d4 < double(j)) --j;
+        int k = int(d5); if (d5 < double(k)) --k;
+        int l = i & 0xff, i1 = j & 0xff, j1 = k & 0xff;
+        d3 -= i; d4 -= j; d5 -= k;
+        double d6 = fade(d3), d7 = fade(d4), d8 = fade(d5);
+        int k1 = perm[l] + i1, l1 = perm[k1] + j1, i2 = perm[k1 + 1] + j1;
+        int j2 = perm[l + 1] + i1, k2 = perm[j2] + j1, l2 = perm[j2 + 1] + j1;
+        return lerp(d8,
+            lerp(d7, lerp(d6, grad(perm[l1], d3, d4, d5), grad(perm[k2], d3 - 1.0, d4, d5)),
+                     lerp(d6, grad(perm[i2], d3, d4 - 1.0, d5), grad(perm[l2], d3 - 1.0, d4 - 1.0, d5))),
+            lerp(d7, lerp(d6, grad(perm[l1 + 1], d3, d4, d5 - 1.0), grad(perm[k2 + 1], d3 - 1.0, d4, d5 - 1.0)),
+                     lerp(d6, grad(perm[i2 + 1], d3, d4 - 1.0, d5 - 1.0), grad(perm[l2 + 1], d3 - 1.0, d4 - 1.0, d5 - 1.0))));
+    }
+
+    // Feld füllen (addiert Beitrag * 1/amp). Koordinate eines Rasterpunkts = Offset + Index * Skala + Versatz.
+    void fill(double* out, double xo, double yo, double zo, int xs, int ys, int zs, double xsc, double ysc, double zsc, double amp) const {
+        const double inv = 1.0 / amp;
+        int idx = 0;
+        if (ys == 1) {  // 2D-Fall
+            for (int xi = 0; xi < xs; ++xi) {
+                double dx = xo + double(xi) * xsc + xc;
+                int ix = int(dx); if (dx < double(ix)) --ix;
+                int px = ix & 0xff;
+                dx -= ix;
+                double u = fade(dx);
+                for (int zi = 0; zi < zs; ++zi) {
+                    double dz = zo + double(zi) * zsc + zc;
+                    int iz = int(dz); if (dz < double(iz)) --iz;
+                    int pz = iz & 0xff;
+                    dz -= iz;
+                    double w = fade(dz);
+                    int l = perm[px] + 0, j1 = perm[l] + pz, k1 = perm[px + 1] + 0, l1 = perm[k1] + pz;
+                    double d8 = lerp(u, grad2(perm[j1], dx, dz), grad(perm[l1], dx - 1.0, 0.0, dz));
+                    double d10 = lerp(u, grad(perm[j1 + 1], dx, 0.0, dz - 1.0), grad(perm[l1 + 1], dx - 1.0, 0.0, dz - 1.0));
+                    out[idx++] += lerp(w, d8, d10) * inv;
+                }
+            }
+            return;
+        }
+        int lastY = -1;
+        double d9 = 0, d11 = 0, d13 = 0, d15 = 0;
+        for (int xi = 0; xi < xs; ++xi) {
+            double dx = xo + double(xi) * xsc + xc;
+            int ix = int(dx); if (dx < double(ix)) --ix;
+            int px = ix & 0xff;
+            dx -= ix;
+            double u = fade(dx);
+            for (int zi = 0; zi < zs; ++zi) {
+                double dz = zo + double(zi) * zsc + zc;
+                int iz = int(dz); if (dz < double(iz)) --iz;
+                int pz = iz & 0xff;
+                dz -= iz;
+                double w = fade(dz);
+                for (int yi = 0; yi < ys; ++yi) {
+                    double dy = yo + double(yi) * ysc + yc;
+                    int iy = int(dy); if (dy < double(iy)) --iy;
+                    int py = iy & 0xff;
+                    dy -= iy;
+                    double v = fade(dy);
+                    if (yi == 0 || py != lastY) {
+                        lastY = py;
+                        int l4 = perm[px] + py, i6 = perm[l4] + pz, j6 = perm[l4 + 1] + pz;
+                        int k6 = perm[px + 1] + py, l6 = perm[k6] + pz, i7 = perm[k6 + 1] + pz;
+                        d9 = lerp(u, grad(perm[i6], dx, dy, dz), grad(perm[l6], dx - 1.0, dy, dz));
+                        d11 = lerp(u, grad(perm[j6], dx, dy - 1.0, dz), grad(perm[i7], dx - 1.0, dy - 1.0, dz));
+                        d13 = lerp(u, grad(perm[i6 + 1], dx, dy, dz - 1.0), grad(perm[l6 + 1], dx - 1.0, dy, dz - 1.0));
+                        d15 = lerp(u, grad(perm[j6 + 1], dx, dy - 1.0, dz - 1.0), grad(perm[i7 + 1], dx - 1.0, dy - 1.0, dz - 1.0));
+                    }
+                    double d26 = lerp(v, d9, d11), d27 = lerp(v, d13, d15);
+                    out[idx++] += lerp(w, d26, d27) * inv;
+                }
+            }
+        }
+    }
+};
+
+// Mehrere Perlin-Oktaven (NoiseGeneratorOctaves): Oktave 0 ist die feinste, jede weitere halb so fein und doppelt so stark
+struct Octaves {
+    std::vector<Perlin> g;
+    Octaves(JRandom& r, int n) { g.reserve(n); for (int i = 0; i < n; ++i) g.emplace_back(r); }
+    void gen(std::vector<double>& out, int xo, int yo, int zo, int xs, int ys, int zs, double xsc, double ysc, double zsc) const {
+        out.assign(size_t(xs) * ys * zs, 0.0);
+        double d3 = 1.0;
+        for (size_t l = 0; l < g.size(); ++l) {
+            double d4 = double(xo) * d3 * xsc, d5 = double(yo) * d3 * ysc, d6 = double(zo) * d3 * zsc;
+            int64_t l2 = floorL(d4), l3 = floorL(d6);
+            d4 -= double(l2); d6 -= double(l3);
+            l2 %= 0x1000000LL; l3 %= 0x1000000LL;
+            d4 += double(l2); d6 += double(l3);
+            g[l].fill(out.data(), d4, d5, d6, xs, ys, zs, xsc * d3, ysc * d3, zsc * d3, d3);
+            d3 /= 2.0;
+        }
+    }
+    void gen2D(std::vector<double>& out, int xo, int zo, int xs, int zs, double xsc, double zsc) const {
+        gen(out, xo, 10, zo, xs, 1, zs, xsc, 1.0, zsc);
+    }
+    double point(double x, double z) const {  // einzelner Wert (für die Baumdichte)
+        double d3 = 0.0, d4 = 1.0;
+        for (size_t i = 0; i < g.size(); ++i) { d3 += g[i].point(x * d4, 10.0 * d4, z * d4) / d4; d4 /= 2.0; }
+        return d3;
+    }
+};
+
+// ---------- Simplex-Rauschen (NoiseGenerator2) für Temperatur und Feuchtigkeit ----------
+struct Simplex {
+    int perm[512];
+    double xo, yo, zo;
+    static constexpr double F2 = 0.3660254037844386;   // 0,5 * (sqrt(3) - 1)
+    static constexpr double G2 = 0.21132486540518713;  // (3 - sqrt(3)) / 6
+    explicit Simplex(JRandom& r) {
+        xo = r.nextDouble() * 256.0;
+        yo = r.nextDouble() * 256.0;
+        zo = r.nextDouble() * 256.0;
+        for (int i = 0; i < 256; ++i) perm[i] = i;
+        for (int j = 0; j < 256; ++j) {
+            int k = r.nextInt(256 - j) + j;
+            int l = perm[j];
+            perm[j] = perm[k];
+            perm[k] = l;
+            perm[j + 256] = perm[j];
+        }
+    }
+    static int wrap(double d) { return d > 0.0 ? int(d) : int(d) - 1; }
+    void fill(double* out, double x0, double z0, int xs, int zs, double xsc, double zsc, double amp) const {
+        static const int grad3[12][3] = {{1,1,0},{-1,1,0},{1,-1,0},{-1,-1,0},{1,0,1},{-1,0,1},{1,0,-1},{-1,0,-1},{0,1,1},{0,-1,1},{0,1,-1},{0,-1,-1}};
+        int k = 0;
+        for (int l = 0; l < xs; ++l) {
+            double d5 = (x0 + double(l)) * xsc + xo;
+            for (int i1 = 0; i1 < zs; ++i1) {
+                double d6 = (z0 + double(i1)) * zsc + yo;
+                double d10 = (d5 + d6) * F2;
+                int j1 = wrap(d5 + d10), k1 = wrap(d6 + d10);
+                double d11 = double(j1 + k1) * G2;
+                double d14 = d5 - (double(j1) - d11), d15 = d6 - (double(k1) - d11);
+                int b0, b1;
+                if (d14 > d15) { b0 = 1; b1 = 0; } else { b0 = 0; b1 = 1; }
+                double d16 = (d14 - double(b0)) + G2, d17 = (d15 - double(b1)) + G2;
+                double d18 = (d14 - 1.0) + 2.0 * G2, d19 = (d15 - 1.0) + 2.0 * G2;
+                int l1 = j1 & 0xff, i2 = k1 & 0xff;
+                int j2 = perm[l1 + perm[i2]] % 12, k2 = perm[l1 + b0 + perm[i2 + b1]] % 12, l2 = perm[l1 + 1 + perm[i2 + 1]] % 12;
+                double d7 = 0, d8 = 0, d9 = 0;
+                double t0 = 0.5 - d14 * d14 - d15 * d15;
+                if (t0 >= 0.0) { t0 *= t0; d7 = t0 * t0 * (grad3[j2][0] * d14 + grad3[j2][1] * d15); }
+                double t1 = 0.5 - d16 * d16 - d17 * d17;
+                if (t1 >= 0.0) { t1 *= t1; d8 = t1 * t1 * (grad3[k2][0] * d16 + grad3[k2][1] * d17); }
+                double t2 = 0.5 - d18 * d18 - d19 * d19;
+                if (t2 >= 0.0) { t2 *= t2; d9 = t2 * t2 * (grad3[l2][0] * d18 + grad3[l2][1] * d19); }
+                out[k++] += 70.0 * (d7 + d8 + d9) * amp;
+            }
+        }
+    }
+};
+
+struct SimplexOctaves {
+    std::vector<Simplex> g;
+    SimplexOctaves(JRandom& r, int n) { g.reserve(n); for (int i = 0; i < n; ++i) g.emplace_back(r); }
+    void gen(std::vector<double>& out, double x0, double z0, int xs, int zs, double xsc, double zsc, double freqMul, double ampMul = 0.5) const {
+        xsc /= 1.5; zsc /= 1.5;
+        out.assign(size_t(xs) * zs, 0.0);
+        double d6 = 1.0, d7 = 1.0;
+        for (size_t l = 0; l < g.size(); ++l) {
+            g[l].fill(out.data(), x0, z0, xs, zs, xsc * d7, zsc * d7, 0.55 / d6);
+            d7 *= freqMul;
+            d6 *= ampMul;
+        }
+    }
+};
+
+// ---------- Biome ----------
+enum Biome : uint8_t { RAINFOREST, SWAMPLAND, SEASONAL_FOREST, FOREST, SAVANNA, SHRUBLAND, TAIGA, DESERT, PLAINS, TUNDRA,
+                       ASH_WASTE,  // Aschebiom (eigene Erweiterung): verbrannte Ödnis aus Asche mit kleinen Lavaseen
+                       RUBY_FOREST,  // Rubinwald (ab 1.33): Wald mit Rubinbäumen und rötlichem Gras, darunter Rubinerz
+                       AZURE_FOREST, // Azurwald (ab 1.52): Wald mit blauen Bäumen und blauem Gras, darunter Diamant
+                       BIOME_COUNT };
+
+// Ab 1.40 gibt es nur noch sechs Biome: Wald, Savanne (beide aus dem Klima), Wüste, Rubinwald, Aschebiom, Schneebiom (je aus
+// eigenem Rauschen). Regenwald, Sumpf, Buschland, Laubwald, Ebene und Taiga werden nicht mehr erzeugt (die Werte bleiben im Enum,
+// damit ältere Spielstände lesbar bleiben). Das Klima entscheidet nur noch zwischen feucht (Wald) und trocken (Savanne).
+struct BiomeTuning {  // Schwellen, abgestimmt über 8 Welten (ab 1.52 Ziel: Wald 20, Savanne 20, die anderen fünf je 12 %)
+    double savannaClimate = 0.3686;  // Feuchtigkeit x Temperatur darunter: Savanne
+    double ash = 1.3798, desert = 1.2923, ruby = 1.1900, azure = 1.0601, snow = 0.8147;  // je Rauschen: darüber liegt das Biom (in dieser Reihenfolge)
+};
+inline BiomeTuning& biomeTuning() { static BiomeTuning t; return t; }
+inline Biome biomeFor(float t, float h) { return double(h) * double(t) < biomeTuning().savannaClimate ? SAVANNA : FOREST; }
+inline Biome biomeLookup(double t, double h) { return biomeFor(float(t), float(h)); }
+
+constexpr int H = 128;  // Höhe
+constexpr int SEA_Y = 63;  // Meeresspiegel (oberste Wasserzelle)
+// ab 1.60 fliegende Inseln: Oberseite so hoch, dass die höchste Baumkrone (11 über dem Stammfuß) gerade noch passt
+constexpr int ISLAND_TOP = 113, ISLAND_LOW = 104;  // höchste Grasschicht; alles darüber gilt als Insel (keine normalen Bäume)
+
+// Ein erzeugter Chunk vor dem Verteilen von Erzen/Bäumen: Blöcke im Layout [(x*16+z)*128 + y]
+struct BaseChunk {
+    std::array<uint8_t, 16 * 16 * H> b{};
+    std::array<uint8_t, 256> biome{};  // [x*16+z]
+};
+
+// Blöcke, die Laub/Wasser/Fackeln durchlassen (für die Baumform)
+inline bool opaqueBlockB(uint8_t b) { return b != AIR && b != WATER && !isLava(b) && !isLadder(b) && !isCrossPlant(b) && !isLeaves(b) && b != GLASS && !isTorch(b) && b != CACTUS; }
+
+// Eiche. B braucht get(x, y, z) und set(x, y, z, block); (i, j, k) ist die Zelle über dem Boden.
+// Wird auch fürs Wachsen von Setzlingen benutzt.
+template <class B>
+bool treeOakT(B& w, JRandom& r, int i, int j, int k, int minH) {
+        int l = r.nextInt(3) + minH;
+        bool flag = true;
+        if (j < 1 || j + l + 1 > H) return false;
+        for (int i1 = j; i1 <= j + 1 + l; ++i1) {
+            int b0 = 1;
+            if (i1 == j) b0 = 0;
+            if (i1 >= (j + 1 + l) - 2) b0 = 2;
+            for (int i2 = i - b0; i2 <= i + b0 && flag; ++i2)
+                for (int l2 = k - b0; l2 <= k + b0 && flag; ++l2) {
+                    if (i1 >= 0 && i1 < H) {
+                        uint8_t t = w.get(i2, i1, l2);
+                        if (t != AIR && t != LEAVES) flag = false;
+                    } else flag = false;
+                }
+        }
+        if (!flag) return false;
+        uint8_t below = w.get(i, j - 1, k);
+        if ((below != GRASS && below != DIRT) || j >= H - l - 1) return false;
+        w.set(i, j - 1, k, DIRT);
+        for (int k1 = (j - 3) + l; k1 <= j + l; ++k1) {
+            int j2 = k1 - (j + l);
+            int i3 = 1 - j2 / 2;
+            for (int k3 = i - i3; k3 <= i + i3; ++k3) {
+                int l3 = k3 - i;
+                for (int i4 = k - i3; i4 <= k + i3; ++i4) {
+                    int j4 = i4 - k;
+                    // Bedingung: (|l3| != i3 || |j4| != i3 || (rand.nextInt(2) != 0 && j2 != 0)) && !opaque
+                    bool place = (std::abs(l3) != i3 || std::abs(j4) != i3) ? true : (r.nextInt(2) != 0 && j2 != 0);
+                    if (place && !opaqueBlockB(w.get(k3, k1, i4))) w.set(k3, k1, i4, LEAVES);
+                }
+            }
+        }
+        for (int l1 = 0; l1 < l; ++l1) {
+            uint8_t t = w.get(i, j + l1, k);
+            if (t == AIR || t == LEAVES) w.set(i, j + l1, k, WOOD);
+        }
+        return true;
+}
+
+// Rubinbaum: dieselbe Baumform, nur mit Rubinholz und Rubinlaub. Der Puffer übersetzt beim Setzen (und beim Lesen zurück),
+// damit die Baumformen nichts davon wissen müssen.
+template <class B>
+struct RubyTreeBuf {
+    B& w;
+    uint8_t get(int x, int y, int z) const { const uint8_t b = w.get(x, y, z); return b == RUBY_LEAVES ? uint8_t(LEAVES) : (b == RUBY_WOOD ? uint8_t(WOOD) : b); }
+    void set(int x, int y, int z, uint8_t b) { w.set(x, y, z, b == LEAVES ? uint8_t(RUBY_LEAVES) : (b == WOOD ? uint8_t(RUBY_WOOD) : b)); }
+};
+
+// ab 1.52: Azurbaum aus Azurholz und Azurblättern (gleiche Baumformen wie Wald und Rubinwald)
+template <class B>
+struct AzureTreeBuf {
+    B& w;
+    uint8_t get(int x, int y, int z) const { const uint8_t b = w.get(x, y, z); return b == AZURE_LEAVES ? uint8_t(LEAVES) : (b == AZURE_LOG ? uint8_t(WOOD) : b); }
+    void set(int x, int y, int z, uint8_t b) { w.set(x, y, z, b == LEAVES ? uint8_t(AZURE_LEAVES) : (b == WOOD ? uint8_t(AZURE_LOG) : b)); }
+};
+
+// ab 1.60: Goldbaum (fliegende Inseln): gleiche Kronenformen, Goldholz und gelbes Laub
+template <class B>
+struct GoldTreeBuf {
+    B& w;
+    uint8_t get(int x, int y, int z) const { const uint8_t b = w.get(x, y, z); return b == GOLD_LEAVES ? uint8_t(LEAVES) : (b == GOLD_LOG ? uint8_t(WOOD) : b); }
+    void set(int x, int y, int z, uint8_t b) { w.set(x, y, z, b == LEAVES ? uint8_t(GOLD_LEAVES) : (b == WOOD ? uint8_t(GOLD_LOG) : b)); }
+};
+
+// ab 1.52: Laubbaum mit einer von 13 Kronenformen nach der Vorlage (alle gleich wahrscheinlich). Ersetzt die alten Eichen-
+// und Großeichenkronen in Wald, Savanne, Rubin- und Azurwald und beim Wachsen der Setzlinge (Palmen und Fichten bleiben).
+// Eine Krone besteht aus Schichten: Höhe über dem Boden, Radius, Form (0 Kreis, 1 Quadrat, 2 Raute, 3 Stern) und Versatz.
+enum CrownShape { CROWN_KUGEL, CROWN_SCHEIBE, CROWN_KEGEL, CROWN_SAEULE, CROWN_KUPPEL, CROWN_ETAGEN, CROWN_SPITZE, CROWN_RAUTE,
+                  CROWN_SPIRALE, CROWN_WIND, CROWN_KLEEBLATT, CROWN_WUERFEL, CROWN_STERN, CROWN_COUNT };
+struct CrownLayer { int y; float r; int kind, ox, oz; };
+inline int crownLayers(int shape, int dir, CrownLayer* L, int& trunk) {
+    int n = 0;
+    auto add = [&](int y, float r, int kind = 0, int ox = 0, int oz = 0) { L[n++] = CrownLayer{y, r, kind, ox, oz}; };
+    static const int DX[4] = {1, 0, -1, 0}, DZ[4] = {0, 1, 0, -1};
+    switch (shape) {
+        case CROWN_KUGEL:    trunk = 6; for (int y = 3; y <= 9; ++y) { const float d = float(y - 6); add(y, std::sqrt(std::max(0.f, 10.f - d * d))); } break;
+        case CROWN_SCHEIBE:  trunk = 7; add(6, 3.5f); add(7, 5.f); add(8, 4.5f); add(9, 2.5f); break;
+        case CROWN_KEGEL:    trunk = 9; add(3, 3.2f); add(4, 2.4f); add(5, 2.8f); add(6, 2.f); add(7, 2.2f); add(8, 1.4f); add(9, 1.f); add(10, 0.f); break;
+        case CROWN_SAEULE:   trunk = 10; for (int y = 3; y <= 10; ++y) add(y, 1.f, 1); add(11, 0.f); break;
+        case CROWN_KUPPEL:   trunk = 7; add(5, 4.6f); add(6, 4.6f); add(7, 4.f); add(8, 3.2f); add(9, 2.f); break;
+        case CROWN_ETAGEN:   trunk = 10; add(4, 4.4f); add(6, 4.f); add(8, 3.f); add(10, 2.f); add(11, 1.f); break;
+        case CROWN_SPITZE:   trunk = 10; add(3, 3.f); add(4, 3.f); add(5, 2.6f); add(6, 2.2f); add(7, 1.8f); add(8, 1.4f); add(9, 1.f); add(10, 0.9f, 2); add(11, 0.f); break;
+        case CROWN_RAUTE:    trunk = 8; add(3, 1.f, 2); add(4, 2.f, 2); add(5, 3.f, 2); add(6, 4.f, 2); add(7, 3.f, 2); add(8, 2.f, 2); add(9, 1.f, 2); add(10, 0.f); break;
+        case CROWN_SPIRALE:  trunk = 9; for (int s = 0; s < 6; ++s) { const int d = (dir + s) & 3; add(4 + s, 2.2f - 0.15f * s, 0, DX[d] * 2, DZ[d] * 2); } add(9, 0.f); add(10, 1.f); break;  // ab 1.56 Laub direkt über dem Stamm
+        case CROWN_WIND:     trunk = 7; add(5, 3.f, 0, 0, 0); add(6, 3.6f, 0, DX[dir], DZ[dir]); add(7, 3.8f, 0, DX[dir] * 2, DZ[dir] * 2); add(8, 3.f, 0, DX[dir] * 3, DZ[dir] * 3); break;
+        case CROWN_KLEEBLATT:
+            trunk = 7;
+            for (int q = 0; q < 4; ++q) { add(5, 1.6f, 0, DX[q] * 2, DZ[q] * 2); add(6, 1.6f, 0, DX[q] * 2, DZ[q] * 2); }
+            add(5, 1.5f); add(6, 1.5f); add(7, 2.2f); add(8, 1.6f); break;
+        case CROWN_WUERFEL:  trunk = 7; add(4, 3.f, 1); add(5, 3.f, 1); add(6, 2.f, 1); add(7, 2.f, 1); add(8, 1.f, 1); add(9, 0.f); break;
+        default:             trunk = 7; add(4, 3.6f, 3); add(5, 2.2f); add(6, 3.6f, 3); add(7, 2.f); add(8, 1.f); break;  // Stern
+    }
+    return n;
+}
+inline bool crownCell(const CrownLayer& c, int dx, int dz) {
+    dx -= c.ox; dz -= c.oz;
+    const int ax = std::abs(dx), az = std::abs(dz);
+    switch (c.kind) {
+        case 1: return ax <= int(c.r) && az <= int(c.r);
+        case 2: return ax + az <= int(c.r + 0.01f);
+        case 3: return float(dx * dx + dz * dz) <= (c.r + 0.3f) * (c.r + 0.3f) && std::min(ax, az) <= 1;
+        default: return float(dx * dx + dz * dz) <= (c.r + 0.3f) * (c.r + 0.3f);
+    }
+}
+template <class B>
+bool treeCrownT(B& w, JRandom& r, int i, int j, int k, int shape = -1) {
+    if (shape < 0) shape = r.nextInt(CROWN_COUNT);
+    const int dir = r.nextInt(4), extra = r.nextInt(2);  // Richtung (Spirale, Wind) und etwas höher oder niedriger
+    CrownLayer L[24];
+    int trunk = 6;
+    const int n = crownLayers(shape, dir, L, trunk);
+    int top = 0;
+    for (int q = 0; q < n; ++q) top = std::max(top, L[q].y);
+    if (j < 1 || j + top + extra + 2 > H) return false;
+    const uint8_t below = w.get(i, j - 1, k);
+    if (!isGrassB(below) && below != DIRT) return false;
+    for (int y = j; y < j + trunk + extra; ++y) {  // Stamm frei
+        const uint8_t b = w.get(i, y, k);
+        if (b != AIR && !isLeaves(b)) return false;
+    }
+    for (int q = 0; q < n; ++q)  // Kronenmitte frei (kein Hang und kein anderer Stamm mitten in der Krone)
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dz = -1; dz <= 1; ++dz) {
+                if (!crownCell(L[q], dx + L[q].ox, dz + L[q].oz)) continue;
+                const uint8_t b = w.get(i + L[q].ox + dx, j + L[q].y + extra, k + L[q].oz + dz);
+                if (b != AIR && !isLeaves(b)) return false;
+            }
+    w.set(i, j - 1, k, DIRT);
+    for (int q = 0; q < n; ++q) {
+        const int R = int(std::ceil(L[q].r)) + 1;
+        for (int dx = -R + L[q].ox; dx <= R + L[q].ox; ++dx)
+            for (int dz = -R + L[q].oz; dz <= R + L[q].oz; ++dz) {
+                if (!crownCell(L[q], dx, dz)) continue;
+                const int x = i + dx, y = j + L[q].y + extra, z = k + dz;
+                if (!opaqueBlockB(w.get(x, y, z))) w.set(x, y, z, LEAVES);
+            }
+    }
+    // Spirale und Windform: Laub vom Stamm zur versetzten Krone, damit nichts in der Luft hängt. Ab 1.62 Laub statt Holz:
+    // ein Ast-Stamm neben dem Hauptstamm blieb nach dem Fällen mit den Blättern in der Luft hängen.
+    for (int q = 0; q < n; ++q) {
+        if (L[q].ox == 0 && L[q].oz == 0) continue;
+        const int y = j + L[q].y + extra;
+        const int sx = L[q].ox > 0 ? 1 : (L[q].ox < 0 ? -1 : 0), sz = L[q].oz > 0 ? 1 : (L[q].oz < 0 ? -1 : 0);
+        for (int s = 1; s < std::max(std::abs(L[q].ox), std::abs(L[q].oz)); ++s) {
+            const uint8_t b = w.get(i + sx * s, y, k + sz * s);
+            if (b == AIR) w.set(i + sx * s, y, k + sz * s, LEAVES);
+        }
+    }
+    for (int y = 0; y < trunk + extra; ++y) w.set(i, j + y, k, WOOD);
+    return true;
+}
+
+// ab 1.49: Fichten im Winterwald (Stamm und Blätter); wie beim Rubinbaum übersetzt der Puffer
+template <class B>
+struct SpruceTreeBuf {
+    B& w;
+    uint8_t get(int x, int y, int z) const { const uint8_t b = w.get(x, y, z); return b == SPRUCE_LEAVES ? uint8_t(LEAVES) : (b == SPRUCE_LOG ? uint8_t(WOOD) : b); }
+    void set(int x, int y, int z, uint8_t b) { w.set(x, y, z, b == LEAVES ? uint8_t(SPRUCE_LEAVES) : (b == WOOD ? uint8_t(SPRUCE_LOG) : b)); }
+};
+
+template <class B>
+inline bool treeSpruceT(B& w, JRandom& r, int i, int j, int k) {  // Fichte (ab 1.49 als Vorlage, auch für Setzlinge)
+    int l = r.nextInt(4) + 6;
+    int i1 = 1 + r.nextInt(2);
+    int j1 = l - i1;
+    int k1 = 2 + r.nextInt(2);
+    bool flag = true;
+    if (j < 1 || j + l + 1 > H) return false;
+    for (int l1 = j; l1 <= j + 1 + l && flag; ++l1) {
+        int b = (l1 - j < i1) ? 0 : k1;
+        for (int i2 = i - b; i2 <= i + b && flag; ++i2)
+            for (int k2 = k - b; k2 <= k + b && flag; ++k2) {
+                if (l1 >= 0 && l1 < H) {
+                    uint8_t t = w.get(i2, l1, k2);
+                    if (t != AIR && t != LEAVES) flag = false;
+                } else flag = false;
+            }
+    }
+    if (!flag) return false;
+    uint8_t below = w.get(i, j - 1, k);
+    // ab 1.32 auch auf Schnee: die Schneedecke der Nachbar-Chunks liegt oft schon, bevor hier Bäume wachsen
+    if ((below != GRASS && below != DIRT && below != SNOW) || j >= H - l - 1) return false;
+    w.set(i, j - 1, k, DIRT);
+    int i3 = r.nextInt(2), j3 = 1, b1 = 0;
+    for (int k3 = 0; k3 <= j1; ++k3) {
+        int j4 = (j + l) - k3;
+        for (int l2 = i - i3; l2 <= i + i3; ++l2) {
+            int k4 = l2 - i;
+            for (int l4 = k - i3; l4 <= k + i3; ++l4) {
+                int i5 = l4 - k;
+                if ((std::abs(k4) != i3 || std::abs(i5) != i3 || i3 <= 0) && !opaqueBlockB(w.get(l2, j4, l4))) w.set(l2, j4, l4, LEAVES);
+            }
+        }
+        if (i3 >= j3) { i3 = b1; b1 = 1; if (++j3 > k1) j3 = k1; } else ++i3;
+    }
+    int l3 = r.nextInt(3);
+    for (int k4 = 0; k4 < l - l3; ++k4) {
+        uint8_t t = w.get(i, j + k4, k);
+        if (t == AIR || t == LEAVES) w.set(i, j + k4, k, WOOD);
+    }
+    return true;
+}
+
+
+// Palme: gerader Stamm, oben eine Krone aus vier langen, nach außen hängenden Wedeln und vier kurzen schrägen.
+// check (Setzlinge, ab 1.49): nur wachsen, wenn Stamm und Kronenmitte frei sind.
+template <class B>
+inline bool palmTreeT(B& w, int x, int y0, int z, int height, bool check = false) {
+    const int T = y0 + height - 1;  // oberster Stammblock
+    if (T + 2 >= H) return false;
+    if (check)
+        for (int y = y0; y <= T + 1; ++y)
+            if (w.get(x, y, z) != AIR) return false;
+    for (int y = y0; y <= T; ++y) w.set(x, y, z, PALM_LOG);
+    auto leaf = [&](int dx, int dy, int dz) { if (w.get(x + dx, T + dy, z + dz) == AIR) w.set(x + dx, T + dy, z + dz, PALM_LEAVES); };
+    leaf(0, 1, 0);
+    static const int D4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (auto& d : D4) {
+        leaf(d[0], 1, d[1]);
+        leaf(2 * d[0], 1, 2 * d[1]);
+        leaf(2 * d[0], 0, 2 * d[1]);   // hängt herab
+        leaf(3 * d[0], 0, 3 * d[1]);
+        leaf(3 * d[0], -1, 3 * d[1]);  // Spitze hängt noch tiefer
+    }
+    static const int DG[4][2] = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+    for (auto& d : DG) {
+        leaf(d[0], 1, d[1]);
+        leaf(2 * d[0], 0, 2 * d[1]);
+    }
+    return true;
+}
+
+class Gen {
+public:
+#ifdef WORLDGEN_STATS
+    inline static long stAttempts = 0, stOk = 0, stNoGround = 0, stNoSpace = 0, stWater = 0;
+#endif
+    explicit Gen(int64_t seed)
+        : seed_(seed), rnd_(seed),
+          n1_(rnd_, 16), n2_(rnd_, 16), n3_(rnd_, 8), n4_(rnd_, 4), n5_(rnd_, 4), n6_(rnd_, 10), n7_(rnd_, 16), n8_(rnd_, 8),
+          tempR_(int64_t(uint64_t(seed) * 9871ULL)), humR_(int64_t(uint64_t(seed) * 39811ULL)), n3R_(int64_t(uint64_t(seed) * 543321ULL)),
+          temp_(tempR_, 4), hum_(humR_, 4), nz_(n3R_, 2),
+          ashR_(int64_t(uint64_t(seed) * 2862933555777941757ULL + 3037000493ULL)), ash_(ashR_, 3),
+          desR_(int64_t(uint64_t(seed) * 6364136223846793005ULL + 1442695040888963407ULL)), des_(desR_, 3),
+          snowR_(int64_t(uint64_t(seed) * 3935559000370003845ULL + 2691343689449507681ULL)), snow_(snowR_, 3),
+          rubyR_(int64_t(uint64_t(seed) * 2685821657736338717ULL + 1181783497276652981ULL)), ruby_(rubyR_, 3),
+          azureR_(int64_t(uint64_t(seed) * 1442695040888963407ULL + 0x2A2A2A2AULL)), azure_(azureR_, 3),
+          rivR_(int64_t(uint64_t(seed) * 1103515245ULL + 12345ULL) ^ 0x52495645LL), riv_(rivR_, 3), rivWA_(rivR_, 2), rivWB_(rivR_, 2),
+          mntR_(int64_t(uint64_t(seed) * 0x9E3779B97F4A7C15ULL + 0x4D4F554EULL)), mnt_(mntR_, 3), mnt3_(mntR_, 2) {}
+
+    // Erzeugt den fertigen Chunk (Blöcke im Layout von Chunk: (y*16+z)*16+x)
+    // biomeCols (optional, [z*16+x]): Biom jeder Spalte
+    void generate(int cx, int cz, uint8_t* out, uint8_t* biomeCols = nullptr, uint8_t* metaOut = nullptr) {  // metaOut ab 1.70 (Zustand, ab 1.73 ein Byte je Block wie im Chunk)
+        // Basis dieses Chunks und der 8 Nachbarn (Erze/Bäume reichen über Chunk-Grenzen)
+        const BaseChunk* bases[3][3];
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dz = -1; dz <= 1; ++dz) bases[dx + 1][dz + 1] = &base(cx + dx, cz + dz);
+        // Arbeitspuffer 48x48 Blöcke; Layout [(x*48+z)*128+y]
+        constexpr int W = 48;
+        std::vector<uint8_t> w(size_t(W) * W * H, AIR);
+        for (int dx = 0; dx < 3; ++dx)
+            for (int dz = 0; dz < 3; ++dz) {
+                const BaseChunk& bc = *bases[dx][dz];
+                for (int x = 0; x < 16; ++x)
+                    for (int z = 0; z < 16; ++z)
+                        std::memcpy(&w[(size_t(dx * 16 + x) * W + (dz * 16 + z)) * H], &bc.b[(x * 16 + z) * H], H);
+            }
+        // Verteilen der Erze, Bäume, Kakteen und des Schnees. Jedes Nachbar-Gebiet wird gegen das unberührte Gelände ausgewertet
+        // (nicht gegen die Bäume eines anderen Gebiets) und danach in fester Reihenfolge zusammengeführt. So gelingt derselbe Baum
+        // in jedem Durchlauf, und Stamm und Krone passen über Chunk-Grenzen zusammen.
+        const std::vector<uint8_t> clean = w;
+        std::vector<uint8_t> work = w;
+        const int ox = (cx - 1) * 16, oz = (cz - 1) * 16;
+        for (int X = cx - 1; X <= cx; ++X)
+            for (int Z = cz - 1; Z <= cz; ++Z) {
+                populate(work, W, ox, oz, X, Z);
+                const int MG = 9;  // so weit reichen die Verteilungen über ihr Gebiet [X*16+8, X*16+24) hinaus
+                const int lx0 = std::max(0, X * 16 + 8 - MG - ox), lx1 = std::min(W, X * 16 + 24 + MG - ox);
+                const int lz0 = std::max(0, Z * 16 + 8 - MG - oz), lz1 = std::min(W, Z * 16 + 24 + MG - oz);
+                for (int lx = lx0; lx < lx1; ++lx)
+                    for (int lz = lz0; lz < lz1; ++lz) {
+                        const size_t base = (size_t(lx) * W + lz) * H;
+                        for (int y = 0; y < H; ++y) {
+                            const uint8_t v = work[base + y];
+                            if (v == clean[base + y]) continue;
+                            uint8_t& f = w[base + y];
+                            if (isLog(v)) f = v;                                                      // Stämme gehen vor
+                            else if (v == AIR) { if (!isLog(f) && !isLeaves(f)) f = AIR; }            // ausgehoben (Lavaseen)
+                            else if (isLeaves(v)) { if (f == AIR || isLeaves(f)) f = v; }             // Laub nur in freie Zellen
+                            else if (v != AIR && !isLog(f) && !isLeaves(f)) f = v;                    // Erze, Erde unter Bäumen, Schnee, Kakteen
+                            work[base + y] = clean[base + y];                                         // Arbeitskopie zurücksetzen
+                        }
+                    }
+            }
+        // ab 1.59: flachere Ufer. Nach dem Land kommt erst etwa zwei Blöcke breit nur 1 Block tiefes Wasser, dann 2, dann 3,
+        // erst danach die volle Tiefe. Entschieden wird über das unveränderte Gelände (clean) der 3x3 Chunks, damit benachbarte
+        // Chunks an ihrer Grenze dasselbe Ergebnis haben. Aufgefüllt wird nur Wasser, mit dem Boden des Gewässers (Sand, Kies,
+        // sonst Erde).
+        {
+            int8_t land[W * W];  // (nicht static: mehrere Threads erzeugen gleichzeitig)
+            uint8_t landTop[W * W];
+            for (int lx = 0; lx < W; ++lx)
+                for (int lz = 0; lz < W; ++lz) {
+                    const uint8_t* col = &clean[(size_t(lx) * W + lz) * H];
+                    int y = H - 1;
+                    while (y > 0 && (col[y] == AIR || col[y] == WATER)) --y;
+                    land[lx * W + lz] = int8_t(col[SEA_Y] != WATER && y >= SEA_Y ? 1 : 0);
+                    landTop[lx * W + lz] = col[y];
+                }
+            for (int x = 0; x < 16; ++x)
+                for (int z = 0; z < 16; ++z) {
+                    const int lx = 16 + x, lz = 16 + z;
+                    uint8_t* col = &w[(size_t(lx) * W + lz) * H];
+                    if (col[SEA_Y] != WATER || col[SEA_Y + 1] != AIR) continue;
+                    float best = 99.f;
+                    uint8_t shore = DIRT;  // Boden des nächsten Landes: Sandstrand bleibt Sand
+                    for (int dx = -4; dx <= 4; ++dx)
+                        for (int dz = -4; dz <= 4; ++dz)
+                            if (land[(lx + dx) * W + lz + dz] && float(dx * dx + dz * dz) < best) { best = float(dx * dx + dz * dz); shore = landTop[(lx + dx) * W + lz + dz]; }
+                    if (best > 20.25f) continue;
+                    const float d = std::sqrt(best);
+                    const int maxDepth = d < 2.5f ? 1 : (d < 3.5f ? 2 : 3);
+                    int floorY = SEA_Y;
+                    while (floorY > 1 && col[floorY] == WATER) --floorY;
+                    const int fillTo = SEA_Y - maxDepth;
+                    if (floorY >= fillTo) continue;
+                    const uint8_t fb = col[floorY];
+                    const uint8_t mat = (shore == SAND || shore == SANDSTONE) ? uint8_t(SAND) : (fb == SAND || fb == GRAVEL || fb == DIRT) ? fb : uint8_t(DIRT);
+                    for (int y = floorY + 1; y <= fillTo; ++y) if (col[y] == WATER) col[y] = mat;
+                }
+        }
+        undergroundPools(w, W, clean, cx, cz);  // ab 1.69: unterirdische Seen und kleine Erdölteiche
+        std::vector<uint8_t> wm(size_t(16) * 16 * H, 0);  // ab 1.70 Zustand der Blöcke im mittleren Chunk [(x*16+z)*H+y]
+        undergroundRoom(w, W, wm, clean, cx, cz);    // ab 1.70: unterirdische Räume mit Möbeln
+        // ab 1.59: unter Wasser gibt es kein Gras und keine verbrannte Erde, dort liegt Erde
+        for (int z = 0; z < 16; ++z)
+            for (int x = 0; x < 16; ++x) {
+                uint8_t* col = &w[(size_t(16 + x) * W + (16 + z)) * H];
+                for (int y = 0; y + 1 < H; ++y)
+                    if ((isGrassB(col[y]) || col[y] == ASH) && col[y + 1] == WATER) col[y] = DIRT;
+            }
+        // ab 1.58: verbrannte Erde nur an der Oberfläche. Ist sie zugedeckt (Aschesäulen, aufgefüllte Seeufer, Stämme), wird sie
+        // zu normaler Erde. Unter Wasser, Lava und Pflanzen bleibt sie.
+        for (int z = 0; z < 16; ++z)
+            for (int x = 0; x < 16; ++x) {
+                uint8_t* col = &w[(size_t(16 + x) * W + (16 + z)) * H];
+                for (int y = 0; y + 1 < H; ++y) {
+                    if (col[y] != ASH) continue;
+                    const uint8_t a = col[y + 1];
+                    if (a != AIR && a != WATER && !isLava(a) && !isCrossPlant(a) && !isTorch(a)) col[y] = DIRT;
+                }
+            }
+        // ab 1.62: Wildgras auf etwa jedem neunten Grasblock (jede Grassorte, auch auf den Inseln); fest aus der Lage, damit die
+        // Zufallszahlen der übrigen Welt unverändert bleiben
+        for (int z = 0; z < 16; ++z)
+            for (int x = 0; x < 16; ++x) {
+                uint8_t* col = &w[(size_t(16 + x) * W + (16 + z)) * H];
+                int y = H - 2;
+                while (y > 0 && col[y] == AIR) --y;
+                if (y <= 0 || col[y + 1] != AIR) continue;
+                const uint8_t g = col[y];
+                if (g != GRASS && g != RUBY_GRASS && g != AZURE_GRASS && g != YELLOW_GRASS) continue;
+                uint32_t hh = uint32_t(cx * 16 + x) * 0x27d4eb2du ^ uint32_t(cz * 16 + z) * 0x165667b1u ^ uint32_t(seed_) * 0x9E3779B1u;
+                hh ^= hh >> 15; hh *= 0x2c1b3c6du; hh ^= hh >> 12;
+                if ((hh & 1023u) < 115u) col[y + 1] = WILD_GRASS;
+            }
+        // Mitte herauskopieren
+        for (int y = 0; y < H; ++y)
+            for (int z = 0; z < 16; ++z)
+                for (int x = 0; x < 16; ++x) out[(y * 16 + z) * 16 + x] = w[(size_t(16 + x) * W + (16 + z)) * H + y];
+        if (metaOut)  // ab 1.70: Zustand (Richtung der Möbel, Werkbank; Truhe mit Beute)
+            for (int y = 0; y < H; ++y)
+                for (int z = 0; z < 16; ++z)
+                    for (int x = 0; x < 16; ++x) {
+                        const uint8_t v = wm[(size_t(x) * 16 + z) * H + y];
+                        if (!v) continue;
+                        metaOut[(y * 16 + z) * 16 + x] = v;  // ab 1.73 ein Byte je Block
+                    }
+        if (biomeCols)
+            for (int z = 0; z < 16; ++z)
+                for (int x = 0; x < 16; ++x) biomeCols[z * 16 + x] = bases[1][1]->biome[x * 16 + z];
+        trimCache(cx, cz);
+    }
+
+    // ---------- ab 1.70: unterirdische Räume ----------
+    // Anfangs so selten wie die fliegenden Inseln (jeder 140. Chunk), ab 1.73 in jedem 62. Chunk wird ein Raum versucht (Inseln: etwa jeder 136.). Er liegt ganz im Chunk, mindestens
+    // 12 Blöcke unter der Oberfläche und über der Lava. Wände und Decke aus einer Ziegelart (alle Gesteinsziegel und Steinziegel),
+    // Boden aus Brettern einer Holzart, alle Möbel aus einer anderen (gemeinsamen) Holzart. Alles steht an den Wänden: Tisch (Fackel darauf) mit
+    // Stühlen links und rechts, Werkbank, Ofen, Truhe (Zustand 1 = Beute wird beim ersten Öffnen erzeugt), dazu manchmal Kommode,
+    // Bank oder Couch. Eine Tür (2 hoch) führt durch einen kurzen Gang in eine Höhle; ohne Höhle in der Nähe gibt es keinen Raum.
+    static constexpr uint8_t ROOM_CHEST_META = 1;
+    void undergroundRoom(std::vector<uint8_t>& w, int W, std::vector<uint8_t>& wm, const std::vector<uint8_t>& clean, int cx, int cz) const {
+        uint32_t h = poolHash(seed_, cx, cz, 0x3c6ef372u);
+        if (h % 62u != 0u) return;  // ab 1.72 etwa 50 % häufiger (vorher 140), ab 1.73 nochmals (vorher 93)
+        auto rnd = [&]() { h = poolHash(int64_t(h), cx, cz, 0x1b873593u); return h; };
+        auto R = [&](int n) { return int(rnd() % uint32_t(n)); };
+        const int sx = 5 + R(3), sz = 5 + R(3);              // Innenmaß 5..7
+        const int x0 = 1 + R(15 - sx - 1 + 1 - 1), z0 = 1 + R(15 - sz - 1 + 1 - 1);  // Wände bleiben im Chunk (0..15)
+        const int ox = (cx - 1) * 16, oz = (cz - 1) * 16;
+        auto at = [&](int lx, int y, int lz) -> uint8_t& { return w[(size_t(16 + lx) * W + (16 + lz)) * H + y]; };
+        auto metaAt = [&](int lx, int y, int lz) -> uint8_t& { return wm[(size_t(lx) * 16 + lz) * H + y]; };
+        (void)ox; (void)oz;
+        // Oberfläche über der Raummitte (unverändertes Gelände)
+        const uint8_t* col = &clean[(size_t(16 + x0 + sx / 2) * W + (16 + z0 + sz / 2)) * H];
+        int surf = H - 1;
+        while (surf > 0 && (col[surf] == AIR || col[surf] == WATER || isLeaves(col[surf]) || isLog(col[surf]))) --surf;
+        const int yLo = 13, yHi = std::min(surf, SEA_Y) - 12 - 4;
+        if (yHi < yLo) return;
+        static const int DX[4] = {0, 1, 0, -1}, DZ[4] = {-1, 0, 1, 0};
+        int bestY = -1, bestSide = -1, bestLen = 99, bestPos = 0;
+        const int y0start = yLo + R(yHi - yLo + 1);
+        for (int k = 0; k <= yHi - yLo; ++k) {
+            const int fy = yLo + (y0start - yLo + k) % (yHi - yLo + 1);  // Bodenhöhe
+            bool bad = false;  // keine Flüssigkeit im Raum oder direkt daneben
+            for (int x = x0 - 1; x <= x0 + sx && !bad; ++x)
+                for (int z = z0 - 1; z <= z0 + sz && !bad; ++z)
+                    for (int y = fy - 1; y <= fy + 5 && !bad; ++y) { const uint8_t b = at(x, y, z); if (b == WATER || isLava(b) || b == OIL) bad = true; }
+            if (bad) continue;
+            for (int side = 0; side < 4; ++side) {
+                const int len = (side == 0 || side == 2) ? sx : sz;
+                for (int off = -1; off <= 1; ++off) {
+                    const int pos = len / 2 + off;  // Tür etwa in der Wandmitte
+                    int wx, wz;
+                    if (side == 0) { wx = x0 + pos; wz = z0 - 1; } else if (side == 2) { wx = x0 + pos; wz = z0 + sz; }
+                    else if (side == 3) { wx = x0 - 1; wz = z0 + pos; } else { wx = x0 + sx; wz = z0 + pos; }
+                    for (int t = 1; t <= 9; ++t) {
+                        const int tx = wx + DX[side] * t, tz = wz + DZ[side] * t;
+                        if (tx < 0 || tx > 15 || tz < 0 || tz > 15) break;
+                        if (at(tx, fy + 1, tz) == AIR && at(tx, fy + 2, tz) == AIR) {
+                            if (t < bestLen) { bestLen = t; bestY = fy; bestSide = side; bestPos = pos; }
+                            break;
+                        }
+                        const uint8_t b1 = at(tx, fy + 1, tz), b2 = at(tx, fy + 2, tz);
+                        if (b1 == WATER || isLava(b1) || b2 == WATER || isLava(b2)) break;
+                    }
+                }
+            }
+            if (bestY >= 0) break;
+        }
+        if (bestY < 0) return;  // keine Höhle in der Nähe: kein Raum
+        const int fy = bestY;
+        static const uint8_t WALLS[8] = {SERP_BRICKS, GNEISS_BRICKS, FLUORITE_BRICKS, RHYOLITE_BRICKS, LIMONITE_BRICKS, MARBLE_BRICKS, BLUESCHIST_BRICKS, STONE_BRICKS_B};
+        static const uint8_t PL[6] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS};
+        const uint8_t wall = WALLS[R(8)];
+        const int wood = R(6);  // Möbel
+        // Boden immer aus einer anderen Holzart als die Möbel (Kontrast); zu ähnliche Paare (Eiche/Palme, Palme/Gold) fallen weg
+        auto similar = [](int a, int b) { return a == b || (a == 0 && b == 2) || (a == 2 && b == 0) || (a == 2 && b == 5) || (a == 5 && b == 2); };
+        int floorWood = (wood + 1 + R(5)) % 6;
+        while (similar(wood, floorWood)) floorWood = (floorWood + 1) % 6;
+        // Hülle: Boden (Bretter), Wände und Decke (Ziegel), innen Luft
+        for (int x = x0 - 1; x <= x0 + sx; ++x)
+            for (int z = z0 - 1; z <= z0 + sz; ++z)
+                for (int y = fy; y <= fy + 4; ++y) {
+                    const bool inX = x >= x0 && x < x0 + sx, inZ = z >= z0 && z < z0 + sz;
+                    uint8_t b;
+                    if (inX && inZ) b = y == fy ? PL[floorWood] : (y == fy + 4 ? wall : uint8_t(AIR));
+                    else b = wall;
+                    at(x, y, z) = b;
+                    metaAt(x, y, z) = 0;
+                }
+        // Tür und Gang bis zur Höhle
+        {
+            int wx, wz;
+            const int side = bestSide, pos = bestPos;
+            if (side == 0) { wx = x0 + pos; wz = z0 - 1; } else if (side == 2) { wx = x0 + pos; wz = z0 + sz; }
+            else if (side == 3) { wx = x0 - 1; wz = z0 + pos; } else { wx = x0 + sx; wz = z0 + pos; }
+            for (int t = 0; t < bestLen; ++t) {
+                const int tx = wx + DX[side] * t, tz = wz + DZ[side] * t;
+                at(tx, fy + 1, tz) = AIR; at(tx, fy + 2, tz) = AIR;
+                if (t > 0 && at(tx, fy, tz) == AIR) at(tx, fy, tz) = wall;  // Gangboden
+            }
+        }
+        // Plätze an den Wänden: je Seite die Reihe direkt an der Wand, Blickrichtung in den Raum
+        std::vector<uint8_t> used(size_t(sx) * sz, 0);
+        auto U = [&](int x, int z) -> uint8_t& { return used[size_t(x - x0) * sz + (z - z0)]; };
+        {   // vor der Tür frei lassen
+            int dx = 0, dz = 0;
+            if (bestSide == 0) { dx = x0 + bestPos; dz = z0; } else if (bestSide == 2) { dx = x0 + bestPos; dz = z0 + sz - 1; }
+            else if (bestSide == 3) { dx = x0; dz = z0 + bestPos; } else { dx = x0 + sx - 1; dz = z0 + bestPos; }
+            for (int a = -1; a <= 1; ++a) {
+                const bool alongX = bestSide == 0 || bestSide == 2;
+                const int qx = alongX ? dx + a : dx, qz = alongX ? dz : dz + a;
+                if (qx >= x0 && qx < x0 + sx && qz >= z0 && qz < z0 + sz) U(qx, qz) = 1;
+            }
+            // und eine Zelle tiefer in den Raum hinein
+            const int ix = dx - DX[bestSide], iz = dz - DZ[bestSide];
+            if (ix >= x0 && ix < x0 + sx && iz >= z0 && iz < z0 + sz) U(ix, iz) = 1;
+        }
+        auto slot = [&](int side, int i, int& x, int& z) {  // i-ter Platz an der Wand 'side'
+            if (side == 0) { x = x0 + i; z = z0; } else if (side == 2) { x = x0 + i; z = z0 + sz - 1; }
+            else if (side == 3) { x = x0; z = z0 + i; } else { x = x0 + sx - 1; z = z0 + i; }
+        };
+        auto faceOf = [](int side) { return (side + 2) & 3; };  // vom Möbel in den Raum
+        auto sideLen = [&](int side) { return (side == 0 || side == 2) ? sx : sz; };
+        // n freie Plätze nebeneinander an einer Wand suchen (zufällige Wand und Lage); true = gefunden
+        auto findRun = [&](int n, int& side, int& start) {
+            const int s0 = R(4);
+            for (int k = 0; k < 4; ++k) {
+                side = (s0 + k) & 3;
+                const int len = sideLen(side);
+                if (len < n) continue;
+                const int i0 = R(len - n + 1);
+                for (int j = 0; j <= len - n; ++j) {
+                    const int i = (i0 + j) % (len - n + 1);
+                    bool ok = true;
+                    for (int q = 0; q < n && ok; ++q) { int x, z; slot(side, i + q, x, z); if (U(x, z)) ok = false; }
+                    if (ok) { start = i; return true; }
+                }
+            }
+            return false;
+        };
+        auto put = [&](int x, int z, uint8_t b, uint8_t m) { at(x, fy + 1, z) = b; metaAt(x, fy + 1, z) = m; U(x, z) = 1; };
+        int side, st;
+        // Tisch mit Stühlen links und rechts (oder nur einem), Fackel auf dem Tisch
+        const int chairs = 1 + R(2);
+        if (findRun(chairs + 1, side, st) || findRun(2, side, st)) {
+            const int len = sideLen(side);
+            const int n = std::min(chairs + 1, len - st);
+            const int ti = chairs == 2 && n == 3 ? st + 1 : st + (R(2) && n >= 2 ? 1 : 0);
+            int tx, tz; slot(side, ti, tx, tz);
+            put(tx, tz, furnBlock(FK_TABLE, wood), uint8_t(faceOf(side)));
+            at(tx, fy + 2, tz) = TORCH; metaAt(tx, fy + 2, tz) = 0;
+            for (int i = st; i < st + n; ++i) {
+                if (i == ti) continue;
+                int qx, qz; slot(side, i, qx, qz);
+                // Stuhl schaut zum Tisch (entlang der Wand)
+                const int along = (side == 0 || side == 2) ? (i < ti ? 1 : 3) : (i < ti ? 2 : 0);
+                put(qx, qz, furnBlock(FK_CHAIR, wood), uint8_t(along));
+            }
+        }
+        // Werkbank und Ofen nebeneinander, sonst einzeln
+        if (findRun(2, side, st)) {
+            int ax, az, bx2, bz2; slot(side, st, ax, az); slot(side, st + 1, bx2, bz2);
+            const bool swap = R(2) != 0;
+            put(swap ? bx2 : ax, swap ? bz2 : az, CRAFTING_TABLE, uint8_t(1 + faceOf(side)));
+            put(swap ? ax : bx2, swap ? az : bz2, FURNACE, 0);
+        } else {
+            if (findRun(1, side, st)) { int x, z; slot(side, st, x, z); put(x, z, CRAFTING_TABLE, uint8_t(1 + faceOf(side))); }
+            if (findRun(1, side, st)) { int x, z; slot(side, st, x, z); put(x, z, FURNACE, 0); }
+        }
+        // Truhe mit Beute
+        if (findRun(1, side, st)) { int x, z; slot(side, st, x, z); put(x, z, uint8_t(CHEST_DIR + faceOf(side)), ROOM_CHEST_META); }
+        // manchmal Kommode, Bank oder Couch (zwei Blöcke breit)
+        for (int extra = 0; extra < 2; ++extra) {
+            if (R(3) == 0) continue;
+            static const int WIDE[3] = {FK_DRESSER, FK_BENCH, FK_COUCH};
+            const int kind = WIDE[R(3)];
+            if (!findRun(2, side, st)) break;
+            const int f = faceOf(side), rd = (f + 1) & 3;
+            int ax, az, bx2, bz2; slot(side, st, ax, az); slot(side, st + 1, bx2, bz2);
+            // linke Hälfte so wählen, dass die rechte Hälfte (Richtung rd) die andere Zelle ist
+            const bool aLeft = (ax + DX[rd] == bx2 && az + DZ[rd] == bz2);
+            const int lx = aLeft ? ax : bx2, lz = aLeft ? az : bz2, rx = aLeft ? bx2 : ax, rz = aLeft ? bz2 : az;
+            put(lx, lz, furnBlock(kind, wood), uint8_t(f));
+            put(rx, rz, furnBlock(kind, wood), uint8_t(f | 4));
+            if (kind == FK_DRESSER && R(2)) { at(lx, fy + 2, lz) = TORCH; metaAt(lx, fy + 2, lz) = 0; }
+        }
+    }
+
+    // ---------- ab 1.69: unterirdische Seen und Erdölteiche ----------
+    // Je Chunk entscheidet ein Hash aus Seed und Chunk, ob dort ein See (etwa jeder 12. Chunk, 10-20 Blöcke breit, bis 3 Blöcke tief,
+    // mit einer flachen Höhle darüber) oder ein kleiner Erdölteich (etwa jeder 22. Chunk, 3-5 Blöcke breit) liegt. Mitte und
+    // Höhe hängen nur vom Hash und vom unveränderten Grundgelände der Mittelspalte ab, das Ausheben überschreibt die Zellen
+    // unabhängig von ihrem Inhalt: so passen die Teile über Chunk-Grenzen zusammen. Die Gebilde liegen tief genug, dass sie
+    // weder die Oberfläche noch das Meer erreichen, und über der Lava (y >= 14).
+    // Form (ab 1.69 Nachtrag): gedrehtes Oval mit welligem Rand (zwei Wellen um den Umfang), bei Seen meist mit einer zweiten,
+    // kleineren Ausbuchtung daneben. So ist kein See kreisrund und keiner gleicht dem anderen.
+    struct Pool { bool any = false, oil = false; int x = 0, z = 0, top = 0; float rx = 0.f, rz = 0.f; int depth = 0, air = 0;
+                  float ang = 0.f, a2 = 0.f, p2 = 0.f, a3 = 0.f, p3 = 0.f; bool lobe = false; float lx = 0.f, lz = 0.f, ls = 0.f;
+                  float ext = 0.f;  // so weit reicht die Form höchstens von der Mitte
+    };
+    // Abstand eines Punkts zur Form, auf 0..1 bezogen (< 1 = innen)
+    static float poolDist(const Pool& p, float px, float pz) {
+        auto one = [&](float cx, float cz, float sc) {
+            const float dx = px - cx, dz = pz - cz;
+            const float ca = std::cos(p.ang), sa = std::sin(p.ang);
+            const float u = (dx * ca + dz * sa) / (p.rx * sc), v = (-dx * sa + dz * ca) / (p.rz * sc);
+            const float th = std::atan2(v, u);
+            const float r = 1.f + p.a2 * std::sin(2.f * th + p.p2) + p.a3 * std::sin(3.f * th + p.p3);
+            return std::sqrt(u * u + v * v) / r;
+        };
+        float d = one(float(p.x), float(p.z), 1.f);
+        if (p.lobe) d = std::min(d, one(p.x + p.lx, p.z + p.lz, p.ls));
+        return d;
+    }
+    static uint32_t poolHash(int64_t seed, int X, int Z, uint32_t salt) {
+        uint32_t h = uint32_t(X) * 0x8da6b343u ^ uint32_t(Z) * 0xd8163841u ^ uint32_t(seed) * 0x9E3779B1u ^ uint32_t(uint64_t(seed) >> 32) * 0x85ebca6bu ^ salt;
+        h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+        return h;
+    }
+    Pool poolFor(int X, int Z, const std::vector<uint8_t>& clean, int W, int ox, int oz) const {
+        Pool p;
+        const uint32_t h = poolHash(seed_, X, Z, 0x51ed270bu);
+        const bool lake = (h % 12u) == 0u, oil = !lake && ((h >> 8) % 22u) == 0u;
+        if (!lake && !oil) return p;
+        const uint32_t h2 = poolHash(seed_, X, Z, 0x2545f491u);
+        p.oil = oil;
+        p.x = X * 16 + 3 + int(h2 % 10u);
+        p.z = Z * 16 + 3 + int((h2 >> 4) % 10u);
+        const uint32_t h3 = poolHash(seed_, X, Z, 0x6a09e667u);
+        auto f01 = [&](int sh) { return float((h3 >> sh) & 255u) / 255.f; };
+        p.ang = f01(0) * 3.14159265f;
+        p.p2 = f01(8) * 6.2831853f;
+        p.p3 = f01(16) * 6.2831853f;
+        if (lake) {  // Durchmesser etwa 10-20
+            p.rx = 5.f + float((h2 >> 8) % 3u);              // lange Achse 5-7 (mit Ausbuchtung höchstens etwa 20 Blöcke lang)
+            p.rz = p.rx * (0.55f + 0.35f * f01(24));         // kurze Achse: deutlich oval
+            p.a2 = 0.08f + 0.12f * f01(4);
+            p.a3 = 0.05f + 0.10f * f01(12);
+            p.lobe = ((h2 >> 12) % 3u) != 0u;                // 2 von 3 Seen mit Ausbuchtung
+            if (p.lobe) {  // zweite Ausbuchtung: der See wird bohnen-, birnen- oder herzförmig
+                p.rx *= 0.85f; p.rz *= 0.85f;
+                const float la = f01(20) * 6.2831853f, ld = p.rx * (0.9f + 0.3f * f01(28));
+                p.lx = std::cos(la) * ld; p.lz = std::sin(la) * ld; p.ls = 0.55f + 0.20f * f01(2);
+            }
+            p.depth = 2 + int((h2 >> 16) % 2u);           // 2-3 Blöcke tief
+            p.air = 3;
+        } else {   // kleiner Erdölteich, 3-5 Blöcke breit
+            p.rx = 1.6f + float((h2 >> 8) % 3u) * 0.45f;
+            p.rz = p.rx * (0.6f + 0.4f * f01(24));
+            p.a2 = 0.10f * f01(4);
+            p.depth = 1 + int((h2 >> 16) % 2u);
+            p.air = 2;
+        }
+        p.ext = p.rx * (1.f + p.a2 + p.a3) + (p.lobe ? std::sqrt(p.lx * p.lx + p.lz * p.lz) + p.rx * p.ls * (1.f + p.a2 + p.a3) - p.rx : 0.f);
+        p.ext = std::max(p.ext, p.rx * (1.f + p.a2 + p.a3));
+        const int lx = p.x - ox, lz = p.z - oz;
+        if (lx < 0 || lz < 0 || lx >= W || lz >= W) return p;
+        const uint8_t* col = &clean[(size_t(lx) * W + lz) * H];
+        int surf = H - 1;
+        while (surf > 0 && (col[surf] == AIR || col[surf] == WATER || isLeaves(col[surf]) || isLog(col[surf]))) --surf;
+        const int lo = 14 + p.depth, hi = std::min(surf, SEA_Y) - 10 - p.air - 3;  // tief unter Land und Meeresboden
+        if (hi < lo) return p;
+        p.top = lo + int((h2 >> 20) % uint32_t(hi - lo + 1));
+        p.any = true;
+        return p;
+    }
+    void undergroundPools(std::vector<uint8_t>& w, int W, const std::vector<uint8_t>& clean, int cx, int cz) const {
+        const int ox = (cx - 1) * 16, oz = (cz - 1) * 16;
+        for (int X = cx - 1; X <= cx + 1; ++X)
+            for (int Z = cz - 1; Z <= cz + 1; ++Z) {
+                const Pool p = poolFor(X, Z, clean, W, ox, oz);
+                if (!p.any) continue;
+                const uint8_t liq = p.oil ? uint8_t(OIL) : uint8_t(WATER);
+                const int x0 = std::max(cx * 16, int(std::floor(p.x - p.ext - 1))), x1 = std::min(cx * 16 + 15, int(std::ceil(p.x + p.ext + 1)));
+                const int z0 = std::max(cz * 16, int(std::floor(p.z - p.ext - 1))), z1 = std::min(cz * 16 + 15, int(std::ceil(p.z + p.ext + 1)));
+                for (int x = x0; x <= x1; ++x)
+                    for (int z = z0; z <= z1; ++z) {
+                        const float dd = poolDist(p, x + 0.5f, z + 0.5f), d2 = dd * dd;
+                        if (d2 >= 1.f) continue;
+                        const float k = std::sqrt(1.f - d2);  // 1 in der Mitte, 0 am Rand
+                        const int dep = std::max(1, int(std::lround(float(p.depth) * std::min(1.f, k * 1.6f))));
+                        const int ah = 1 + int(std::lround(float(p.air) * k));
+                        uint8_t* col = &w[(size_t(x - ox) * W + (z - oz)) * H];
+                        for (int y = p.top - dep + 1; y <= p.top; ++y) if (col[y] != BEDROCK) col[y] = liq;
+                        for (int y = p.top + 1; y <= p.top + ah && y < H; ++y) if (col[y] != BEDROCK) col[y] = AIR;
+                        const int fy = p.top - dep;  // fester Grund unter dem See
+                        if (fy > 0 && (col[fy] == AIR || isLava(col[fy]))) col[fy] = STONE;
+                    }
+                // Rand auf Höhe der Oberfläche schließen (Höhlen daneben): sonst liefe der See beim ersten Anstoßen aus
+                for (int x = x0 - 1; x <= x1 + 1; ++x)
+                    for (int z = z0 - 1; z <= z1 + 1; ++z) {
+                        if (x < cx * 16 || x > cx * 16 + 15 || z < cz * 16 || z > cz * 16 + 15) continue;
+                        if (poolDist(p, x + 0.5f, z + 0.5f) < 1.f) continue;
+                        uint8_t* col = &w[(size_t(x - ox) * W + (z - oz)) * H];
+                        for (int y = p.top - p.depth; y <= p.top; ++y) if (col[y] == AIR || isLava(col[y])) col[y] = STONE;
+                    }
+            }
+    }
+
+    // Klima (Temperatur/Feuchtigkeit 0..1) und Biome eines Rechtecks; Arrays [x*zs + z]
+    // ab 1.55: alle Biome 20 % größer, die Anteile bleiben gleich (nur der Maßstab der Rauschen ändert sich, die Schwellen
+    // nicht). Gilt auch für alte Welten in den Chunks, die noch nicht verändert wurden.
+    static constexpr double BIOME_ZOOM = 1.0 / 1.2;
+    void climate(int x0, int z0, int xs, int zs, double* temp, double* humid, uint8_t* biome, double* ashOut = nullptr, double* desOut = nullptr) const {
+        std::vector<double> t, h, n, a, ds, sn, rb, az;
+        if (biome) {
+            const double S = ASH_SCALE * BIOME_ZOOM, SA = ASH_NOISE_SCALE * BIOME_ZOOM;
+            ash_.gen(a, double(x0), double(z0), xs, zs, SA, SA, 0.5);
+            if (ashOut) for (size_t i = 0; i < a.size(); ++i) ashOut[i] = a[i];
+            des_.gen(ds, double(x0), double(z0), xs, zs, S, S, 0.5);
+            if (desOut) for (size_t i = 0; i < ds.size(); ++i) desOut[i] = ds[i];
+            snow_.gen(sn, double(x0), double(z0), xs, zs, S, S, 0.5);
+            ruby_.gen(rb, double(x0), double(z0), xs, zs, S, S, 0.5);
+            azure_.gen(az, double(x0), double(z0), xs, zs, S, S, 0.5);
+        }
+        temp_.gen(t, double(x0), double(z0), xs, zs, 0.025 * BIOME_ZOOM, 0.025 * BIOME_ZOOM, 0.25);
+        hum_.gen(h, double(x0), double(z0), xs, zs, 0.05 * BIOME_ZOOM, 0.05 * BIOME_ZOOM, 0.33333333333333331);
+        nz_.gen(n, double(x0), double(z0), xs, zs, 0.25 * BIOME_ZOOM, 0.25 * BIOME_ZOOM, 0.58823529411764708);
+        int i1 = 0;
+        for (int j1 = 0; j1 < xs; ++j1)
+            for (int k1 = 0; k1 < zs; ++k1) {
+                double d = n[i1] * 1.1 + 0.5;
+                double d1 = 0.01, d2 = 1.0 - d1;
+                double d3 = (t[i1] * 0.15 + 0.7) * d2 + d * d1;
+                d1 = 0.002; d2 = 1.0 - d1;
+                double d4 = (h[i1] * 0.15 + 0.5) * d2 + d * d1;
+                d3 = 1.0 - (1.0 - d3) * (1.0 - d3);
+                d3 = std::min(1.0, std::max(0.0, d3));
+                d4 = std::min(1.0, std::max(0.0, d4));
+                if (temp) temp[i1] = d3;
+                if (humid) humid[i1] = d4;
+                if (biome) biome[i1] = uint8_t(overlayBiome(a[i1], ds[i1], sn[i1], rb[i1], az[i1], biomeLookup(d3, d4)));
+                ++i1;
+            }
+    }
+
+    // Wüste, Schneebiom und Aschebiom kommen je aus einem eigenen, großräumigen Rauschen (Gebiete von ein paar hundert Blöcken).
+    // Schwellen abgestimmt über 8 Welten zu je 4x4 km: Wüste, Schnee und Asche je etwa 10 % der Fläche (die kalten Gegenden des
+    // Klimas bleiben zusätzlich Tundra und sind eingerechnet). Die Wüste des Klimas wird zur Savanne.
+    static constexpr double ASH_FADE_OUT = 0.22, ASH_FADE_IN = 0.18;  // Breite des weichen Übergangs (in Rausch-Einheiten, etwa 6-10 Blöcke)
+    static constexpr double ASH_NOISE_SCALE = 0.0080;  // Aschegebiete kleiner als Wüste/Schnee (ab 1.31 etwa 110-200 Blöcke, vorher 80-150)
+    static constexpr double ASH_SCALE = 0.0045;
+    static double ashT() { return biomeTuning().ash; }
+    // Wüste und Schnee berühren sich nie (ab 1.31): rund um jede Wüste liegt ein Gürtel ohne Schnee (Grasland/Savanne),
+    // auch wenn dort das Schnee-Rauschen hoch oder das Klima kalt ist.
+    static constexpr double DESERT_BUFFER = 0.30;  // in Rausch-Einheiten, etwa 25-40 Blöcke
+    static bool nearDesert(double des) { return des > biomeTuning().desert - DESERT_BUFFER; }
+    // Rubinwald: eigenes Rauschen mit derselben Größe und Schwelle wie die Wüste (also ebenso selten und groß)
+    static Biome overlayBiome(double ash, double des, double snow, double ruby, double azure, Biome climateBiome) {
+        const BiomeTuning& bt = biomeTuning();
+        if (ash > bt.ash) return ASH_WASTE;
+        if (des > bt.desert) return DESERT;
+        if (ruby > bt.ruby) return RUBY_FOREST;
+        if (azure > bt.azure) return AZURE_FOREST;
+        if (nearDesert(des)) return climateBiome;  // nie Schnee direkt an der Wüste: dort Wald oder Savanne
+        if (snow > bt.snow) return TUNDRA;
+        return climateBiome;                      // Wald oder Savanne
+    }
+
+    // Rohwerte für das Abstimmen der Biomanteile (Werkzeug außerhalb des Spiels): Asche, Wüste, Schnee, Rubin, Azur, Klima-Biom
+    void biomeRaw(int x, int z, double out[5], Biome& climateBiome) const {
+        std::vector<double> a, ds, sn, rb, az;
+        const double S = ASH_SCALE * BIOME_ZOOM, SA = ASH_NOISE_SCALE * BIOME_ZOOM;
+        ash_.gen(a, double(x), double(z), 1, 1, SA, SA, 0.5);
+        des_.gen(ds, double(x), double(z), 1, 1, S, S, 0.5);
+        snow_.gen(sn, double(x), double(z), 1, 1, S, S, 0.5);
+        ruby_.gen(rb, double(x), double(z), 1, 1, S, S, 0.5);
+        azure_.gen(az, double(x), double(z), 1, 1, S, S, 0.5);
+        double t, h; uint8_t b;
+        climate(x, z, 1, 1, &t, &h, &b);
+        out[0] = a[0]; out[1] = ds[0]; out[2] = sn[0]; out[3] = rb[0]; out[4] = az[0];
+        climateBiome = biomeLookup(t, h);
+    }
+    static Biome overlayFor(const double v[5], Biome climateBiome) { return overlayBiome(v[0], v[1], v[2], v[3], v[4], climateBiome); }
+
+    Biome biomeAt(int x, int z) const {
+        // schnell: Biom aus dem schon berechneten Grundgelände des Chunks (ab 1.36), sonst einzeln berechnen
+        const int bcx = x >= 0 ? x / 16 : -((-x + 15) / 16), bcz = z >= 0 ? z / 16 : -((-z + 15) / 16);
+        auto it = cache_.find(key(bcx, bcz));
+        if (it != cache_.end()) return Biome(it->second->biome[(x - bcx * 16) * 16 + (z - bcz * 16)]);
+        double t, h; uint8_t b;
+        climate(x, z, 1, 1, &t, &h, &b);
+        return Biome(b);
+    }
+
+private:
+    int64_t seed_;
+    JRandom rnd_;
+    Octaves n1_, n2_, n3_, n4_, n5_, n6_, n7_, n8_;  // Gelände unten/oben/Mischung, Sand/Kies, Stein, Skala, Tiefe, Baumdichte
+    JRandom tempR_, humR_, n3R_;
+    SimplexOctaves temp_, hum_, nz_;
+    JRandom ashR_;
+    SimplexOctaves ash_;  // eigenes, großräumiges Rauschen: wo es hoch ist, liegt das Aschebiom (über allen anderen Biomen)
+    JRandom desR_;
+    SimplexOctaves des_;  // ebenso für die Wüste
+    JRandom snowR_;
+    SimplexOctaves snow_; // ebenso für das Schneebiom (Tundra)
+    JRandom rubyR_;
+    SimplexOctaves ruby_; // ebenso für den Rubinwald
+    JRandom azureR_;
+    SimplexOctaves azure_; // ebenso für den Azurwald (ab 1.52)
+    JRandom rivR_;
+    SimplexOctaves riv_;  // Flüsse: wo dieses Rauschen nahe 0 ist, verläuft ein Fluss (schmale, gewundene Linien)
+    SimplexOctaves rivWA_, rivWB_;  // Verschiebung der Abtastpunkte: die Flüsse schlängeln sich
+    JRandom mntR_;
+    SimplexOctaves mnt_;  // ab 1.63: Berggebiete (eigenes Rauschen, damit das übrige Gelände gleich bleibt)
+    Octaves mnt3_;        // ab 1.63: grobes 3D-Rauschen für Felswände, Überhänge und Bögen in den Bergen
+    bool mountains_ = true;
+    int terrain_ = TERRAIN_LATEST;
+public:
+    // ab 1.63 Berge: 0 = normales Gelände, 1 = mitten im Berggebiet (weicher Übergang). Großräumig (Gebiete von ein paar hundert Blöcken).
+    static constexpr double MOUNTAIN_SCALE = 0.010, MOUNTAIN_LO = 0.55, MOUNTAIN_HI = 1.35;
+    double mountainRaw(double x, double z) const {
+        thread_local std::vector<double> v;  // ab 1.65: kein Speicheranlegen je Aufruf
+        mnt_.gen(v, x, z, 1, 1, MOUNTAIN_SCALE, MOUNTAIN_SCALE, 0.5);
+        return v[0];
+    }
+    // ab 1.64 Geländestand: 0 = wie bis 1.62, 1 = mit Bergen (1.63), 2 = dazu breitere, verschnörkeltere Flüsse (1.64), 3 = sanftere Gewässerböden (1.65),
+    // 4 = seltenere Berge mit Ebenen dazwischen (1.66)
+    static constexpr int TERRAIN_LATEST = 5;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen
+    void setTerrain(int t) { terrain_ = std::max(0, std::min(TERRAIN_LATEST, t)); mountains_ = terrain_ >= 1; cache_.clear(); }
+    int terrain() const { return terrain_; }
+    void setMountains(bool m) { setTerrain(m ? TERRAIN_LATEST : 0); }
+    bool mountains() const { return mountains_; }
+    // ab 1.66 (Geländestand 4): seltenere Berggebiete (etwa 23 statt 33 % der Fläche berührt) und flache Ebenen um sie herum
+    static constexpr double MOUNTAIN_LO4 = 0.90, MOUNTAIN_HI4 = 1.60, PLAIN_MID4 = 0.62, PLAIN_HALF4 = 0.30, PLAIN_FLAT4 = 0.45;
+    double mountainFromRaw(double raw) const {
+        if (!mountains_) return 0.0;
+        const double lo = terrain_ >= 4 ? MOUNTAIN_LO4 : MOUNTAIN_LO, hi = terrain_ >= 4 ? MOUNTAIN_HI4 : MOUNTAIN_HI;
+        double t = (raw - lo) / (hi - lo);
+        t = std::max(0.0, std::min(1.0, t));
+        return t * t * (3.0 - 2.0 * t);
+    }
+    double mountainAt(double x, double z) const { return mountains_ ? mountainFromRaw(mountainRaw(x, z)) : 0.0; }
+    // 0..1: wie stark das Gelände hier zur Ebene geglättet wird (nur Geländestand 4; ein Band knapp außerhalb der Berggebiete)
+    double plainFromRaw(double raw) const {
+        if (terrain_ < 4) return 0.0;
+        double p = 1.0 - std::fabs(raw - PLAIN_MID4) / PLAIN_HALF4;
+        p = std::max(0.0, std::min(1.0, p));
+        return p * p * (3.0 - 2.0 * p);
+    }
+private:
+    std::unordered_map<int64_t, std::unique_ptr<BaseChunk>> cache_;
+    std::unordered_map<int64_t, uint8_t> entranceBiome_;  // Biom der Höhleneingänge je Gebiet (Zwischenspeicher)
+
+    static int64_t key(int cx, int cz) { return (int64_t(cx) << 32) ^ uint32_t(cz); }
+
+    const BaseChunk& base(int cx, int cz) {
+        auto it = cache_.find(key(cx, cz));
+        if (it == cache_.end()) {
+            auto bc = std::make_unique<BaseChunk>();
+            makeBase(cx, cz, *bc);
+            it = cache_.emplace(key(cx, cz), std::move(bc)).first;
+        }
+        return *it->second;
+    }
+
+    void trimCache(int cx, int cz) {  // Basis-Chunks weit entfernt vom aktuellen Chunk wieder freigeben
+        if (cache_.size() < 500) return;  // ca. 16 MB
+        for (auto it = cache_.begin(); it != cache_.end();) {
+            int ex = int(it->first >> 32), ez = int(uint32_t(it->first & 0xffffffffu));
+            if (std::abs(ex - cx) > 10 || std::abs(ez - cz) > 10) it = cache_.erase(it); else ++it;
+        }
+    }
+
+    // ---------- Gelände ----------
+    static constexpr double MOUNTAIN_ROUGH = 3.5, MOUNTAIN_RISE = 1.0, MOUNTAIN_CAP_PULL = 8.0;  // Zellen zu 8 Blöcken Höhe
+    static constexpr int MOUNTAIN_CAP_CELL = 12;  // ab y = 96 drückt es die Gipfel herunter
+    static constexpr double MOUNTAIN_3D_XZ = 0.30, MOUNTAIN_3D_Y = 0.16, MOUNTAIN_3D_AMP = 18.0;
+    void density(std::vector<double>& ad, int i, int j, int k, int l, int i1, int j1, const double* temp, const double* humid) {
+        const double d = 684.412, d1 = 684.412;
+        std::vector<double> f77, f76, f85, f84, f83;
+        n6_.gen2D(f77, i, k, l, j1, 1.121, 1.121);
+        n7_.gen2D(f76, i, k, l, j1, 200.0, 200.0);
+        n3_.gen(f85, i, j, k, l, i1, j1, d / 80.0, d1 / 160.0, d / 80.0);
+        n1_.gen(f84, i, j, k, l, i1, j1, d, d1, d);
+        n2_.gen(f83, i, j, k, l, i1, j1, d, d1, d);
+        std::vector<double> fm3;
+        if (mountains_) mnt3_.gen(fm3, i, j, k, l, i1, j1, MOUNTAIN_3D_XZ, MOUNTAIN_3D_Y, MOUNTAIN_3D_XZ);
+        ad.assign(size_t(l) * i1 * j1, 0.0);
+        int k1 = 0, l1 = 0;
+        const int i2 = 16 / l;
+        for (int j2 = 0; j2 < l; ++j2) {
+            int k2 = j2 * i2 + i2 / 2;
+            for (int l2 = 0; l2 < j1; ++l2) {
+                int i3 = l2 * i2 + i2 / 2;
+                double d2 = temp[k2 * 16 + i3];
+                double d3 = humid[k2 * 16 + i3] * d2;
+                double d4 = 1.0 - d3;
+                d4 *= d4; d4 *= d4;
+                d4 = 1.0 - d4;
+                double d5 = (f77[l1] + 256.0) / 512.0;
+                d5 *= d4;
+                if (d5 > 1.0) d5 = 1.0;
+                double d6 = f76[l1] / 8000.0;
+                if (d6 < 0.0) d6 = -d6 * 0.3;
+                d6 = d6 * 3.0 - 2.0;
+                if (d6 < 0.0) {
+                    d6 /= 2.0;
+                    if (d6 < -1.0) d6 = -1.0;
+                    d6 /= 1.4;
+                    d6 /= 2.0;
+                    d5 = 0.0;
+                } else {
+                    if (d6 > 1.0) d6 = 1.0;
+                    d6 /= 8.0;
+                }
+                if (d5 < 0.0) d5 = 0.0;
+                d5 += 0.5;
+                d6 = (d6 * double(i1)) / 16.0;
+                double d7 = double(i1) / 2.0 + d6 * 4.0;
+                // ab 1.63 Berge: im Berggebiet höher und viel zerklüfteter (das 3D-Rauschen bekommt mehr Gewicht: Steilwände,
+                // Überhänge, Felsbögen, schwebende Brocken – wie die alten Klötzchen-Berge, nicht realistisch)
+                const double mraw = mountains_ ? mountainRaw(double((i + j2) * 4), double((k + l2) * 4)) : -9.0;
+                const double mnt = mountainFromRaw(mraw);
+                if (terrain_ >= 4) d5 = std::max(0.35, d5 * (1.0 - PLAIN_FLAT4 * plainFromRaw(mraw)));  // ab 1.66: Ebenen
+                d5 += mnt * MOUNTAIN_ROUGH;
+                d7 += mnt * MOUNTAIN_RISE;
+                ++l1;
+                for (int j3 = 0; j3 < i1; ++j3) {
+                    double d8;
+                    double d5e = d5;
+                    if (terrain_ >= 3 && mnt > 0.0) {  // ab 1.65: unter dem Meeresspiegel ohne die Berg-Zerklüftung (sanfte Gewässerböden)
+                        double a5 = std::max(0.0, std::min(1.0, (double(j3) - 7.0) / 2.5));
+                        d5e = d5 - mnt * MOUNTAIN_ROUGH * (1.0 - a5 * a5);
+                    }
+                    double d9 = ((double(j3) - d7) * 12.0) / d5e;
+                    if (d9 < 0.0) d9 *= 4.0;
+                    double d10 = f84[k1] / 512.0, d11 = f83[k1] / 512.0;
+                    double d12 = (f85[k1] / 10.0 + 1.0) / 2.0;
+                    if (d12 < 0.0) d8 = d10;
+                    else if (d12 > 1.0) d8 = d11;
+                    else d8 = d10 + (d11 - d10) * d12;
+                    d8 -= d9;
+                    if (mnt > 0.0) {  // zerklüftet; ab Geländestand 3 (1.65) unter dem Meeresspiegel kaum noch (keine Steilwände unter Wasser)
+                        double a3 = 1.0;
+                        if (terrain_ >= 3) { a3 = std::max(0.0, std::min(1.0, (double(j3) - 7.0) / 2.5)); a3 *= a3; }
+                        d8 += mnt * MOUNTAIN_3D_AMP * fm3[k1] * a3;
+                    }
+                    if (mnt > 0.0 && j3 > MOUNTAIN_CAP_CELL) d8 -= mnt * double(j3 - MOUNTAIN_CAP_CELL) * MOUNTAIN_CAP_PULL;  // Gipfel bleiben unter den Inseln
+                    if (j3 > i1 - 4) {
+                        double d13 = double(float(j3 - (i1 - 4)) / 3.0f);
+                        d8 = d8 * (1.0 - d13) + -10.0 * d13;
+                    }
+                    ad[k1] = d8;
+                    ++k1;
+                }
+            }
+        }
+    }
+
+    // ab 1.55: Gewässer tiefer. Der Grund unter Wasser sinkt um gut die Hälfte seiner Tiefe (höchstens 5 Blöcke); Küstenlinie
+    // und Land bleiben genau gleich, nur Meere und Seen werden tiefer.
+    static constexpr double WATER_DEEPEN = 0.6;
+    static void deepenWater(uint8_t* a, int terrain = 0) {
+        const double deepen = terrain >= 3 ? 0.42 : WATER_DEEPEN;  // ab 1.65 flacher (kleine Gewässer bleiben flach, die Hänge steiler nur wenig)
+        const int maxExtra = terrain >= 3 ? 4 : 5;
+        for (int i = 0; i < 256; ++i) {
+            uint8_t* col = &a[i * H];
+            if (col[SEA_Y] != WATER) continue;
+            int top = SEA_Y;
+            while (top > 1 && col[top] == WATER) --top;  // oberster fester Block unter dem Wasser
+            if (col[top] != STONE) continue;
+            const int extra = std::min(maxExtra, int(double(SEA_Y - top) * deepen + 0.5));
+            for (int y = top; y > top - extra && y > 4; --y) col[y] = WATER;
+        }
+    }
+    void generateTerrain(int cx, int cz, uint8_t* blocks, const double* temp, const double* humid) {
+        const int byte0 = 4, sea = 64, k = byte0 + 1, ysz = 17, l = byte0 + 1;
+        std::vector<double> f;
+        density(f, cx * byte0, 0, cz * byte0, k, ysz, l, temp, humid);
+        for (int i1 = 0; i1 < byte0; ++i1)
+            for (int j1 = 0; j1 < byte0; ++j1)
+                for (int k1 = 0; k1 < 16; ++k1) {
+                    const double d = 0.125;
+                    double d1 = f[((i1 + 0) * l + (j1 + 0)) * ysz + (k1 + 0)];
+                    double d2 = f[((i1 + 0) * l + (j1 + 1)) * ysz + (k1 + 0)];
+                    double d3 = f[((i1 + 1) * l + (j1 + 0)) * ysz + (k1 + 0)];
+                    double d4 = f[((i1 + 1) * l + (j1 + 1)) * ysz + (k1 + 0)];
+                    double d5 = (f[((i1 + 0) * l + (j1 + 0)) * ysz + (k1 + 1)] - d1) * d;
+                    double d6 = (f[((i1 + 0) * l + (j1 + 1)) * ysz + (k1 + 1)] - d2) * d;
+                    double d7 = (f[((i1 + 1) * l + (j1 + 0)) * ysz + (k1 + 1)] - d3) * d;
+                    double d8 = (f[((i1 + 1) * l + (j1 + 1)) * ysz + (k1 + 1)] - d4) * d;
+                    for (int l1 = 0; l1 < 8; ++l1) {
+                        const double d9 = 0.25;
+                        double d10 = d1, d11 = d2;
+                        double d12 = (d3 - d1) * d9, d13 = (d4 - d2) * d9;
+                        for (int i2 = 0; i2 < 4; ++i2) {
+                            int j2 = ((i2 + i1 * 4) << 11) | ((0 + j1 * 4) << 7) | (k1 * 8 + l1);
+                            const double d14 = 0.25;
+                            double d15 = d10, d16 = (d11 - d10) * d14;
+                            for (int k2 = 0; k2 < 4; ++k2) {
+                                uint8_t b = AIR;
+                                if (k1 * 8 + l1 < sea) b = WATER;  // Eis in kalten Spalten entfällt
+                                if (d15 > 0.0) b = STONE;
+                                blocks[j2] = b;
+                                j2 += H;
+                                d15 += d16;
+                            }
+                            d10 += d12;
+                            d11 += d13;
+                        }
+                        d1 += d5; d2 += d6; d3 += d7; d4 += d8;
+                    }
+                }
+    }
+
+    // ---------- Oberfläche (Gras/Sand/Kies/Sandstein, Grundgestein) ----------
+    // Weicher Rand des Aschebioms: Anteil der Asche an der Oberfläche je nach Abstand des Asche-Rauschens zur Schwelle
+    // (0 = keine Asche, 1 = nur Asche). Der Streifen reicht etwas nach außen (über das Biom hinaus) und etwas nach innen.
+    static float ashBlend(double ashNoise) {
+        const double t = (ashNoise - (ashT() - ASH_FADE_OUT)) / (ASH_FADE_OUT + ASH_FADE_IN);
+        return float(std::min(1.0, std::max(0.0, t)));
+    }
+    // Glattes Wertrauschen (0..1) für eine wellige statt fleckige Biomgrenze: Wellenlänge etwa 9 Blöcke plus feinere 4-Block-Welle
+    static float edgeNoise(int wx, int wz) {
+        auto h = [](int x, int z, uint32_t s) {
+            uint32_t v = uint32_t(x) * 374761393u + uint32_t(z) * 668265263u + s * 2246822519u;
+            v = (v ^ (v >> 13)) * 1274126177u;
+            return float((v ^ (v >> 16)) & 0xFFFFFF) / float(0x1000000);
+        };
+        auto vn = [&](float x, float z, uint32_t s) {
+            const int xi = int(std::floor(x)), zi = int(std::floor(z));
+            float tx = x - xi, tz = z - zi;
+            tx = tx * tx * (3.f - 2.f * tx); tz = tz * tz * (3.f - 2.f * tz);
+            const float a = h(xi, zi, s), b = h(xi + 1, zi, s), c = h(xi, zi + 1, s), d = h(xi + 1, zi + 1, s);
+            return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * tz;
+        };
+        return 0.7f * vn(wx / 9.f, wz / 9.f, 91u) + 0.3f * vn(wx / 4.f, wz / 4.f, 92u);
+    }
+    // Fleckiges Muster (fest je Weltposition), nur noch für die Kiesflecken an Stränden
+    static float ashDither(int wx, int wz) {
+        auto h = [](int x, int z, uint32_t s) {
+            uint32_t v = uint32_t(x) * 374761393u + uint32_t(z) * 668265263u + s * 2246822519u;
+            v = (v ^ (v >> 13)) * 1274126177u;
+            return float((v ^ (v >> 16)) & 0xFFFFFF) / float(0x1000000);
+        };
+        const int gx = wx >= 0 ? wx / 3 : (wx - 2) / 3, gz = wz >= 0 ? wz / 3 : (wz - 2) / 3;
+        return 0.65f * h(gx, gz, 77u) + 0.35f * h(wx, wz, 78u);
+    }
+
+    void replaceBlocks(int cx, int cz, uint8_t* a, const uint8_t* biomes, JRandom& rand, const double* ashV) {
+        const int sea = 64;
+        const double d = 0.03125;
+        std::vector<double> sandN, gravelN, stoneN;
+        n4_.gen(sandN, cx * 16, cz * 16, 0, 16, 16, 1, d, d, 1.0);
+        n4_.gen(gravelN, cx * 16, 109, cz * 16, 16, 1, 16, d, 1.0, d);
+        n5_.gen(stoneN, cx * 16, cz * 16, 0, 16, 16, 1, d * 2.0, d * 2.0, d * 2.0);
+        // Hinweis: gravelN nutzt denselben Generator wie sandN
+        for (int k = 0; k < 16; ++k)
+            for (int l = 0; l < 16; ++l) {
+                Biome bg = Biome(biomes[l * 16 + k]);
+                bool flag = sandN[k + l * 16] + rand.nextDouble() * 0.2 > 0.0;
+                bool flag1 = gravelN[k + l * 16] + rand.nextDouble() * 0.2 > 3.0;
+                int i1 = int(stoneN[k + l * 16] / 3.0 + 3.0 + rand.nextDouble() * 0.25);
+                if (i1 <= 0) i1 = 1;  // ab 1.40 keine kahlen Steinflecken mehr: immer mindestens eine dünne Boden-/Sandschicht
+                int j1 = -1;
+                uint8_t top = bg == DESERT ? uint8_t(SAND) : uint8_t(GRASS);
+                uint8_t filler = bg == DESERT ? uint8_t(SAND) : uint8_t(DIRT);
+                if (bg == ASH_WASTE) { top = ASH; filler = DIRT; flag = false; flag1 = false; }  // verbrannte Erde statt Gras, darunter Erde (ab 1.58), keine Strände
+                uint8_t b1 = top, b2 = filler;
+                for (int k1 = 127; k1 >= 0; --k1) {
+                    int l1 = (l * 16 + k) * H + k1;
+                    // ab 1.62 Grundgestein nur noch eine flache Schicht ganz unten (y = 0); der Zufallswert wird weiter gezogen,
+                    // damit der Rest der Welt gleich bleibt
+                    if (rand.nextInt(5) >= 0 && k1 == 0) { a[l1] = BEDROCK; continue; }
+                    uint8_t b3 = a[l1];
+                    if (b3 == AIR) { j1 = -1; continue; }
+                    if (b3 != STONE) continue;
+                    if (j1 == -1) {
+                        if (i1 <= 0) {
+                            b1 = AIR;
+                            b2 = STONE;
+                        } else if (k1 >= sea - 4 && k1 <= sea + 1) {
+                            b1 = top;
+                            b2 = filler;
+                            // Statt Kiesstränden (oben Luft, darunter Kies) gibt es Sandstrände;
+                            // Kies nur noch als kleine Flecken darin (etwa ein Fünftel der Kiesstellen, fleckig verteilt)
+                            if (flag1 && bg != ASH_WASTE) {
+                                const bool gravelPatch = ashDither(cx * 16 + l + 7919, cz * 16 + k - 104729) < 0.30f;
+                                b1 = gravelPatch ? uint8_t(GRAVEL) : uint8_t(SAND);
+                                b2 = gravelPatch ? uint8_t(GRAVEL) : uint8_t(SAND);
+                            }
+                            if (flag) b1 = SAND;
+                            if (flag) b2 = SAND;
+                        }
+                        if (k1 < sea && b1 == AIR) b1 = WATER;
+                        j1 = i1;
+                        if (k1 >= sea - 1) a[l1] = b1; else a[l1] = b2;
+                        continue;
+                    }
+                    if (j1 <= 0) continue;
+                    --j1;
+                    a[l1] = b2;
+                    if (j1 == 0 && b2 == SAND) {
+                        j1 = rand.nextInt(4);
+                        b2 = SANDSTONE;
+                    }
+                }
+            }
+        // Aschebiom: kein Wasser. Meere und Seen werden mit Asche aufgefüllt (bis zum Meeresspiegel eine flache Ascheebene,
+        // auf der dann die Lavaseen entstehen können).
+        // Weicher Übergang am Rand (eigener Durchgang, damit Strände usw. ihn nicht wieder überschreiben):
+        //  * die Asche reicht mit welligem, aber zusammenhängendem Rand etwas über das Biom hinaus (auch ins Wasser: glatte Küste)
+        //  * davor ein schmaler Saum verbrannter Erde, dann der normale Boden
+        for (int k = 0; k < 16; ++k)
+            for (int l = 0; l < 16; ++l) {
+                const bool ashBiome = Biome(biomes[l * 16 + k]) == ASH_WASTE;
+                // Glatte Grenze: Anteil p aus dem Abstand zur Biomschwelle, leicht gewellt durch glattes Rauschen (keine Einzelflecken)
+                const float score = ashBlend(ashV[l * 16 + k]) + 0.30f * (edgeNoise(cx * 16 + l, cz * 16 + k) - 0.5f);
+                uint8_t* col = &a[(l * 16 + k) * H];
+                int top = H - 1;
+                while (top > 0 && col[top] == AIR) --top;  // oberste belegte Zelle (fest oder Wasser)
+                const bool wet = col[top] == WATER;
+                if (wet) {
+                    // Wasser am und im Aschebiom wird aufgefüllt, aber nicht mehr als senkrechte Wand bis zum Grund (ab 1.32):
+                    // die Füllhöhe steigt mit dem Abstand zur Grenze vom Grund bis zum Meeresspiegel an. So entsteht ein
+                    // gestufter Hang aus Asche, der unter Wasser beginnt und stufenweise zur Ascheebene hochgeht.
+                    const float t = std::min(1.f, std::max(0.f, (score - 0.22f) / 0.38f));
+                    if (t > 0.f || ashBiome) {
+                        int floorY = top;
+                        while (floorY > 0 && col[floorY] == WATER) --floorY;  // Grund unter dem Wasser
+                        const float tt = ashBiome ? std::max(t, 0.25f) : t;
+                        const int fillTo = floorY + int(std::lround(float(top - floorY) * tt * tt * (3.f - 2.f * tt)));  // weicher Verlauf
+                        for (int y = floorY + 1; y <= fillTo && y <= top; ++y)
+                            if (col[y] == WATER) col[y] = ASH;
+                        if (fillTo >= top) continue;
+                    }
+                    continue;
+                }
+                uint8_t& t = col[top];
+                if (t != GRASS && t != DIRT && t != SAND && t != GRAVEL && t != ASH) continue;
+                // Drei zusammenhängende Streifen: Asche -> verbrannte Erde (schmaler Saum) -> normaler Boden
+                if (score > 0.5f) t = ASH;
+                else if (score > 0.40f) t = (t == SAND || t == GRAVEL) ? t : uint8_t(DIRT);
+                else if (ashBiome) t = DIRT;
+            }
+    }
+
+    // ---------- Felsspitzen im Aschebiom (ab 1.43) ----------
+    // Zerklüftete, schmale Felsnadeln und gestufte Tafeln aus Asche (nach dem Konzeptbild). Grundlage ist ein Raster aus
+    // 12x12-Zellen: in 40 % der Zellen steht eine Spitze (Lage, Breite und Höhe je Zelle fest aus der Weltposition,
+    // also nahtlos über Chunk-Grenzen). Dazu kommen niedrige, gestufte Tafeln. Am Rand des Bioms steigt alles weich an:
+    // die Höhe wird mit einem Anteil multipliziert, der von der Biomgrenze nach innen über etwa 20-30 Blöcke von 0 auf 1 wächst.
+    static uint32_t spireHash(int x, int z, uint32_t s) {
+        uint32_t v = uint32_t(x) * 374761393u + uint32_t(z) * 668265263u + s * 2246822519u;
+        v = (v ^ (v >> 13)) * 1274126177u;
+        return v ^ (v >> 16);
+    }
+    static float spireRnd(int x, int z, uint32_t s) { return float(spireHash(x, z, s) & 0xFFFFFF) / float(0x1000000); }
+public:
+    // Himmel (ab 1.43): Anteil des grauen Aschehimmels an einer Stelle, 0 außerhalb, 1 im Biom. Beginnt schon etwas vor der Grenze
+    // und erreicht innen nach einigen Dutzend Blöcken den vollen Wert (das Spiel glättet zusätzlich über die Zeit).
+    double ashNoiseAt(int x, int z) const {
+        double a = 0.0;
+        uint8_t b;
+        climate(x, z, 1, 1, nullptr, nullptr, &b, &a);
+        return a;
+    }
+    float ashSkyAt(int x, int z) const {
+        const double t = (ashNoiseAt(x, z) - (ashT() - 0.35)) / 0.8;
+        const double c = std::min(1.0, std::max(0.0, t));
+        return float(c * c * (3.0 - 2.0 * c));
+    }
+private:
+    // Anteil 0..1: 0 an der Biomgrenze (und außerhalb), 1 tief im Biom; weich (smoothstep)
+    float spireBlend(double ashNoise) const {
+        const double t = (ashNoise - ashT()) / 0.9;
+        const double c = std::min(1.0, std::max(0.0, t));
+        return float(c * c * (3.0 - 2.0 * c));
+    }
+    int spireHeight(int wx, int wz, double ashNoise) const {
+        const float g = spireBlend(ashNoise);
+        if (g <= 0.f) return 0;
+        constexpr int CELL = 12;
+        const int gx = wx >= 0 ? wx / CELL : -((-wx + CELL - 1) / CELL), gz = wz >= 0 ? wz / CELL : -((-wz + CELL - 1) / CELL);
+        float best = 0.f;
+        for (int i = gx - 1; i <= gx + 1; ++i)
+            for (int j = gz - 1; j <= gz + 1; ++j) {
+                if (spireRnd(i, j, 11u) > 0.40f) continue;                      // nicht jede Zelle hat eine Spitze
+                const float cxp = (i + 0.15f + 0.7f * spireRnd(i, j, 12u)) * CELL, czp = (j + 0.15f + 0.7f * spireRnd(i, j, 13u)) * CELL;
+                const float r = 2.5f + 4.5f * spireRnd(i, j, 14u);                // Breite am Fuß
+                const float tall = spireRnd(i, j, 15u);
+                const float peak = 7.f + 38.f * tall * tall;                       // meist mittelhoch, einzelne sehr hoch
+                const float dx = wx + 0.5f - cxp, dz = wz + 0.5f - czp;
+                const float d = std::sqrt(dx * dx + dz * dz);
+                if (d >= r) continue;
+                const float k = 1.f - d / r;
+                float h = peak * std::pow(k, 0.9f + 0.8f * spireRnd(i, j, 16u));  // steile, spitze Nadeln
+                h += 3.f * (spireRnd(wx, wz, 17u) - 0.5f) * k;                      // zerklüftet: Säulen unterschiedlich hoch
+                best = std::max(best, h);
+            }
+        // niedrige, gestufte Tafeln (in Stufen zu 3 Blöcken)
+        const float plate = edgeNoise(wx / 3, wz / 3) - 0.55f;
+        if (plate > 0.f) best = std::max(best, float(int(plate * 30.f) / 3 * 3));
+        // weicher Rand: Höhe wächst mit dem Anteil (quadratisch, damit es am Rand nur flache Hügel gibt)
+        return int(best * g * g);
+    }
+    void ashSpires(int cx, int cz, uint8_t* a, const double* ashV) {
+        for (int k = 0; k < 16; ++k)
+            for (int l = 0; l < 16; ++l) {
+                const double av = ashV[l * 16 + k];
+                const int h = spireHeight(cx * 16 + l, cz * 16 + k, av);
+                if (h <= 0) continue;
+                uint8_t* col = &a[(l * 16 + k) * H];
+                int top = H - 1;
+                while (top > 0 && col[top] == AIR) --top;
+                if (col[top] == WATER || isLava(col[top])) continue;
+                const int to = std::min(H - 3, top + h);
+                for (int y = top + 1; y <= to; ++y) col[y] = ASH;
+                if (col[top] == GRASS) col[top] = DIRT;  // unter der Asche kein Gras
+            }
+    }
+
+    // ---------- Höhlen ----------
+    void caveWorm(int64_t lseed, int cxT, int czT, uint8_t* a, double d, double d1, double d2, float f, float f1, float f2, int k, int i1, double d3) {
+        const double d4 = double(cxT * 16 + 8), d5 = double(czT * 16 + 8);
+        float f3 = 0.f, f4 = 0.f;
+        JRandom random(lseed);
+        if (i1 <= 0) {
+            int j1 = 8 * 16 - 16;
+            i1 = j1 - random.nextInt(j1 / 4);
+        }
+        bool flag = false;
+        if (k == -1) { k = i1 / 2; flag = true; }
+        int k1 = random.nextInt(i1 / 2) + i1 / 4;
+        bool flag1 = random.nextInt(6) == 0;
+        for (; k < i1; ++k) {
+            double d6 = 1.5 + double(jsin(float(k) * 3.141593f / float(i1)) * f * 1.0f);
+            double d7 = d6 * d3;
+            float f5 = jcos(f2), f6 = jsin(f2);
+            d += double(jcos(f1) * f5);
+            d1 += double(f6);
+            d2 += double(jsin(f1) * f5);
+            if (flag1) f2 *= 0.92f; else f2 *= 0.7f;
+            f2 += f4 * 0.1f;
+            f1 += f3 * 0.1f;
+            f4 *= 0.9f;
+            f3 *= 0.75f;
+            { float r1 = random.nextFloat(), r2 = random.nextFloat(), r3 = random.nextFloat(); f4 += (r1 - r2) * r3 * 2.0f; }
+            { float r1 = random.nextFloat(), r2 = random.nextFloat(), r3 = random.nextFloat(); f3 += (r1 - r2) * r3 * 4.0f; }
+            if (!flag && k == k1 && f > 1.0f) {  // Verzweigung in zwei Äste
+                int64_t s1 = random.nextLong();
+                float w1 = random.nextFloat() * 0.5f + 0.5f;
+                caveWorm(s1, cxT, czT, a, d, d1, d2, w1, f1 - 1.570796f, f2 / 3.0f, k, i1, 1.0);
+                int64_t s2 = random.nextLong();
+                float w2 = random.nextFloat() * 0.5f + 0.5f;
+                caveWorm(s2, cxT, czT, a, d, d1, d2, w2, f1 + 1.570796f, f2 / 3.0f, k, i1, 1.0);
+                return;
+            }
+            if (!flag && random.nextInt(4) == 0) continue;
+            double d8 = d - d4, d9 = d2 - d5, d10 = double(i1 - k), d11 = double(f + 2.0f + 16.0f);
+            if ((d8 * d8 + d9 * d9) - d10 * d10 > d11 * d11) return;
+            if (d < d4 - 16.0 - d6 * 2.0 || d2 < d5 - 16.0 - d6 * 2.0 || d > d4 + 16.0 + d6 * 2.0 || d2 > d5 + 16.0 + d6 * 2.0) continue;
+            int l1 = floorD(d - d6) - cxT * 16 - 1;
+            int i2 = floorD(d + d6) - cxT * 16 + 1;
+            int j2 = floorD(d1 - d7) - 1;
+            int k2 = floorD(d1 + d7) + 1;
+            int l2 = floorD(d2 - d6) - czT * 16 - 1;
+            int i3 = floorD(d2 + d6) - czT * 16 + 1;
+            if (l1 < 0) l1 = 0;
+            if (i2 > 16) i2 = 16;
+            if (j2 < 1) j2 = 1;
+            if (k2 > 120) k2 = 120;
+            if (l2 < 0) l2 = 0;
+            if (i3 > 16) i3 = 16;
+            bool flag2 = false;
+            for (int j3 = l1; !flag2 && j3 < i2; ++j3)
+                for (int l3 = l2; !flag2 && l3 < i3; ++l3)
+                    for (int i4 = k2 + 1; !flag2 && i4 >= j2 - 1; --i4) {
+                        int j4 = (j3 * 16 + l3) * H + i4;
+                        if (i4 < 0 || i4 >= H) continue;
+                        if (a[j4] == WATER) flag2 = true;
+                        if (i4 != j2 - 1 && j3 != l1 && j3 != i2 - 1 && l3 != l2 && l3 != i3 - 1) i4 = j2;
+                    }
+            if (flag2) continue;  // Höhlen brechen nicht in Gewässer
+            for (int k3 = l1; k3 < i2; ++k3) {
+                double d12 = ((double(k3 + cxT * 16) + 0.5) - d) / d6;
+                for (int i4 = l2; i4 < i3; ++i4) {
+                    double d13 = ((double(i4 + czT * 16) + 0.5) - d2) / d6;
+                    int k4 = (k3 * 16 + i4) * H + k2;  // (Index liegt beim ersten Schritt einen Block höher)
+                    bool flag3 = false, flag4 = false;
+                    if (d12 * d12 + d13 * d13 < 1.0) {
+                        for (int l4 = k2 - 1; l4 >= j2; --l4) {
+                            double d14 = ((double(l4) + 0.5) - d1) / d7;
+                            if (d14 > -0.7 && d12 * d12 + d14 * d14 + d13 * d13 < 1.0) {
+                                uint8_t b0 = a[k4];
+                                if (b0 == GRASS) flag3 = true;
+                                if (b0 == ASH) flag4 = true;  // ab 1.58: freigelegte Erde wird wieder verbrannte Erde
+                                // Auch durch Sand, Sandstein, Asche und Schnee: sonst hätten Wüste und Aschebiom
+                                // kaum Höhleneingänge (Sand fällt hier nicht herunter)
+                                if (b0 == STONE || b0 == DIRT || b0 == GRASS || b0 == SAND || b0 == SANDSTONE || b0 == ASH || b0 == SNOW) {
+                                    if (l4 < 10) {
+                                        a[k4] = LAVA;  // unten in den Höhlen, knapp über dem Grundgestein, steht Lava
+                                    } else {
+                                        a[k4] = AIR;
+                                        if (flag3 && a[k4 - 1] == DIRT) a[k4 - 1] = GRASS;
+                                        else if (flag4 && a[k4 - 1] == DIRT) a[k4 - 1] = ASH;
+                                    }
+                                }
+                            }
+                            --k4;
+                        }
+                    }
+                }
+            }
+            if (flag) break;
+        }
+    }
+
+    void carveCaves(int cx, int cz, uint8_t* a) {
+        const int range = 8;
+        JRandom rand(seed_);
+        int64_t l = rand.nextLong(), l1 = rand.nextLong();
+        for (int i1 = cx - range; i1 <= cx + range; ++i1)
+            for (int j1 = cz - range; j1 <= cz + range; ++j1) {
+                int64_t l2 = int64_t(uint64_t(int64_t(i1)) * uint64_t(l));
+                int64_t l3 = int64_t(uint64_t(int64_t(j1)) * uint64_t(l1));
+                rand.setSeed(l2 ^ l3 ^ seed_);
+                // Höhlen der umliegenden Gebiete
+                int n = rand.nextInt(rand.nextInt(rand.nextInt(40) + 1) + 1);
+                if (rand.nextInt(5) != 0) n = 0;  // 1 von 5 Gebieten bekommt ein Höhlensystem
+                for (int j = 0; j < n; ++j) {
+                    double d = double(i1 * 16 + rand.nextInt(16));
+                    double d1 = double(rand.nextInt(rand.nextInt(120) + 8));
+                    double d2 = double(j1 * 16 + rand.nextInt(16));
+                    int k1 = 1;
+                    if (rand.nextInt(4) == 0) {  // große Halle
+                        int64_t sd = rand.nextLong();
+                        float wd = 1.0f + rand.nextFloat() * 6.0f;
+                        caveWorm(sd, cx, cz, a, d, d1, d2, wd, 0.0f, 0.0f, -1, -1, 0.5);
+                        k1 += rand.nextInt(4);
+                    }
+                    for (int l1b = 0; l1b < k1; ++l1b) {
+                        float f = rand.nextFloat() * 3.141593f * 2.0f;
+                        float f1 = ((rand.nextFloat() - 0.5f) * 2.0f) / 8.0f;
+                        float f2 = rand.nextFloat() * 2.0f;
+                        f2 += rand.nextFloat();
+                        if (rand.nextInt(10) == 0) { float q1 = rand.nextFloat(), q2 = rand.nextFloat(); f2 *= q1 * q2 * 3.0f + 1.0f; }
+                        int64_t sd = rand.nextLong();
+                        caveWorm(sd, cx, cz, a, d, d1, d2, f2, f, f1, 0, 0, 1.0);
+                    }
+                }
+            }
+    }
+
+    // ---------- Zusätzliche Höhleneingänge in Wüste, Schneebiom und Aschebiom ----------
+    // Schräge Stollen (etwa 45-60 Grad), die von oben (y = 104, also sicher über dem Gelände) bis y = 28..45 hinabführen und unten
+    // in einer kleinen Kammer enden. Oberhalb des Geländes liegt nur Luft, also beginnt der Stollen dort, wo er die Oberfläche trifft.
+    // Jeder Stollen hängt nur von Weltposition und Seed ab und wird von jedem Chunk, den er berührt, gleich ausgehöhlt.
+    static bool carvable(uint8_t b) {
+        return b == STONE || b == DIRT || b == GRASS || b == SAND || b == SANDSTONE || b == ASH || b == SNOW || b == GRAVEL ||
+               b == COAL_ORE || b == IRON_ORE;
+    }
+    void carveBlob(int cx, int cz, uint8_t* a, double px, double py, double pz, double r) {
+        const int x0 = std::max(0, floorD(px - r) - cx * 16), x1 = std::min(15, floorD(px + r) - cx * 16);
+        const int z0 = std::max(0, floorD(pz - r) - cz * 16), z1 = std::min(15, floorD(pz + r) - cz * 16);
+        const int y0 = std::max(12, floorD(py - r)), y1 = std::min(H - 2, floorD(py + r));
+        if (x0 > x1 || z0 > z1 || y0 > y1) return;
+        for (int x = x0; x <= x1; ++x)  // Höhlen brechen nicht in Gewässer
+            for (int z = z0; z <= z1; ++z)
+                for (int y = y0; y <= std::min(H - 1, y1 + 1); ++y)
+                    if (a[(x * 16 + z) * H + y] == WATER) return;
+        for (int x = x0; x <= x1; ++x)
+            for (int z = z0; z <= z1; ++z)
+                for (int y = y0; y <= y1; ++y) {
+                    const double dx = (x + cx * 16 + 0.5 - px) / r, dy = (y + 0.5 - py) / (r * 1.15), dz = (z + cz * 16 + 0.5 - pz) / r;
+                    if (dx * dx + dy * dy + dz * dz >= 1.0) continue;
+                    uint8_t& b = a[(x * 16 + z) * H + y];
+                    if (carvable(b)) b = AIR;
+                }
+    }
+    static constexpr int ENTRANCE_PCT = 30;  // Anteil der Chunks (in diesen Biomen), von denen ein Stollen ausgeht
+    void carveEntrances(int cx, int cz, uint8_t* a) {
+        const int range = 4;  // ein Stollen reicht waagerecht höchstens etwa 60 Blöcke weit
+        for (int i1 = cx - range; i1 <= cx + range; ++i1)
+            for (int j1 = cz - range; j1 <= cz + range; ++j1) {
+                JRandom r(int64_t((uint64_t(int64_t(i1)) * 0x2545F4914F6CDD1DULL) ^ (uint64_t(int64_t(j1)) * 0x9E3779B97F4A7C15ULL) ^
+                                  (uint64_t(seed_) * 0xD1B54A32D192ED03ULL) ^ 0x51ED27ULL));
+                if (r.nextInt(100) >= ENTRANCE_PCT) continue;
+                const int ex = i1 * 16 + r.nextInt(16), ez = j1 * 16 + r.nextInt(16);
+                uint8_t bio;
+                {   // Biom des Eingangs merken: jeder Eingang wird von vielen Nachbar-Chunks geprüft (ab 1.36, Leistung)
+                    const int64_t ek = key(i1, j1);
+                    auto it = entranceBiome_.find(ek);
+                    if (it != entranceBiome_.end()) bio = it->second;
+                    else {
+                        climate(ex, ez, 1, 1, nullptr, nullptr, &bio);
+                        if (entranceBiome_.size() > 20000) entranceBiome_.clear();
+                        entranceBiome_[ek] = bio;
+                    }
+                }
+                if (bio != DESERT && bio != TUNDRA && bio != ASH_WASTE) continue;
+                float yaw = r.nextFloat() * 6.2831853f;
+                const float pitch = 0.78f + r.nextFloat() * 0.30f;
+                const double rad = 1.6 + r.nextFloat() * 0.7;
+                const int bottom = 28 + r.nextInt(18);
+                double px = ex + 0.5, py = 104.0, pz = ez + 0.5;
+                // grobe Prüfung: liegt der Stollen überhaupt in der Nähe dieses Chunks?
+                const double reach = (py - bottom) / std::tan(double(pitch)) + 8.0;
+                const double ccx = cx * 16 + 8.0, ccz = cz * 16 + 8.0;
+                if (std::fabs(ccx - px) > reach + 12.0 || std::fabs(ccz - pz) > reach + 12.0) continue;
+                while (py > bottom) {
+                    carveBlob(cx, cz, a, px, py, pz, rad);
+                    px += std::cos(yaw) * std::cos(pitch) * 0.8;
+                    pz += std::sin(yaw) * std::cos(pitch) * 0.8;
+                    py -= std::sin(pitch) * 0.8;
+                    yaw += (r.nextFloat() - 0.5f) * 0.12f;  // leicht gewunden
+                }
+                carveBlob(cx, cz, a, px, py, pz, 3.0 + r.nextFloat() * 1.5);  // Kammer am Ende
+            }
+    }
+
+public:
+    // ---------- Fliegende Inseln (ab 1.60) ----------
+    // Die Welt ist in Zellen von 112x112 Blöcken geteilt; in gut jeder dritten liegt eine Insel (Lage, Größe und Form fest aus
+    // dem Seed). Jede Spalte fragt die Inseln der Nachbarzellen ab, daher passen sie über Chunk-Grenzen zusammen.
+    struct Island {
+        double x, z, R, ca, sa, ex, ez, a[3], p[3];
+        int top;
+        bool pond; double px, pz, pr;
+        uint32_t seed;
+    };
+    static constexpr int ISL_CELL = 112;
+    static uint32_t islHash(uint32_t a) { a ^= a >> 16; a *= 0x7feb352du; a ^= a >> 15; a *= 0x846ca68bu; a ^= a >> 16; return a; }
+    bool islandInCell(int gx, int gz, Island& is) const {
+        uint32_t h = islHash(uint32_t(gx) * 0x9E3779B1u ^ islHash(uint32_t(gz) + 0x632BE5u) ^ uint32_t(seed_ * 0x2545F491ll));
+        auto rnd = [&]() { h = islHash(h + 0x6D2B79F5u); return double(h & 0xFFFFFF) / double(0x1000000); };
+        if (rnd() > 0.36) return false;
+        is.R = 6.0 + rnd() * 6.5;                                   // 6..12,5 Blöcke Radius
+        const double m = 16.0 + is.R;
+        is.x = gx * double(ISL_CELL) + m + rnd() * (ISL_CELL - 2 * m);
+        is.z = gz * double(ISL_CELL) + m + rnd() * (ISL_CELL - 2 * m);
+        const double ang = rnd() * 6.2831853;
+        is.ca = std::cos(ang); is.sa = std::sin(ang);
+        const double el = 1.0 + rnd() * 0.45;                       // leicht länglich
+        is.ex = el; is.ez = 1.0 / std::sqrt(el);
+        for (int k = 0; k < 3; ++k) { is.a[k] = (k == 0 ? 0.10 : 0.07) + rnd() * 0.10; is.p[k] = rnd() * 6.2831853; }
+        is.top = ISLAND_TOP - (rnd() < 0.5 ? 0 : 1);
+        is.pond = is.R >= 7.0 && rnd() < 0.65;
+        const double pa = rnd() * 6.2831853, pd = rnd() * 0.3 * is.R;
+        is.px = is.x + std::cos(pa) * pd; is.pz = is.z + std::sin(pa) * pd;
+        is.pr = 1.7 + rnd() * std::min(1.6, is.R * 0.18);
+        is.seed = h;
+        return true;
+    }
+    // t: Abstand vom Mittelpunkt relativ zum Rand (0 Mitte .. 1 Rand), < 1 = auf der Insel
+    static double islandT(const Island& is, double x, double z) {
+        const double dx = x - is.x, dz = z - is.z;
+        const double u = (dx * is.ca + dz * is.sa) / is.ex, v = (-dx * is.sa + dz * is.ca) / is.ez;
+        const double th = std::atan2(v, u);
+        const double rr = is.R * (1.0 + is.a[0] * std::sin(2 * th + is.p[0]) + is.a[1] * std::sin(3 * th + is.p[1]) + is.a[2] * std::sin(5 * th + is.p[2]));
+        return std::sqrt(u * u + v * v) / std::max(1.0, rr);
+    }
+    void islandsNear(double x0, double z0, double x1, double z1, std::vector<Island>& out) const {
+        const double M = 30.0;
+        for (int gx = int(std::floor((x0 - M) / ISL_CELL)); gx <= int(std::floor((x1 + M) / ISL_CELL)); ++gx)
+            for (int gz = int(std::floor((z0 - M) / ISL_CELL)); gz <= int(std::floor((z1 + M) / ISL_CELL)); ++gz) {
+                Island is;
+                if (islandInCell(gx, gz, is)) out.push_back(is);
+            }
+    }
+    // Spalte einer Insel: Gras oben, 2-3 Erde, darunter Stein, nach unten zapfenartig zulaufend; kleiner Teich
+    static bool islandColumn(const Island& is, int x, int z, int& top, int& bottom, int& pondDepth) {
+        const double t = islandT(is, x + 0.5, z + 0.5);
+        if (t >= 1.0) return false;
+        const uint32_t hh = islHash(uint32_t(x) * 0x27d4eb2du ^ uint32_t(z) * 0x165667b1u ^ is.seed);
+        top = is.top - (t > 0.86 ? 1 : 0);  // oben fast eben, nur der Rand eine Stufe tiefer
+        const double depth = 2.0 + is.R * 1.5 * std::pow(1.0 - t, 0.8) + double((hh >> 4) % 4) + 1.5 * std::sin(x * 0.7 + is.p[0]) * std::cos(z * 0.6 + is.p[1]);
+        bottom = top - std::max(1, int(depth));
+        pondDepth = 0;
+        if (is.pond) {
+            const double pd = std::hypot(x + 0.5 - is.px, z + 0.5 - is.pz);
+            if (pd < is.pr && t < 0.7) pondDepth = pd < is.pr - 1.0 ? 2 : 1;
+        }
+        return true;
+    }
+    void addIslands(int cx, int cz, uint8_t* a) const {
+        std::vector<Island> isl;
+        islandsNear(cx * 16.0, cz * 16.0, cx * 16.0 + 16, cz * 16.0 + 16, isl);
+        for (const Island& is : isl)
+            for (int x = 0; x < 16; ++x)
+                for (int z = 0; z < 16; ++z) {
+                    int top, bottom, pond;
+                    const int wx = cx * 16 + x, wz = cz * 16 + z;
+                    if (!islandColumn(is, wx, wz, top, bottom, pond)) continue;
+                    uint8_t* col = &a[(x * 16 + z) * H];
+                    int ground = H - 1;
+                    while (ground > 0 && col[ground] == AIR) --ground;
+                    bottom = std::max(bottom, ground + 4);  // nie mit dem Gelände (Berge) verwachsen
+                    if (bottom > top) continue;
+                    const int dirtBot = top - 2 - int(islHash(uint32_t(wx * 31 + wz)) & 1);
+                    for (int y = bottom; y <= top; ++y) {
+                        uint8_t b = y == top ? uint8_t(YELLOW_GRASS) : (y >= dirtBot ? uint8_t(DIRT) : uint8_t(STONE));
+                        if (b == STONE && (islHash(uint32_t(wx) * 73u ^ uint32_t(y) * 19349663u ^ uint32_t(wz) * 83492791u ^ is.seed) % 40) == 0) b = COAL_ORE;
+                        // ab 1.67 Voltariterz: nur hier, in kleinen Nestern (2x2x2, etwa halb gefüllt); etwa dreimal so dicht wie die
+                        // Sondererze im Untergrund (gemessen: dort 0,13 % des Steins unter y 16, hier etwa 0,4 % des Inselsteins)
+                        if (b == STONE && y < dirtBot - 1 &&
+                            islHash(uint32_t(wx >> 1) * 2654435761u ^ uint32_t(y >> 1) * 40503u ^ uint32_t(wz >> 1) * 2246822519u ^ is.seed ^ 0x5A17u) % 30 == 0 &&
+                            (islHash(uint32_t(wx) * 97u ^ uint32_t(y) * 7919u ^ uint32_t(wz) * 104729u ^ is.seed) & 1))
+                            b = VOLTARITE_ORE;
+                        col[y] = b;
+                    }
+                    for (int k = 0; k < pond; ++k) col[top - k] = WATER;  // Teich: Wasser bis zur Grasschicht, Boden Erde
+                    if (pond > 0 && top - pond >= bottom) col[top - pond] = DIRT;
+                }
+    }
+    // Bäume der Inseln, die in diesem Gebiet [k, k+16) x [l, l+16) stehen (Goldbäume mit den üblichen Kronenformen)
+    template <class BB>
+    void islandTrees(BB& w, int k, int l) const {
+        std::vector<Island> isl;
+        islandsNear(k, l, k + 16, l + 16, isl);
+        for (const Island& is : isl) {
+            JRandom r(int64_t(is.seed) * 0x5DEECE66DLL + 11);
+            const int n = 2 + int(is.R * is.R * 0.07);
+            for (int i = 0; i < n; ++i) {
+                double x = 0, z = 0;
+                bool ok = false;
+                for (int tries = 0; tries < 12 && !ok; ++tries) {
+                    const double ang = r.nextDouble() * 6.2831853, dd = std::sqrt(r.nextDouble()) * is.R * 0.8;
+                    x = is.x + std::cos(ang) * dd; z = is.z + std::sin(ang) * dd;
+                    ok = islandT(is, x, z) < 0.72 && (!is.pond || std::hypot(x - is.px, z - is.pz) > is.pr + 1.5);
+                }
+                const int tx = int(std::floor(x)), tz = int(std::floor(z));
+                JRandom tr(int64_t(is.seed) ^ (int64_t(i) * 0x9E3779B97F4A7C15LL));
+                if (!ok || tx < k || tx >= k + 16 || tz < l || tz >= l + 16) continue;
+                const int y = w.height(tx, tz);
+                if (y < ISLAND_LOW || w.get(tx, y - 1, tz) != YELLOW_GRASS) continue;
+                GoldTreeBuf<BB> gb{w};
+                treeCrownT(gb, tr, tx, y, tz);
+            }
+        }
+    }
+
+private:
+    void makeBase(int cx, int cz, BaseChunk& bc) {
+        JRandom rand(int64_t(uint64_t(int64_t(cx)) * 0x4f9939f508ULL + uint64_t(int64_t(cz)) * 0x1ef1565bd5ULL));
+        double temp[256], humid[256];
+        double ashV[256];
+        climate(cx * 16, cz * 16, 16, 16, temp, humid, bc.biome.data(), ashV);
+        generateTerrain(cx, cz, bc.b.data(), temp, humid);
+        deepenWater(bc.b.data(), terrain_);
+        carveRivers(cx, cz, bc.b.data(), ashV);
+        replaceBlocks(cx, cz, bc.b.data(), bc.biome.data(), rand, ashV);
+        ashSpires(cx, cz, bc.b.data(), ashV);
+        carveCaves(cx, cz, bc.b.data());
+        carveEntrances(cx, cz, bc.b.data());
+        addIslands(cx, cz, bc.b.data());  // ab 1.60
+    }
+
+public:
+    // ---------- Flüsse (ab 1.33) ----------
+    // Ein eigenes Rauschen bildet ein Netz aus Linien (dort, wo es durch 0 geht). Entlang dieser Linien wird ein Flussbett bis
+    // unter den Meeresspiegel gegraben (2-4 Blöcke tief) und mit Wasser gefüllt; zu beiden Seiten steigt das Ufer zum Gelände an
+    // (in Bergen entstehen so Schluchten). Die Flüsse münden ins Meer, weil ihr Wasserspiegel der Meeresspiegel ist.
+    // Im Aschebiom und an seinem Rand laufen sie aus.
+    static constexpr double RIVER_SCALE = 0.0055, RIVER_BED = 0.046, RIVER_BANK = 0.130, RIVER_WARP = 45.0, RIVER_WARP_SCALE = 0.008;  // bis 1.41: Bett 0,040, Ufer 0,120, Verzerrung 30
+    static constexpr double RIVER_WARP2 = 14.0, RIVER_WARP_SCALE2 = 0.015;                     // ab 1.42: feinere Schlingen
+    // ab 1.64 (Geländestand 2): doppelt so breit (Bett und Tal), stärker gewunden
+    static constexpr double RIVER_BED_B = 0.092, RIVER_BANK_B = 0.215, RIVER_WARP_B = 75.0, RIVER_WARP2_B = 42.0;
+    static constexpr double RIVER_WARP3 = 16.0, RIVER_WARP_SCALE3 = 0.035;
+    double rivBed() const { return terrain_ >= 2 ? RIVER_BED_B : RIVER_BED; }
+    double rivBank() const { return terrain_ >= 2 ? RIVER_BANK_B : RIVER_BANK; }
+    float riverStrength(double v, double ashNoise) const {
+        const double r = std::fabs(v);
+        const double BED = rivBed(), BANK = rivBank();
+        if (r >= BANK) return 0.f;
+        double s = r <= BED ? 1.0 : 1.0 - (r - BED) / (BANK - BED);
+        const double ab = ashBlend(ashNoise);  // 0 außerhalb des Aschebioms, bis 1 darin
+        s *= std::max(0.0, 1.0 - ab * 2.5);
+        return float(s);
+    }
+    // Das Fluss-Rauschen ist sehr glatt: es wird nur auf einem 4er-Raster (an Weltkoordinaten ausgerichtet, also nahtlos über
+    // Chunk-Grenzen) berechnet und dazwischen linear verbunden (ab 1.36, Leistung: 25 statt 256 Auswertungen je Chunk).
+    double riverPoint(int x, int z) const {
+        thread_local std::vector<double> wa, wb, one;  // ab 1.65: Puffer je Thread wiederverwenden
+        rivWA_.gen(wa, double(x), double(z), 1, 1, RIVER_WARP_SCALE, RIVER_WARP_SCALE, 0.5);
+        rivWB_.gen(wb, double(x) + 913.0, double(z) - 577.0, 1, 1, RIVER_WARP_SCALE, RIVER_WARP_SCALE, 0.5);
+        // ab 1.42 schnörkeliger: stärkere großräumige Verzerrung und eine zweite, feinere Verzerrung für enge Schlingen
+        thread_local std::vector<double> fa, fb;
+        rivWA_.gen(fa, double(x) - 4211.0, double(z) + 1733.0, 1, 1, RIVER_WARP_SCALE2, RIVER_WARP_SCALE2, 0.5);
+        rivWB_.gen(fb, double(x) + 2687.0, double(z) - 3119.0, 1, 1, RIVER_WARP_SCALE2, RIVER_WARP_SCALE2, 0.5);
+        double wx = RIVER_WARP * wa[0] + RIVER_WARP2 * fa[0], wz = RIVER_WARP * wb[0] + RIVER_WARP2 * fb[0];
+        if (terrain_ >= 2) {  // ab 1.64: stärker verzerrt (größere Bögen) und eine dritte, feine Verzerrung für enge Schlingen
+            thread_local std::vector<double> ga, gb;
+            rivWA_.gen(ga, double(x) + 7331.0, double(z) - 2213.0, 1, 1, RIVER_WARP_SCALE3, RIVER_WARP_SCALE3, 0.5);
+            rivWB_.gen(gb, double(x) - 5519.0, double(z) + 6151.0, 1, 1, RIVER_WARP_SCALE3, RIVER_WARP_SCALE3, 0.5);
+            wx = RIVER_WARP_B * wa[0] + RIVER_WARP2_B * fa[0] + RIVER_WARP3 * ga[0];
+            wz = RIVER_WARP_B * wb[0] + RIVER_WARP2_B * fb[0] + RIVER_WARP3 * gb[0];
+        }
+        riv_.gen(one, double(x) + wx, double(z) + wz, 1, 1, RIVER_SCALE, RIVER_SCALE, 0.5);
+        return one[0];
+    }
+    void riverNoise(int x0, int z0, int xs, int zs, std::vector<double>& out) const {
+        constexpr int G = 4;
+        auto fl = [](int a) { return a >= 0 ? a / G : -((-a + G - 1) / G); };
+        const int gx0 = fl(x0), gz0 = fl(z0), gx1 = fl(x0 + xs - 1) + 1, gz1 = fl(z0 + zs - 1) + 1;
+        const int nx = gx1 - gx0 + 1, nz = gz1 - gz0 + 1;
+        std::vector<double> grid(size_t(nx) * nz);
+        for (int i = 0; i < nx; ++i)
+            for (int j = 0; j < nz; ++j) grid[size_t(i) * nz + j] = riverPoint((gx0 + i) * G, (gz0 + j) * G);
+        out.assign(size_t(xs) * zs, 0.0);
+        for (int i = 0; i < xs; ++i)
+            for (int j = 0; j < zs; ++j) {
+                const int x = x0 + i, z = z0 + j, gi = fl(x) - gx0, gj = fl(z) - gz0;
+                const double fx = double(x - fl(x) * G) / G, fz = double(z - fl(z) * G) / G;
+                const double a = grid[size_t(gi) * nz + gj], b = grid[size_t(gi + 1) * nz + gj];
+                const double c = grid[size_t(gi) * nz + gj + 1], d = grid[size_t(gi + 1) * nz + gj + 1];
+                out[size_t(i) * zs + j] = (a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz;
+            }
+    }
+private:
+    void carveRivers(int cx, int cz, uint8_t* a, const double* ashV) {
+        std::vector<double> rv;
+        riverNoise(cx * 16, cz * 16, 16, 16, rv);
+        for (int x = 0; x < 16; ++x)
+            for (int z = 0; z < 16; ++z) {
+                const int i = x * 16 + z;
+                const float s = riverStrength(rv[i], ashV[i]);
+                if (s <= 0.f) continue;
+                uint8_t* col = &a[i * H];
+                int top = H - 1;
+                while (top > 0 && col[top] != STONE) --top;  // oberster fester Block (das Gelände ist hier noch nur Stein/Wasser/Luft)
+                if (top <= SEA_Y - 6) continue;               // schon tiefes Wasser
+                // Profil: im Bett 3-6 Blöcke unter dem Meeresspiegel (bis 1.54: 2-4), am Ufer knapp darüber, dann zum Gelände hinauf
+                const double r = std::fabs(rv[i]);
+                int newTop;
+                const double BED = rivBed(), BANK = rivBank();
+                if (r <= BED) newTop = SEA_Y - 3 - int(std::lround(3.0 * (1.0 - r / BED)));
+                else {
+                    const double t = (r - BED) / (BANK - BED);         // 0 am Bett .. 1 am Rand des Tals
+                    const double bank = SEA_Y - 1 + t * t * double(std::max(0, top - (SEA_Y - 1)));  // flach am Wasser, steiler zum Hang
+                    newTop = int(std::lround(bank));
+                }
+                // im Aschebiom-Rand flacher auslaufen lassen
+                newTop = int(std::lround(double(top) + (double(newTop) - double(top)) * s));
+                if (newTop >= top) continue;
+                for (int y = newTop + 1; y <= top; ++y) col[y] = y <= SEA_Y ? uint8_t(WATER) : uint8_t(AIR);
+            }
+    }
+
+    // ---------- Erze, Bäume, Kakteen, Schnee (Arbeitspuffer w, Seite W) ----------
+    struct Buf {
+        uint8_t* w; int W; int ox, oz;
+        uint8_t get(int x, int y, int z) const {
+            int lx = x - ox, lz = z - oz;
+            if (lx < 0 || lz < 0 || lx >= W || lz >= W || y < 0 || y >= H) return AIR;
+            return w[(size_t(lx) * W + lz) * H + y];
+        }
+        void set(int x, int y, int z, uint8_t b) {
+            int lx = x - ox, lz = z - oz;
+            if (lx < 0 || lz < 0 || lx >= W || lz >= W || y < 0 || y >= H) return;
+            w[(size_t(lx) * W + lz) * H + y] = b;
+        }
+        int height(int x, int z) const {  // erste Zelle über dem obersten Block
+            for (int y = H - 1; y >= 0; --y) if (get(x, y, z) != AIR) return y + 1;
+            return 0;
+        }
+    };
+
+    static bool opaqueBlock(uint8_t b) { return opaqueBlockB(b); }
+
+    // Erzader. hiddenKeep < 1: Erz, das ringsum von Gestein umschlossen ist (keine Luft daneben), bleibt nur mit dieser
+    // Wahrscheinlichkeit (fest aus der Position, ändert die Zufallsfolge nicht); Erz an Höhlenwänden bleibt immer.
+    static bool exposedToAir(const Buf& w, int x, int y, int z) {  // Luft oder Lava daneben (Höhle)
+        auto o = [&](int a, int b2, int c) { const uint8_t v = w.get(a, b2, c); return v == AIR || isLava(v); };
+        return o(x + 1, y, z) || o(x - 1, y, z) || o(x, y + 1, z) || o(x, y - 1, z) || o(x, y, z + 1) || o(x, y, z - 1);
+    }
+    static float posRand(int x, int y, int z) {
+        uint32_t h = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ uint32_t(z) * 83492791u;
+        h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+        return float(h & 0xFFFFFF) / 16777216.f;
+    }
+    void mineVein(Buf& w, JRandom& r, int i, int j, int k, int n, uint8_t ore, float hiddenKeep = 1.f, float exposedKeep = 1.f) {
+        float f = r.nextFloat() * 3.141593f;
+        double d = double(float(i + 8) + (jsin(f) * float(n)) / 8.0f);
+        double d1 = double(float(i + 8) - (jsin(f) * float(n)) / 8.0f);
+        double d2 = double(float(k + 8) + (jcos(f) * float(n)) / 8.0f);
+        double d3 = double(float(k + 8) - (jcos(f) * float(n)) / 8.0f);
+        double d4 = double(j + r.nextInt(3) + 2);
+        double d5 = double(j + r.nextInt(3) + 2);
+        for (int l = 0; l <= n; ++l) {
+            double d6 = d + ((d1 - d) * double(l)) / double(n);
+            double d7 = d4 + ((d5 - d4) * double(l)) / double(n);
+            double d8 = d2 + ((d3 - d2) * double(l)) / double(n);
+            double d9 = (r.nextDouble() * double(n)) / 16.0;
+            double d10 = double(jsin((float(l) * 3.141593f) / float(n)) + 1.0f) * d9 + 1.0;
+            double d11 = d10;
+            int i1 = floorD(d6 - d10 / 2.0), j1 = floorD(d7 - d11 / 2.0), k1 = floorD(d8 - d10 / 2.0);
+            int l1 = floorD(d6 + d10 / 2.0), i2 = floorD(d7 + d11 / 2.0), j2 = floorD(d8 + d10 / 2.0);
+            for (int k2 = i1; k2 <= l1; ++k2) {
+                double d12 = ((double(k2) + 0.5) - d6) / (d10 / 2.0);
+                if (d12 * d12 >= 1.0) continue;
+                for (int l2 = j1; l2 <= i2; ++l2) {
+                    double d13 = ((double(l2) + 0.5) - d7) / (d11 / 2.0);
+                    if (d12 * d12 + d13 * d13 >= 1.0) continue;
+                    for (int i3 = k1; i3 <= j2; ++i3) {
+                        double d14 = ((double(i3) + 0.5) - d8) / (d10 / 2.0);
+                        if (d12 * d12 + d13 * d13 + d14 * d14 < 1.0 && w.get(k2, l2, i3) == STONE) {
+                            if (hiddenKeep < 1.f || exposedKeep < 1.f) {
+                                const float keep = exposedToAir(w, k2, l2, i3) ? exposedKeep : hiddenKeep;
+                                if (keep < 1.f && posRand(k2, l2, i3) >= keep) continue;
+                            }
+                            w.set(k2, l2, i3, ore);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Eiche bzw. Birke (gleicher Ablauf, anderer Höhenbereich); der Ablauf steht in treeOakT
+    bool treeOak(Buf& w, JRandom& r, int i, int j, int k, int minH) {
+#ifdef WORLDGEN_STATS
+        ++stAttempts;
+        { uint8_t bb = w.get(i, j - 1, k); if (bb == WATER) ++stWater; else if (bb != GRASS && bb != DIRT) ++stNoGround; }
+#endif
+        return treeOakT(w, r, i, j, k, minH);
+    }
+
+    // Große Eiche: hoher Stamm, Krone aus Scheiben
+    template <class B>
+    bool treeBig(B& w, JRandom& r, int i, int j, int k) {
+        int h = 9 + r.nextInt(5);
+        if (j < 1 || j + h + 3 > H) return false;
+        uint8_t below = w.get(i, j - 1, k);
+        if (below != GRASS && below != DIRT) return false;
+        for (int y = j; y < j + h + 2; ++y) {
+            int rad = y < j + 3 ? 0 : 2;
+            for (int x = i - rad; x <= i + rad; ++x)
+                for (int z = k - rad; z <= k + rad; ++z) {
+                    uint8_t t = w.get(x, y, z);
+                    if (t != AIR && t != LEAVES) return false;
+                }
+        }
+        w.set(i, j - 1, k, DIRT);
+        static const int prof[] = {2, 3, 4, 4, 3, 2, 1};
+        for (int s = 0; s < 7; ++s) {
+            int y = j + h - 5 + s, rad = prof[s];
+            for (int x = i - rad; x <= i + rad; ++x)
+                for (int z = k - rad; z <= k + rad; ++z) {
+                    int dx = x - i, dz = z - k;
+                    if (dx * dx + dz * dz > rad * rad + 1) continue;
+                    if (std::abs(dx) == rad && std::abs(dz) == rad && r.nextInt(2) == 0) continue;
+                    if (!opaqueBlock(w.get(x, y, z))) w.set(x, y, z, LEAVES);
+                }
+        }
+        for (int y = 0; y < h + 1; ++y) w.set(i, j + y, k, WOOD);
+        return true;
+    }
+
+    // Nadelbaum
+    bool treeSpruce(Buf& w, JRandom& r, int i, int j, int k) { return treeSpruceT(w, r, i, j, k); }
+
+    void treeFor(Buf& w, JRandom& r, Biome bg, int x, int z) {
+        int y = w.height(x, z);
+        if (y > ISLAND_LOW) return;  // ab 1.60: auf Inseln wachsen nur ihre eigenen Goldbäume (islandTrees)
+        switch (bg) {
+            case RUBY_FOREST: {  // Rubinwald: dieselben Baumformen wie im Wald, aus Rubinholz und Rubinlaub
+                RubyTreeBuf<Buf> rb{w};
+                treeCrownT(rb, r, x, y, z);
+                return;
+            }
+            case AZURE_FOREST: {  // Azurwald (ab 1.52): wie Wald und Rubinwald, aus Azurholz und Azurblättern
+                AzureTreeBuf<Buf> ab{w};
+                treeCrownT(ab, r, x, y, z);
+                return;
+            }
+            case TAIGA:
+            case TUNDRA: {  // Winterwald: Fichten, ab 1.49 aus Nadelholz
+                SpruceTreeBuf<Buf> sb{w};
+                treeSpruceT(sb, r, x, y, z);
+                return;
+            }
+            default:  // ab 1.52 alle Laubbäume mit den 13 Kronenformen aus der Vorlage
+                treeCrownT(w, r, x, y, z);
+                return;
+        }
+    }
+
+    // Kakteen gibt es ab 1.48 nicht mehr. Damit das restliche Gelände (das immer neu aus dem Seed entsteht) genau gleich bleibt,
+    // läuft die alte Verteilung "im Kopf" weiter: gleiche Zufallszahlen, die gedachten Kakteen zählen nur für die eigenen Prüfungen.
+    void cactus(Buf& w, JRandom& r, int i, int j, int k) {
+        std::vector<std::array<int, 3>> ghost;
+        auto get = [&](int x, int y, int z) -> uint8_t {
+            for (const auto& g : ghost) if (g[0] == x && g[1] == y && g[2] == z) return CACTUS;
+            return w.get(x, y, z);
+        };
+        for (int l = 0; l < 10; ++l) {
+            int i1 = (i + r.nextInt(8)) - r.nextInt(8);
+            int j1 = (j + r.nextInt(4)) - r.nextInt(4);
+            int k1 = (k + r.nextInt(8)) - r.nextInt(8);
+            if (get(i1, j1, k1) != AIR) continue;
+            int l1 = 1 + r.nextInt(r.nextInt(3) + 1);
+            for (int i2 = 0; i2 < l1; ++i2) {
+                uint8_t below = get(i1, j1 + i2 - 1, k1);
+                bool free = get(i1 - 1, j1 + i2, k1) == AIR && get(i1 + 1, j1 + i2, k1) == AIR &&
+                            get(i1, j1 + i2, k1 - 1) == AIR && get(i1, j1 + i2, k1 + 1) == AIR;
+                if ((below == SAND || below == CACTUS) && free) ghost.push_back({i1, j1 + i2, k1});
+            }
+        }
+    }
+
+    // ab 1.50: Gesteine als Blasen im Untergrund (ab 1.51 sieben Arten). Je Gebiet ROCK_BLOBS Blasen von jeder Art, jede mit 16-32 Blöcken
+    // (rundlich, leicht unregelmäßig). Ersetzt wird nur Stein: Erze, Höhlen (Luft), Wasser und Lava bleiben, wie sie sind.
+    static constexpr int ROCK_TYPES = 7, ROCK_BLOBS = 5;  // ab 1.51: 7 Gesteine je 5 Blasen (vorher 2 x 14): insgesamt etwas mehr als bisher
+    void rockBlobs(Buf& w, int X, int Z) {
+        const int k = X * 16, l = Z * 16;
+        JRandom r(int64_t((uint64_t(int64_t(X)) * 0x9FB21C651E98DF25ULL + uint64_t(int64_t(Z)) * 0xC13FA9A902A6328FULL) ^ uint64_t(seed_) ^ 0x6E315ULL));
+        static const uint8_t ROCKS[ROCK_TYPES] = {SERPENTINITE, GNEISS, FLUORITE, RHYOLITE, LIMONITE, MARBLE, BLUESCHIST};
+        for (int n = 0; n < ROCK_TYPES * ROCK_BLOBS; ++n) {
+            const uint8_t rock = ROCKS[n % ROCK_TYPES];  // reihum: alle gleich oft
+            const int cx = k + 8 + r.nextInt(16), cz = l + 8 + r.nextInt(16);
+            const int top = w.height(cx, cz) - 5;  // nicht bis an die Oberfläche
+            if (top < 6) continue;
+            const int cy = 2 + r.nextInt(top - 2);
+            const int target = 16 + r.nextInt(17);  // 16..32 Blöcke
+            const float r0 = std::cbrt(float(target) * 3.f / (4.f * 3.14159265f)) + 0.35f;
+            const float rx = r0 * (0.8f + 0.4f * r.nextFloat()), ry = r0 * (0.7f + 0.3f * r.nextFloat()), rz = r0 * (0.8f + 0.4f * r.nextFloat());
+            int placed = 0;
+            const int ex = int(std::ceil(rx)), ey = int(std::ceil(ry)), ez = int(std::ceil(rz));
+            for (int dy = -ey; dy <= ey; ++dy)
+                for (int dx = -ex; dx <= ex; ++dx)
+                    for (int dz = -ez; dz <= ez; ++dz) {
+                        const float q = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) + (dz * dz) / (rz * rz);
+                        if (q > 1.f) continue;
+                        if (q > 0.6f && posRand(cx + dx, cy + dy, cz + dz) < 0.35f) continue;  // unregelmäßiger Rand
+                        if (w.get(cx + dx, cy + dy, cz + dz) != STONE) continue;
+                        w.set(cx + dx, cy + dy, cz + dz, rock);
+                        ++placed;
+                    }
+#ifdef ROCK_HOOK
+            ROCK_HOOK(placed, target);
+#else
+            (void)placed;
+#endif
+        }
+    }
+
+    // ab 1.48: Oasen in der Wüste. Etwa jedes 2 x 2 x OASIS_CHANCE-te Wüstengebiet bekommt einen kleinen, unregelmäßigen See (Radius 3-4,
+    // innen 2 Blöcke tief), rundherum einen etwa 2 Blöcke breiten Grasring (darunter Erde) und 2-4 Palmen am Ufer.
+    // Der Mittelpunkt liegt nahe der Gebietsmitte, damit die Oase samt Palmkronen in die Reichweite der Verteilung passt.
+    static constexpr int OASIS_CHANCE = 2;
+    static float ringRel(int R, float ring) { return (R + 0.5f + ring) / (R + 0.5f); }
+    JRandom oasisRand(int X, int Z) const {
+        return JRandom(int64_t((uint64_t(int64_t(X)) * 0x7F4A7C159E3779B9ULL + uint64_t(int64_t(Z)) * 0xD6E8FEB86659FD93ULL) ^ uint64_t(seed_) ^ 0x0A515ULL));
+    }
+    void oasis(Buf& w, int X, int Z) {
+        const int k = X * 16, l = Z * 16;
+        JRandom r = oasisRand(X, Z);
+        // nie zwei Oasen direkt nebeneinander: nur Gebiete mit geraden Koordinaten kommen in Frage, davon jedes OASIS_CHANCE-te
+        if ((X & 1) || (Z & 1)) return;
+        if (r.nextInt(OASIS_CHANCE) != 0) return;
+        const int cx = k + 14 + r.nextInt(5), cz = l + 14 + r.nextInt(5);
+        const int R = 3 + r.nextInt(2);
+        const float p1 = r.nextFloat() * 6.2831853f, p2 = r.nextFloat() * 6.2831853f, a1 = 0.06f + 0.10f * r.nextFloat(), a2 = 0.04f + 0.06f * r.nextFloat();
+        const float RING = 2.f;
+        auto surface = [&](int x, int z) { for (int y = H - 1; y > 0; --y) if (w.get(x, y, z) != AIR) return y; return 0; };
+        // Abstand vom Mittelpunkt, umgerechnet auf ein unregelmäßiges Ufer (1.0 = Uferlinie bei Radius R + 0,5)
+        auto rel = [&](int dx, int dz) {
+            const float th = std::atan2(float(dz), float(dx));
+            const float m = 1.f + a1 * std::sin(2.f * th + p1) + a2 * std::sin(3.f * th + p2);
+            return std::sqrt(float(dx * dx + dz * dz)) / ((R + 0.5f) * m);
+        };
+        const float ringR = ringRel(R, RING);   // äußere Kante des Grasrings
+        const float BLEND = 1.0f;  // Übergang hinter dem Grasring: Böschung im Verhältnis 1:1 (in Einheiten von R + 0,5)
+        const int ext = int(std::ceil((R + 0.5f) * (ringRel(R, RING) + BLEND) * (1.f + a1 + a2)));
+        const int s = surface(cx, cz);
+        if (s < SEA_Y || s > H - 16 || (w.get(cx, s, cz) != SAND && w.get(cx, s, cz) != SANDSTONE)) return;
+        for (int dx = -ext; dx <= ext; ++dx)  // nur auf halbwegs ebenem, trockenem Wüstengrund (Dünen werden eingeebnet)
+            for (int dz = -ext; dz <= ext; ++dz) {
+                if (rel(dx, dz) > ringR) continue;
+                const int x = cx + dx, z = cz + dz, h = surface(x, z);
+                if (h < s - 3 || h > s + 4) return;
+                const uint8_t top = w.get(x, h, z);
+                if (top != SAND && top != SANDSTONE) return;
+                if (biomeAt(x, z) != DESERT) return;
+            }
+        for (int dx = -ext; dx <= ext; ++dx)
+            for (int dz = -ext; dz <= ext; ++dz) {
+                const float d = rel(dx, dz);
+                if (d > ringR + BLEND) continue;
+                const int x = cx + dx, z = cz + dz;
+                if (d > ringR) {  // Böschung: Sand darüber abtragen bzw. darunter auffüllen, je weiter außen desto mehr Spielraum
+                    const int slack = 1 + int((d - ringR) * (R + 0.5f));
+                    for (int y = s + slack + 1; y <= s + 8; ++y) { const uint8_t b = w.get(x, y, z); if (b == SAND || b == SANDSTONE) w.set(x, y, z, AIR); }
+                    const int h = surface(x, z), lo = s - slack;
+                    if (h < lo && w.get(x, h, z) != WATER) for (int y = h + 1; y <= lo; ++y) w.set(x, y, z, SAND);
+                    continue;
+                }
+                for (int y = s + 1; y <= s + 8; ++y) w.set(x, y, z, AIR);        // Dünen auf Seehöhe abtragen
+                for (int y = surface(x, z) + 1; y <= s; ++y) w.set(x, y, z, SAND);  // Mulden auffüllen
+                if (d < 1.f) {  // See: am Ufer 1 Block, innen 2 Blöcke tief
+                    const bool edge = rel(dx + 1, dz) >= 1.f || rel(dx - 1, dz) >= 1.f || rel(dx, dz + 1) >= 1.f || rel(dx, dz - 1) >= 1.f;
+                    const int depth = edge ? 1 : 2;
+                    for (int y = s - depth + 1; y <= s; ++y) w.set(x, y, z, WATER);
+                    if (w.get(x, s - depth, z) == AIR || w.get(x, s - depth, z) == WATER) w.set(x, s - depth, z, SAND);  // nicht in eine Höhle
+                } else {        // Grasring mit Erde darunter
+                    w.set(x, s, z, GRASS);
+                    w.set(x, s - 1, z, DIRT);
+                    w.set(x, s - 2, z, DIRT);
+                }
+            }
+        // Palmen auf dem Grasring (mindestens 3 Blöcke Abstand zueinander)
+        const int want = 2 + r.nextInt(3);
+        std::vector<std::pair<int, int>> palms;
+        for (int tries = 0; tries < 24 && int(palms.size()) < want; ++tries) {
+            const float ang = r.nextFloat() * 6.2831853f, rr = (R + 0.5f) + 0.6f + r.nextFloat() * (RING - 0.6f);
+            const int dx = int(std::lround(std::cos(ang) * rr * 1.05f)), dz = int(std::lround(std::sin(ang) * rr * 1.05f));
+            const float d = rel(dx, dz);
+            if (d < 1.f || d > ringR) continue;
+            bool near = false;
+            for (auto& p : palms) if (std::abs(p.first - dx) < 3 && std::abs(p.second - dz) < 3) near = true;
+            if (near) continue;
+            palms.push_back({dx, dz});
+            palmTree(w, cx + dx, s + 1, cz + dz, 4 + r.nextInt(3));
+        }
+    }
+    static void palmTree(Buf& w, int x, int y0, int z, int height) { palmTreeT(w, x, y0, z, height); }
+
+    // ab 1.49: Steinkreise in der Savanne (etwa so selten wie die Oasen: nur Gebiete mit ungeraden Koordinaten auf ebenem Grund).
+    // Ein Ring (Radius 5-6) aus Steinpfeilern: 2-3 Tore aus zwei Pfeilern mit Deckstein an den vier Himmelsrichtungen,
+    // dazwischen einzelne, teils abgebrochene Pfeiler und ein paar umgefallene Steine. Stein und Bruchstein gemischt.
+    void stoneCircle(Buf& w, int X, int Z) {
+        if (!(X & 1) || !(Z & 1)) return;
+        const int k = X * 16, l = Z * 16;
+        JRandom r(int64_t((uint64_t(int64_t(X)) * 0xA0761D6478BD642FULL + uint64_t(int64_t(Z)) * 0xE7037ED1A0B428DBULL) ^ uint64_t(seed_) ^ 0x5701EULL));
+        const int cx = k + 14 + r.nextInt(5), cz = l + 14 + r.nextInt(5);  // jedes passende Gebiet versucht es (ebener Grund ist selten)
+        const int R = 5 + r.nextInt(2);
+        auto surface = [&](int x, int z) {  // oberster Boden (Bäume, Laub und Pflanzen zählen nicht)
+            for (int y = H - 1; y > 0; --y) { const uint8_t b = w.get(x, y, z); if (b != AIR && !isLeaves(b) && !isLog(b) && !isCrossPlant(b)) return y; }
+            return 0;
+        };
+        const int s = surface(cx, cz);
+        if (s < SEA_Y || s > H - 12 || s >= ISLAND_LOW) return;
+        for (int dx = -R - 2; dx <= R + 2; ++dx)  // ebene Savanne ohne Wasser
+            for (int dz = -R - 2; dz <= R + 2; ++dz) {
+                if (dx * dx + dz * dz > (R + 2) * (R + 2)) continue;
+                const int x = cx + dx, z = cz + dz, h = surface(x, z);
+                const uint8_t top = w.get(x, h, z);
+                if (h < s - 3 || h > s + 3 || (top != GRASS && top != DIRT && top != SAND && top != GRAVEL)) return;
+                if (biomeAt(x, z) != SAVANNA) return;
+            }
+#ifdef STONE_CIRCLE_HOOK
+        STONE_CIRCLE_HOOK(cx, s, cz);
+#endif
+        auto stone = [&]() { return r.nextInt(5) < 3 ? uint8_t(STONE) : uint8_t(COBBLE); };
+        // Pfeiler: steckt einen Block tief im Boden; false, wenn dort schon etwas steht (z.B. ein Baum)
+        auto pillar = [&](int x, int z, int height) {
+            const int g = surface(x, z);
+            for (int y = g + 1; y <= g + height; ++y) if (w.get(x, y, z) != AIR) return -1;
+            w.set(x, g, z, stone());
+            for (int y = g + 1; y <= g + height; ++y) w.set(x, y, z, stone());
+            return g + height;  // oberster Block
+        };
+        // Tore an den Himmelsrichtungen: zwei Pfeiler im Abstand 2 quer zur Richtung, oben ein Deckstein über drei Blöcke
+        static const int D4[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+        const int gates = 2 + r.nextInt(2), first = r.nextInt(4);
+        bool isGate[4] = {false, false, false, false};
+        for (int g = 0; g < gates; ++g) isGate[(first + g) % 4] = true;
+        for (int d = 0; d < 4; ++d) {
+            if (!isGate[d]) continue;
+            const int px = cx + D4[d][0] * R, pz = cz + D4[d][1] * R, tx = -D4[d][1], tz = D4[d][0];  // Mitte und Querrichtung
+            const int ga = surface(px - tx, pz - tz), gb = surface(px + tx, pz + tz);
+            const int topY = std::max(ga, gb) + 3 + r.nextInt(2);
+            const int a = pillar(px - tx, pz - tz, topY - ga), b = pillar(px + tx, pz + tz, topY - gb);
+            if (a < 0 || b < 0) continue;
+            if (r.nextInt(4) == 0) continue;  // manches Tor hat seinen Deckstein verloren
+            for (int q = -1; q <= 1; ++q)
+                if (w.get(px + q * tx, topY + 1, pz + q * tz) == AIR) w.set(px + q * tx, topY + 1, pz + q * tz, stone());
+        }
+        // einzelne Pfeiler zwischen den Toren (die Plätze an den Himmelsrichtungen bleiben den Toren)
+        const int n = 8 + r.nextInt(4);
+        for (int i = 0; i < n; ++i) {
+            const float ang = (i + 0.5f) * 6.2831853f / n + (r.nextFloat() - 0.5f) * 0.25f;
+            const int x = cx + int(std::lround(std::cos(ang) * R)), z = cz + int(std::lround(std::sin(ang) * R));
+            bool nearGate = false;
+            for (int d = 0; d < 4; ++d)
+                if (std::abs(x - (cx + D4[d][0] * R)) + std::abs(z - (cz + D4[d][1] * R)) <= 2) nearGate = true;
+            if (nearGate) continue;
+            const int roll = r.nextInt(10);
+            const int height = roll < 3 ? 1 + r.nextInt(2) : 2 + r.nextInt(3);  // manche sind abgebrochen
+            pillar(x, z, height);
+            if (r.nextInt(3) == 0) {  // breiter Pfeiler: ein zweiter Block daneben, etwas niedriger
+                const int ox = std::abs(std::cos(ang)) > std::abs(std::sin(ang)) ? 0 : 1, oz = 1 - ox;
+                pillar(x + ox, z + oz, std::max(1, height - 1));
+            }
+        }
+        // umgefallene Steine: 2-3 Blöcke lang auf dem Boden, im oder knapp außerhalb des Rings
+        const int fallen = 1 + r.nextInt(3);
+        for (int i = 0; i < fallen; ++i) {
+            const float ang = r.nextFloat() * 6.2831853f, rr = R - 2 + r.nextFloat() * 4.f;
+            const int x = cx + int(std::lround(std::cos(ang) * rr)), z = cz + int(std::lround(std::sin(ang) * rr));
+            const int len = 2 + r.nextInt(2), ox = r.nextInt(2), oz = 1 - ox;
+            for (int q = 0; q < len; ++q) {
+                const int fx = x + q * ox, fz = z + q * oz, g = surface(fx, fz);
+                if (w.get(fx, g + 1, fz) == AIR) w.set(fx, g + 1, fz, stone());
+            }
+        }
+    }
+
+    // Aschebiom: kleine, flache Lavaseen und verbrannte Büsche (eigener Zufallsgenerator je Gebiet)
+    void ashFeatures(Buf& w, int X, int Z) {
+        const int k = X * 16, l = Z * 16;
+        JRandom r(int64_t((uint64_t(int64_t(X)) * 0x2545F4914F6CDD1DULL + uint64_t(int64_t(Z)) * 0x9E3779B97F4A7C15ULL) ^ uint64_t(seed_) ^ 0xA5A5ULL));
+        auto surface = [&](int x, int z) {  // oberster fester Block (Luft und Büsche zählen nicht)
+            for (int y = H - 1; y > 0; --y) { const uint8_t b = w.get(x, y, z); if (b != AIR && b != BURNT_BUSH) return y; }
+            return 0;
+        };
+        // Lavaseen: 3 Versuche je Gebiet (je 1/2). Ab 1.43 hat etwa jeder 4. See die 2-3-fache Fläche, und alle Ufer sind unregelmäßig
+        // (Radius schwankt mit dem Winkel). Nur auf ebenem Grund: im See höchstens ein paar Blöcke abtragen, ein etwas tieferer
+        // Rand (bis 2 Blöcke) wird mit Asche zu einem Wall aufgefüllt, damit die Lava gehalten wird.
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            if (r.nextInt(2) == 0) continue;
+            const int cx = k + 8 + r.nextInt(16), cz = l + 8 + r.nextInt(16);
+            const bool big = r.nextInt(4) == 0;
+            const float scaleR = big ? std::sqrt(2.0f + 1.0f * r.nextFloat()) : 1.f;  // 2-3-fache Fläche
+            int rx = int((2 + r.nextInt(3)) * scaleR + 0.5f), rz = int((2 + r.nextInt(3)) * scaleR + 0.5f);
+            const int depth = 1 + r.nextInt(2) + (big ? 1 : 0);
+            const float p1 = r.nextFloat() * 6.2831853f, p2 = r.nextFloat() * 6.2831853f, a1 = 0.12f + 0.12f * r.nextFloat(), a2 = 0.06f + 0.10f * r.nextFloat();
+            // Verteilungen dürfen höchstens 9 Blöcke über ihr Gebiet hinausreichen (sonst würde der See an Chunk-Grenzen abgeschnitten)
+            while (std::max(rx, rz) > 2 && (std::max(rx, rz) + 0.5f) * (1.f + a1 + a2) > 8.f) { if (rx >= rz) --rx; else --rz; }
+            const int s = surface(cx, cz);
+            bool ok = s >= SEA_Y && w.get(cx, s, cz) == ASH;  // auch auf der aufgefüllten Ebene in Höhe des Meeresspiegels
+            auto inside = [&](int dx, int dz) {
+                const double ex = double(dx) / (rx + 0.5), ez = double(dz) / (rz + 0.5);
+                const float th = std::atan2(float(dz), float(dx));
+                const double m = 1.0 + a1 * std::sin(2.f * th + p1) + a2 * std::sin(3.f * th + p2);  // unregelmäßiges Ufer
+                return ex * ex + ez * ez < m * m;
+            };
+            const int ext = int(std::ceil((std::max(rx, rz) + 0.5f) * (1.f + a1 + a2)));
+            // Wasser und Lava dürfen sich nicht berühren: kein Wasser im Umkreis von 3 Blöcken um den See (auch etwas darunter/darüber)
+            for (int dx = -ext - 3; ok && dx <= ext + 3; ++dx)
+                for (int dz = -ext - 3; ok && dz <= ext + 3; ++dz)
+                    for (int y = s - 4; ok && y <= s + 2; ++y)
+                        if (w.get(cx + dx, y, cz + dz) == WATER) ok = false;
+            const int dig = big ? 4 : 2;
+            for (int dx = -ext - 1; ok && dx <= ext + 1; ++dx)
+                for (int dz = -ext - 1; ok && dz <= ext + 1; ++dz) {
+                    const int h = surface(cx + dx, cz + dz);
+                    if (isLava(w.get(cx + dx, h, cz + dz)) || isLava(w.get(cx + dx, s, cz + dz))) ok = false;  // Seen fließen nicht ineinander
+                    if (inside(dx, dz)) { if (h < s - 1 || h > s + dig) ok = false; }   // im See: höchstens ein paar Blöcke abtragen
+                    else if (h < s - 2) ok = false;                                      // Rand: höchstens 2 Blöcke tiefer (wird aufgefüllt)
+                }
+            if (!ok) continue;
+            for (int dx = -ext - 1; dx <= ext + 1; ++dx)
+                for (int dz = -ext - 1; dz <= ext + 1; ++dz) {
+                    const int x = cx + dx, z = cz + dz;
+                    if (!inside(dx, dz)) {  // Wall: tiefer liegenden Rand mit Asche auffüllen, wenn er an den See grenzt
+                        bool nearLake = inside(dx + 1, dz) || inside(dx - 1, dz) || inside(dx, dz + 1) || inside(dx, dz - 1);
+                        if (!nearLake) continue;
+                        for (int y = surface(x, z) + 1; y <= s; ++y) w.set(x, y, z, ASH);
+                        continue;
+                    }
+                    for (int y = s + 1; y <= s + dig + 1; ++y) w.set(x, y, z, AIR);    // Boden auf Seehöhe abtragen
+                    const bool edge = !inside(dx + 1, dz) || !inside(dx - 1, dz) || !inside(dx, dz + 1) || !inside(dx, dz - 1);
+                    const int d = edge ? 1 : depth;                                     // am Rand flacher
+                    for (int y = s - d + 1; y <= s; ++y) w.set(x, y, z, LAVA);
+                    if (w.get(x, s - d, z) == AIR) w.set(x, s - d, z, STONE);           // nicht in eine Höhle durchbrechen
+                }
+        }
+        // Karge, abgestorbene Bäume ohne Krone: nackter Stamm (3-6 hoch) mit 0-2 kurzen Aststummeln
+        for (int n = 0; n < 2; ++n) {  // im Schnitt etwa ein Baum auf 1,5 Chunks
+            if (r.nextInt(3) != 0) continue;
+            const int x = k + 8 + r.nextInt(16), z = l + 8 + r.nextInt(16);
+            const int s = surface(x, z);
+            const int h = 3 + r.nextInt(4);
+            if (s <= 0 || w.get(x, s, z) != ASH) continue;
+            bool free = true;
+            for (int y = s + 1; y <= s + h + 1 && free; ++y)
+                for (int dx = -1; dx <= 1 && free; ++dx)
+                    for (int dz = -1; dz <= 1 && free; ++dz)
+                        if (w.get(x + dx, y, z + dz) != AIR) free = false;
+            if (!free) continue;
+            for (int y = s + 1; y <= s + h; ++y) w.set(x, y, z, WOOD);
+            static const int D4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            const int stubs = r.nextInt(3);
+            for (int i = 0; i < stubs; ++i) {
+                const int d = r.nextInt(4), y = s + h - 1 - r.nextInt(2);
+                if (y > s + 1) w.set(x + D4[d][0], y, z + D4[d][1], WOOD);
+            }
+        }
+        // Verbrannte Büsche auf der Asche
+        for (int n = 0; n < 4; ++n) {
+            const int x = k + 8 + r.nextInt(16), z = l + 8 + r.nextInt(16);
+            const int s = surface(x, z);
+            if (s > 0 && w.get(x, s, z) == ASH && w.get(x, s + 1, z) == AIR) w.set(x, s + 1, z, BURNT_BUSH);
+        }
+    }
+
+    // Tiefes Erz (y 0..16) je Biom, ab 1.41 überall gleich häufig: Diamant unter Wald und Savanne, Frostium unter Schnee,
+    // Glasit unter der Wüste, Obsidianit unter der Asche, ab 1.42 Rubin unter dem Rubinwald.
+    static uint8_t deepOre(Biome b) {
+        switch (b) {
+            case FOREST: case SAVANNA: return DIAMOND_ORE;
+            case TUNDRA: return FROSTIUM_ORE;
+            case DESERT: return GLASIT_ORE;
+            case ASH_WASTE: return OBSIDIANITE_ORE;
+            case RUBY_FOREST: return RUBY_ORE;  // ab 1.42 so häufig wie die anderen
+            case AZURE_FOREST: return AZURITE_ORE;  // ab 1.52 Azurit, so häufig wie die anderen Sondererze
+            default: return AIR;
+        }
+    }
+    // ab 1.71: kleine Lichtungen im Wald. Die Welt ist in Zellen von 24 x 24 Blöcken geteilt; in etwa jeder dritten liegt eine runde
+    // Lichtung (Halbmesser 3,5 bis 5 Blöcke), in der keine Bäume wachsen: im dichten Wald fehlen dort etwa zwei bis vier Bäume.
+    // Nur aus Seed und Lage, daher über Chunk-Grenzen gleich.
+    bool inClearing(int x, int z) const {
+        constexpr int CELL = 24;
+        const int gx = x >= 0 ? x / CELL : -((-x + CELL - 1) / CELL), gz = z >= 0 ? z / CELL : -((-z + CELL - 1) / CELL);
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dz = -1; dz <= 1; ++dz) {
+                const uint32_t h = poolHash(seed_, gx + dx, gz + dz, 0x9b05688cu);
+                if (h % 3u != 0u) continue;
+                const float cx = float((gx + dx) * CELL) + 5.f + float((h >> 4) % 14u), cz = float((gz + dz) * CELL) + 5.f + float((h >> 10) % 14u);
+                const float r = 3.5f + 1.5f * float((h >> 16) & 255u) / 255.f;
+                const float ddx = float(x) + 0.5f - cx, ddz = float(z) + 0.5f - cz;
+                if (ddx * ddx + ddz * ddz < r * r) return true;
+            }
+        return false;
+    }
+    void populate(std::vector<uint8_t>& wbuf, int W, int ox, int oz, int X, int Z) {
+        Buf w{wbuf.data(), W, ox, oz};
+        const int k = X * 16, l = Z * 16;
+        Biome bg = biomeAt(k + 16, l + 16);
+        JRandom rand(seed_);
+        int64_t l1 = (rand.nextLong() / 2) * 2 + 1;
+        int64_t l2 = (rand.nextLong() / 2) * 2 + 1;
+        rand.setSeed(int64_t((uint64_t(int64_t(X)) * uint64_t(l1) + uint64_t(int64_t(Z)) * uint64_t(l2)) ^ uint64_t(seed_)));
+        // Erze (ab 1.34): eingeschlossenes Erz bleibt nur zur Hälfte, dafür gibt es zusätzliche Adern direkt an Höhlenwänden.
+        // So findet man in Höhlen mehr Erz, hinter massivem Stein weniger.
+        // ab 1.38: an Höhlenwänden nur noch halb so viel Erz wie in 1.34-1.37, insgesamt aber gleich viel
+        // (eingeschlossenes Erz wieder häufiger, Wand-Adern halbiert, normale Adern an Wänden ausgedünnt)
+// ab 1.42 (die Zielwerte je Chunk): Kohle 168, Eisen 92, Gold 10; tiefes Erz 5 je Chunk im eigenen Biom.
+// Eingeschlossenes Erz bleibt ganz, an Höhlenwänden nur die Hälfte (wie seit 1.38); dafür mehr Adern als früher.
+#ifndef ORE_HK
+#define ORE_HK 1.0f
+#define ORE_EK 0.5f
+#define ORE_NC 21
+#define ORE_NI 21
+#define ORE_NG_EXTRA 0.2f  // Gold: 2 Adern, mit dieser Wahrscheinlichkeit eine dritte
+#define ORE_DEEP_P 0.27f
+#endif
+        constexpr float HIDDEN_KEEP = ORE_HK, EXPOSED_KEEP = ORE_EK;
+        constexpr float RARE_EXPOSED_KEEP = 0.25f;  // ab 1.39: Diamant und Sondererze an Höhlenwänden nur noch zu einem Viertel
+        auto vein = [&](int count, int size, int ymax, uint8_t ore) {
+            for (int n = 0; n < count; ++n) {
+                int x = k + rand.nextInt(16);
+                int y = rand.nextInt(ymax);
+                int z = l + rand.nextInt(16);
+                if (ore == DIAMOND_ORE) {  // ab 1.41: Diamant unter Wald/Savanne, ebenso häufig Frostium/Glasit/Obsidianit in ihren Biomen
+                    const uint8_t deep = deepOre(biomeAt(x + 8, z + 8));
+                    if (deep == AIR) { mineVein(w, rand, x, y, z, size, ore, 0.f, 0.f); continue; }  // setzt nichts, gleiche Zufallszahlen
+                    mineVein(w, rand, x, y, z, size, deep, HIDDEN_KEEP, RARE_EXPOSED_KEEP);
+                    continue;
+                }
+                mineVein(w, rand, x, y, z, size, ore, HIDDEN_KEEP, ore == DIAMOND_ORE ? RARE_EXPOSED_KEEP : EXPOSED_KEEP);
+            }
+        };
+        vein(ORE_NC, 16, 128, COAL_ORE);
+        vein(ORE_NI, 8, 64, IRON_ORE);
+        vein(2 + (rand.nextFloat() < ORE_NG_EXTRA ? 1 : 0), 8, 32, GOLD_ORE);
+        vein(1, 7, 17, DIAMOND_ORE);  // y = 0..16
+        JRandom wrand(int64_t((uint64_t(int64_t(X)) * 0x9E3779B97F4A7C15ULL + uint64_t(int64_t(Z)) * 0xC2B2AE3D27D4EB4FULL) ^ uint64_t(seed_) ^ 0x57A11ULL));
+        // Adern an Höhlenwänden: in einer zufälligen Spalte von unten nach oben die erste Gesteinszelle mit Luft daneben suchen
+        auto wallVein = [&](int count, int size, int ymin, int ymax, uint8_t ore, int biomeOnly) {
+            for (int n = 0; n < count; ++n) {
+                const int x = k + 8 + wrand.nextInt(16), z = l + 8 + wrand.nextInt(16);
+                const int y0 = ymin + wrand.nextInt(std::max(1, ymax - ymin));
+                const int surf = w.height(x, z) - 6;  // nur unter der Oberfläche (keine Erze an Berghängen)
+                for (int y = y0; y < std::min(ymax, surf) && y < y0 + 24; ++y) {
+                    if (w.get(x, y, z) != STONE || !exposedToAir(w, x, y, z)) continue;
+                    if (biomeOnly >= 0 && int(biomeAt(x, z)) != biomeOnly) break;
+                    mineVein(w, wrand, x - 8, y - 3, z - 8, size, ore);
+                    break;
+                }
+            }
+        };
+        // ab 1.42 keine zusätzlichen Kohle-, Eisen- und Goldadern an Höhlenwänden mehr (die Menge kommt aus den normalen Adern)
+        if (wrand.nextInt(4) == 0) {  // ab 1.39 jeder 4. Chunk (1.38: jeder 2.); ab 1.41 je Biom sein tiefes Erz
+            const Biome ob = biomeAt(k + 16, l + 16);
+            const uint8_t deep = deepOre(ob);
+            if (deep != AIR) wallVein(1, 5, 0, 17, deep, deep == DIAMOND_ORE ? -1 : int(ob));
+        }
+        {   // Obsidianit und Glasit: eigener Zufallsgenerator, damit die übrige Zufallsfolge unverändert bleibt.
+            // Je Chunk mit 1/2 Wahrscheinlichkeit eine kleine Ader (bis 4 Blöcke) auf y = 0..16, aber nur unter dem passenden Biom:
+            // Obsidianit nur unter dem Aschebiom, Glasit nur unter der Wüste.
+            JRandom orand(int64_t((uint64_t(int64_t(X)) * 341873128712ULL + uint64_t(int64_t(Z)) * 132897987541ULL) ^ uint64_t(seed_) ^ 0x0B5D1A41ULL));
+            if (orand.nextFloat() < ORE_DEEP_P) {  // tiefes Erz: eine weitere Ader (Diamant bzw. Frostium/Glasit/Obsidianit/Rubin)
+                int x = k + orand.nextInt(16), y = orand.nextInt(17), z = l + orand.nextInt(16);
+                const uint8_t deep = deepOre(biomeAt(x + 8, z + 8));
+                if (deep != AIR) mineVein(w, orand, x, y, z, 7, deep, 1.f, RARE_EXPOSED_KEEP);
+            }
+        }
+        rockBlobs(w, X, Z);  // ab 1.50: Serpentinit und Gneis (eigener Zufallsgenerator)
+        // Bäume: Dichte aus Rauschen und Biom
+        double dn = 0.5;
+        int i4 = int((n8_.point(double(k) * dn, double(l) * dn) / 8.0 + rand.nextDouble() * 4.0 + 4.0) / 3.0);
+        int j4 = 0;
+        if (rand.nextInt(10) == 0) ++j4;
+        if (bg == FOREST || bg == RUBY_FOREST || bg == AZURE_FOREST) j4 += i4 + 5;  // Rubin- und Azurwald: so dicht wie der Wald
+        if (bg == RAINFOREST) j4 += i4 + 5;
+        if (bg == SEASONAL_FOREST) j4 += i4 + 2;
+        if (bg == TAIGA) j4 += i4 + 5;
+        if (bg == DESERT) j4 -= 20;
+        if (bg == TUNDRA) j4 -= 20;
+        if (bg == PLAINS) j4 -= 20;
+        if (bg == ASH_WASTE) j4 = 0;  // keine Bäume in der Asche
+        if (bg == TUNDRA) {  // Schneebiom (ab 1.32 mehr Tannen): überall lockere Tannengruppen, über Wald-Gegenden des Klimas dichter Tannenwald
+            double tc, hc;
+            climate(k + 16, l + 16, 1, 1, &tc, &hc, nullptr);
+            const Biome under = biomeLookup(tc, hc);
+            const bool woods = under == FOREST;  // feuchtes Klima: dichter Nadelwald
+            j4 = std::max(j4, woods ? i4 + 7 : i4 + 3);
+        }
+        for (int j8 = 0; j8 < j4; ++j8) {
+            int x = k + rand.nextInt(16) + 8;
+            int z = l + rand.nextInt(16) + 8;
+            if (terrain_ >= 5 && inClearing(x, z)) continue;  // ab 1.71 kleine Lichtungen (nur in neuen Welten)
+            treeFor(w, rand, bg, x, z);
+        }
+        islandTrees(w, k + 8, l + 8);  // ab 1.60 (eigene Zufallszahlen je Insel)
+        if (bg == DESERT)
+            for (int n = 0; n < 10; ++n) {
+                int x = k + rand.nextInt(16) + 8;
+                int y = rand.nextInt(128);
+                int z = l + rand.nextInt(16) + 8;
+                cactus(w, rand, x, y, z);
+            }
+        if (bg == ASH_WASTE) ashFeatures(w, X, Z);
+        if (bg == DESERT) oasis(w, X, Z);  // ab 1.48 (eigener Zufallsgenerator)
+        if (bg == SAVANNA) stoneCircle(w, X, Z);  // ab 1.49 (eigener Zufallsgenerator)
+        if (bg == FOREST || bg == SAVANNA) {  // Baumwolle (ab 1.35): im Wald, ab 1.42 ebenso oft in der Savanne (etwa jedes 4. Gebiet)
+            JRandom crand(int64_t((uint64_t(int64_t(X)) * 0x632BE59BD9B4E019ULL + uint64_t(int64_t(Z)) * 0x85157AF5ULL) ^ uint64_t(seed_) ^ 0xC0770ULL));
+            if (crand.nextInt(4) == 0) {
+                for (int t = 0; t < 6; ++t) {  // ein paar Versuche, eine freie Graszelle zu finden
+                    const int x = k + 8 + crand.nextInt(16), z = l + 8 + crand.nextInt(16);
+                    const int y = w.height(x, z);
+                    if (y < 2 || y + 2 >= H) continue;
+                    if (w.get(x, y - 1, z) != GRASS || w.get(x, y, z) != AIR || w.get(x, y + 1, z) != AIR) continue;
+                    if (biomeAt(x, z) != bg) break;
+                    w.set(x, y, z, COTTON_LOWER);
+                    w.set(x, y + 1, z, COTTON_UPPER);
+                    break;
+                }
+            }
+        }
+        // Schnee: im Schneebiom wird die oberste feste Schicht zu Schnee (eine dünne Schneedecke)
+        uint8_t colBiome[256];
+        double colDes[256];
+        climate(k + 8, l + 8, 16, 16, nullptr, nullptr, colBiome, nullptr, colDes);
+        for (int a = 0; a < 16; ++a)
+            for (int b = 0; b < 16; ++b) {
+                int x = k + 8 + a, z = l + 8 + b, idx = a * 16 + b;
+                int y = -1;
+                for (int yy = H - 1; yy >= 0; --yy) {
+                    uint8_t bl = w.get(x, yy, z);
+                    if (bl != AIR && !isLeaves(bl) && !isLog(bl) && bl != CACTUS && !isCotton(bl)) { y = yy; break; }
+                }
+                if (y <= 0) continue;
+                uint8_t bl = w.get(x, y, z);
+                if (bl == WATER || bl == SNOW || bl == BEDROCK || bl == ASH || isLava(bl) || bl == BURNT_BUSH || bl == YELLOW_GRASS || y >= ISLAND_LOW) continue;
+                if (bl == SAND || bl == SANDSTONE || nearDesert(colDes[idx])) continue;  // nie Schnee auf Sand, in der Wüste oder an ihrem Rand
+                if (colBiome[idx] == RUBY_FOREST || colBiome[idx] == AZURE_FOREST) continue;                                // das rötliche Gras des Rubinwalds bleibt frei
+                if (isCotton(w.get(x, y + 1, z))) continue;                                // unter Baumwolle kein Schnee
+                // ab 1.40 Schnee nur noch im Schneebiom (dort immer), nicht mehr in kalten Gegenden oder auf hohen Bergen anderer Biome
+                const bool tundra = colBiome[idx] == TUNDRA;
+                if (tundra && w.get(x, y + 1, z) == AIR) w.set(x, y, z, SNOW);
+            }
+    }
+};
+
+}  // namespace wgen

@@ -1,0 +1,523 @@
+#pragma once
+// ab 1.68: Handbuch (Hauptmenü > HANDBUCH). Nachschlagen von Spielmechaniken, Gegenständen, Blöcken und Tieren.
+// WICHTIG: Jede neue Spielmechanik, jeder neue Gegenstand, Block und jedes neue Tier wird hier ergänzt (das Handbuch
+// soll immer vollständig sein). Gegenstände erscheinen automatisch (alle Inventar-Gegenstände, mit Rezept, Werten und Wirkung);
+// ein eigener Beschreibungstext gehört in itemDesc(). Die Tests t168 und t169 prüfen, dass jeder Gegenstand und jedes Tier einen Text hat (und nur erlaubte Zeichen).
+// Die Pixelschrift kennt nur A-Z, 0-9 und : - . ? ! + = , / < (Kleinbuchstaben werden groß, keine Umlaute, keine Klammern).
+#include <cstdint>
+#include "Items.h"
+#include "Mobs.h"
+
+namespace hb {
+
+struct Entry {
+    uint8_t item;        // Symbol und Titel aus einem Gegenstand/Block (0 = siehe tile)
+    uint16_t dmg;        // Zustand des Stapels (Voltariterz: Azuriterz mit 1)
+    int tile;            // Atlas-Kachel als Symbol (Tiere, Wasser), -1 = keine, -2 = Wegpunkt-Raute
+    const char* titleDe; // eigener Titel (nullptr = Name des Gegenstands)
+    const char* titleEn;
+    const char* de;
+    const char* en;
+};
+
+// ---------------- Grundlagen ----------------
+inline const std::vector<Entry>& basics() {
+    static const std::vector<Entry> E = {
+        {GRASS, 0, -1, "STEUERUNG", "CONTROLS",
+         "Linke Bildschirmhaelfte: laufen. Rechte Haelfte: wischen zum Umsehen.\n"
+         "Kurz tippen: Block setzen, Werkbank, Ofen oder Truhe oeffnen, einen Gegenstand benutzen, essen.\n"
+         "Gedrueckt halten: abbauen oder ein Tier angreifen. Der Pfeil rechts unten springt.\n"
+         "Unten liegt die Schnellleiste, der Knopf oben rechts oeffnet das Inventar. Dort gibt es auch die Knoepfe KARTE und MENU.\n"
+         "In den Optionen unter ALLGEMEIN: Blickempfindlichkeit, Auto-Springen und Blick umkehren.",
+         "Left half of the screen: walk. Right half: swipe to look around.\n"
+         "Short tap: place a block, open a crafting table, furnace or chest, use an item, eat.\n"
+         "Hold: mine or attack an animal. The arrow at the bottom right jumps.\n"
+         "The hotbar is at the bottom, the button at the top right opens the inventory. It also has the MAP and MENU buttons.\n"
+         "In the options under GENERAL: look sensitivity, auto jump and invert look."},
+        {IRON_PICK, 0, -1, "ABBAUEN UND WERKZEUGE", "MINING AND TOOLS",
+         "Spitzhacken bauen Stein und Erze ab, Aexte Holz, Schaufeln Erde, Sand und Kies.\n"
+         "Stufen: Holz, Stein, Eisen, Diamant, danach die Sondermaterialien Obsidianit, Glasit, Frostium, Rubin, Azurit und Voltarit. Bessere Werkzeuge bauen schneller ab und halten laenger.\n"
+         "Viele Erze brauchen eine Spitzhacke einer bestimmten Stufe, sonst fallen sie nicht heraus.\n"
+         "Werkzeuge, Schwerter und Ruestung aus Holz, Stein und Eisen entstehen an der Werkbank, alles ab Diamant am Amboss.\n"
+         "Werkzeuge nutzen sich ab. Schattenwerkzeuge vom Amboss sind unzerstoerbar.",
+         "Pickaxes mine stone and ores, axes wood, shovels dirt, sand and gravel.\n"
+         "Tiers: wood, stone, iron, diamond, then the special materials obsidianite, glasit, frostium, ruby, azurite and voltarite. Better tools mine faster and last longer.\n"
+         "Many ores need a pickaxe of a certain tier, otherwise they drop nothing.\n"
+         "Tools, swords and armor of wood, stone and iron are made at the crafting table, everything from diamond up at the anvil.\n"
+         "Tools wear out. Shadow tools from the anvil are unbreakable."},
+        {CRAFTING_TABLE, 0, -1, "HERSTELLEN", "CRAFTING",
+         "Es gibt kein Crafting-Gitter: Hergestellt wird aus einer Liste. Im Inventar oeffnet der Knopf mit dem Buch die einfachen Rezepte, "
+         "die Werkbank zeigt beim Antippen alle. Werkzeuge, Schwerter und Ruestung ab Diamant gibt es nur am Amboss.\n"
+         "Die Liste zeigt, was man gerade herstellen kann. Der Knopf rechts unter der Liste zeigt alle Gegenstaende, die fehlenden grau. "
+         "Rechts stehen nur die Zutaten mit Menge, darunter wie viel man davon hat. Erneutes Antippen erhoeht die Anzahl, der Haken stellt her.\n"
+         "Die Werkbank nimmt Zutaten auch aus Truhen im Umkreis von 16 Bloecken. Oben teilen Rubriken die Liste ein: alles, Werkzeuge und Ruestung, Bloecke, Moebel, Sonstiges.\n"
+         "Welten mit ALLE ROHSTOFFE: das Rezeptbuch ist ein Katalog aller Bloecke und Gegenstaende, alles gratis.",
+         "There is no crafting grid: things are made from a list. In the inventory the button with the book opens the simple recipes, "
+         "tapping the crafting table shows all of them. Tools, swords and armor from diamond up are only made at the anvil.\n"
+         "The list shows what you can make right now. The button on the right below the list shows all items, the missing ones in grey. "
+         "On the right you only see the ingredients with their amount and below how many you have. Tapping again raises the amount, the tick makes it.\n"
+         "The crafting table also takes ingredients from chests within 16 blocks. Tabs at the top split the list: all, tools and armor, blocks, furniture, other.\n"
+         "Worlds with ALL RESOURCES: the recipe book is a catalogue of all blocks and items, everything free."},
+        {FURNACE, 0, -1, "OFEN UND BRENNSTOFF", "FURNACE AND FUEL",
+         "Der Ofen schmilzt Eisen- und Golderz zu Barren, Sand zu Glas, Bruchstein zu Stein und braet Fleisch und Fisch.\n"
+         "Ein Stueck dauert 10 Sekunden. Brennstoff: Kohle 80 Sekunden, Holz und Bretter 15, ein Stock 5.\n"
+         "Ein brennender Ofen leuchtet.",
+         "The furnace smelts iron and gold ore into ingots, sand into glass, cobblestone into stone and cooks meat and fish.\n"
+         "One piece takes 10 seconds. Fuel: coal 80 seconds, wood and planks 15, a stick 5.\n"
+         "A burning furnace glows."},
+        {COOKED_MEAT, 0, -1, "LEBEN UND ESSEN", "HEALTH AND FOOD",
+         "Du hast 200 Lebenspunkte. Sie wachsen nicht von selbst nach.\n"
+         "Essen heilt: rohes Fleisch und roher Fisch 20 HP, gebraten 80 HP. Der Chitinverband heilt alles.\n"
+         "Schaden gibt es durch Tiere, tiefe Stuerze, Lava, Feuer und Ertrinken. Unter Wasser zeigt eine Leiste die Luft.\n"
+         "Welten mit UNSTERBLICH: kein Schaden.",
+         "You have 200 health points. They do not regenerate by themselves.\n"
+         "Food heals: raw meat and raw fish 20 HP, cooked 80 HP. The chitin bandage heals everything.\n"
+         "Damage comes from animals, long falls, lava, fire and drowning. Under water a bar shows your air.\n"
+         "Worlds with IMMORTAL: no damage."},
+        {TORCH, 0, -1, "TAG UND NACHT", "DAY AND NIGHT",
+         "Ein ganzer Tag dauert 24 Minuten, eine Spielstunde eine Minute.\n"
+         "Die Sonne geht um 06:00 auf und um 22:00 unter, die Nacht dauert 8 Minuten.\n"
+         "Nachts erscheinen im Dunkeln Geister, in der Wueste Mumien, in den Waeldern Trolle und im Winterwald ab und zu Yetis. Sie bemerken dich nachts schon von Weitem, jagen schneller und versinken bei Tagesanbruch im Boden. Fackeln und Leuchtstaebe machen Licht.\n"
+         "Wer dich jagt, folgt dir auch ins Wasser und springt dir bis zu drei Bloecke tief hinterher.\n"
+         "Die Uhr oben in der Mitte laesst sich in den Optionen einschalten.",
+         "A whole day lasts 24 minutes, one game hour is one minute.\n"
+         "The sun rises at 06:00 and sets at 22:00, the night lasts 8 minutes.\n"
+         "At night ghosts appear in the dark, mummies in the desert, trolls in the forests and now and then yetis in the winter forest. At night they notice you from far away, hunt faster and sink into the ground at dawn. Torches and glowsticks give light.\n"
+         "Whoever hunts you follows you into the water too and jumps down up to three blocks after you.\n"
+         "The clock at the top can be switched on in the options."},
+        {RESPAWN_CORE, 0, -1, "TOD UND GRABSTEIN", "DEATH AND GRAVESTONE",
+         "Stirbst du, bleiben deine Sachen in einem Grabstein an der Stelle zurueck. Antippen oeffnet ihn, ALLES NEHMEN holt alles zurueck.\n"
+         "Auf der Karte und in der Welt zeigt der Wegpunkt DEIN GRABSTEIN, wo er steht.\n"
+         "Mit einem Respawnkern bestimmst du, wo du wieder erscheinst.\n"
+         "Welten mit INVENTAR BEHALTEN: beim Tod bleibt alles im Inventar.",
+         "When you die, your things stay behind in a gravestone. Tap it to open, TAKE ALL gets everything back.\n"
+         "On the map and in the world the waypoint YOUR GRAVESTONE shows where it is.\n"
+         "A respawn core decides where you appear again.\n"
+         "Worlds with KEEP INVENTORY: everything stays in the inventory when you die."},
+        {IRON_CHESTPLATE, 0, -1, "RUESTUNG UND SETS", "ARMOR AND SETS",
+         "Helm, Brustpanzer, Hose und Stiefel geben Ruestungspunkte und verringern Schaden. Doppeltippen im Inventar zieht ein Teil an und tauscht es gegen das getragene.\n"
+         "Ein volles Set aus einem Sondermaterial hat eine Wirkung:\n"
+         "Obsidianit: immun gegen Lava und Feuer. Glasit: 30 Prozent schneller. Frostium: kein Fallschaden.\n"
+         "Rubin: Tiere koennen dir nicht schaden. Azurit: unter Wasser atmen. Voltarit: gleiten.\n"
+         "Schatten: unzerstoerbar und alle Wirkungen zusammen.",
+         "Helmet, chestplate, leggings and boots give armor points and reduce damage. Double-tap in the inventory to equip a piece and swap it with the worn one.\n"
+         "A full set of a special material has an effect:\n"
+         "Obsidianite: immune to lava and fire. Glasit: 30 percent faster. Frostium: no fall damage.\n"
+         "Ruby: animals cannot hurt you. Azurite: breathe under water. Voltarite: glide.\n"
+         "Shadow: unbreakable and all effects together."},
+        {ANVIL, 0, -1, "AMBOSS UND SCHATTENTEILE", "ANVIL AND SHADOW GEAR",
+         "Der Amboss ist eine zweite Werkbank: Antippen zeigt seine Rezeptliste. Hier entstehen alle Werkzeuge, Schwerter und Ruestungen "
+         "aus Diamant, Obsidianit, Glasit, Frostium, Rubin, Azurit und Voltarit, und die Schattenteile.\n"
+         "Ein Schattenteil braucht je ein Teil derselben Art aus Diamant, Obsidianit, Glasit, Frostium, Rubin, Azurit und Voltarit, zum Beispiel sieben Helme. "
+         "Bei Werkzeugen und Schwertern genuegen sechs, ohne Voltarit.\n"
+         "Wie an der Werkbank stehen rechts die Zutaten mit Menge, und der Amboss nimmt sie auch aus Truhen im Umkreis von 16 Bloecken.\n"
+         "Schattenteile sind unzerstoerbar, die Schattenruestung hat alle Wirkungen.",
+         "The anvil is a second crafting table: tap it to see its recipe list. All tools, swords and armor of diamond, obsidianite, glasit, "
+         "frostium, ruby, azurite and voltarite are made here, and the shadow gear.\n"
+         "A shadow piece needs one piece of the same kind each of diamond, obsidianite, glasit, frostium, ruby, azurite and voltarite, for example seven helmets. "
+         "Tools and swords need six, without voltarite.\n"
+         "As at the crafting table the ingredients are shown with their amount on the right, and the anvil also takes them from chests within 16 blocks.\n"
+         "Shadow gear is unbreakable, shadow armor has all effects."},
+        {AMBER_NECKLACE, 0, -1, "KETTEN", "NECKLACES",
+         "Im Inventar gibt es vier Kettenplaetze. Jede Kette wirkt, solange sie dort liegt:\n"
+         "Bernsteinkette: 20 Prozent schneller. Kreuzkette: auf Wasser laufen. Federkette: kein Fallschaden. Blitzkette: Doppelsprung.\n"
+         "Doppeltippen auf eine Kette zieht sie an.",
+         "The inventory has four necklace slots. Each necklace works while it is there:\n"
+         "Amber necklace: 20 percent faster. Cross necklace: walk on water. Feather necklace: no fall damage. Lightning necklace: double jump.\n"
+         "Double-tap a necklace to put it on."},
+        {FIRE_WAND, 0, -1, "MANA UND ZAUBERSTAEBE", "MANA AND WANDS",
+         "Die blaue Leiste ueber der Schnellleiste ist dein Mana: 200 Punkte, 10 Punkte je Sekunde kommen zurueck.\n"
+         "Jeder Zauber kostet 50 Mana. Danach braucht der Stab 1 Sekunde Pause, ein gelber Balken unter dem Platz zeigt sie.\n"
+         "Alle Staebe reichen 16 Bloecke weit und machen 70 Schaden, danach 3 Sekunden lang 10 Schaden je Sekunde.\n"
+         "Feuerstab: setzt in Brand. Froststab: verlangsamt. Blitzstab: trifft sofort und laehmt.",
+         "The blue bar above the hotbar is your mana: 200 points, 10 points per second come back.\n"
+         "Each spell costs 50 mana. Then the wand needs a 1 second pause, a yellow bar under its slot shows it.\n"
+         "All wands reach 16 blocks and deal 70 damage, then 10 damage per second for 3 seconds.\n"
+         "Fire wand: sets on fire. Frost wand: slows down. Lightning wand: hits instantly and paralyzes."},
+        {CHEST, 0, -1, "TRUHEN, RUCKSACK, SORTIEREN", "CHESTS, BACKPACK, SORTING",
+         "Eine Truhe hat 32 Plaetze. Die Pfeile legen alles hinein oder heraus, der Knopf mit den drei Balken sortiert.\n"
+         "Die Phantomtruhe hat ueberall denselben Inhalt.\n"
+         "Der Rucksack verdoppelt das Inventar. Er liegt auf einem eigenen Platz, der Knopf daneben oeffnet ihn.\n"
+         "Inventar und Rucksack haben ebenfalls einen Sortierknopf. Gegenstaende in der Naehe fliegen von selbst zu dir, wenn Platz ist.",
+         "A chest has 32 slots. The arrows move everything in or out, the button with three bars sorts.\n"
+         "The phantom chest has the same contents everywhere.\n"
+         "The backpack doubles the inventory. It has its own slot, the button next to it opens it.\n"
+         "Inventory and backpack have a sort button too. Items nearby fly to you by themselves when there is room."},
+        {RECYCLER, 0, -1, "RECYCLER", "RECYCLER",
+         "Der Recycler zerlegt Werkzeuge, Schwerter und Ruestung wieder in Rohstoffe. Er braucht Kohle als Brennstoff.\n"
+         "Ein Stueck dauert 10 Sekunden.",
+         "The recycler takes tools, swords and armor apart into materials again. It needs coal as fuel.\n"
+         "One piece takes 10 seconds."},
+        {FISHING_ROD, 0, -1, "ANGELN", "FISHING",
+         "Mit der Angel auf Wasser tippen wirft sie aus. Nach 5 bis 10 Sekunden beisst etwas an, dann nochmal tippen.\n"
+         "Meist ist es ein Fisch, selten Bernstein oder ein goldenes Kreuz.",
+         "Tap water with the fishing rod to cast it. After 5 to 10 seconds something bites, then tap again.\n"
+         "Usually it is a fish, rarely amber or a golden cross."},
+        {BALLOON, 0, -1, "HEISSLUFTBALLON", "HOT-AIR BALLOON",
+         "Den Ballon auf den Boden setzen und antippen zum Einsteigen. Waehrend der Fahrt steuert eine Hoehenleiste rechts auf und ab, gelaufen wird wie sonst.\n"
+         "Gedrueckt halten baut den Ballon wieder ab.",
+         "Place the balloon on the ground and tap it to get in. While riding, a height control on the right moves up and down, steering works like walking.\n"
+         "Hold to take the balloon down again."},
+        {0, 0, -2, "KARTE UND WEGPUNKTE", "MAP AND WAYPOINTS",
+         "Die Karte oeffnet sich im Inventar ueber KARTE. Ziehen verschiebt, zwei Finger oder Plus und Minus zoomen.\n"
+         "Der Knopf mit der gelben Raute setzt einen Wegpunkt in der Kartenmitte, danach gibt man einen Namen ein.\n"
+         "Antippen eines Wegpunkts: in der Welt an oder aus, umbenennen, Farbe, loeschen. Eingeschaltete Wegpunkte sieht man in der Welt durch Waende, mit Entfernung.",
+         "Open the map in the inventory with MAP. Drag to move, two fingers or plus and minus to zoom.\n"
+         "The button with the yellow diamond sets a waypoint in the middle of the map, then you type a name.\n"
+         "Tap a waypoint: on or off in the world, rename, colour, delete. Waypoints that are on are visible through walls in the world, with distance."},
+        {VOLTARITE, 0, -1, "FLIEGENDE INSELN", "FLOATING ISLANDS",
+         "Hoch am Himmel schweben Inseln. Dort leben Goldadler, und nur dort gibt es Voltariterz.\n"
+         "Mit der vollen Voltaritruestung kann man gleiten: in der Luft die Sprungtaste halten. Die Blitzkette gibt einen Doppelsprung.\n"
+         "Hinauf kommt man mit dem Heissluftballon oder indem man hochbaut.",
+         "Islands float high in the sky. Golden eagles live there, and only there is voltarite ore.\n"
+         "With full voltarite armor you can glide: hold jump in the air. The lightning necklace gives a double jump.\n"
+         "You get up there with the hot-air balloon or by building up."},
+        {0, 0, TILE_WATER, "WASSER UND LAVA", "WATER AND LAVA",
+         "Wasser und Lava fliessen: sie fallen nach unten und breiten sich auf festem Grund bis zu 3 Bloecke weit aus. Ohne Nachschub weichen sie zurueck.\n"
+         "Treffen Wasser und Lava aufeinander, entsteht Stein.\n"
+         "Lava verbrennt, Gegenstaende darin sind verloren.",
+         "Water and lava flow: they fall down and spread up to 3 blocks on solid ground. Without supply they draw back.\n"
+         "Where water and lava meet, stone appears.\n"
+         "Lava burns, items in it are lost."},
+        {AZURE_GRASS, 0, -1, "BIOME UND SONDERERZE", "BIOMES AND SPECIAL ORES",
+         "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Ascheoede, Winterwald und Berge. In neuen Welten haben die Waelder kleine Lichtungen.\n"
+         "Tief im Gestein, unter etwa Hoehe 16, liegt je Biom ein Sondererz: Diamant unter Wald und Sonnenheide, Glasit unter der Wueste, Obsidianit unter der Ascheoede, Frostium unter dem Winterwald, Rubin unter dem Rubinwald, Azurit unter dem Azurwald. Dafuer reicht eine Eisenspitzhacke.\n"
+         "Voltarit gibt es nur auf den fliegenden Inseln.",
+         "Biomes: forest, sunheath, desert, ruby forest, azure forest, ash waste, winter forest and mountains. In new worlds the forests have small clearings.\n"
+         "Deep in the rock, below about height 16, each biome has a special ore: diamond under forest and sunheath, glasit under the desert, obsidianite under the ash waste, frostium under the winter forest, ruby under the ruby forest, azurite under the azure forest. An iron pickaxe is enough for them.\n"
+         "Voltarite only exists on the floating islands."},
+        // ab 1.69
+        {FURNITURE, 48, -1, "MOEBEL UND SAEGETISCH", "FURNITURE AND SAW TABLE",
+         "Den Saegetisch stellt man an der Werkbank her: oben 3 Eisenbarren, darunter 6 Bretter, jede Holzart, auch gemischt.\n"
+         "Antippen oeffnet ihn. Links stehen alle Moebel in allen sechs Holzarten, rechts nur die Kosten. Der Haken stellt das Moebel her.\n"
+         "Kosten: Stuhl 3 Bretter + 2 Stoecke, Hocker 2 Bretter + 2 Stoecke, Tisch 3 Bretter + 4 Stoecke, Kommode 6 Bretter, "
+         "Bank 4 Bretter + 2 Stoecke, Couch 4 Bretter + 3 Stoff. Die Bretter muessen von der Holzart des Moebels sein.\n"
+         "Moebel schauen beim Setzen zum Spieler. Kommode, Bank und Couch sind zwei Bloecke breit.\n"
+         "Auf Tisch und Kommode kann man Fackeln und Phantomfackeln stellen.",
+         "The saw table is made at the crafting table: 3 iron ingots on top, 6 planks below, any wood, also mixed.\n"
+         "Tap it to open it. On the left are all pieces of furniture in all six woods, on the right only the cost. The tick makes it.\n"
+         "Cost: chair 3 planks + 2 sticks, stool 2 planks + 2 sticks, table 3 planks + 4 sticks, dresser 6 planks, "
+         "bench 4 planks + 2 sticks, couch 4 planks + 3 cloth. The planks must be of the same wood as the furniture.\n"
+         "Furniture faces the player when placed. Dresser, bench and couch are two blocks wide.\n"
+         "Torches and phantom torches can stand on tables and dressers."},
+        {FURNITURE, 32, -1, "SITZEN", "SITTING",
+         "Stuhl, Hocker, Bank oder Couch antippen: man setzt sich und schaut nach vorn.\n"
+         "Bank und Couch haben zwei Plaetze, links und rechts: jede Haelfte antippen.\n"
+         "Aufstehen mit dem Knopf ueber dem Sprung-Knopf, wie beim Aussteigen aus dem Ballon. Am Controller: A.",
+         "Tap a chair, stool, bench or couch: you sit down and look ahead.\n"
+         "Bench and couch have two seats, left and right: tap either half.\n"
+         "Stand up with the button above the jump button, like leaving the balloon. On a controller: A."},
+        {OIL_BUCKET, 0, -1, "EIMER UND ERDOEL", "BUCKETS AND CRUDE OIL",
+         "Eimer aus 5 Eisenbarren in U-Form. Ein leerer Eimer nimmt eine Quelle aus Wasser, Lava oder Erdoel auf, ein voller giesst sie wieder aus.\n"
+         "Erdoel fliesst wie Wasser, ist aber schwarz. Man schwimmt langsamer darin und bekommt keine Luft, auch nicht mit Azuritruestung.\n"
+         "Ein Erdoeleimer im Ofen brennt 1280 Sekunden, genug fuer 128 Stueck. Danach liegt der leere Eimer im Brennstoffplatz und kann wieder benutzt werden.",
+         "A bucket is made from 5 iron ingots in a U shape. An empty bucket picks up a source of water, lava or crude oil, a full one pours it out again.\n"
+         "Crude oil flows like water but is black. You swim slower in it and cannot breathe, not even with azurite armor.\n"
+         "An oil bucket in the furnace burns for 1280 seconds, enough for 128 pieces. Afterwards the empty bucket stays in the fuel slot and can be used again."},
+        {WATER_BUCKET, 0, -1, "UNTERIRDISCHE SEEN", "UNDERGROUND LAKES",
+         "Tief unter der Erde liegen Seen mit 10 bis 20 Bloecken Durchmesser und bis zu 3 Bloecken Tiefe, darueber eine flache Hoehle.\n"
+         "Dort leben Quallen.\n"
+         "Seltener findet man kleine Erdoelteiche, nur ein paar Bloecke gross.",
+         "Deep underground there are lakes 10 to 20 blocks wide and up to 3 blocks deep, with a flat cave above.\n"
+         "Jellyfish live there.\n"
+         "More rarely you find small crude oil ponds, only a few blocks wide."},
+        // ab 1.70
+        {CHEST, 0, -1, "UNTERIRDISCHE RAEUME", "UNDERGROUND ROOMS",
+         "Selten, etwa so selten wie die fliegenden Inseln, liegen tief unter der Erde kleine Raeume. Ein Gang fuehrt aus einer Hoehle hinein.\n"
+         "Waende und Decke sind aus einer Ziegelart, der Boden aus einer Holzart und alle Moebel aus einer anderen. An den Waenden stehen ein Tisch mit Fackel und Stuehlen, "
+         "eine Werkbank, ein Ofen und eine Truhe, manchmal auch Kommode, Bank oder Couch.\n"
+         "Die Truhe enthaelt 1 bis 3 Diamanten, 5 bis 10 Eisenbarren, 3 bis 5 Goldbarren, 5 bis 15 Kohle, bis zu 5 Stoff und 1 bis 3 Chitinverbaende, "
+         "mit je 10 Prozent eine Kette mit Bonus und einen Feuer-, Frost- oder Blitzkern.",
+         "Rarely, about as rare as the floating islands, there are small rooms deep underground. A passage leads in from a cave.\n"
+         "Walls and ceiling are made of one kind of brick, the floor of one kind of wood and all furniture of another. Along the walls stand a table with a torch and chairs, "
+         "a crafting table, a furnace and a chest, sometimes also a dresser, bench or couch.\n"
+         "The chest holds 1 to 3 diamonds, 5 to 10 iron ingots, 3 to 5 gold ingots, 5 to 15 coal, up to 5 cloth and 1 to 3 chitin bandages, "
+         "and with 10 percent each a bonus necklace and a fire, frost or lightning core."},
+        {GLASS, 0, -1, "WELT-EINSTELLUNGEN ZUM TESTEN", "WORLD SETTINGS FOR TESTING",
+         "Einstellungen je Welt, unter WELTEN beim Zahnrad.\n"
+         "NOCLIP: keine Schwerkraft, man fliegt durch alle Bloecke. Der Joystick bewegt in Blickrichtung, die Hoehensteuerung wie im Ballon hebt und senkt. "
+         "Kein Fallschaden, kein Ertrinken.\n"
+         "X-RAY: Gras, Erde, alle Gesteine und alles andere werden durchsichtig. Sichtbar bleiben die Erze und die unterirdischen Raeume: "
+         "Ziegel, Bretter, Moebel, Werkbank, Ofen, Truhen und Fackeln.\n"
+         "TAG/NACHT: normaler Wechsel, immer Tag oder immer Nacht. Zurueck auf NORMAL laeuft die Zeit von dort einfach weiter.\n"
+         "WETTER: normal, also ab und zu, immer an oder immer aus. Siehe Grundlagen: Wetter.\n"
+         "In der Weltenliste zeigt jede Welt ein Bild vom letzten Moment.",
+         "Settings per world, under WORLDS at the gear.\n"
+         "NOCLIP: no gravity, you fly through all blocks. The joystick moves in your view direction, the height control like in the balloon goes up and down. "
+         "No fall damage, no drowning.\n"
+         "X-RAY: grass, dirt, all rocks and everything else become see-through. The ores and the underground rooms stay visible: "
+         "bricks, planks, furniture, crafting table, furnace, chests and torches.\n"
+         "DAY/NIGHT: normal cycle, always day or always night. Back on NORMAL the time simply goes on from there.\n"
+         "WEATHER: normal, that is now and then, always on or always off. See basics: weather.\n"
+         "In the world list every world shows a picture of the last moment."},
+        {SNOWBALL, 0, -1, "WETTER", "WEATHER",
+         "Ab und zu zieht Wetter auf, jedes Biom hat sein eigenes: Regen in Wald, Sonnenheide, Rubinwald und Azurwald, Schneefall im Winterwald, "
+         "Ascheregen in der Ascheoede und Sandstuerme in der Wueste. Ein Wetter dauert einige Minuten und zieht langsam auf und wieder ab.\n"
+         "Der Himmel wird grauer, die Sicht kuerzer, im Sandsturm sieht man nur etwa 45 Bloecke weit. Sandstuerme gibt es nur tagsueber. Unter Daechern, Baeumen und in Hoehlen bleibt es trocken.\n"
+         "Regen und Sandsturm hoert man, Schnee und Asche fallen lautlos. Die Lautstaerke regelt der Regler WETTER in den Optionen unter SOUND.\n"
+         "Das Wetter wird mit der Welt gespeichert: Regnet es beim Verlassen, regnet es beim naechsten Mal weiter.\n"
+         "In den Welt-Einstellungen: WETTER normal, immer an oder immer aus.",
+         "Now and then the weather changes, and every biome has its own: rain in forest, sunheath, ruby forest and azure forest, snowfall in the winter forest, "
+         "ash rain in the ash waste and sandstorms in the desert. Weather lasts a few minutes and slowly comes and goes.\n"
+         "The sky turns greyer and you see less far, in a sandstorm about 45 blocks. Sandstorms only happen during the day. Under roofs, trees and in caves it stays dry.\n"
+         "You hear rain and sandstorms, snow and ash fall silently. The volume is set by the WEATHER slider in the options under SOUND.\n"
+         "The weather is saved with the world: if it rains when you leave, it keeps raining next time.\n"
+         "In the world settings: WEATHER normal, always on or always off."},
+        {POLYMERIZER_ITEM, 0, -1, "KUNSTSTOFF UND POLYMERISATOR", "PLASTIC AND POLYMERIZER",
+         "Der Polymerisator macht aus Erdoel Kunststoffgranulat. Er entsteht an der Werkbank aus einem Amboss und einem Diamanten darauf.\n"
+         "Oben ein Erdoeleimer, unten eine Kohle: nach 20 Sekunden gibt es 16 weisses Granulat, der leere Eimer bleibt im Feld. Waehrend er arbeitet, leuchtet seine Anzeige.\n"
+         "Granulat faerben an der Werkbank, aus 4 weissen und einem Farbstoff: Kohle schwarz, Rubingrassamen rot, gelbe Grassamen gelb, Grassamen gruen, Azurgrassamen blau, Ektoplasma tuerkis.\n"
+         "Mischen, je 2 und 2: Rot und Weiss pink, Blau und Weiss hellblau, Gruen und Weiss hellgruen, Tuerkis und Weiss mint, Rot und Gelb orange, Rot und Blau violett, Violett und Pink magenta.\n"
+         "Aus 4 Granulat werden 2 Kunststoffbloecke, daraus Stufen, Treppen und alle Moebel wie aus Holz, in 14 Farben.",
+         "The polymerizer turns crude oil into plastic granulate. It is made at the crafting table from an anvil with a diamond on top.\n"
+         "An oil bucket on top, a piece of coal below: after 20 seconds you get 16 white granulate, the empty bucket stays in the slot. While it works, its display glows.\n"
+         "Dye granulate at the crafting table, 4 white and one dye: coal black, ruby grass seeds red, yellow grass seeds yellow, grass seeds green, azure grass seeds blue, ectoplasm turquoise.\n"
+         "Mix 2 and 2: red and white pink, blue and white light blue, green and white light green, turquoise and white mint, red and yellow orange, red and blue violet, violet and pink magenta.\n"
+         "4 granulate make 2 plastic blocks, which make slabs, stairs and all the furniture you know from wood, in 14 colours."},
+        {GOLD_STAIRS, 0, -1, "TREPPEN UND DAECHER", "STAIRS AND ROOFS",
+         "Treppen zeigen mit der hohen Seite in Blickrichtung. Setzt man sie an die Unterseite eines Blocks oder in die obere Haelfte einer Seitenflaeche, haengen sie umgedreht.\n"
+         "Treppen nebeneinander verbinden sich um die Ecke zu Innen- und Aussenecken, so entstehen schoene Daecher.",
+         "Stairs face their high side in the direction you look. Placed against the underside of a block or the upper half of a side face, they hang upside down.\n"
+         "Stairs next to each other join around corners into inner and outer corners, which makes nice roofs."},
+        {SNOW, 0, -1, "POLARLICHTER", "NORTHERN LIGHTS",
+         "Nachts wehen Polarlichter am Nordhimmel, in allen Biomen ausser der Ascheoede.\n"
+         "Jede Nacht sehen sie anders aus: mal gruen, mal violett, blau, blaugruen oder mit rosa Spitzen, mit zwei bis vier Baendern, "
+         "anderer Hoehe und anderen Uebergaengen.",
+         "At night northern lights wave across the northern sky, in all biomes except the ash waste.\n"
+         "Every night they look different: green, violet, blue, blue-green or with pink tips, with two to four bands, "
+         "different heights and different transitions."},
+        {GLASS_PANE, 0, -1, "GLASSCHEIBEN", "GLASS PANES",
+         "Eine Glasscheibe steht quer zur Blickrichtung, am nahen Rand, in der Mitte oder am fernen Rand des Blocks.\n"
+         "Auf den Boden zielen: sie kommt genau dorthin. Auf eine Wand zielen: sie kommt direkt an die Wand.\n"
+         "In einem Block lassen sich mehrere Scheiben kombinieren: bis zu vier an den Raendern, dazu in der Mitte, als Ecke, T-Form oder Kreuz.\n"
+         "Gleiche Scheiben in Nachbarbloecken gehen ohne Rahmen ineinander ueber.",
+         "A glass pane stands across your view, at the near edge, in the middle or at the far edge of the block.\n"
+         "Aim at the floor: it goes exactly there. Aim at a wall: it goes right against the wall.\n"
+         "Several panes can be combined in one block: up to four at the edges, plus the middle ones, as a corner, T shape or cross.\n"
+         "Equal panes in neighbouring blocks join without a frame."},
+        {COTTON_SEED, 0, -1, "PFLANZEN UND SAMEN", "PLANTS AND SEEDS",
+         "Laub laesst manchmal Setzlinge fallen, daraus wachsen neue Baeume.\n"
+         "Grasbloecke geben manchmal Grassamen, mit denen man Erde wieder begruent.\n"
+         "Baumwollsamen auf Gras oder Erde saeen: nach 5 Minuten ist die Baumwolle reif und gibt Garn.",
+         "Leaves sometimes drop saplings that grow into new trees.\n"
+         "Grass blocks sometimes give grass seeds to turn dirt green again.\n"
+         "Sow cotton seeds on grass or dirt: after 5 minutes the cotton is ripe and gives yarn."},
+    };
+    return E;
+}
+
+// ---------------- Blöcke mit besonderer Funktion und Erze ----------------
+inline const std::vector<Entry>& blocks() {
+    static const std::vector<Entry> E = {
+        {PLASTIC, uint16_t(PF_BLOCK * 16), -1, "KUNSTSTOFFBLOCK", "PLASTIC BLOCK",
+         "Glatter, bunter Baublock aus 4 Granulat einer Farbe, 2 Stueck. Es gibt ihn in 14 Farben. Daraus Stufen, Treppen und Moebel.",
+         "Smooth, colourful building block from 4 granulate of one colour, 2 pieces. It comes in 14 colours. Makes slabs, stairs and furniture."},
+        {PLASTIC, uint16_t(PF_SLAB * 16), -1, "KUNSTSTOFFSTUFE", "PLASTIC SLAB",
+         "Halber Block aus Kunststoff: 3 Kunststoffbloecke nebeneinander ergeben 6 Stufen in deren Farbe.",
+         "Half block of plastic: 3 plastic blocks side by side make 6 slabs in their colour."},
+        {PLASTIC, uint16_t(PF_STAIRS * 16), -1, "KUNSTSTOFFTREPPE", "PLASTIC STAIRS",
+         "Treppe aus Kunststoff: 6 Kunststoffbloecke als Stufe ergeben 4 Treppen in deren Farbe. Haengt auch umgedreht und bildet Ecken.",
+         "Plastic stairs: 6 plastic blocks as a step make 4 stairs in their colour. Can hang upside down and forms corners."},
+        {CRAFTING_TABLE, 0, -1, nullptr, nullptr,
+         "Antippen oeffnet die Liste aller Rezepte. Nimmt Zutaten auch aus Truhen im Umkreis von 16 Bloecken.",
+         "Tap to open the list of all recipes. Also takes ingredients from chests within 16 blocks."},
+        {FURNACE, 0, -1, nullptr, nullptr,
+         "Schmilzt Erz zu Barren, Sand zu Glas, Bruchstein zu Stein und braet Essen. Brennstoff unten, das Ergebnis rechts.",
+         "Smelts ore into ingots, sand into glass, cobblestone into stone and cooks food. Fuel below, result on the right."},
+        {CHEST, 0, -1, nullptr, nullptr,
+         "Lager mit 32 Plaetzen. Pfeile: alles hinein oder heraus. Drei Balken: sortieren.",
+         "Storage with 32 slots. Arrows: move everything in or out. Three bars: sort."},
+        {PHANTOM_CHEST, 0, -1, nullptr, nullptr,
+         "Alle Phantomtruhen teilen sich einen Inhalt, egal wo sie stehen.",
+         "All phantom chests share one content, wherever they are."},
+        {ANVIL, 0, -1, nullptr, nullptr,
+         "Zweite Werkbank fuer Werkzeuge, Schwerter und Ruestung ab Diamant und fuer die unzerstoerbaren Schattenteile. Siehe Grundlagen: Amboss und Schattenteile.",
+         "Second crafting table for tools, swords and armor from diamond up and for the unbreakable shadow gear. See basics: anvil and shadow gear."},
+        {RECYCLER, 0, -1, nullptr, nullptr,
+         "Zerlegt Werkzeuge, Schwerter und Ruestung in Rohstoffe. Braucht Kohle.",
+         "Takes tools, swords and armor apart into materials. Needs coal."},
+        {RESPAWN_CORE, 0, -1, nullptr, nullptr,
+         "Nach dem Tod erscheinst du am Respawnkern statt am Startpunkt.",
+         "After death you appear at the respawn core instead of the spawn point."},
+        {TORCH, 0, -1, nullptr, nullptr,
+         "Gibt warmes Licht. Liegt sie in der Zweithand, leuchtet sie auch beim Tragen.",
+         "Gives warm light. In the offhand it also glows while carried."},
+        {PHANTOM_TORCH, 0, -1, nullptr, nullptr,
+         "Gibt hellblaues Licht, auch in der Zweithand.",
+         "Gives light blue light, also in the offhand."},
+        {LADDER, 0, -1, nullptr, nullptr,
+         "An eine Wand setzen und hinaufklettern.",
+         "Place on a wall and climb up."},
+        {WOOD_DOOR, 0, -1, nullptr, nullptr,
+         "Antippen oeffnet und schliesst die Tuer. Es gibt sie in allen Holzarten: drei Bretter derselben Holzart uebereinander.",
+         "Tap to open and close the door. It comes in every kind of wood: three planks of the same wood stacked."},
+        {FENCE, 0, -1, nullptr, nullptr,
+         "Verbindet sich mit Nachbarn. Zauntor: antippen zum Oeffnen.",
+         "Connects to its neighbours. Fence gate: tap to open."},
+        {GLASS_PANE, 0, -1, nullptr, nullptr,
+         "Duenne Glasscheibe am Rand oder in der Mitte des Blocks. Mehrere in einem Block: Ecke, T-Form, Kreuz. Siehe Grundlagen: Glasscheiben.",
+         "Thin glass pane at the edge or in the middle of the block. Several in one block: corner, T shape, cross. See basics: glass panes."},
+        {STONE_BRICKS_ITEM, 0, -1, nullptr, nullptr,
+         "Aus 4 Stein. Daraus Steinziegeltreppen und Steinziegelstufen. Zwei Stufen ergeben wieder einen Steinziegel.",
+         "Made from 4 stone. Used for stone brick stairs and slabs. Two slabs make a stone brick again."},
+        {SNOW, 0, -1, nullptr, nullptr,
+         "Erde mit Schnee, wie ein Grasblock mit weisser Decke. Liegt im Winterwald. Abgebaut gibt sie Erde und einen Schneeball. Ein Schneeball auf Erde macht sie wieder zu Schnee-Erde.",
+         "Dirt covered in snow, like a grass block with a white top. Found in the winter forest. Mining it gives dirt and a snowball. A snowball on dirt turns it back into snowy dirt."},
+        {SNOW_BRICKS_ITEM, 0, -1, nullptr, nullptr,
+         "Aus 4 Schneebaellen, 2 Stueck. Daraus Schneeziegeltreppen und Schneeziegelstufen. Zwei Stufen ergeben wieder einen Schneeziegel.",
+         "Made from 4 snowballs, 2 pieces. Used for snow brick stairs and slabs. Two slabs make a snow brick again."},
+        {FURNITURE, 48, -1, nullptr, nullptr,
+         "Stellt Moebel her: Stuhl, Hocker, Tisch, Kommode, Bank und Couch in allen Holzarten. Siehe Grundlagen: Moebel und Saegetisch.",
+         "Makes furniture: chair, stool, table, dresser, bench and couch in all woods. See basics: furniture and saw table."},
+        {0, 0, TILE_OIL, "ERDOEL", "CRUDE OIL",
+         "Schwarze Fluessigkeit in kleinen Teichen tief unter der Erde. Fliesst wie Wasser. Mit dem Eimer aufnehmen: guter Brennstoff.",
+         "Black liquid in small ponds deep underground. Flows like water. Pick it up with a bucket: good fuel."},
+        {JELLY_BLOCK, 0, -1, nullptr, nullptr,
+         "Halbdurchsichtig. Wer darauf faellt, nimmt keinen Fallschaden und federt ein paar Mal zurueck.",
+         "See-through. Falling onto it causes no fall damage and you bounce back a few times."},
+        {COAL_ORE, 0, -1, nullptr, nullptr, "Haeufig im Gestein. Gibt Kohle.", "Common in rock. Gives coal."},
+        {IRON_ORE, 0, -1, nullptr, nullptr, "Haeufig im Gestein. Im Ofen wird daraus ein Eisenbarren. Braucht eine Steinspitzhacke.",
+         "Common in rock. The furnace turns it into an iron ingot. Needs a stone pickaxe."},
+        {GOLD_ORE, 0, -1, nullptr, nullptr, "Selten. Im Ofen wird daraus ein Goldbarren. Braucht eine Eisenspitzhacke.",
+         "Rare. The furnace turns it into a gold ingot. Needs an iron pickaxe."},
+        {DIAMOND_ORE, 0, -1, nullptr, nullptr, "Tief unter Wald und Sonnenheide. Gibt Diamanten. Braucht eine Eisenspitzhacke.",
+         "Deep under forest and sunheath. Gives diamonds. Needs an iron pickaxe."},
+        {OBSIDIANITE_ORE, 0, -1, nullptr, nullptr, "Tief unter der Ascheoede. Gibt Obsidianit. Braucht eine Eisenspitzhacke.", "Deep under the ash waste. Gives obsidianite. Needs an iron pickaxe."},
+        {GLASIT_ORE, 0, -1, nullptr, nullptr, "Tief unter der Wueste. Gibt Glasit. Braucht eine Eisenspitzhacke.", "Deep under the desert. Gives glasit. Needs an iron pickaxe."},
+        {FROSTIUM_ORE, 0, -1, nullptr, nullptr, "Tief unter dem Winterwald. Gibt Frostium-Kristalle. Braucht eine Eisenspitzhacke.", "Deep under the winter forest. Gives frostium crystals. Needs an iron pickaxe."},
+        {RUBY_ORE, 0, -1, nullptr, nullptr, "Tief unter dem Rubinwald. Gibt Rubine. Braucht eine Eisenspitzhacke.", "Deep under the ruby forest. Gives rubies. Needs an iron pickaxe."},
+        {AZURITE_ORE, 0, -1, nullptr, nullptr, "Tief unter dem Azurwald. Gibt Azurit. Braucht eine Eisenspitzhacke.", "Deep under the azure forest. Gives azurite. Needs an iron pickaxe."},
+        {AZURITE_ORE, 1, -1, nullptr, nullptr, "Nur auf den fliegenden Inseln, in kleinen Nestern. Gibt Voltarit. Braucht eine Eisenspitzhacke.",
+         "Only on the floating islands, in small nests. Gives voltarite. Needs an iron pickaxe."},
+    };
+    return E;
+}
+
+// ---------------- Tiere ----------------
+inline int mobIconTile(int m) {
+    switch (m) {
+        case MOB_SCORPION: return TILE_SC_HEAD; case MOB_PENGUIN: return TILE_PG_FACE; case MOB_BOAR: return TILE_BR_HFRONT;
+        case MOB_CROC: return TILE_CR_FACE; case MOB_CRYPT: return TILE_GS_HEAD_F; case MOB_FOX: return TILE_FX_FACE;
+        case MOB_CRAB: return TILE_CB_FRONT; case MOB_LYNX: return TILE_LX_FACE; case MOB_GHOST: return TILE_GH_HF;
+        case MOB_EAGLE: return TILE_EG_HEADF; case MOB_MUMMY: return TILE_MM_HEAD_F;
+        case MOB_TROLL: return TILE_TR0 + SKN_HEAD_F; case MOB_YETI: return TILE_YT0 + SKN_HEAD_F; default: return TILE_JF_SIDE;
+    }
+}
+struct MobText { const char* nameDe; const char* nameEn; const char* de; const char* en; };
+inline const MobText& mobText(int m) {
+    static const MobText T[MOB_COUNT] = {
+        {"SKORPION", "SCORPION", "Lebt in der Wueste. Wehrt sich, wenn man ihn angreift. Laesst 1 bis 3 Chitin und eine Giftflasche fallen, mit der man Schwerter vergiftet.",
+         "Lives in the desert. Fights back when attacked. Drops 1 to 3 chitin and a poison bottle for poisoning swords."},
+        {"PINGUIN", "PENGUIN", "Lebt im Winterwald und watschelt friedlich herum. Laesst 1 bis 3 Fleisch fallen.",
+         "Lives in the winter forest and waddles around peacefully. Drops 1 to 3 meat."},
+        {"WILDSCHWEIN", "BOAR", "Lebt in Wald und Sonnenheide. Wehrt sich. Laesst 1 bis 3 Fleisch und 1 bis 3 Leder fallen.",
+         "Lives in forest and sunheath. Fights back. Drops 1 to 3 meat and 1 to 3 leather."},
+        {"MAGMAKROKODIL", "MAGMA CROCODILE", "Lebt in der Ascheoede. Wehrt sich. Laesst 1 bis 3 Fleisch fallen.",
+         "Lives in the ash waste. Fights back. Drops 1 to 3 meat."},
+        {"GRUFTSCHREITER", "CRYPT WALKER", "Lauert in dunklen Hoehlen und jagt dich mit seinem Eisenschwert. Laesst zu 25 Prozent sein Eisenschwert fallen.",
+         "Lurks in dark caves and hunts you with its iron sword. Drops its iron sword 25 percent of the time."},
+        {"RUBINFUCHS", "RUBY FOX", "Lebt im Rubinwald. Wehrt sich. Laesst 1 bis 3 Fleisch und 1 bis 3 Leder fallen.",
+         "Lives in the ruby forest. Fights back. Drops 1 to 3 meat and 1 to 3 leather."},
+        {"KRABBE", "CRAB", "Lebt an Straenden und graebt sich ab und zu halb ein. Wehrt sich. Laesst 1 bis 3 Chitin fallen.",
+         "Lives on beaches and sometimes digs itself in halfway. Fights back. Drops 1 to 3 chitin."},
+        {"AZURLUCHS", "AZURE LYNX", "Lebt nur im Azurwald und verhaelt sich wie der Rubinfuchs. Laesst 1 bis 3 Fleisch und 1 bis 3 Leder fallen.",
+         "Lives only in the azure forest and behaves like the ruby fox. Drops 1 to 3 meat and 1 to 3 leather."},
+        {"GEIST", "GHOST", "Erscheint nachts im Dunkeln, schimmert hellblau und schwebt auf dich zu. Ein Treffer kostet 3 Herzen. Laesst zu 50 Prozent Ektoplasma fallen.",
+         "Appears at night in the dark, glows light blue and floats towards you. A hit costs 3 hearts. Drops ectoplasm 50 percent of the time."},
+        {"GOLDADLER", "GOLDEN EAGLE", "Lebt auf den fliegenden Inseln, sitzt eine Weile und fliegt dann zur naechsten Insel. Wehrt sich. Laesst zu 50 Prozent eine Feder fallen.",
+         "Lives on the floating islands, sits for a while and then flies to the next island. Fights back. Drops a feather 50 percent of the time."},
+        {"QUALLE", "JELLYFISH", "Treibt in Seen und Fluessen und leuchtet hellblau. Laesst 1 bis 3 Quallengelee fallen.",
+         "Drifts in lakes and rivers and glows light blue. Drops 1 to 3 jelly goo."},
+        {"MUMIE", "MUMMY", "Steigt nachts in der Wueste aus dem Sand, streckt die Arme nach vorn und schlurft auf dich zu. Bei Tagesanbruch versinkt sie wieder. So stark wie der Gruftschreiter. Laesst 0 bis 3 Stoff fallen.",
+         "Rises from the sand in the desert at night, stretches its arms forward and shuffles towards you. At dawn it sinks back into the sand. As strong as the crypt walker. Drops 0 to 3 cloth."},
+        {"TROLL", "TROLL", "Streift nachts durch Wald, Rubinwald und Azurwald und jagt dich. Gross, zaeh und langsam, schlaegt aber hart zu: dreieinhalb Herzen. Durch Tueren, die nur zwei Bloecke hoch sind, passt er nicht. Bei Tagesanbruch versinkt er im Boden. Laesst 1 bis 3 Leder fallen.",
+         "Roams forest, ruby forest and azure forest at night and hunts you. Big, tough and slow, but hits hard: three and a half hearts. It does not fit through doors only two blocks high. At dawn it sinks into the ground. Drops 1 to 3 leather."},
+        {"YETI", "YETI", "Taucht ab und zu nachts im Winterwald auf und jagt dich. So stark wie der Gruftschreiter. Bei Tagesanbruch versinkt er im Schnee. Laesst 1 bis 3 Schneebaelle und 1 bis 2 Leder fallen.",
+         "Now and then appears in the winter forest at night and hunts you. As strong as the crypt walker. At dawn it sinks into the snow. Drops 1 to 3 snowballs and 1 to 2 leather."},
+    };
+    return T[std::max(0, std::min(MOB_COUNT - 1, m))];
+}
+
+// ---------------- Beschreibung je Gegenstand ----------------
+// Werkzeuge, Schwerter und Rüstung brauchen keinen Text (Werte und Wirkung kommen aus den Tabellen); alle anderen hier.
+inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
+    de = en = nullptr;
+    switch (t) {
+        case STICK: de = "Grundzutat fuer Werkzeuge, Fackeln, Zauberstaebe und mehr. Brennt 5 Sekunden."; en = "Basic ingredient for tools, torches, wands and more. Burns for 5 seconds."; break;
+        case COAL: de = "Aus Kohleerz. Bester Brennstoff fuer Ofen und Recycler, 80 Sekunden. Zutat fuer Fackeln."; en = "From coal ore. Best fuel for furnace and recycler, 80 seconds. Ingredient for torches."; break;
+        case IRON_INGOT: de = "Aus Eisenerz im Ofen. Fuer Eisenwerkzeuge, Eisenruestung, Recycler und Respawnkern."; en = "From iron ore in the furnace. For iron tools, iron armor, recycler and respawn core."; break;
+        case GOLD_INGOT: de = "Aus Golderz im Ofen."; en = "From gold ore in the furnace."; break;
+        case DIAMOND: de = "Aus Diamanterz. Fuer Diamantwerkzeuge und -ruestung, Recycler und Respawnkern."; en = "From diamond ore. For diamond tools and armor, recycler and respawn core."; break;
+        case OBSIDIANITE: de = "Sondermaterial aus Obsidianiterz unter der Ascheoede. 9 davon ergeben einen Feuerkern."; en = "Special material from obsidianite ore under the ash waste. 9 make a fire core."; break;
+        case GLASIT: de = "Sondermaterial aus Glasiterz unter der Wueste."; en = "Special material from glasit ore under the desert."; break;
+        case FROSTIUM: de = "Sondermaterial aus Frostiumerz unter dem Winterwald. 9 davon ergeben einen Frostkern."; en = "Special material from frostium ore under the winter forest. 9 make a frost core."; break;
+        case RUBY: de = "Sondermaterial aus Rubinerz unter dem Rubinwald."; en = "Special material from ruby ore under the ruby forest."; break;
+        case AZURITE: de = "Sondermaterial aus Azuriterz unter dem Azurwald."; en = "Special material from azurite ore under the azure forest."; break;
+        case VOLTARITE: de = "Sondermaterial aus Voltariterz, nur auf den fliegenden Inseln. 9 davon ergeben einen Blitzkern."; en = "Special material from voltarite ore, only on the floating islands. 9 make a lightning core."; break;
+        case WOOD_DOOR: de = "Tuer zum Setzen. Antippen oeffnet und schliesst sie. Aus drei Brettern einer Holzart, die Tuer hat dann deren Farbe."; en = "Door to place. Tap to open and close. Made from three planks of one wood, the door then has its colour."; break;
+        case MEAT: de = "Von Tieren. Roh heilt es 20 HP, im Ofen gebraten 80 HP."; en = "From animals. Raw it heals 20 HP, cooked in the furnace 80 HP."; break;
+        case COOKED_MEAT: de = "Gebratenes Fleisch heilt 80 HP."; en = "Cooked meat heals 80 HP."; break;
+        case POISON_BOTTLE: de = "Vom Skorpion. Im Inventar auf ein Schwert ziehen: es ist dann vergiftet, getroffene Tiere verlieren jede Sekunde Leben."; en = "From the scorpion. Drag it onto a sword in the inventory: the sword is poisoned, hit animals then lose health every second."; break;
+        case CHITIN: de = "Von Skorpion und Krabbe. 4 davon ergeben einen Chitinverband."; en = "From scorpion and crab. 4 make a chitin bandage."; break;
+        case CHITIN_BANDAGE: de = "Heilt alle fehlenden Lebenspunkte."; en = "Heals all missing health."; break;
+        case LEATHER: de = "Von Wildschwein, Rubinfuchs und Azurluchs. Fuer Rucksack und Kletterkrallen."; en = "From boar, ruby fox and azure lynx. For the backpack and climbing claws."; break;
+        case YARN: de = "Aus reifer Baumwolle. Fuer Ketten, Angel, Stoff und Rucksack."; en = "From ripe cotton. For necklaces, fishing rod, cloth and backpack."; break;
+        case COTTON_SEED: de = "Auf Gras oder Erde saeen. Nach 5 Minuten ist die Baumwolle reif und gibt Garn."; en = "Sow on grass or dirt. After 5 minutes the cotton is ripe and gives yarn."; break;
+        case BACKPACK: de = "Auf seinen eigenen Platz im Inventar legen: verdoppelt das Inventar. Der Knopf daneben oeffnet ihn."; en = "Put it in its own inventory slot: doubles the inventory. The button next to it opens it."; break;
+        case FISHING_ROD: de = "Auf Wasser tippen wirft sie aus. Bringt Fische, selten Bernstein oder ein goldenes Kreuz."; en = "Tap water to cast. Brings fish, rarely amber or a golden cross."; break;
+        case AMBER: de = "Selten beim Angeln. Mit Garn wird daraus die Bernsteinkette."; en = "Rarely caught when fishing. With yarn it becomes the amber necklace."; break;
+        case FISH: de = "Beim Angeln. Roh heilt er 20 HP, gebraten 80 HP."; en = "Caught when fishing. Raw it heals 20 HP, cooked 80 HP."; break;
+        case COOKED_FISH: de = "Gebratener Fisch heilt 80 HP."; en = "Cooked fish heals 80 HP."; break;
+        case AMBER_NECKLACE: de = "Im Kettenplatz: 20 Prozent schneller laufen."; en = "In a necklace slot: walk 20 percent faster."; break;
+        case GOLD_CROSS: de = "Selten beim Angeln. Mit Garn wird daraus die Kreuzkette."; en = "Rarely caught when fishing. With yarn it becomes the cross necklace."; break;
+        case CROSS_NECKLACE: de = "Im Kettenplatz: auf Wasser laufen."; en = "In a necklace slot: walk on water."; break;
+        case FEATHER_NECKLACE: de = "Im Kettenplatz: kein Fallschaden."; en = "In a necklace slot: no fall damage."; break;
+        case BOLT_NECKLACE: de = "Im Kettenplatz: Doppelsprung, in der Luft noch einmal springen."; en = "In a necklace slot: double jump, jump once more in the air."; break;
+        case GRASS_SEED: de = "Auf Erde saeen: wird zu Gras."; en = "Sow on dirt: becomes grass."; break;
+        case RUBY_GRASS_SEED: de = "Auf Erde saeen: wird zu Rubingras."; en = "Sow on dirt: becomes ruby grass."; break;
+        case AZURE_GRASS_SEED: de = "Auf Erde saeen: wird zu Azurgras."; en = "Sow on dirt: becomes azure grass."; break;
+        case YELLOW_GRASS_SEED: de = "Auf Erde saeen: wird zu gelbem Gras."; en = "Sow on dirt: becomes yellow grass."; break;
+        case WILD_GRASS_SEED: de = "Auf jeden Grasblock saeen: dort waechst Wildgras."; en = "Sow on any grass block: wild grass grows there."; break;
+        case ECTOPLASM: de = "Vom Geist. Fuer Phantomfackel und Phantomtruhe. Drei in einer Reihe ergeben 16 Leuchtstaebe."; en = "From the ghost. For phantom torch and phantom chest. Three in a row make 16 glowsticks."; break;
+        case ASH_ITEM: de = "Faellt manchmal aus verbrannter Erde. Macht Erde und Gras zu verbrannter Erde."; en = "Sometimes drops from burnt soil. Turns dirt and grass into burnt soil."; break;
+        case FEATHER: de = "Vom Goldadler. Mit Garn wird daraus die Federkette."; en = "From the golden eagle. With yarn it becomes the feather necklace."; break;
+        case SLINGSHOT: de = "Schiesst kleine Steine, 40 Schaden, einmal je Sekunde. Die Steine kommen aus dem Inventar."; en = "Shoots small stones, 40 damage, once per second. The stones come from the inventory."; break;
+        case PEBBLE: de = "Munition fuer die Steinschleuder."; en = "Ammunition for the slingshot."; break;
+        case CLOTH: de = "Aus Garn. Fuer den Heissluftballon."; en = "Made from yarn. For the hot-air balloon."; break;
+        case BALLOON: de = "Auf den Boden setzen und einsteigen. Fliegt mit der Hoehenleiste auf und ab."; en = "Place on the ground and get in. Flies up and down with the height control."; break;
+        case JELLY_GOO: de = "Von der Qualle. 9 davon ergeben einen Geleeblock, drei in einer Reihe 16 Leuchtstaebe."; en = "From the jellyfish. 9 make a jelly block, three in a row make 16 glowsticks."; break;
+        case CLIMB_CLAWS: de = "In der Hand ausgewaehlt klettert man jede Wand hoch wie eine Leiter."; en = "Selected in the hand, you climb any wall like a ladder."; break;
+        case FIRE_CORE: de = "Aus 9 Obsidianit. Zutat fuer den Feuerstab."; en = "Made from 9 obsidianite. Ingredient for the fire wand."; break;
+        case FROST_CORE: de = "Aus 9 Frostium. Zutat fuer den Froststab."; en = "Made from 9 frostium. Ingredient for the frost wand."; break;
+        case BOLT_CORE: de = "Aus 9 Voltarit. Zutat fuer Blitzstab und Blitzkette."; en = "Made from 9 voltarite. Ingredient for the lightning wand and necklace."; break;
+        case FIRE_WAND: de = "Schiesst eine Feuerkugel: 70 Schaden, das Ziel brennt 3 Sekunden. Kostet 50 Mana."; en = "Shoots a fireball: 70 damage, the target burns for 3 seconds. Costs 50 mana."; break;
+        case FROST_WAND: de = "Schiesst eine Frostkugel: 70 Schaden, das Ziel ist 3 Sekunden langsamer. Kostet 50 Mana."; en = "Shoots a frost ball: 70 damage, the target is slower for 3 seconds. Costs 50 mana."; break;
+        case BOLT_WAND: de = "Ein Blitz trifft sofort: 70 Schaden, das Ziel ist 3 Sekunden gelaehmt. Kostet 50 Mana."; en = "A lightning bolt hits instantly: 70 damage, the target is paralyzed for 3 seconds. Costs 50 mana."; break;
+        case GLOWSTICK: de = "Antippen wirft ihn ein paar Meter weit. Am Boden leuchtet er 5 Minuten hellblau. Aufheben durch Abbauen."; en = "Tap to throw it a few metres. On the ground it glows light blue for 5 minutes. Pick it up by mining."; break;
+        case STONE_BRICKS_ITEM: de = "Aus 4 Stein im Quadrat, 4 Stueck. Daraus werden Steinziegeltreppen und Steinziegelstufen."; en = "Made from 4 stone in a square, 4 pieces. Used for stone brick stairs and stone brick slabs."; break;
+        case SNOW_BRICKS_ITEM: de = "Aus 4 Schneebaellen im Quadrat, 2 Stueck. Daraus werden Schneeziegeltreppen und Schneeziegelstufen."; en = "Made from 4 snowballs in a square, 2 pieces. Used for snow brick stairs and snow brick slabs."; break;
+        case POLYMERIZER_ITEM: de = "Macht aus einem Erdoeleimer und einer Kohle 16 weisses Kunststoffgranulat. Der leere Eimer bleibt im Feld. Aus einem Amboss mit einem Diamanten darauf."; en = "Turns an oil bucket and a piece of coal into 16 white plastic granulate. The empty bucket stays in the slot. Made from an anvil with a diamond on top."; break;
+        case PLASTIC: de = "Kommt aus dem Polymerisator. An der Werkbank faerben und mischen, 14 Farben. Aus 4 Granulat werden 2 Kunststoffbloecke, daraus Stufen, Treppen und Moebel."; en = "Comes from the polymerizer. Dye and mix it at the crafting table, 14 colours. 4 granulate make 2 plastic blocks, which make slabs, stairs and furniture."; break;
+        case SNOWBALL: de = "Faellt aus Schnee-Erde. Auf einen Erdblock gesetzt wird daraus Schnee-Erde. 4 Schneebaelle ergeben 2 Schneeziegel."; en = "Drops from snowy dirt. Placed on a dirt block it turns it into snowy dirt. 4 snowballs make 2 snow bricks."; break;
+        case EMPTY_BUCKET: de = "Aus 5 Eisenbarren. Nimmt eine Quelle aus Wasser, Lava oder Erdoel auf."; en = "Made from 5 iron ingots. Picks up a source of water, lava or crude oil."; break;
+        case WATER_BUCKET: de = "Antippen giesst eine Wasserquelle aus. Danach ist der Eimer leer."; en = "Tap to pour out a water source. Afterwards the bucket is empty."; break;
+        case LAVA_BUCKET: de = "Antippen giesst eine Lavaquelle aus. Vorsicht, sie brennt."; en = "Tap to pour out a lava source. Careful, it burns."; break;
+        case OIL_BUCKET: de = "Antippen giesst eine Erdoelquelle aus. Im Ofen brennt er fuer 128 Stueck, danach bleibt der leere Eimer zurueck."; en = "Tap to pour out a crude oil source. In the furnace it burns for 128 pieces, then the empty bucket remains."; break;
+        default: return false;
+    }
+    return true;
+}
+// ab 1.69: Möbel (Art aus dem Stapel); Kosten stehen im Sägetisch
+inline void furnDesc(int kind, const char*& de, const char*& en) {
+    switch (kind) {
+        case FK_CHAIR: de = "Antippen zum Hinsetzen. Kostet am Saegetisch 3 Bretter und 2 Stoecke. In allen sechs Holzarten."; en = "Tap to sit down. Costs 3 planks and 2 sticks at the saw table. In all six woods."; break;
+        case FK_STOOL: de = "Antippen zum Hinsetzen. Kostet am Saegetisch 2 Bretter und 2 Stoecke. In allen sechs Holzarten."; en = "Tap to sit down. Costs 2 planks and 2 sticks at the saw table. In all six woods."; break;
+        case FK_TABLE: de = "Ein Block mit vier Beinen. Fackeln koennen darauf stehen. Kostet 3 Bretter und 4 Stoecke. In allen sechs Holzarten."; en = "One block with four legs. Torches can stand on it. Costs 3 planks and 4 sticks. In all six woods."; break;
+        case FK_DRESSER: de = "Zwei Bloecke breit mit vier Schubladen. Fackeln koennen darauf stehen. Kostet 6 Bretter. In allen sechs Holzarten."; en = "Two blocks wide with four drawers. Torches can stand on it. Costs 6 planks. In all six woods."; break;
+        case FK_BENCH: de = "Zwei Bloecke breit, zwei Sitzplaetze. Kostet 4 Bretter und 2 Stoecke. In allen sechs Holzarten."; en = "Two blocks wide, two seats. Costs 4 planks and 2 sticks. In all six woods."; break;
+        case FK_COUCH: de = "Zwei Bloecke breit mit Stoffpolster, zwei Sitzplaetze. Kostet 4 Bretter und 3 Stoff. In allen sechs Holzarten."; en = "Two blocks wide with cloth cushions, two seats. Costs 4 planks and 3 cloth. In all six woods."; break;
+        default: de = "Stellt Moebel her. Oben 3 Eisenbarren, darunter 6 Bretter jeder Holzart. Antippen oeffnet ihn."; en = "Makes furniture. 3 iron ingots on top, 6 planks of any wood below. Tap to open it."; break;
+    }
+}
+
+}  // namespace hb
