@@ -3,7 +3,7 @@
 # 2. Projekt-ZIP (z. B. delvehollow-android-v1.74.zip) als Anhang hinzufügen
 # 3. Veröffentlichen -> dieser Workflow baut die APK und hängt sie an dasselbe Release
 
-name: ZIP zu APK
+name: ZIP zu APK und Repo Uodate
 
 on:
   release:
