@@ -81,6 +81,12 @@ jobs:
           fi
           ROOT=$(dirname "$SETTINGS")
           echo "Projektwurzel: $ROOT"
+          # Unveränderte Kopie für das Repo-Update (ohne Build-Dateien und ersetzte local.properties)
+          REL="${ROOT#$RUNNER_TEMP/projekt}"
+          rm -rf "$RUNNER_TEMP/original"
+          mkdir -p "$RUNNER_TEMP/original"
+          unzip -q "${{ steps.pick.outputs.zip }}" -d "$RUNNER_TEMP/original"
+          echo "orig=$RUNNER_TEMP/original$REL" >> "$GITHUB_OUTPUT"
           # local.properties enthält Pfade vom eigenen PC (sdk.dir, cmake.dir) -> für den Server ersetzen
           rm -f "$ROOT/local.properties"
           echo "sdk.dir=$ANDROID_SDK_ROOT" > "$ROOT/local.properties"
@@ -153,8 +159,52 @@ jobs:
           gh release upload "${{ steps.rel.outputs.tag }}" "${{ steps.apk.outputs.apk }}" \
             --repo "$REPO" --clobber
 
+      - name: Repo auschecken
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: repo
+          fetch-depth: 0
+
+      - name: Repo mit dem Inhalt der ZIP aktualisieren
+        shell: bash
+        working-directory: repo
+        run: |
+          set -euo pipefail
+          SRC="${{ steps.unpack.outputs.orig }}/"
+          # Dateien >100 MB kann GitHub nicht speichern -> vorher abbrechen
+          BIG=$(find "$SRC" -type f -size +99M -not -path '*/.git/*' || true)
+          if [ -n "$BIG" ]; then
+            echo "::error::Diese Dateien sind größer als 100 MB und passen nicht ins Repo:"
+            echo "$BIG"
+            exit 1
+          fi
+          # Repo komplett durch den ZIP-Inhalt ersetzen.
+          # .git und .github (die Workflows) bleiben erhalten, Build-Ordner werden nicht übernommen.
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='build/' \
+            --exclude='.gradle/' \
+            --exclude='.cxx/' \
+            --exclude='.idea/' \
+            "$SRC" ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Keine Änderungen gegenüber dem Repo."
+          else
+            git commit -m "Update auf v${{ steps.ver.outputs.ver }} (aus ${{ steps.pick.outputs.name }})"
+            git push origin HEAD
+          fi
+          # Release-Tag auf den neuen Stand verschieben, damit Release und Code zusammenpassen
+          git tag -f "${{ steps.rel.outputs.tag }}"
+          git push -f origin "refs/tags/${{ steps.rel.outputs.tag }}"
+
       - name: APK zusätzlich als Artefakt sichern
         uses: actions/upload-artifact@v4
         with:
           name: Delvehollow-v${{ steps.ver.outputs.ver }}
           path: ${{ steps.apk.outputs.apk }}
+          
