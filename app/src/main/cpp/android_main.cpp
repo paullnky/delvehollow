@@ -496,7 +496,10 @@ struct Game {
     FurnaceMap polymers;                     // ab 1.73: Inhalt aller Polymerisatoren (Felder wie beim Ofen)
     std::array<int, 3> polyKey{};            // ab 1.73: Block des geöffneten Polymerisators
     bool polyOpen = false;                   // ab 1.73: Bildschirm 2 zeigt gerade einen Polymerisator
-    Furnace& curFurnace() { return polyOpen ? polymers[polyKey] : furnaces[furnaceKey]; }
+    FurnaceMap crushers;                     // ab 1.76: Inhalt aller Zerkleinerer (Felder wie beim Ofen)
+    std::array<int, 3> crushKey{};
+    bool crushOpen = false;                  // ab 1.76: Bildschirm 2 zeigt gerade einen Zerkleinerer
+    Furnace& curFurnace() { return polyOpen ? polymers[polyKey] : (crushOpen ? crushers[crushKey] : furnaces[furnaceKey]); }
     ChestMap chests;                         // Inhalt aller Truhen
     float recBarX = 0, recBarY = 0, recBarW = 0, recBarH = 0;  // Fortschrittsbalken im Recycler-Bildschirm
     RecyclerMap recyclers;                   // ab 1.38: Inhalt aller Recycler
@@ -1071,6 +1074,10 @@ struct Game {
             Furnace& f = curFurnace();
             if (st.type == OIL_BUCKET) v.push_back(&f.in);
             else if (st.type == COAL) v.push_back(&f.fuel);
+        } else if (screenMode == 2 && crushOpen) {  // ab 1.76 Zerkleinerer: Stein, Bruchstein, Kies hinein, Brennstoff wie im Ofen
+            Furnace& f = curFurnace();
+            if (crushResult(st.type) != AIR) v.push_back(&f.in);
+            else if (fuelTime(st.type) > 0.f) v.push_back(&f.fuel);
         } else if (screenMode == 2) {  // Ofen: Schmelzbares hinein, Brennbares in den Brennstoffplatz
             Furnace& f = furnaces[furnaceKey];
             if (smeltResult(st.type) != AIR) v.push_back(&f.in);
@@ -1218,6 +1225,7 @@ struct Game {
     //  godImmortal = unsterblich: kein Schaden (Fallen, Lava, Brennen)
     bool godCraft = false, godImmortal = false;
     bool peaceful = false;  // ab 1.47: Schwierigkeit friedlich (Welt-Einstellung)
+    bool calmMobs() const { return peaceful || godImmortal; }  // ab 1.76: auch wer unsterblich ist, wird nicht angegriffen
     bool noclip = false, xray = false;  // ab 1.70: durch Blöcke fliegen (Höhensteuerung wie im Ballon) / nur Erze sehen
     int dayMode = 0;  // ab 1.71: 0 Tag-Nacht-Wechsel, 1 immer Tag, 2 immer Nacht
     int weatherMode = 0;  // ab 1.72: 0 normal (ab und zu), 1 immer an, 2 immer aus
@@ -1900,7 +1908,8 @@ struct Game {
         d.clear(); wx.save([&](float v) { putF32(d, v); }, [&](uint32_t v) { putU32(d, v); }); block('W', d);  // ab 1.73: Wetter
         d.clear(); serializeFurnaces(d, polymers); block('P', d);  // ab 1.73: Polymerisatoren
         d.clear(); serializeRafts(d); block('R', d);  // ab 1.74: Flöße
-        d.clear(); serializeCave175(d); block('Q', d);  // ab 1.75: Spinnenkette, Nachtsicht, besiegte Spinnenköniginnen
+        d.clear(); serializeCave175(d); block('Q', d);
+        d.clear(); serializeFurnaces(d, crushers); block('Z', d);  // ab 1.76: Zerkleinerer  // ab 1.75: Spinnenkette, Nachtsicht, besiegte Spinnenköniginnen
     }
     bool loadExtraBlock(char tag, const uint8_t*& q, const uint8_t* e) {
         uint32_t n;
@@ -1915,6 +1924,7 @@ struct Game {
         else if (tag == 'P') { FurnaceMap pm; if (deserializeFurnaces(p, pe, pm)) polymers = pm; }  // ab 1.73
         else if (tag == 'R') deserializeRafts(p, pe);  // ab 1.74
         else if (tag == 'Q') deserializeCave175(p, pe);  // ab 1.75
+        else if (tag == 'Z') { FurnaceMap cm; if (deserializeFurnaces(p, pe, cm)) crushers = cm; }  // ab 1.76
         else if (tag == 'W') wx.load([&](float& v) { return getF32(p, pe, v); }, [&](uint32_t& v) { return getU32(p, pe, v); });  // ab 1.73: Wetter
         return true;  // unbekannte Blöcke werden übersprungen
     }
@@ -2166,15 +2176,70 @@ struct Game {
     int loadedRaftRide = -1;
     // ----- ab 1.75: Zusatzblock Q (Spinnenkette, Nachtsicht in Sekunden, besiegte Spinnenköniginnen je Nest) -----
     Stack loadedSpiderJewel;
-    void eatMushroom() {
-        nightVisionT = NIGHT_VISION_S;
-        hp = std::min(MAX_HP, hp + 1.f * HP_SCALE);
+    // ab 1.76 Essen über den Knopf ESSEN: die Figur isst EAT_TIME Sekunden lang (Kauen, Krümel), erst dann wirkt es.
+    // Wer den Platz wechselt, das Inventar öffnet oder den Stapel verliert, bricht ab und behält das Stück.
+    static constexpr float EAT_TIME = 1.25f;
+    float eatT = -1.f;   // < 0: isst gerade nicht
+    int eatSlot = -1, eatChews = 0;
+    Stack eatStack;
+    float eatCrumbT = 0.f;
+    static bool edible(const Stack& s) { return !s.empty() && (isX(s, XI_MUSHROOM) || (foodHeal(s.type) > 0 && s.type != CHITIN_BANDAGE)); }
+    bool eatUseful(const Stack& s) const { return isX(s, XI_MUSHROOM) || hp < MAX_HP; }  // satt: Fleisch und Fisch bringen nichts, der Leuchtpilz immer
+    bool showEatBtn() const { return !invOpen && !dead && riding < 0 && !seated && !noclip && edible(inv.slots[selected]); }
+    void startEat() {
+        const Stack& s = inv.slots[selected];
+        if (eatT >= 0.f || !edible(s)) return;
+        if (!eatUseful(s)) { sfx.playFx(FX_CLICK, 0.25f); return; }
+        eatT = 0.f; eatSlot = selected; eatStack = s; eatChews = 0; eatCrumbT = 0.f;
+    }
+    void updateEating(float dt) {
+        if (eatT < 0.f) return;
+        const Stack& s = inv.slots[selected];
+        if (selected != eatSlot || s.empty() || s.type != eatStack.type || s.dmg != eatStack.dmg || invOpen || dead || riding >= 0 || seated) { eatT = -1.f; return; }
+        eatT += dt;
+        static const float CHEW[3] = {0.10f, 0.50f, 0.90f};
+        while (eatChews < 3 && eatT >= CHEW[eatChews]) { sfx.playRec(REC_EAT, 0.50f + 0.08f * frand()); ++eatChews; }
+        eatCrumbT -= dt;
+        if (eatCrumbT <= 0.f && eatT > 0.08f) { spawnEatCrumbs(3); eatCrumbT = 0.14f; }
+        if (eatT >= EAT_TIME) { eatT = -1.f; finishEat(); }
+    }
+    void spawnEatCrumbs(int count) {  // Krümel aus dem Bild des Essens, vor dem Mund
+        if (lowPerf) count = 1;
+        const float invN = 1.f / ATLAS_N;
+        const V3 f = forward();
+        const V3 m{pos.x + f.x * 0.32f, pos.y + EYE_H - 0.22f, pos.z + f.z * 0.32f};
+        float lt, tl, bl;
+        approxLight(m.x, m.y, m.z, lt, tl, bl);
+        const int tile = iconTile(eatStack.type, eatStack.dmg);
+        for (int i = 0; i < count; ++i) {
+            Particle q;
+            q.p = {m.x + (frand() - 0.5f) * 0.12f, m.y + (frand() - 0.5f) * 0.06f, m.z + (frand() - 0.5f) * 0.12f};
+            q.v = {f.x * 0.8f + (frand() - 0.5f) * 1.2f, 0.6f + frand() * 1.0f, f.z * 0.8f + (frand() - 0.5f) * 1.2f};
+            q.life = 0.35f + 0.25f * frand();
+            q.size = 0.025f + 0.02f * frand();
+            const int rx = 1 + int(frand() * 1.99f), ry = 1 + int(frand() * 1.99f);  // aus der Mitte des Bilds (dort ist es nicht durchsichtig)
+            q.u0 = ((tile % ATLAS_N) + rx * 0.25f + 0.005f) * invN;
+            q.v0 = ((tile / ATLAS_N) + ry * 0.25f + 0.005f) * invN;
+            q.lt = lt; q.tl = std::max(tl, bl);
+            particles.push_back(q);
+        }
+        if (particles.size() > 400) particles.erase(particles.begin(), particles.end() - 400);
+    }
+    void finishEat() {
+        const Stack& s = inv.slots[selected];
+        if (isX(s, XI_MUSHROOM)) {  // ab 1.75 Leuchtpilz: 4 Minuten Nachtsicht und ein halbes Herz
+            nightVisionT = NIGHT_VISION_S;
+            hp = std::min(MAX_HP, hp + 1.f * HP_SCALE);
+        } else {
+            hp = std::min(MAX_HP, hp + float(foodHeal(s.type)) * HP_SCALE);  // ab 1.69 zehnfach
+        }
         ++stats.meals;
         inv.consume(selected);
-        sfx.playFx(FX_POP, 0.6f);
-        swingPh = 0.f;
+        sfx.playFx(FX_POP, 0.45f);
         needsSave = true;
     }
+    float eatBtnX() const { return exitBtnX(); }
+    float eatBtnY() const { return exitBtnY(); }
     // Nachtsicht 0..1 (in den letzten 10 s blendet sie aus)
     float nightVision() const { return nightVisionT <= 0.f ? 0.f : std::min(1.f, nightVisionT / 10.f); }
     float nightVisionT = 0.f;
@@ -2305,6 +2370,7 @@ struct Game {
         inv = Inventory();
         furnaces.clear();
         polymers.clear();  // ab 1.73
+        crushers.clear();  // ab 1.76
         chests.clear();
         phantomChest = Chest();
         phantomOpen = false;
@@ -2759,6 +2825,7 @@ struct Game {
         updateWeather(dt);  // ab 1.72
         updateCaveReverb(dt);  // ab 1.75
         if (nightVisionT > 0.f) nightVisionT = std::max(0.f, nightVisionT - dt);  // ab 1.75 Nachtsicht läuft ab
+        updateEating(dt);  // ab 1.76
         updateAurora(dt);  // ab 1.69 Polarlichter im Winterwald
         updateFishing();
         tickAcc += dt;
@@ -2817,6 +2884,16 @@ struct Game {
             const int m = world.getMeta(k[0], k[1], k[2]);
             const int want = (m & ~4) | (kv.second.burn > 0.f ? 4 : 0);
             if (want != m) world.set(k[0], k[1], k[2], POLY_B, uint8_t(want));
+        }
+        for (auto& kv : crushers) {  // ab 1.76 Zerkleinerer ebenso; in Betrieb leuchtet der rote Knopf (Zustand Bit 2)
+            kv.second.update(dt, crushResult);
+            const bool on = kv.second.burn > 0.f && !kv.second.idle;
+            if (on) needsSave = true;
+            const auto& k = kv.first;
+            if (!world.loaded(k[0], k[2]) || world.get(k[0], k[1], k[2]) != CRUSHER_B) continue;
+            const int m = world.getMeta(k[0], k[1], k[2]);
+            const int want = (m & ~4) | (on ? 4 : 0);
+            if (want != m) world.set(k[0], k[1], k[2], CRUSHER_B, uint8_t(want));
         }
         for (auto& kv : furnaces) {  // Öfen arbeiten weiter, auch wenn man weit weg ist
             kv.second.update(dt);
@@ -2897,7 +2974,7 @@ struct Game {
                     // ab 1.46: Aufnahmen von Spitzhacke und Schaufel je nach Block (auch mit der Faust), sonst das erzeugte Geräusch
                     const uint8_t hb = world.get(mbx, mby, mbz);
                     const int bt = blockProps(hb).bestTool;
-                    if (bt == TC_PICK) sfx.playRec(REC_PICK, 0.55f);
+                    if (bt == TC_PICK) sfx.playRec(REC_PICK, 0.50f);  // ab 1.76 weichere Aufnahme
                     else if (bt == TC_SHOVEL) sfx.playRec(REC_SHOVEL, 0.55f);
                     else sfx.play(soundMatM(hb, world.getMeta(mbx, mby, mbz)), SK_HIT, 0.5f);
                     mbHitT = 0.27f;
@@ -3623,6 +3700,10 @@ struct Game {
             auto it = polymers.find(key);
             if (it != polymers.end()) contents = {it->second.in, it->second.fuel, it->second.out};
             polymers.erase(key);
+        } else if (b == CRUSHER_B) {  // ab 1.76
+            auto it = crushers.find(key);
+            if (it != crushers.end()) contents = {it->second.in, it->second.fuel, it->second.out};
+            crushers.erase(key);
         } else if (isRecycler(b)) {
             auto it = recyclers.find(key);
             if (it != recyclers.end()) {
@@ -3704,7 +3785,7 @@ struct Game {
         world.set(x, y, z, AIR);
         needsSave = true;
         spawnBreakParticles(x, y, z, b, loud ? 16 : 8);
-        if (loud) sfx.playRec(REC_BREAK, 0.75f);  // ab 1.47: Aufnahme für alle Blöcke
+        if (loud) sfx.playRec(soundMatM(b, brokenMeta) == SM_STONE ? REC_BREAK_STONE : REC_BREAK, 0.75f);  // ab 1.47: Aufnahme für alle Blöcke (ab 1.76 Gestein weicher)
         const float cx = x + 0.5f, cy = y + 0.5f, cz = z + 0.5f;
         if (isSaplingB(b)) removeSaplingAt(x, y, z);
         if (isCotton(b)) {  // Baumwolle: beide Hälften verschwinden; 1-2 Garn und 0-1 Samen
@@ -3727,6 +3808,7 @@ struct Game {
         if (drop != AIR && plasticShape) spawnDropStack(Stack{PLASTIC, 1, plasticDmg(isStairs(b) ? PF_STAIRS : PF_SLAB, plasticColorOf(brokenMeta))}, cx, cy, cz);
         else if (drop != AIR) spawnDrop(drop, cx, cy, cz);
         if (drop != AIR && !plasticShape && isShaped(b) && (brokenMeta & shapeAltBit(b)) && shapeAltMat(b) != AIR) drops.back().dmg = 1;  // ab 1.67 (ab 1.70 auch Stufen)
+        if (drop == XITEM && b == CRUSHER_B) drops.back().dmg = XI_CRUSHER;  // ab 1.76
         if (drop == FURNITURE) drops.back().dmg = furnDmgOfBlock(b, brokenMeta);  // ab 1.69: Möbel behält Art und Holz (ab 1.73 Kunststoff: Farbe)
         if (drop == PLASTIC && b == PLASTIC_B) drops.back().dmg = plasticDmg(PF_BLOCK, plasticColorOf(brokenMeta));  // ab 1.73
         if (drop == PLASTIC && b == PLAMP_B) drops.back().dmg = plasticDmg(PF_LAMP, plasticColorOf(brokenMeta));  // ab 1.74
@@ -3751,11 +3833,8 @@ struct Game {
         }
         if (b == VIOLET_GRASS_B) { if (harvest && frand() < 0.5f) spawnDropStack(Stack{XITEM, 1, XI_VIOLET_SEEDS}, cx, cy, cz); }  // ab 1.75: 50 % violette Grassamen
         else if (isGrassB(b) && frand() < 0.20f) spawnDrop(grassSeedFor(b, x, z), cx, cy, cz);  // ab 1.52: 20 % Grassamen derselben Sorte
-        if (b == COBWEB_B) spawnDropStack(Stack{XITEM, 1, XI_SILK}, cx, cy, cz);  // ab 1.75 Spinnwebe: Seide
         if (b == MUSHROOM_B) spawnDropStack(Stack{XITEM, 1, XI_MUSHROOM}, cx, y + 0.3f, cz);  // ab 1.75 Leuchtpilz
-        if (b == EGG_SAC_B) {  // ab 1.75 Eiersack: 1-2 Seide, oft schlüpfen kleine Spinnen
-            const int n = 1 + int(frand() * 2.f) % 2;
-            for (int k = 0; k < n; ++k) spawnDropStack(Stack{XITEM, 1, XI_SILK}, cx, cy, cz);
+        if (b == EGG_SAC_B) {  // ab 1.75 Eiersack: oft schlüpfen kleine Spinnen (ab 1.76 ohne Seide)
             if (frand() < 0.6f) { const int sp = 1 + int(frand() * 2.f) % 2; for (int k = 0; k < sp; ++k) spawnSpiderAt(cx + (frand() - 0.5f) * 0.6f, float(y), cz + (frand() - 0.5f) * 0.6f, false); }
         }
         if (b == WILD_GRASS && harvest && frand() < 0.5f) spawnDrop(WILD_GRASS_SEED, cx, y + 0.3f, cz);  // ab 1.62: 50 % Wildgrassamen
@@ -4334,7 +4413,7 @@ struct Game {
                 // Gruftschreiter: jagt den Spieler in der Nähe. Tiere, die sich wehren (Fuchs, Krabbe, Krokodil, Wildschwein, Skorpion),
                 // tun das nur nach einem Treffer (aggroT). Beide beißen höchstens einmal pro Sekunde für 2 Herzen.
                 m.aggroT = std::max(0.f, m.aggroT - dtS);
-                if (!peaceful && !stunned && (mobHunts(m.type) || m.type == MOB_GHOST || m.aggroT > 0.f)) {  // friedlich (ab 1.47): niemand greift an
+                if (!calmMobs() && !stunned && (mobHunts(m.type) || m.type == MOB_GHOST || m.aggroT > 0.f)) {  // friedlich (ab 1.47): niemand greift an
                     m.attackCD = std::max(0.f, m.attackCD - dtS);
                     const float dx = pos.x - m.x, dz = pos.z - m.z, dy = pos.y - m.y, hd = std::sqrt(dx * dx + dz * dz);
                     m.rage = nightHunter(m.type) ? nightK : 0.f;  // ab 1.73: nachts schneller und aufmerksamer
@@ -4425,9 +4504,9 @@ struct Game {
             const int l = 1 + int(mrnd() * 2.f) % 2; for (int k = 0; k < l; ++k) spawnDrop(LEATHER, m.x, y + 0.4f, m.z);
         }
         else if (m.type == MOB_JELLY) { const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(JELLY_GOO, m.x, y, m.z); }  // ab 1.63: 1-3 Quallengelee
-        else if (m.type == MOB_SPIDER) { const int n = 1 + int(mrnd() * 2.f) % 2; for (int k = 0; k < n; ++k) spawnDropStack(Stack{XITEM, 1, XI_SILK}, m.x, y, m.z); }  // ab 1.75: 1-2 Seide
-        else if (m.type == MOB_QUEEN) {  // ab 1.75: 3-5 Seide und das Spinnenherz; das Nest bleibt danach leer
-            const int n = 3 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDropStack(Stack{XITEM, 1, XI_SILK}, m.x, y + 0.5f, m.z);
+        else if (m.type == MOB_SPIDER) { const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(CHITIN, m.x, y, m.z); }  // ab 1.76: 1-3 Chitin (vorher Seide)
+        else if (m.type == MOB_QUEEN) {  // ab 1.76: 3-5 Chitin und das Spinnenherz; das Nest bleibt danach leer
+            const int n = 3 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(CHITIN, m.x, y + 0.5f, m.z);
             spawnDropStack(Stack{XITEM, 1, XI_HEART}, m.x, y + 0.8f, m.z);
             queensDone.insert(nestKey(int(m.tx), int(m.tz)));
         }
@@ -4453,7 +4532,7 @@ struct Game {
             spawnBlood(m.x, m.y + bi.height * bi.scale * 0.6f, m.z, 10);
         }
         m.panicT = (mobHunts(m.type) || m.type == MOB_GHOST || mobDefends(m.type)) ? 0.f : 5.f;  // Gruftschreiter greift weiter an, andere wehren sich, der Pinguin flieht
-        if (peaceful) m.panicT = 5.f;  // friedlich (ab 1.48): angreifen geht, aber getroffene Mobs fliehen nur und schlagen nie zurück
+        if (calmMobs()) m.panicT = 5.f;  // friedlich (ab 1.48, ab 1.76 auch unsterblich): angreifen geht, aber getroffene Mobs fliehen nur und schlagen nie zurück
         if (mobDefends(m.type)) { m.aggroT = 30.f; m.burrowT = 0.f; }
         m.vy = 4.f;  // kleiner Rückstoß
         // ab 1.53: ein Schwert stößt doppelt so weit zurück (1,2 statt 0,6 Blöcke); in kleinen Schritten, damit nichts durch Wände rutscht
@@ -4466,7 +4545,7 @@ struct Game {
             if (mobBlocked(solidF, m.x + kx, m.y + 0.05f, m.z + kz, mi.radius, mi.height)) break;
             m.x += kx; m.z += kz;
         }
-        if (peaceful || (!mobHunts(m.type) && !mobDefends(m.type))) m.targetYaw = std::atan2(d.x, -d.z);  // vom Spieler weg
+        if (calmMobs() || (!mobHunts(m.type) && !mobDefends(m.type))) m.targetYaw = std::atan2(d.x, -d.z);  // vom Spieler weg
         sfx.playRec(REC_MOBHIT, 0.7f);  // ab 1.46: Trefferaufnahme für alle Tiere
         if (m.hp <= 0.f && m.type != MOB_GHOST) killMob(size_t(best));  // der Geist versinkt stattdessen (updateMobs)
         needsSave = true;
@@ -4558,7 +4637,7 @@ struct Game {
         m.attackCD = std::max(0.f, m.attackCD - dt);
         m.panicT = std::max(0.f, m.panicT - dt);
         if (m.flapPh == 0.f) m.flapPh = float(m.rng % 628) * 0.01f + 0.01f;
-        if (m.aggroT > 0.f && !peaceful && !dead) m.mode = 2;
+        if (m.aggroT > 0.f && !calmMobs() && !dead) m.mode = 2;
         else if (m.mode == 2) eaglePickTarget(m);
         float goalX = m.tx, goalY = m.ty, goalZ = m.tz, speed = mi.speed;
         if (m.mode == 0) {  // sitzt: Flügel angelegt, schaut sich ab und zu um
@@ -4745,10 +4824,12 @@ struct Game {
                     }
                 }
             } else if (f.kind == cavefeat::MUSHROOM) {  // Quallen im See der Pilzhöhle
-                int near = 0;
-                for (const Mob& m : mobs) if (m.type == MOB_JELLY && std::fabs(m.x - f.wx[2]) < 12.f && std::fabs(m.z - f.wz[2]) < 12.f) ++near;
-                if (near >= 3 || mrnd() > 0.3f) return;
-                const int x = (int)std::floor(f.wx[2] + (mrnd() - 0.5f) * 3.f), z = (int)std::floor(f.wz[2] + (mrnd() - 0.5f) * 3.f);
+                int near = 0;  // ab 1.76 im Teich bzw. See (ein großer See hat mehr Quallen)
+                const float reach = f.pondR + 6.f;
+                for (const Mob& m : mobs) if (m.type == MOB_JELLY && std::fabs(m.x - f.pondX) < reach && std::fabs(m.z - f.pondZ) < reach) ++near;
+                if (near >= (f.pondR > 5.f ? 5 : 3) || mrnd() > 0.3f) return;
+                const float a = mrnd() * 6.2831853f, d = std::sqrt(mrnd()) * f.pondR * 0.6f;
+                const int x = (int)std::floor(f.pondX + std::cos(a) * d), z = (int)std::floor(f.pondZ + std::sin(a) * d);
                 const int top = f.floorY - 1;
                 if (!world.loaded(x, z) || !jellyWater(x, top, z) || !jellyWater(x, top - 1, z)) return;
                 Mob m;
@@ -5524,7 +5605,7 @@ struct Game {
                 const uint8_t t = held.type;
                 ToolInfo ti; SwordInfo si;
                 const bool tool = toolInfo(t, ti) || swordInfo(t, si) || t == FISHING_ROD || isWand(t) || t == GLOWSTICK;  // ab 1.67 auch Zauberstäbe/Leuchtstab
-                const bool block = ((t == PLASTIC && plasticIsBlock(held.dmg)) || t == POLYMERIZER_ITEM) ||
+                const bool block = ((t == PLASTIC && plasticIsBlock(held.dmg)) || t == POLYMERIZER_ITEM || isX(held, XI_CRUSHER)) ||
                                    ((isBlockType(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t)));
                 playerHeldItem(handMesh(t, held.dmg), t == SLINGSHOT ? 3 : (tool ? 0 : (block ? 1 : 2)), pos.x, pos.y, pos.z, yaw, bobPhase, bobAmp, swingPh, light, tl, V);
             }
@@ -5825,25 +5906,16 @@ struct Game {
                 // kein Wasser im Blick: normal weiter (z. B. Werkbank öffnen)
             }
         }
-        if (isX(inv.slots[selected], XI_MUSHROOM)) {  // ab 1.75 violetter Pilz: 4 Minuten Nachtsicht (und ein halbes Herz), auch bei vollem Leben
-            const V3 e0{pos.x, pos.y + EYE_H, pos.z}, d0 = forward();
-            const RayHit h0 = world.raycast(e0.x, e0.y, e0.z, d0.x, d0.y, d0.z, 6.f);
-            const uint8_t t0 = h0.hit ? world.get(h0.x, h0.y, h0.z) : uint8_t(AIR);
-            const bool ui = isCraftTable(t0) || isRecycler(t0) || t0 == FURNACE || t0 == FURNACE_LIT || t0 == POLY_B || isChest(t0) || t0 == ANVIL || t0 == GRAVE || isDoor(t0) || t0 == SAWTABLE_B || isSeat(t0);
-            if (!ui) { eatMushroom(); return; }
-        }
-        {   // Essen: mit Fleisch in der Hand (außer beim Öffnen von Werkbank, Ofen, Truhe ...) heilt Antippen
+        {   // Chitinverband: Antippen heilt (ab 1.76 wird Essen nur noch über den Knopf ESSEN gegessen, siehe startEat)
             const Stack& sel = inv.slots[selected];
-            const int heal = sel.empty() ? 0 : foodHeal(sel.type);
-            if (heal > 0) {
+            if (!sel.empty() && sel.type == CHITIN_BANDAGE) {
                 const V3 e0{pos.x, pos.y + EYE_H, pos.z}, d0 = forward();
                 const RayHit h0 = world.raycast(e0.x, e0.y, e0.z, d0.x, d0.y, d0.z, 6.f);
                 const uint8_t t0 = h0.hit ? world.get(h0.x, h0.y, h0.z) : uint8_t(AIR);
-                const bool ui = isCraftTable(t0) || isRecycler(t0) || t0 == FURNACE || t0 == FURNACE_LIT || t0 == POLY_B || isChest(t0) || t0 == ANVIL || t0 == GRAVE || isDoor(t0) || t0 == SAWTABLE_B || isSeat(t0);
+                const bool ui = isCraftTable(t0) || isRecycler(t0) || t0 == FURNACE || t0 == FURNACE_LIT || t0 == POLY_B || t0 == CRUSHER_B || isChest(t0) || t0 == ANVIL || t0 == GRAVE || isDoor(t0) || t0 == SAWTABLE_B || isSeat(t0);
                 if (!ui) {
                     if (hp < MAX_HP) {
-                        hp = std::min(MAX_HP, hp + float(heal) * HP_SCALE);  // ab 1.69 zehnfach
-                        if (sel.type != CHITIN_BANDAGE) ++stats.meals;
+                        hp = std::min(MAX_HP, hp + float(foodHeal(CHITIN_BANDAGE)) * HP_SCALE);
                         inv.consume(selected);
                         sfx.playFx(FX_POP, 0.6f);
                         swingPh = 0.f;
@@ -5857,12 +5929,12 @@ struct Game {
         RayHit h = world.raycast(e.x, e.y, e.z, d.x, d.y, d.z, 6.f);
         if (!inv.slots[selected].empty() && isBucket(inv.slots[selected].type)) {  // ab 1.69 Eimer: Quelle aufnehmen bzw. ausgießen
             const uint8_t t0 = h.hit ? world.get(h.x, h.y, h.z) : uint8_t(AIR);
-            const bool ui = isCraftTable(t0) || isRecycler(t0) || t0 == FURNACE || t0 == FURNACE_LIT || t0 == POLY_B || isChest(t0) || t0 == PHANTOM_CHEST || t0 == ANVIL || t0 == GRAVE || t0 == SAWTABLE_B;
+            const bool ui = isCraftTable(t0) || isRecycler(t0) || t0 == FURNACE || t0 == FURNACE_LIT || t0 == POLY_B || t0 == CRUSHER_B || isChest(t0) || t0 == PHANTOM_CHEST || t0 == ANVIL || t0 == GRAVE || t0 == SAWTABLE_B;
             if (!ui && useBucket(h)) return;
         }
         if (isRaftStack(inv.slots[selected])) {  // ab 1.74 Floß: aufs Wasser im Blick (auch wenn der Grund zu tief ist); Werkbank & Co. öffnen sich weiter
             const uint8_t t0 = h.hit ? world.get(h.x, h.y, h.z) : uint8_t(AIR);
-            const bool ui = isCraftTable(t0) || isRecycler(t0) || t0 == FURNACE || t0 == FURNACE_LIT || t0 == POLY_B || isChest(t0) || t0 == PHANTOM_CHEST || t0 == ANVIL || t0 == GRAVE || t0 == SAWTABLE_B || isDoor(t0) || isSeat(t0);
+            const bool ui = isCraftTable(t0) || isRecycler(t0) || t0 == FURNACE || t0 == FURNACE_LIT || t0 == POLY_B || t0 == CRUSHER_B || isChest(t0) || t0 == PHANTOM_CHEST || t0 == ANVIL || t0 == GRAVE || t0 == SAWTABLE_B || isDoor(t0) || isSeat(t0);
             if (!ui && placeRaft(e, d)) return;
         }
         int bx, by, bz;
@@ -5879,6 +5951,13 @@ struct Game {
             furnaceKey = {h.x, h.y, h.z};
             furnaces[furnaceKey];  // legt den Ofen an, falls er noch nicht existiert
             openScreen(2);
+            return;
+        }
+        if (target == CRUSHER_B) {  // ab 1.76 Zerkleinerer: Bildschirm wie der Ofen
+            crushKey = {h.x, h.y, h.z};
+            crushers[crushKey];
+            openScreen(2);
+            crushOpen = true;
             return;
         }
         if (target == POLY_B) {  // ab 1.73 Polymerisator: Bildschirm wie der Ofen
@@ -6035,7 +6114,7 @@ struct Game {
         // Hält die Hand keinen Block (leer, Werkzeug, Item), wird eine Fackel aus der Zweithand gesetzt
         // ab 1.70 Steinziegel, ab 1.72 Schneeziegel, ab 1.73 Polymerisator und Kunststoff (außer Granulat)
         auto blockStack = [](const Stack& q) { return isBlockType(q.type) || q.type == STONE_BRICKS_ITEM || q.type == SNOW_BRICKS_ITEM || q.type == POLYMERIZER_ITEM ||
-                                                      (q.type == PLASTIC && plasticIsBlock(q.dmg)); };
+                                                      (q.type == PLASTIC && plasticIsBlock(q.dmg)) || isX(q, XI_CRUSHER); };  // ab 1.76 Zerkleinerer
         const bool fromOff = (inv.slots[selected].empty() || !blockStack(inv.slots[selected])) && inv.handLight();
         Stack& st = fromOff ? inv.offhand : inv.slots[selected];
         if (st.empty() || !blockStack(st)) return;  // leer oder kein Block (z.B. Werkzeug)
@@ -6054,6 +6133,7 @@ struct Game {
             if (f == PF_BLOCK || f == PF_LAMP || f == PF_GLASS) meta = uint8_t(colorBits);  // ab 1.74 auch die Lampen, ab 1.75 Buntglas
         }
         if (st.type == POLYMERIZER_ITEM) { place = POLY_B; meta = uint8_t((stairFacing() + 2) % 4); }  // Vorderseite zum Spieler
+        if (isX(st, XI_CRUSHER)) { place = CRUSHER_B; meta = uint8_t((stairFacing() + 2) % 4); }       // ab 1.76 ebenso
         if (isStairs(place)) {
             meta = uint8_t(stairFacing() | (((st.dmg == 1 && st.type != PLASTIC) || plAlt) && stairAltMat(place) != AIR ? STAIR_ALT_BIT : 0) | colorBits);
             // ab 1.73 umgedreht: an die Unterseite eines Blocks oder in die obere Hälfte einer Seitenfläche gesetzt
@@ -6128,6 +6208,7 @@ struct Game {
         sfx.play(soundMatM(place, meta), SK_PLACE, 0.9f);  // ab 1.73 mit zweitem Material
         if (st.type == FURNACE) furnaces[std::array<int, 3>{bx, by, bz}] = Furnace();
         if (place == POLY_B) polymers[std::array<int, 3>{bx, by, bz}] = Furnace();  // ab 1.73
+        if (place == CRUSHER_B) crushers[std::array<int, 3>{bx, by, bz}] = Furnace();  // ab 1.76
         if (st.type == CHEST) chests[std::array<int, 3>{bx, by, bz}] = Chest();
         if (st.type == RECYCLER) recyclers[std::array<int, 3>{bx, by, bz}] = Recycler();
         if (isSaplingB(st.type)) plantSapling(bx, by, bz);
@@ -6431,7 +6512,8 @@ struct Game {
     const std::vector<Vertex>& handMesh(uint8_t t, uint16_t variant = 0) {  // variant ab 1.67: zweites Treppenmaterial
         const bool alt = variant == 1 && isShaped(t) && shapeAltMat(t) != AIR;  // ab 1.70 auch Stufen
         const bool volt = variant == 1 && t == AZURITE_ORE;  // ab 1.68 Voltariterz
-        const int key = int(t) | ((alt || volt) ? 0x100 : 0) | ((t == FURNITURE || t == WOOD_DOOR || t == PLASTIC) ? int(variant + 1) << 9 : 0);  // ab 1.69 Möbel je Art/Holz, ab 1.71 Türen je Holz, ab 1.73 Kunststoff
+        const bool byDmg = t == FURNITURE || t == WOOD_DOOR || t == PLASTIC || t == XITEM || (t == BALLOON && isRaftDmg(variant));  // ab 1.76 auch Höhlenfunde und Flöße
+        const int key = int(t) | ((alt || volt) ? 0x100 : 0) | (byDmg ? int(variant + 1) << 9 : 0);  // ab 1.69 Möbel je Art/Holz, ab 1.71 Türen je Holz, ab 1.73 Kunststoff
         auto it = handMeshes.find(key);
         if (it != handMeshes.end()) return it->second;
         std::vector<Vertex>& V = handMeshes[key];
@@ -6442,7 +6524,7 @@ struct Game {
             const Vertex C{c[0], c[1], c[2], u1, v1, sh, 0.f, 1.f}, D{d[0], d[1], d[2], u0, v1, sh, 0.f, 1.f};
             V.insert(V.end(), {A, B, C, A, C, D});
         };
-        const bool plasticBlock = (t == PLASTIC && plasticIsBlock(variant)) || t == POLYMERIZER_ITEM;  // ab 1.73 (ab 1.74 ohne Scheiben)
+        const bool plasticBlock = (t == PLASTIC && plasticIsBlock(variant)) || t == POLYMERIZER_ITEM || (t == XITEM && variant == XI_CRUSHER);  // ab 1.73 (ab 1.74 ohne Scheiben), ab 1.76 Zerkleinerer
         const bool block = plasticBlock || (isBlockType(t) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t)));
         if (block) {  // Würfel 0..1
             uint8_t m = volt ? uint8_t(VOLTARITE_ORE) : (alt ? shapeAltMat(t) : (t == STONE_BRICKS_ITEM ? STONE_BRICKS_B : (t == SNOW_BRICKS_ITEM ? SNOW_BRICKS_B : (isShaped(t) ? shapeMat(t) : t))));
@@ -6453,6 +6535,7 @@ struct Game {
                 mmeta = plasticColor(variant) << 4;
             }
             if (t == POLYMERIZER_ITEM) { m = POLY_B; mmeta = 2; }  // Vorderseite nach Süden (zum Betrachter)
+            if (t == XITEM) { m = CRUSHER_B; mmeta = 2; }
             const bool slabLike = isSlab(t) || (t == PLASTIC && plasticForm(variant) == PF_SLAB);
             static const float F[6][4][3] = {
                 {{1,1,1},{1,1,0},{1,0,0},{1,0,1}}, {{0,1,0},{0,1,1},{0,0,1},{0,0,0}}, {{0,1,0},{1,1,0},{1,1,1},{0,1,1}},
@@ -6468,7 +6551,7 @@ struct Game {
             return V;
         }
         // Pixelbild ausstanzen, ab 1.39 nicht mehr gespiegelt (so wie im Inventar); x 0..1, y 0..1 (oben), Dicke 1/16
-        const int tile = iconTile(t, (t == FURNITURE || t == WOOD_DOOR || t == PLASTIC) ? variant : 0);
+        const int tile = iconTile(t, byDmg ? variant : 0);
         const int ax = (tile % ATLAS_N) * TILE_PX, ay = (tile / ATLAS_N) * TILE_PX;
         auto opaqueAt = [&](int x, int y) {
             if (x < 0 || y < 0 || x >= TILE_PX || y >= TILE_PX || atlasPx.empty()) return false;
@@ -6524,7 +6607,7 @@ struct Game {
         ToolInfo ti; SwordInfo si;
         // ab 1.50 wieder in der Hand: Werkzeuge, Schwerter und die Angel, mit eigener Schlag-/Abbau-Bewegung (nach der Vorlage)
         const bool tool = has && (toolInfo(t, ti) || swordInfo(t, si) || t == FISHING_ROD || t == SLINGSHOT || isWand(t) || t == GLOWSTICK);  // ab 1.67 auch Zauberstäbe und Leuchtstab  // ab 1.61 auch die Steinschleuder
-        const bool block = has && (((t == PLASTIC && plasticIsBlock(st.dmg)) || t == POLYMERIZER_ITEM) ||
+        const bool block = has && (((t == PLASTIC && plasticIsBlock(st.dmg)) || t == POLYMERIZER_ITEM || isX(st, XI_CRUSHER)) ||
                                    (isBlockType(t) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t))));
         const float k = std::sin(3.14159265f * std::min(1.f, swingPh));  // 0 -> 1 -> 0 während eines Schlags
         const float bob = std::sin(bobPhase) * bobAmp * 0.03f;
@@ -6574,6 +6657,14 @@ struct Game {
             pv[0] = halfW - TOOL_PX - 0.42f; pv[1] = -0.42f; pv[2] = -1.0f; piv[0] = 0.5f; piv[1] = 0.5f; piv[2] = 0.5f; size = 0.36f; yaw = 0.75f; tilt = 0.f; pitch0 = 0.35f;
         }
         else { pv[0] = 0.60f; pv[1] = -0.52f; pv[2] = -1.0f; piv[0] = 0.5f; piv[1] = 0.3f; piv[2] = 0.f; size = 0.48f; yaw = -0.5f; tilt = 0.12f; pitch0 = 0.1f; }
+        if (eatT >= 0.f && !tool && !block) {  // ab 1.76 Essen: das Stück wandert zum Mund und wippt beim Kauen
+            const float e = std::min(1.f, eatT / 0.22f), ee = e * e * (3.f - 2.f * e);
+            const float back = std::max(0.f, (eatT - (EAT_TIME - 0.12f)) / 0.12f);  // am Ende kurz zurück
+            const float w = ee * (1.f - back);
+            const float chew = std::sin(eatT * 16.f) * 0.035f * w;
+            pv[0] += (0.10f - pv[0]) * w; pv[1] += (-0.33f - pv[1]) * w + chew; pv[2] += (-0.78f - pv[2]) * w;
+            yaw *= 1.f - w; tilt += 0.25f * w * std::sin(eatT * 8.f);
+        }
         // Schlag: Fortschritt p 0..1;
         //   verschieben (-0,4 sin(sqrt(p) pi), 0,2 sin(sqrt(p) 2pi), -0,2 sin(p pi)),
         //   drehen Y(45 - 20 sin(p^2 pi)), Z(-20 sin(sqrt(p) pi)), X(-80 sin(sqrt(p) pi)), Y(-45)
@@ -7318,11 +7409,11 @@ struct Game {
         for (int i = 0; i < 4; ++i)  // Pfeilspitze
             rect(arrowX + shaft + i * arrowW * 0.075f, ay + th * 0.5f - (th * (2.2f - i * 0.5f)) * 0.5f, arrowW * 0.075f, th * (2.2f - i * 0.5f), 0.60f, 0.59f, 0.70f, 1.f);
         }
-        if (screenMode == 2 && polyOpen) {  // ab 1.73 Polymerisator: Name und was er macht, über dem Eingang
+        if (screenMode == 2 && (polyOpen || crushOpen)) {  // ab 1.73 Polymerisator (ab 1.76 auch Zerkleinerer): Name und was er macht, über dem Eingang
             float ax = 0, ay = 0, s = H * 0.088f;
             for (auto& u : uiSlots) if (u.st == &curFurnace().in) { ax = u.x; ay = u.y; s = u.s; }
-            const char* h1 = "POLYMERISATOR";
-            const char* h2 = "ERDOELEIMER UND KOHLE: 16 GRANULAT";
+            const char* h1 = crushOpen ? "ZERKLEINERER" : "POLYMERISATOR";
+            const char* h2 = crushOpen ? "STEIN ZU KIES, KIES ZU SAND" : "ERDOELEIMER UND KOHLE: 16 GRANULAT";
             const float wdt = s * 4.2f, cx = ax + s * 0.5f;
             const float p1 = fitPx(h1, wdt, std::floor(H * 0.0058f)), p2 = fitPx(h2, wdt, std::floor(H * 0.0042f));
             drawTextShadowC(h1, cx, ay - s * 0.95f, p1, 0.90f, 0.90f, 0.92f);
@@ -7555,6 +7646,31 @@ struct Game {
                 else { const float k = x >= 8 ? 0.80f : 0.92f; r = g = b = k; b += 0.02f; if (pressed) { r = 1.f; g = 0.93f; b = 0.55f; } }
                 rect(x0 + x * px, y0 + y * px, px, px, r, g, b, a);
             }
+    }
+    // ab 1.76 Knopf ESSEN (über dem Sprung-Knopf, an der Stelle des Aussteigen-Knopfs): Rahmen wie dieser, darin das Essen,
+    // darunter die Aufschrift; beim Essen füllt sich der Rand von unten. Satt (Fleisch, Fisch bei vollem Leben) blasser.
+    void drawEatButton() {
+        const float px = altPx(), w = px * 16.f;
+        const float x0 = std::floor(eatBtnX() - w * 0.5f), y0 = std::floor(eatBtnY() - w * 0.5f);
+        const Stack& s = inv.slots[selected];
+        const bool useful = eatUseful(s), eating = eatT >= 0.f;
+        const float a = eating ? 0.85f : (useful ? 0.60f : 0.32f);
+        rect(x0 + px, y0, w - 2 * px, px, 0.23f, 0.24f, 0.27f, a);
+        rect(x0 + px, y0 + w - px, w - 2 * px, px, 0.23f, 0.24f, 0.27f, a);
+        rect(x0, y0 + px, px, w - 2 * px, 0.23f, 0.24f, 0.27f, a);
+        rect(x0 + w - px, y0 + px, px, w - 2 * px, 0.23f, 0.24f, 0.27f, a);
+        rect(x0 + px, y0 + px, w - 2 * px, w - 2 * px, 0.66f, 0.68f, 0.71f, a);
+        rect(x0 + 2 * px, y0 + 2 * px, w - 4 * px, w - 4 * px, eating ? 0.26f : 0.18f, eating ? 0.24f : 0.20f, eating ? 0.20f : 0.23f, a);
+        if (eating) {  // Fortschritt: von unten gefüllt
+            const float p = std::min(1.f, eatT / EAT_TIME), hh = (w - 4 * px) * p;
+            rect(x0 + 2 * px, y0 + w - 2 * px - hh, w - 4 * px, hh, 0.95f, 0.78f, 0.35f, 0.55f);
+        }
+        const float bounce = eating ? std::sin(eatT * 16.f) * px * 0.6f : 0.f;
+        const float is = w - 5 * px;
+        texRect(x0 + 2.5f * px, y0 + 2.5f * px + bounce, is, is, iconTile(s.type, s.dmg), useful || eating ? 1.f : 0.5f);
+        const char* lbl = "ESSEN";
+        const float tp = std::max(1.f, std::floor(px * 0.34f));
+        drawTextShadowC(lbl, eatBtnX(), y0 + w + px * 0.6f, tp, 1.f, 0.95f, 0.85f);
     }
     void drawBagButton() {  // Inventar-Knopf oben rechts: kleines Feld im Stil von Inventar/Hotbar mit 2x2-Raster
         const float r = bagR() * 0.95f, x = bagX() - r, y = bagY() - r, sz = 2 * r;
@@ -8490,7 +8606,7 @@ struct Game {
             std::stable_sort(T.begin(), T.end(), [](uint8_t a, uint8_t b) { return bookSortKey(a) < bookSortKey(b); });
             for (uint8_t t : T) {
                 if (t == XITEM) {  // ab 1.75 Höhlenfunde: je Sorte ein Eintrag
-                    for (int k = XI_SILK; k < XI_END; ++k) {
+                    for (int k = XI_HEART; k < XI_END; ++k) {  // ab 1.76 ohne Spinnenseide
                         HbItem h;
                         h.item = t; h.dmg = uint16_t(k);
                         h.title = title(t, h.dmg, nullptr, nullptr);
@@ -9656,7 +9772,7 @@ struct Game {
         if (toolInfo(t, ti) || swordInfo(t, si) || armorInfo(t, ai) || t == FISHING_ROD || t == SLINGSHOT || isWand(t)) return 1;
         if (t == FURNITURE) return 3;
         if (t == PLASTIC) return plasticForm(rc.outDmg) == PF_GRANULATE ? 4 : 2;
-        if (isBlockType(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM || t == POLYMERIZER_ITEM || t == WOOD_DOOR) return 2;
+        if (isBlockType(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM || t == POLYMERIZER_ITEM || t == WOOD_DOOR || (t == XITEM && rc.outDmg == XI_CRUSHER)) return 2;
         return 4;
     }
     // ab 1.73: Kunststoff-Rezepte einer Farbe zeigt die Liste "alle" nur, wenn man Kunststoff dieser Farbe hat (weiß immer)
@@ -9809,6 +9925,7 @@ struct Game {
         if (t == BALLOON) return 800200 + d;
         if ((k = idx(t, {BACKPACK, CHITIN_BANDAGE, GLOWSTICK})) >= 0) return 800300 + k;
         if ((k = idx(t, {MEAT, COOKED_MEAT, FISH, COOKED_FISH})) >= 0) return 950000 + k;  // Essen
+        if (t == XITEM && d == XI_CRUSHER) return 100008;  // ab 1.76 Zerkleinerer: bei den Arbeitsplätzen, gleich hinter dem Polymerisator
         if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 800004 : (d == XI_MUSHROOM ? 950004 : 905000 + d);  // ab 1.75 Höhlenfunde
         if (!isItem(t)) return 210000 + t;  // übrige Blöcke (Katalog)
         return 910000 + t;  // Rohstoffe und Sonstiges
@@ -10281,6 +10398,7 @@ struct Game {
         inv.ext.clear();  // (die Werkbank sammelt ihre Truhen gleich danach)
         inv.anvilStation = false;   // ab 1.71: setzt nur der Amboss
         polyOpen = false;           // ab 1.73: setzt nur der Polymerisator
+        crushOpen = false;          // ab 1.76: setzt nur der Zerkleinerer
         handOrigin = nullptr;
         invX = W * 0.5f;
         invY = H * 0.5f;
@@ -10301,6 +10419,7 @@ struct Game {
         bookReturn = screenMode; screenMode = 4; bookPage = 0; bookSel = -1;
     }
     void closeInventory() {
+        crushOpen = false;  // ab 1.76
         if (screenMode == 6) {  // leerer Grabstein verschwindet
             auto it = graves.find(graveKey);
             bool empty = true;
@@ -11078,6 +11197,7 @@ struct Game {
                 const float js = jumpR() * 2.f;
                 texRect(jumpX() - jumpR(), jumpY() - jumpR(), js, js, TILE_JUMP, heldRole(Touch::JUMP) ? 0.80f : 0.50f);
             }
+            if (showEatBtn()) drawEatButton();  // ab 1.76
             drawHotbar();
             if (!godImmortal) { drawHearts(); drawAirBar(); } else drawHearts(true);  // unsterblich: keine Herzen, keine Rüstungs- und Luftanzeige
             drawBossBar();  // ab 1.75 Spinnenkönigin
@@ -11314,6 +11434,11 @@ struct Game {
             }
             sfx.playFx(FX_CLICK, 0.5f);
             needsSave = true;
+            return;
+        }
+        if (showEatBtn() && dist(x, y, eatBtnX(), eatBtnY()) < altPx() * 10.f) {  // ab 1.76 Knopf ESSEN
+            t->role = Touch::BAGBTN;
+            startEat();
             return;
         }
         if ((riding >= 0 || seated) && dist(x, y, exitBtnX(), exitBtnY()) < altPx() * 10.f) {  // ab 1.61: aus dem Ballon aussteigen, ab 1.69 aufstehen

@@ -25,12 +25,12 @@ inline const std::vector<Entry>& basics() {
     static const std::vector<Entry> E = {
         {GRASS, 0, -1, "STEUERUNG", "CONTROLS",
          "Linke Bildschirmhaelfte: laufen. Rechte Haelfte: wischen zum Umsehen.\n"
-         "Kurz tippen: Block setzen, Werkbank, Ofen oder Truhe oeffnen, einen Gegenstand benutzen, essen.\n"
+         "Kurz tippen: Block setzen, Werkbank, Ofen oder Truhe oeffnen, einen Gegenstand benutzen. Haeltst du etwas Essbares, erscheint der Knopf ESSEN.\n"
          "Gedrueckt halten: abbauen oder ein Tier angreifen. Der Pfeil rechts unten springt.\n"
          "Unten liegt die Schnellleiste, der Knopf oben rechts oeffnet das Inventar. Dort gibt es auch die Knoepfe KARTE und MENU.\n"
          "In den Optionen unter ALLGEMEIN: Blickempfindlichkeit, Auto-Springen und Blick umkehren.",
          "Left half of the screen: walk. Right half: swipe to look around.\n"
-         "Short tap: place a block, open a crafting table, furnace or chest, use an item, eat.\n"
+         "Short tap: place a block, open a crafting table, furnace or chest, use an item. When you hold something edible, the EAT button appears.\n"
          "Hold: mine or attack an animal. The arrow at the bottom right jumps.\n"
          "The hotbar is at the bottom, the button at the top right opens the inventory. It also has the MAP and MENU buttons.\n"
          "In the options under GENERAL: look sensitivity, auto jump and invert look."},
@@ -70,12 +70,14 @@ inline const std::vector<Entry>& basics() {
         {COOKED_MEAT, 0, -1, "LEBEN UND ESSEN", "HEALTH AND FOOD",
          "Du hast 200 Lebenspunkte. Sie wachsen nicht von selbst nach.\n"
          "Essen heilt: rohes Fleisch und roher Fisch 20 HP, gebraten 80 HP. Der Chitinverband heilt alles.\n"
+         "Haeltst du etwas Essbares in der Hand, erscheint rechts der Knopf ESSEN. Antippen, und die Figur isst einen Moment lang, mit Kaugeraeusch und Kruemeln, erst dann wirkt das Essen. Wer dabei wechselt, bricht ab und behaelt das Stueck. Leuchtpilze isst man ebenso.\n"
          "Schaden gibt es durch Tiere, tiefe Stuerze, Lava, Feuer und Ertrinken. Unter Wasser zeigt eine Leiste die Luft.\n"
-         "Welten mit UNSTERBLICH: kein Schaden.",
+         "Welten mit UNSTERBLICH: kein Schaden, und feindliche Tiere greifen dich nicht an.",
          "You have 200 health points. They do not regenerate by themselves.\n"
          "Food heals: raw meat and raw fish 20 HP, cooked 80 HP. The chitin bandage heals everything.\n"
+         "When you hold something edible, the EAT button appears on the right. Tap it and your character eats for a moment, with chewing sounds and crumbs, and only then does the food work. Switching items stops it and you keep the piece. Glowing mushrooms are eaten the same way.\n"
          "Damage comes from animals, long falls, lava, fire and drowning. Under water a bar shows your air.\n"
-         "Worlds with IMMORTAL: no damage."},
+         "Worlds with IMMORTAL: no damage, and hostile creatures do not attack you."},
         {TORCH, 0, -1, "TAG UND NACHT", "DAY AND NIGHT",
          "Ein ganzer Tag dauert 24 Minuten, eine Spielstunde eine Minute.\n"
          "Die Sonne geht um 06:00 auf und um 22:00 unter, die Nacht dauert 8 Minuten.\n"
@@ -168,17 +170,17 @@ inline const std::vector<Entry>& basics() {
          "Tap open water to put it down. Tap it to get on. Steering works like walking: the raft glides off slowly, turns its bow into the direction of travel and splashes along. It does not go onto land or under bridges.\n"
          "The get-off button as on the balloon or tapping the deck takes you to the nearest shore. Hold to take the raft down again."},
         {0, 0, TILE_SPIDER_HEAD, "SPINNENHOEHLE", "SPIDER CAVE",
-         "Eine grosse Halle tief unter der Erde voller Spinnweben und Eiersaecke, selten zu finden. Sie liegt tief unten, drei Gaenge fuehren von dort zu den anderen Hoehlen.\n"
+         "Eine grosse Halle tief unter der Erde voller Spinnweben und Eiersaecke. Sie liegt tief unten, und Gaenge verbinden sie immer mit den anderen Hoehlen.\n"
          "Kleine Spinnen greifen sofort an und klettern dir die Waende hinterher. Auf dem erhoehten Nest wartet die Spinnenkoenigin. Ist sie besiegt, bleibt ihr Nest leer.\n"
-         "Spinnweben bremsen dich und gehen mit allem schnell kaputt, sie geben Spinnenseide. Aus Eiersaecken schluepfen beim Zerstoeren oft kleine Spinnen.",
-         "A large hall deep underground full of cobwebs and egg sacs, rare to find. It lies deep down, three tunnels lead from there to the other caves.\n"
+         "Spinnweben bremsen dich und gehen mit allem schnell kaputt. Aus Eiersaecken schluepfen beim Zerstoeren oft kleine Spinnen. Spinnen lassen Chitin fallen.",
+         "A large hall deep underground full of cobwebs and egg sacs. It lies deep down, and tunnels always connect it to the other caves.\n"
          "Small spiders attack at once and climb walls to follow you. The spider queen waits on the raised nest. Once she is defeated, her nest stays empty.\n"
-         "Cobwebs slow you down and break quickly with anything, they give spider silk. Small spiders often hatch from egg sacs when you destroy them."},
+         "Cobwebs slow you down and break quickly with anything. Small spiders often hatch from egg sacs when you destroy them. Spiders drop chitin."},
         {0, 0, TILE_MCAP, "PILZHOEHLE", "MUSHROOM CAVE",
-         "Eine grosse, violett leuchtende Halle, selten zu finden: violettes Gras mit hohem Gras, Leuchtpilze, Grosspilze und Ranken an der Decke. Immer fliesst ein kleiner Bach in einen See, in dem Quallen schwimmen. Sie liegt tief unten, drei Gaenge fuehren zu den anderen Hoehlen.\n"
-         "Grosspilze faellt man wie Baeume: Stiel oder Hut abbauen, und der ganze Pilz faellt und laesst ein paar Leuchtpilze fallen. Leuchtpilze geben gegessen 4 Minuten Nachtsicht.",
-         "A large hall glowing violet, rare to find: violet grass with tall grass, glowing mushrooms, giant mushrooms and vines on the ceiling. A small stream always flows into a lake with jellyfish. It lies deep down, three tunnels lead to the other caves.\n"
-         "Giant mushrooms are felled like trees: mine the stem or the cap and the whole mushroom falls and drops a few glowing mushrooms. Eaten, glowing mushrooms give 4 minutes of night vision."},
+         "Ein grosser, violett leuchtender Raum, jedes Mal anders geformt: violettes Gras mit hohem Gras, Leuchtpilze, Grosspilze und Ranken an der Decke. In jeder Pilzhoehle liegt ein Teich oder See, in dem Quallen schwimmen. Sie liegt unter der Erde, nie an der Oberflaeche und nie an Lava, und Gaenge verbinden sie immer mit den anderen Hoehlen.\n"
+         "Grosspilze faellt man wie Baeume: Stiel oder Hut abbauen, und der ganze Pilz faellt und laesst ein paar Leuchtpilze fallen. Leuchtpilze geben gegessen 4 Minuten Nachtsicht und faerben Granulat violett.",
+         "A large room glowing violet, shaped differently every time: violet grass with tall grass, glowing mushrooms, giant mushrooms and vines on the ceiling. Every mushroom cave holds a pond or lake with jellyfish. It lies underground, never at the surface and never next to lava, and tunnels always connect it to the other caves.\n"
+         "Giant mushrooms are felled like trees: mine the stem or the cap and the whole mushroom falls and drops a few glowing mushrooms. Eaten, glowing mushrooms give 4 minutes of night vision, and they dye granulate violet."},
         {0, 0, -2, "EIGENE SKINS", "YOUR OWN SKINS",
          "Im Hauptmenue unter SKINS gibt es acht Plaetze fuer eigene Skins. Ein freier Platz oder BEARBEITEN oeffnet den Editor: Oben waehlt man die Ansicht: vorn, hinten, links, rechts, oben. Dann malt man mit dem Finger direkt auf die Figur.\n"
          "Werkzeuge: Stift, Fuellen fuer eine Flaeche gleicher Farbe im selben Koerperteil, Pipette zum Aufnehmen einer Farbe, Radierer zurueck zum Standard, dazu Rueckgaengig. Linke und rechte Seite malt man getrennt und kann sie verschieden gestalten. Wer beide Seiten gleich haben will, schaltet SPIEGELN ein, dann malt der Stift die andere Seite mit. HELLER und DUNKLER veraendern die gewaehlte Farbe. Plus und Minus links zoomen bis vierfach heran, die Hand darunter verschiebt den Ausschnitt mit dem Finger.\n"
@@ -203,10 +205,12 @@ inline const std::vector<Entry>& basics() {
         {0, 0, TILE_WATER, "WASSER UND LAVA", "WATER AND LAVA",
          "Wasser und Lava fliessen: sie fallen nach unten und breiten sich auf festem Grund bis zu 3 Bloecke weit aus. Ohne Nachschub weichen sie zurueck.\n"
          "Treffen Wasser und Lava aufeinander, entsteht Stein.\n"
-         "Lava verbrennt, Gegenstaende darin sind verloren.",
+         "Lava verbrennt, Gegenstaende darin sind verloren.\n"
+         "Tief unten, bis hinauf auf Hoehe 6, liegen Lavaseen in vielen Groessen und Formen, drei bis vier Bloecke tief. Hoehlen darueber sind frei von Lava.",
          "Water and lava flow: they fall down and spread up to 3 blocks on solid ground. Without supply they draw back.\n"
          "Where water and lava meet, stone appears.\n"
-         "Lava burns, items in it are lost."},
+         "Lava burns, items in it are lost.\n"
+         "Deep down, up to height 6, there are lava lakes of many sizes and shapes, three to four blocks deep. Caves above them are free of lava."},
         {AZURE_GRASS, 0, -1, "BIOME UND SONDERERZE", "BIOMES AND SPECIAL ORES",
          "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Ascheoede, Winterwald und Berge. In neuen Welten haben die Waelder kleine Lichtungen.\n"
          "Tief im Gestein, unter etwa Hoehe 16, liegt je Biom ein Sondererz: Diamant unter Wald und Sonnenheide, Glasit unter der Wueste, Obsidianit unter der Ascheoede, Frostium unter dem Winterwald, Rubin unter dem Rubinwald, Azurit unter dem Azurwald. Dafuer reicht eine Eisenspitzhacke.\n"
@@ -291,15 +295,22 @@ inline const std::vector<Entry>& basics() {
          "You hear rain and sandstorms, snow and ash fall silently. The volume is set by the WEATHER slider in the options under SOUND.\n"
          "The weather is saved with the world: if it rains when you leave, it keeps raining next time.\n"
          "In the world settings: WEATHER normal, always on or always off."},
+        {XITEM, XI_CRUSHER, -1, "ZERKLEINERER", "CRUSHER",
+         "Der Zerkleinerer mahlt Gestein klein. Er entsteht an der Werkbank aus 6 Eisenbarren und 8 Bruchstein und zeigt beim Setzen seine Vorderseite mit den Zaehnen zu dir.\n"
+         "Oben kommen Stein, Bruchstein oder Kies hinein, unten Brennstoff wie beim Ofen. Stein und Bruchstein werden zu Kies, Kies wird zu Sand. Jedes Stueck dauert 10 Sekunden, eine Kohle reicht fuer 8 Stueck, ein ganzer Stapel von 128 braucht also 16 Kohle.\n"
+         "Waehrend er arbeitet, leuchtet sein roter Knopf.",
+         "The crusher grinds rock down. It is made at the crafting table from 6 iron ingots and 8 cobblestone and faces you with its toothed front when placed.\n"
+         "Stone, cobblestone or gravel goes in at the top, fuel at the bottom as in the furnace. Stone and cobblestone become gravel, gravel becomes sand. Each piece takes 10 seconds, one coal is enough for 8, so a full stack of 128 needs 16 coal.\n"
+         "While it works, its red button glows."},
         {POLYMERIZER_ITEM, 0, -1, "KUNSTSTOFF UND POLYMERISATOR", "PLASTIC AND POLYMERIZER",
          "Der Polymerisator macht aus Erdoel Kunststoffgranulat. Er entsteht an der Werkbank aus 8 Eisenbarren.\n"
          "Oben ein Erdoeleimer, unten eine Kohle: nach 20 Sekunden gibt es 16 weisses Granulat, der leere Eimer bleibt im Feld. Waehrend er arbeitet, leuchtet seine Anzeige.\n"
-         "Granulat faerben an der Werkbank, aus 4 weissen und einem Farbstoff: Kohle schwarz, Rubingrassamen rot, gelbe Grassamen gelb, Grassamen gruen, Azurgrassamen blau, Ektoplasma tuerkis.\n"
+         "Granulat faerben an der Werkbank, aus 4 weissen und einem Farbstoff: Kohle schwarz, Rubingrassamen rot, gelbe Grassamen gelb, Grassamen gruen, Azurgrassamen blau, Ektoplasma tuerkis, ein Leuchtpilz violett.\n"
          "Mischen, je 1 und 1 ergeben 2: Rot und Weiss pink, Blau und Weiss hellblau, Gruen und Weiss hellgruen, Tuerkis und Weiss mint, Rot und Gelb orange, Rot und Blau violett, Violett und Pink magenta.\n"
          "Aus 4 Granulat wird 1 Kunststoffblock, daraus Stufen und Treppen. Moebel entstehen direkt aus Granulat: Hocker 4, Stuhl 6, Tisch 8, Bank 8, Kommode 12, Couch 8 und 3 Stoff. Lampen aus 4 Granulat und einer Fackel oder Phantomfackel. 1 Glas und 1 Granulat ergeben Buntglas, 4 Buntglas 8 Buntglasscheiben. Alles in 14 Farben.",
          "The polymerizer turns crude oil into plastic granulate. It is made at the crafting table from 8 iron ingots.\n"
          "An oil bucket on top, a piece of coal below: after 20 seconds you get 16 white granulate, the empty bucket stays in the slot. While it works, its display glows.\n"
-         "Dye granulate at the crafting table, 4 white and one dye: coal black, ruby grass seeds red, yellow grass seeds yellow, grass seeds green, azure grass seeds blue, ectoplasm turquoise.\n"
+         "Dye granulate at the crafting table, 4 white and one dye: coal black, ruby grass seeds red, yellow grass seeds yellow, grass seeds green, azure grass seeds blue, ectoplasm turquoise, a glowing mushroom violet.\n"
          "Mix 1 and 1 to get 2: red and white pink, blue and white light blue, green and white light green, turquoise and white mint, red and yellow orange, red and blue violet, violet and pink magenta.\n"
          "4 granulate make 1 plastic block, and blocks make slabs and stairs. Furniture is made directly from granulate: stool 4, chair 6, table 8, bench 8, dresser 12, couch 8 plus 3 cloth. Lamps from 4 granulate and a torch or phantom torch. 1 glass and 1 granulate make stained glass, 4 stained glass make 8 stained glass panes. Everything in 14 colours."},
         {GOLD_STAIRS, 0, -1, "TREPPEN UND DAECHER", "STAIRS AND ROOFS",
@@ -356,11 +367,11 @@ inline const std::vector<Entry>& blocks() {
          "Heller Stiel, violetter Hut mit leuchtender Unterseite. Faellt als Ganzes wie ein Baum und laesst 2 bis 4 Leuchtpilze fallen.",
          "Pale stem, violet cap with a glowing underside. Falls as a whole like a tree and drops 2 to 4 glowing mushrooms."},
         {0, 0, TILE_COBWEB, "SPINNWEBE", "COBWEB",
-         "In der Spinnenhoehle. Bremst dich, Spinnen nicht. Geht mit allem schnell kaputt und gibt 1 Spinnenseide.",
-         "In the spider cave. Slows you down, but not spiders. Breaks quickly with anything and gives 1 spider silk."},
+         "In der Spinnenhoehle. Bremst dich, Spinnen nicht. Geht mit allem schnell kaputt und laesst nichts fallen.",
+         "In the spider cave. Slows you down, but not spiders. Breaks quickly with anything and drops nothing."},
         {0, 0, TILE_EGGSAC, "EIERSACK", "EGG SAC",
-         "In der Spinnenhoehle und am Nest. Gibt 1 bis 2 Spinnenseide, oft schluepfen dabei kleine Spinnen.",
-         "In the spider cave and at the nest. Gives 1 to 2 spider silk, small spiders often hatch."},
+         "In der Spinnenhoehle und am Nest. Beim Zerstoeren schluepfen oft kleine Spinnen.",
+         "In the spider cave and at the nest. Small spiders often hatch when you destroy it."},
         {PLASTIC, uint16_t(PF_GLASS * 16), -1, "BUNTGLAS", "STAINED GLASS",
          "Durchsichtiger, farbiger Glasblock: 1 Glas und 1 Granulat ergeben 1 Buntglas in der Farbe des Granulats. In 14 Farben. Bloecke derselben Farbe verschmelzen. Wie Glas geht es beim Abbauen kaputt.",
          "Transparent, coloured glass block: 1 glass and 1 granulate make 1 stained glass in the colour of the granulate. In 14 colours. Blocks of the same colour merge. Like glass, it breaks when mined."},
@@ -484,10 +495,10 @@ inline const MobText& mobText(int m) {
          "Roams forest, ruby forest and azure forest at night and hunts you. Big, tough and slow, but hits hard: three and a half hearts. It does not fit through doors only two blocks high. At dawn it sinks into the ground. Drops 1 to 3 leather."},
         {"YETI", "YETI", "Taucht ab und zu nachts im Winterwald auf und jagt dich. So gross und so stark wie der Troll: dreieinhalb Herzen je Schlag, durch Tueren, die nur zwei Bloecke hoch sind, passt er nicht. Bei Tagesanbruch versinkt er im Schnee. Laesst 1 bis 3 Schneebaelle und 1 bis 2 Leder fallen.",
          "Now and then appears in the winter forest at night and hunts you. As big and as strong as the troll: three and a half hearts per hit, and it does not fit through doors only two blocks high. At dawn it sinks into the snow. Drops 1 to 3 snowballs and 1 to 2 leather."},
-        {"SPINNE", "SPIDER", "Lebt in der Spinnenhoehle und schluepft auch aus Eiersaecken. Greift dich sofort an und klettert dir die Waende hinterher. Flink, aber schwach: 3 Herzen Leben, ein Biss kostet 1 Herz. Laesst 1 bis 2 Spinnenseide fallen.",
-         "Lives in the spider cave and also hatches from egg sacs. Attacks you at once and climbs walls to follow you. Quick but weak: 3 hearts of health, a bite costs 1 heart. Drops 1 to 2 spider silk."},
-        {"SPINNENKOENIGIN", "SPIDER QUEEN", "Bewacht ihr Nest tief in der Spinnenhoehle. Ein Gegner wie ein Boss: 40 Herzen Leben, ein Biss kostet 4 Herzen, sie klettert und ruft kleine Spinnen zu Hilfe. Oben zeigt eine Leiste ihr Leben. Laesst 3 bis 5 Spinnenseide und das violette Spinnenherz fallen. Jedes Nest hat nur eine Koenigin.",
-         "Guards her nest deep in the spider cave. A boss-like enemy: 40 hearts of health, a bite costs 4 hearts, she climbs and calls small spiders for help. A bar at the top shows her health. Drops 3 to 5 spider silk and the violet spider heart. Each nest has only one queen."},
+        {"SPINNE", "SPIDER", "Lebt in der Spinnenhoehle und schluepft auch aus Eiersaecken. Greift dich sofort an und klettert dir die Waende hinterher. Flink, aber schwach: 3 Herzen Leben, ein Biss kostet 1 Herz. Laesst 1 bis 3 Chitin fallen.",
+         "Lives in the spider cave and also hatches from egg sacs. Attacks you at once and climbs walls to follow you. Quick but weak: 3 hearts of health, a bite costs 1 heart. Drops 1 to 3 chitin."},
+        {"SPINNENKOENIGIN", "SPIDER QUEEN", "Bewacht ihr Nest tief in der Spinnenhoehle. Ein Gegner wie ein Boss: 40 Herzen Leben, ein Biss kostet 4 Herzen, sie klettert und ruft kleine Spinnen zu Hilfe. Oben zeigt eine Leiste ihr Leben. Laesst 3 bis 5 Chitin und das violette Spinnenherz fallen. Jedes Nest hat nur eine Koenigin.",
+         "Guards her nest deep in the spider cave. A boss-like enemy: 40 hearts of health, a bite costs 4 hearts, she climbs and calls small spiders for help. A bar at the top shows her health. Drops 3 to 5 chitin and the violet spider heart. Each nest has only one queen."},
     };
     return T[std::max(0, std::min(MOB_COUNT - 1, m))];
 }
@@ -497,16 +508,16 @@ inline const MobText& mobText(int m) {
 // ab 1.75 Höhlenfunde (Sorte im dmg)
 inline void xitemDesc(int k, const char*& de, const char*& en) {
     switch (k) {
-        case XI_SILK: de = "Lassen Spinnen, die Spinnenkoenigin, Spinnweben und Eiersaecke fallen. 2 Spinnenseide ergeben 1 Garn, daraus Stoff, Rucksack, Angel und Ketten.";
-                      en = "Dropped by spiders, the spider queen, cobwebs and egg sacs. 2 spider silk make 1 yarn, for cloth, backpack, fishing rod and necklaces."; break;
+        case XI_CRUSHER: de = "Werkstation aus 6 Eisenbarren und 8 Bruchstein. Oben Stein, Bruchstein oder Kies hinein, unten Brennstoff wie im Ofen: Stein und Bruchstein werden zu Kies, Kies wird zu Sand. 10 Sekunden je Stueck, eine Kohle reicht fuer 8 Stueck, ein Stapel von 128 braucht 16 Kohle.";
+                         en = "A workstation made from 6 iron ingots and 8 cobblestone. Stone, cobblestone or gravel goes in at the top, fuel at the bottom as in the furnace: stone and cobblestone become gravel, gravel becomes sand. 10 seconds each, one coal is enough for 8, a stack of 128 needs 16 coal."; break;
         case XI_HEART: de = "Laesst nur die Spinnenkoenigin fallen, einmal je Nest. Mit 1 Garn wird daraus die Spinnenkette.";
                        en = "Only the spider queen drops it, once per nest. With 1 yarn it becomes the spider necklace."; break;
         case XI_SPIDER_NECKLACE: de = "Aus dem Spinnenherz und 1 Garn. Liegt sie in ihrem eigenen Platz im Inventar, ueber den anderen Ketten, kletterst du jede Wand hoch wie an einer Leiter, und die Haende bleiben frei. Ersetzt die frueheren Kletterkrallen.";
                                  en = "Made from the spider heart and 1 yarn. In its own slot in the inventory, above the other necklaces, it lets you climb any wall like a ladder, with your hands free. Replaces the former climbing claws."; break;
         case XI_VIOLET_SEEDS: de = "Fallen beim Abbauen von violettem Gras aus der Pilzhoehle. Auf Erde gesetzt wird daraus violettes Gras, das sich wie Gras auf Erde ausbreitet. Wildgrassamen darauf lassen hohes violettes Gras wachsen.";
                               en = "Drop when mining violet grass from the mushroom cave. Placed on dirt they turn it into violet grass, which spreads over dirt like grass. Wild grass seeds on it grow tall violet grass."; break;
-        default: de = "Waechst in der Pilzhoehle und leuchtet dort violett, Grosspilze lassen beim Faellen ein paar fallen. Essen gibt 4 Minuten Nachtsicht und ein halbes Herz. Wie lange die Nachtsicht noch haelt, steht im Inventar neben dem Platz der Spinnenkette.";
-                 en = "Grows in the mushroom cave and glows violet there, giant mushrooms drop a few when felled. Eating it gives 4 minutes of night vision and half a heart. The inventory shows how long the night vision lasts, next to the spider necklace slot."; break;
+        default: de = "Waechst in der Pilzhoehle und leuchtet dort violett, Grosspilze lassen beim Faellen ein paar fallen. In der Hand erscheint der Knopf ESSEN: gegessen gibt er 4 Minuten Nachtsicht und ein halbes Herz. Wie lange die Nachtsicht noch haelt, steht im Inventar neben dem Platz der Spinnenkette. Mit 4 weissem Granulat an der Werkbank wird daraus violettes Granulat.";
+                 en = "Grows in the mushroom cave and glows violet there, giant mushrooms drop a few when felled. Holding it shows the EAT button: eaten, it gives 4 minutes of night vision and half a heart. The inventory shows how long the night vision lasts, next to the spider necklace slot. With 4 white granulate at the crafting table it makes violet granulate."; break;
     }
 }
 inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
@@ -527,7 +538,7 @@ inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
         case MEAT: de = "Von Tieren. Roh heilt es 20 HP, im Ofen gebraten 80 HP."; en = "From animals. Raw it heals 20 HP, cooked in the furnace 80 HP."; break;
         case COOKED_MEAT: de = "Gebratenes Fleisch heilt 80 HP."; en = "Cooked meat heals 80 HP."; break;
         case POISON_BOTTLE: de = "Vom Skorpion. Im Inventar auf ein Schwert ziehen: es ist dann vergiftet, getroffene Tiere verlieren jede Sekunde Leben."; en = "From the scorpion. Drag it onto a sword in the inventory: the sword is poisoned, hit animals then lose health every second."; break;
-        case CHITIN: de = "Von Skorpion und Krabbe. 4 davon ergeben einen Chitinverband."; en = "From scorpion and crab. 4 make a chitin bandage."; break;
+        case CHITIN: de = "Von Skorpion, Krabbe, Spinne und Spinnenkoenigin. 4 davon ergeben einen Chitinverband."; en = "From scorpion, crab, spider and spider queen. 4 make a chitin bandage."; break;
         case CHITIN_BANDAGE: de = "Heilt alle fehlenden Lebenspunkte."; en = "Heals all missing health."; break;
         case LEATHER: de = "Von Wildschwein, Rubinfuchs und Azurluchs. Fuer den Rucksack und die Steinschleuder."; en = "From boar, ruby fox and azure lynx. For the backpack and the slingshot."; break;
         case YARN: de = "Aus reifer Baumwolle. Fuer Ketten, Angel, Stoff und Rucksack."; en = "From ripe cotton. For necklaces, fishing rod, cloth and backpack."; break;

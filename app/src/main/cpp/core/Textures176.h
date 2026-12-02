@@ -1,0 +1,212 @@
+#pragma once
+// ab 1.76: Kacheln des Zerkleinerers (nach der Vorlage: Vorderseite mit Zähnen, Auswurfschale und rotem Knopf, rechts Platte und
+// Lüftung, hinten ein kleines Lüftungsgitter, links eine verschraubte Platte, oben der Trichter, unten dunkler Boden) und das
+// Buntglas (genau die Glaskacheln, eingefärbt). Wird von makeAtlas als Letztes aufgerufen (nach makeAtlasCave175).
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+inline void makeAtlas176(std::vector<uint8_t>& px) {
+    auto P = [&](int tile, int x, int y) { return &px[(size_t((tile / ATLAS_N) * TILE_PX + y) * ATLAS_PX + (tile % ATLAS_N) * TILE_PX + x) * 4]; };
+    auto put = [&](int tile, int x, int y, int r, int g, int b, int a = 255) {
+        if (x < 0 || y < 0 || x >= TILE_PX || y >= TILE_PX) return;
+        uint8_t* d = P(tile, x, y);
+        d[0] = uint8_t(std::max(0, std::min(255, r))); d[1] = uint8_t(std::max(0, std::min(255, g)));
+        d[2] = uint8_t(std::max(0, std::min(255, b))); d[3] = uint8_t(std::max(0, std::min(255, a)));
+    };
+    auto hsh = [](int x, int y, uint32_t s) { uint32_t h = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ s * 83492791u; h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return h; };
+
+    // ----- Zerkleinerer: 16 x 16 Pixel je Seite, Zeichen -> Farbe -----
+    // K dunkle Ecke, O äußere Rahmenlinie, F heller Rahmen, P Platte, Q helle Platte, d Fassung, D Vertiefung, L Schlitz (fast schwarz),
+    // T Zahn hell, t Zahn dunkel, r Knopffassung, R roter Knopf, S Sand, G Kies, b Schraube, k Bodenplatte, h Bodenleiste
+    struct Pal { char c; int r, g, b, n; };
+    static const Pal PAL[] = {
+        {'K', 62, 62, 64, 3}, {'O', 104, 104, 107, 4}, {'F', 168, 168, 170, 7}, {'P', 142, 142, 145, 4}, {'Q', 156, 156, 159, 4},
+        {'d', 88, 88, 92, 3}, {'D', 52, 52, 55, 2}, {'L', 26, 26, 28, 1}, {'T', 158, 161, 170, 3}, {'t', 118, 121, 130, 3},
+        {'r', 78, 78, 82, 2}, {'R', 172, 34, 30, 0}, {'S', 222, 200, 146, 6}, {'G', 132, 132, 134, 8}, {'b', 70, 70, 74, 2},
+        {'k', 60, 60, 63, 3}, {'h', 84, 84, 88, 3}, {'m', 112, 112, 116, 3}, {'s', 46, 46, 49, 2}, {'g', 96, 96, 100, 3},
+    };
+    static const char* FRONT[16] = {
+        "KKOOOOOOOOOOOOKK",
+        "KKFFFFFFFFFFFFKK",
+        "OFddddddddddddFO",
+        "OFdTTTTTTTTTTdFO",
+        "OFdLtTLtTLtTLdFO",
+        "OFdLLtLLtLLtLdFO",
+        "OFdTLLTLLTLLTdFO",
+        "OFdTtLTtLTtLTdFO",
+        "OFddddddddddddFO",
+        "OFPPPPPPPPPPrrFO",
+        "OFPPddddddPPrRFO",
+        "OFPPdLLLLdPPrrFO",
+        "OFPPdGSGSdPPPPFO",
+        "OFPPddddddPPPPFO",
+        "KKFFFFFFFFFFFFKK",
+        "KKOOOOOOOOOOOOKK",
+    };
+    static const char* RIGHT[16] = {  // Platte mit vier Schrauben, darunter die Lüftung
+        "KKOOOOOOOOOOOOKK",
+        "KKFFFFFFFFFFFFKK",
+        "OFPPPPPPPPPPPPFO",
+        "OFPddddddddddPFO",
+        "OFPdbQQQQQQbdPFO",
+        "OFPdQQQQQQQQdPFO",
+        "OFPdbQQQQQQbdPFO",
+        "OFPddddddddddPFO",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPddddddddPPFO",
+        "OFPPdLLLLLLdPPFO",
+        "OFPPdddddddPPPFO",
+        "OFPPdLLLLLLdPPFO",
+        "OFPPddddddddPPFO",
+        "KKFFFFFFFFFFFFKK",
+        "KKOOOOOOOOOOOOKK",
+    };
+    static const char* BACK[16] = {  // schlichte Platte mit einem kleinen Lüftungsgitter
+        "KKOOOOOOOOOOOOKK",
+        "KKFFFFFFFFFFFFKK",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPPPdddddPPPFO",
+        "OFPPPPdLgLdPPPFO",
+        "OFPPPPdLgLdPPPFO",
+        "OFPPPPdddddPPPFO",
+        "KKFFFFFFFFFFFFKK",
+        "KKOOOOOOOOOOOOKK",
+    };
+    static const char* LEFT[16] = {  // verschraubte Platte mit Lagerbolzen in der Mitte
+        "KKOOOOOOOOOOOOKK",
+        "KKFFFFFFFFFFFFKK",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPmmmmmmmmPPFO",
+        "OFPPmbmmmmbmPPFO",
+        "OFPPmmssssmmPPFO",
+        "OFPPmmsQQsmmPPFO",
+        "OFPPmmsQQsmmPPFO",
+        "OFPPmmssssmmPPFO",
+        "OFPPmbmmmmbmPPFO",
+        "OFPPmmmmmmmmPPFO",
+        "OFPPPPPPPPPPPPFO",
+        "OFPPPPPPPPPPPPFO",
+        "KKFFFFFFFFFFFFKK",
+        "KKOOOOOOOOOOOOKK",
+    };
+    static const char* TOP[16] = {  // Trichter: schräge Wände bis zum Schlund in der Mitte
+        "KKOOOOOOOOOOOOKK",
+        "KKFFFFFFFFFFFFKK",
+        "OFddddddddddddFO",
+        "OFdsssssssssDdFO",
+        "OFdgsssssssDgdFO",
+        "OFdggsssssDggdFO",
+        "OFdgggLLLLgggdFO",
+        "OFdgggLLLLgggdFO",
+        "OFdgggLLLLgggdFO",
+        "OFdgggLLLLgggdFO",
+        "OFdggDDDDDDggdFO",
+        "OFdgDDDDDDDDgdFO",
+        "OFdDDDDDDDDDDdFO",
+        "OFddddddddddddFO",
+        "KKFFFFFFFFFFFFKK",
+        "KKOOOOOOOOOOOOKK",
+    };
+    static const char* BOTTOM[16] = {  // dunkler Boden mit Füßen in den Ecken und Leisten
+        "kkkkkkkkkkkkkkkk",
+        "kmmmkhhhhhhkmmmk",
+        "kmsmkkkkkkkkmsmk",
+        "kmmmkkkkkkkkmmmk",
+        "khkkkkkkkkkkkkhk",
+        "khkkkkkkkkkkkkhk",
+        "khkkkkkkkkkkkkhk",
+        "khkkkkkkkkkkkkhk",
+        "khkkkkkkkkkkkkhk",
+        "khkkkkkkkkkkkkhk",
+        "khkkkkkkkkkkkkhk",
+        "khkkkkkkkkkkkkhk",
+        "kmmmkkkkkkkkmmmk",
+        "kmsmkkkkkkkkmsmk",
+        "kmmmkhhhhhhkmmmk",
+        "kkkkkkkkkkkkkkkk",
+    };
+    auto paint = [&](int tile, const char* const* rows, uint32_t seed, bool lit) {
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x) {
+                const char ch = rows[y][x];
+                const Pal* p = &PAL[0];
+                for (const Pal& q : PAL) if (q.c == ch) { p = &q; break; }
+                const int n = p->n ? int(hsh(x, y, seed) % uint32_t(2 * p->n + 1)) - p->n : 0;
+                int r = p->r + n, g = p->g + n, b = p->b + n;
+                if (ch == 'F' && (x == 1 || y == 1)) { r += 8; g += 8; b += 8; }          // Licht von oben links
+                if (ch == 'F' && (x == 14 || y == 14)) { r -= 14; g -= 14; b -= 14; }    // Schatten unten rechts
+                if (ch == 'R' && lit) { r = 255; g = 70; b = 56; }                       // in Betrieb leuchtet der Knopf
+                if (ch == 'R' && !lit) { r = 150; g = 30; b = 26; }
+                put(tile, x, y, r, g, b);
+            }
+        if (lit) {  // Schein um den Knopf (12..13, 9..11)
+            for (int y = 8; y <= 12; ++y)
+                for (int x = 11; x <= 14; ++x) {
+                    if (rows[y][x] == 'R') continue;
+                    uint8_t* d = P(tile, x, y);
+                    put(tile, x, y, d[0] + 34, d[1] + 8, d[2] + 6);
+                }
+        }
+    };
+    paint(TILE_CRUSH_FRONT, FRONT, 761u, false);
+    paint(TILE_CRUSH_LIT, FRONT, 761u, true);
+    paint(TILE_CRUSH_RIGHT, RIGHT, 762u, false);
+    paint(TILE_CRUSH_BACK, BACK, 763u, false);
+    paint(TILE_CRUSH_LEFT, LEFT, 764u, false);
+    paint(TILE_CRUSH_TOP, TOP, 765u, false);
+    paint(TILE_CRUSH_BOTTOM, BOTTOM, 766u, false);
+
+    // ----- Buntglas: genau die 16 Glaskacheln (Rahmen, Glanzpunkte), in der Farbe des Granulats; die durchsichtigen Pixel des
+    // Glases werden halbdurchsichtig in der Farbe (Alpha >= 0,5, sonst schneidet der Shader sie weg) -----
+    for (int c = 0; c < PLASTIC_COLORS; ++c) {
+        const uint8_t* pc = plasticRGB(c);
+        float col[3] = {pc[0] / 255.f, pc[1] / 255.f, pc[2] / 255.f};
+        if (c == 1) { col[0] = 0.24f; col[1] = 0.24f; col[2] = 0.28f; }  // Schwarz: rauchgrau, sonst sähe man nichts
+        auto tint = [&](const uint8_t* q, int& r, int& g, int& b) {
+            const float l = (0.30f * q[0] + 0.59f * q[1] + 0.11f * q[2]) / 255.f;  // Glas: 0,45 (Rahmen) .. 1 (Glanz)
+            const float k = 0.30f + 0.85f * l, w = std::max(0.f, l - 0.85f) * 2.2f;  // Glanzpunkte etwas zum Weiß hin
+            r = int(255.f * std::min(1.f, col[0] * k * (1.f - w) + w));
+            g = int(255.f * std::min(1.f, col[1] * k * (1.f - w) + w));
+            b = int(255.f * std::min(1.f, col[2] * k * (1.f - w) + w));
+        };
+        for (int v = 0; v < 16; ++v)
+            for (int y = 0; y < TILE_PX; ++y)
+                for (int x = 0; x < TILE_PX; ++x) {
+                    const uint8_t* q = P(TILE_PANE0 + v, x, y);
+                    const int dst = TILE_DGLASS0 + c * 16 + v;
+                    const bool ring = x == 0 || x == 15 || y == 0 || y == 15 || ((x == 1 || x == 14) && (y == 1 || y == 14));
+                    if (q[3] >= 128) { int r, g, b; tint(q, r, g, b); put(dst, x, y, r, g, b, 255); }
+                    else if (ring) {  // Rahmen fehlt hier (Nachbar aus Buntglas): wie das Innere
+                        put(dst, x, y, int(pc[0] * 0.92f), int(pc[1] * 0.92f), int(pc[2] * 0.92f), c == 1 ? 150 : 128);
+                        if (c == 1) put(dst, x, y, 60, 60, 72, 150);
+                    } else {
+                        if (c == 1) put(dst, x, y, 60, 60, 72, 150);
+                        else put(dst, x, y, int(pc[0] * 0.92f), int(pc[1] * 0.92f), int(pc[2] * 0.92f), 128);
+                    }
+                }
+        // Symbol der Buntglasscheibe: das Glasscheiben-Symbol, eingefärbt
+        for (int y = 0; y < TILE_PX; ++y)
+            for (int x = 0; x < TILE_PX; ++x) {
+                const uint8_t* q = P(TILE_PANE_ICON, x, y);
+                if (q[3] < 128) {
+                    const bool inside = x >= 3 && x <= 12;
+                    if (inside) put(TILE_PPANE_ICON0 + c, x, y, int(pc[0] * 0.92f), int(pc[1] * 0.92f), int(pc[2] * 0.92f), c == 1 ? 170 : 150);
+                    else put(TILE_PPANE_ICON0 + c, x, y, 0, 0, 0, 0);
+                    if (inside && c == 1) put(TILE_PPANE_ICON0 + c, x, y, 60, 60, 72, 170);
+                    continue;
+                }
+                int r, g, b; tint(q, r, g, b);
+                put(TILE_PPANE_ICON0 + c, x, y, r, g, b, 255);
+            }
+    }
+}

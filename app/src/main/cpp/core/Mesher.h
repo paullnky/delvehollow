@@ -52,7 +52,7 @@ inline int tileFor(uint8_t b, int face, int meta = 0) {
     if (isShaped(b)) b = shapeMatM(b, meta);  // ab 1.67 mit zweitem Treppenmaterial
     if (b == PLASTIC_B || isPlasticFurn(b)) return TILE_PLASTIC0 + plasticColorOf(meta);  // ab 1.73 Farbe im Zustand
     if (b == PLAMP_B) return TILE_PLAMP0 + plasticColorOf(meta);  // ab 1.75 eine Lampe für beide Fackeln
-    if (b == DGLASS_B) return TILE_PPANE0 + plasticColorOf(meta);  // ab 1.75 Buntglas: dieselbe Kachel wie die Buntglasscheibe
+    if (b == DGLASS_B) return TILE_DGLASS0 + plasticColorOf(meta) * 16 + 15;  // ab 1.76 Buntglas: die Glaskachel in der Farbe (ganzer Rahmen; verschmilzt im Mesher)
     if (isCaveBlock175(b)) {  // ab 1.75 Pilz- und Spinnenhöhle
         switch (b) {
             case VIOLET_GRASS_B: return face == 2 ? TILE_VGRASS_TOP : face == 3 ? TILE_DIRT : TILE_VGRASS_SIDE;
@@ -64,6 +64,14 @@ inline int tileFor(uint8_t b, int face, int meta = 0) {
             case VIOLET_VINE_B: return TILE_VVINE;
             default: break;
         }
+    }
+    if (b == CRUSHER_B) {  // ab 1.76 Zerkleinerer: wie der Polymerisator (in Betrieb leuchtet der rote Knopf)
+        if (face == 2) return TILE_CRUSH_TOP;
+        if (face == 3) return TILE_CRUSH_BOTTOM;
+        static const int FD[6] = {1, 3, 0, 0, 2, 0};
+        const int rel = (FD[face] - (meta & 3) + 4) & 3;
+        static const int T[4] = {TILE_CRUSH_FRONT, TILE_CRUSH_RIGHT, TILE_CRUSH_BACK, TILE_CRUSH_LEFT};
+        return rel == 0 && (meta & 4) ? int(TILE_CRUSH_LIT) : T[rel];
     }
     if (b == POLY_B) {  // ab 1.73 Polymerisator: Vorderseite (in Betrieb heller), Seiten, Rückseite, oben, unten
         if (face == 2) return TILE_POLY_TOP;
@@ -604,11 +612,17 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     };
     const float inv = 1.f / ATLAS_N, eps = 0.02f;  // eps: kein Übersprechen zwischen Kacheln
 
+    auto metaAny = [&](int lx, int ly, int lz) {  // ab 1.75: Zustand eines Nachbarn (auch im Nachbar-Chunk)
+        if (ly < 0 || ly >= CY) return 0;
+        const int dcx = lx < 0 ? -1 : (lx >= CX ? 1 : 0), dcz = lz < 0 ? -1 : (lz >= CZ ? 1 : 0);
+        const Chunk* nc = (dcx == 0 && dcz == 0) ? &c : w.find(c.cx + dcx, c.cz + dcz);
+        return nc ? int(nc->getMeta(lx - dcx * CX, ly, lz - dcz * CZ)) : 0;
+    };
     // Fläche ausgeben; je Ecke: sl = Himmelslicht-Helligkeit, tl = Fackellicht, ao = Ecken-Verdunklung (0..3)
     auto emit = [&](std::vector<Vertex>& V, std::vector<uint32_t>& I, int f, uint8_t b,
                     int wx, int y, int wz, float drop, const float* sl, const int* ao, const float* tl) {
         uint32_t base = (uint32_t)V.size();
-        int t = tileFor(b, f, (isOriented(b) || b == PLASTIC_B || b == POLY_B || b == PLAMP_B || b == DGLASS_B) ? c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) : 0);  // ab 1.60 Richtung im Zustand, ab 1.73 Farbe
+        int t = tileFor(b, f, (isOriented(b) || b == PLASTIC_B || b == POLY_B || b == CRUSHER_B || b == PLAMP_B || b == DGLASS_B) ? c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) : 0);  // ab 1.60 Richtung im Zustand, ab 1.73 Farbe
         bool logTurn = false;  // ab 1.56 liegende Stämme: Achse im Blockzustand (0 senkrecht, 1 entlang X, 2 entlang Z)
         if (isLog(b)) {
             const int ax = (c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) & 3) % 3;  // (Bit 4: vom Spieler gesetzt)
@@ -625,6 +639,16 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
             else if (f >= 4) { L = glassAt(lx - 1, y, lz); R = glassAt(lx + 1, y, lz); T = glassAt(lx, y + 1, lz); B = glassAt(lx, y - 1, lz); }
             else             { L = glassAt(lx - 1, y, lz); R = glassAt(lx + 1, y, lz); T = glassAt(lx, y, lz - 1); B = glassAt(lx, y, lz + 1); }
             t = TILE_PANE0 + (L ? 0 : 1) + (R ? 0 : 2) + (T ? 0 : 4) + (B ? 0 : 8);
+        }
+        if (b == DGLASS_B) {  // ab 1.76 Buntglas wie Glas: Blöcke derselben Farbe verschmelzen, der Rahmen läuft nur am Außenrand
+            const int lx = wx - c.cx * CX, lz = wz - c.cz * CZ;
+            const int col = plasticColorOf(c.getMeta(lx, y, lz));
+            auto dgAt = [&](int ax, int ay, int az) { return P(ax, ay, az) == DGLASS_B && plasticColorOf(metaAny(ax, ay, az)) == col; };
+            int L, R, T, B;
+            if (f < 2)       { L = dgAt(lx, y, lz - 1); R = dgAt(lx, y, lz + 1); T = dgAt(lx, y + 1, lz); B = dgAt(lx, y - 1, lz); }
+            else if (f >= 4) { L = dgAt(lx - 1, y, lz); R = dgAt(lx + 1, y, lz); T = dgAt(lx, y + 1, lz); B = dgAt(lx, y - 1, lz); }
+            else             { L = dgAt(lx - 1, y, lz); R = dgAt(lx + 1, y, lz); T = dgAt(lx, y, lz - 1); B = dgAt(lx, y, lz + 1); }
+            t = TILE_DGLASS0 + col * 16 + (L ? 0 : 1) + (R ? 0 : 2) + (T ? 0 : 4) + (B ? 0 : 8);
         }
         if (b == GRASS) {  // natürliches Gras im Rubin- bzw. Azurwald (ab 1.52) in dessen Farbe
             const uint8_t bio = c.biome[(wz - c.cz * CZ) * CX + (wx - c.cx * CX)];
@@ -674,12 +698,6 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
         }
     };
 
-    auto metaAny = [&](int lx, int ly, int lz) {  // ab 1.75: Zustand eines Nachbarn (auch im Nachbar-Chunk)
-        if (ly < 0 || ly >= CY) return 0;
-        const int dcx = lx < 0 ? -1 : (lx >= CX ? 1 : 0), dcz = lz < 0 ? -1 : (lz >= CZ ? 1 : 0);
-        const Chunk* nc = (dcx == 0 && dcz == 0) ? &c : w.find(c.cx + dcx, c.cz + dcz);
-        return nc ? int(nc->getMeta(lx - dcx * CX, ly, lz - dcz * CZ)) : 0;
-    };
     m.clear();
     const int ox = c.cx * CX, oz = c.cz * CZ;
     static_assert(CY == Mesh::SECTIONS * 16, "Abschnitte passen nicht zur Welthöhe");
@@ -950,8 +968,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         auto segAt = [&](int ax, int ay, int az, int k) { const uint8_t nb = P(ax, ay, az); const int nm = metaL(ax, ay, az); return isFreePane(nb) && paneMat(nm) == paneMat(meta) && (paneSegMask(nb, nm) & (1 << k)); };  // ab 1.74 nur gleiches Material
                         const int seg = paneSegMask(b, meta);
                         const int pm = paneMat(meta);  // ab 1.74: Kunststoffscheibe (halbdurchsichtig, ohne Rahmen)
-                        const int PT = TILE_PPANE0 + std::max(0, std::min(PLASTIC_COLORS - 1, pm - 1));
-                        const int PTS[6] = {PT, PT, PT, PT, PT, PT};
+                        const int PT = TILE_DGLASS0 + std::max(0, std::min(PLASTIC_COLORS - 1, pm - 1)) * 16;  // ab 1.76 wie Glasscheiben, eingefärbt
                         for (int k = 0; k < 6; ++k) {
                             if (!(seg & (1 << k))) continue;
                             const PanePart q = paneSeg(k);
@@ -964,16 +981,18 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                                 if (!hi) fl |= 2;
                                 if (lo) skip |= 1u << 1;
                                 if (hi) skip |= 1u << 0;
-                                const int T[6] = {TILE_PANE_EDGE, TILE_PANE_EDGE, TILE_PANE_EDGE, TILE_PANE_EDGE, TILE_PANE0 + fl, TILE_PANE0 + fl};
-                                box(q.b, pm ? PTS : T, skip, 0.f, pm != 0);
+                                const int E = pm ? PT + 15 : int(TILE_PANE_EDGE), G = pm ? PT + fl : TILE_PANE0 + fl;
+                                const int T[6] = {E, E, E, E, G, G};
+                                box(q.b, T, skip, 0.f, pm != 0);
                             } else {
                                 const bool lo = segAt(x, y, z - 1, k), hi = segAt(x, y, z + 1, k);
                                 if (!lo) fl |= 1;
                                 if (!hi) fl |= 2;
                                 if (lo) skip |= 1u << 5;
                                 if (hi) skip |= 1u << 4;
-                                const int T[6] = {TILE_PANE0 + fl, TILE_PANE0 + fl, TILE_PANE_EDGE, TILE_PANE_EDGE, TILE_PANE_EDGE, TILE_PANE_EDGE};
-                                box(q.b, pm ? PTS : T, skip, 0.f, pm != 0);
+                                const int E = pm ? PT + 15 : int(TILE_PANE_EDGE), G = pm ? PT + fl : TILE_PANE0 + fl;
+                                const int T[6] = {G, G, E, E, E, E};
+                                box(q.b, T, skip, 0.f, pm != 0);
                             }
                         }
                     } else {  // Glasscheibe: Rahmen nur am Außenrand des Fensters, benachbarte Scheiben verschmelzen

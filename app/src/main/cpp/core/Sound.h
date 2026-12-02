@@ -397,9 +397,33 @@ inline std::vector<int16_t> softenStep(const std::vector<int16_t>& in, float gai
     }
     return o;
 }
+// ab 1.76 Essen: ein kurzer, weicher Biss (gedämpftes Knuspern, zwei, drei Krümel) mit leichtem Schmatzen danach
+inline std::vector<int16_t> synthChew(uint32_t seed) {
+    const int n = int(0.30f * SND_RATE);
+    std::vector<int16_t> o(size_t(n), 0);
+    uint32_t r = seed * 2654435761u + 17u;
+    auto rnd = [&r]() { r ^= r << 13; r ^= r >> 17; r ^= r << 5; return float(r & 0xFFFF) / 65535.f * 2.f - 1.f; };
+    float lp1 = 0.f, lp2 = 0.f, hp = 0.f, lpm = 0.f;
+    const float a = 1.f - std::exp(-6.2831853f * 1400.f / SND_RATE), ah = 1.f - std::exp(-6.2831853f * 260.f / SND_RATE);
+    const float am = 1.f - std::exp(-6.2831853f * 500.f / SND_RATE);
+    // Krümel: kurze Knackser zu festen Zeiten nach dem Biss
+    const float crumbT[3] = {0.012f, 0.050f, 0.094f}, crumbA[3] = {1.f, 0.55f, 0.35f};
+    for (int i = 0; i < n; ++i) {
+        const float t = float(i) / SND_RATE;
+        float env = 0.f;
+        for (int k = 0; k < 3; ++k) { const float d = t - crumbT[k]; if (d >= 0.f && d < 0.05f) env += crumbA[k] * (d < 0.003f ? d / 0.003f : std::exp(-(d - 0.003f) * 70.f)); }
+        lp1 += a * (rnd() - lp1); lp2 += a * (lp1 - lp2); hp += ah * (lp2 - hp);
+        float v = (lp2 - hp) * env * 1.6f;
+        // Schmatzen: leises, tiefes Rauschen mit Hüllkurve um 0,2 s
+        const float dm = t - 0.17f;
+        if (dm > 0.f && dm < 0.12f) { lpm += am * (rnd() - lpm); v += lpm * 0.9f * std::sin(3.14159265f * dm / 0.12f); }
+        o[size_t(i)] = int16_t(std::max(-1.f, std::min(1.f, v * 0.55f)) * 32767.f);
+    }
+    return o;
+}
 }  // namespace snd_detail
 
-enum Rec { REC_PICK, REC_SHOVEL, REC_MOBHIT, REC_BREAK, REC_COUNT };
+enum Rec { REC_PICK, REC_SHOVEL, REC_MOBHIT, REC_BREAK, REC_BREAK_STONE /* ab 1.76 weicher für Gestein */, REC_EAT /* ab 1.76 Kauen */, REC_COUNT };
 // ab 1.62: Tierstimmen aus den Aufnahmen (assets/sounds/*.raw, mono, 44100 Hz, 16 Bit): je 3 Rufe und ein Todesgeräusch
 enum AnimalVoice { AV_EAGLE, AV_FOX, AV_BOAR, AV_CRYPT, AV_COUNT };
 inline const char* animalVoiceName(int v) { static const char* N[AV_COUNT] = {"eagle", "fox", "boar", "crypt"}; return N[v]; }  // Aufnahmen ohne Material (ab 1.46, Blockbruch ab 1.47)
@@ -445,16 +469,21 @@ struct SoundBank {
         steps(SM_SNOW, up(STEP_SNOW_0), up(STEP_SNOW_1), up(STEP_SNOW_2), up(STEP_SNOW_3));
         steps(SM_GRASS, up(STEP_GRASS_0), up(STEP_GRASS_1), up(STEP_GRASS_2), up(STEP_GRASS_3));
         for (auto& g : mat[SM_GRASS][SK_STEP]) g = snd_detail::softenStep(g, 0.68f, 2100.f);  // ab 1.75 weicher und leiser
+        for (auto& g : mat[SM_SAND][SK_STEP]) g = snd_detail::softenStep(g, 0.50f, 1500.f);   // ab 1.76 Sand und Kies ebenso, noch etwas leiser
+        for (int k = 0; k < SK_COUNT; ++k)  // ab 1.76 Gestein beim Abbauen weicher: Schlag und Bruch dumpfer und leiser
+            if (k == SK_HIT || k == SK_BREAK) for (auto& g : mat[SM_STONE][k]) g = snd_detail::softenStep(g, 0.62f, 1700.f);
         for (int v = 0; v < VARIANTS; ++v) {  // ab 1.75 Schwimmen und Floß: eigene weiche Wassergeräusche
             mat[SM_WATER][SK_STEP][v] = snd_detail::synthSoftWater(uint32_t(v + 1), false);
             raftLap[v] = snd_detail::synthSoftWater(uint32_t(v + 11), true);
         }
         swimLoop = snd_detail::synthSwimLoop();
         for (int k = 0; k < 4; ++k) spider[k] = snd_detail::synthSpider(uint32_t(k + 3), k == 3);
-        rec[REC_PICK] = up(PICK);
+        rec[REC_PICK] = snd_detail::softenStep(up(PICK), 0.55f, 1900.f);  // ab 1.76 wesentlich weicher (vorher die Aufnahme unverändert)
         rec[REC_SHOVEL] = up(SHOVEL);
         rec[REC_MOBHIT] = up(MOBHIT);
         rec[REC_BREAK] = up(BREAK);  // ab 1.47: aufgenommenes Block-bricht-Geräusch
+        rec[REC_BREAK_STONE] = snd_detail::softenStep(rec[REC_BREAK], 0.60f, 1600.f);  // ab 1.76 für Stein, Erze und Ziegel
+        rec[REC_EAT] = snd_detail::synthChew(7u);  // ab 1.76 Essen
         rain = snd_detail::synthRain();
         wind = snd_detail::synthWind();
     }

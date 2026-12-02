@@ -72,8 +72,9 @@ constexpr uint8_t WILD_GRASS_SEED = 240;  // ab 1.62: Wildgrassamen (auf jedem G
 // ab 1.75 Höhlenfunde auf der früheren ID der Kletterkrallen (1.66-1.74): die Sorte steht im dmg (wie beim Kunststoff).
 // dmg 0 sind die alten Kletterkrallen; sie gibt es nicht mehr und sie verschwinden beim Laden (siehe getStack).
 constexpr uint8_t XITEM = 242;
-enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET_SEEDS, XI_MUSHROOM, XI_END };
-inline bool validXDmg(uint16_t d) { return d >= XI_SILK && d < XI_END; }
+// ab 1.76: die Spinnenseide (dmg 1) gibt es nicht mehr; sie wird beim Laden zu Chitin (siehe getStack). dmg 6 ist der Zerkleinerer.
+enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET_SEEDS, XI_MUSHROOM, XI_CRUSHER, XI_END };
+inline bool validXDmg(uint16_t d) { return d >= XI_HEART && d < XI_END; }
 // ab 1.67: Voltarit (Edelstein aus dem Voltariterz), Feuer-, Frost- und Blitzkern, Voltaritrüstung. 247..250 sind gedrehte Truhen,
 // die es nur in der Welt gibt (wie die Türzustände 231..246): als Gegenstand frei.
 constexpr uint8_t VOLTARITE = 243, FIRE_CORE = 244, FROST_CORE = 245, BOLT_CORE = 246;
@@ -169,7 +170,7 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
         if (f == PF_GRANULATE) return TILE_GRANULATE0 + c;
         if (f == PF_LAMP) return TILE_PLAMP0 + c;          // ab 1.74
         if (f == PF_PANE) return TILE_PPANE_ICON0 + c;
-        if (f == PF_GLASS) return TILE_PPANE0 + c;          // ab 1.75 Buntglas
+        if (f == PF_GLASS) return TILE_DGLASS0 + c * 16 + 15;  // ab 1.75 Buntglas (ab 1.76 wie Glas, eingefärbt)
         return TILE_PLASTIC0 + c;
     }
     if (t == FURNITURE && furnDmgIsPlastic(dmg)) return TILE_PFURN_ICON0 + furnDmgKind(dmg) * PLASTIC_COLORS + furnDmgColor(dmg);
@@ -179,7 +180,8 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == SNOWBALL) return TILE_SNOWBALL;
     if (t == WOOD_DOOR && dmg >= 1 && dmg < WOOD_TYPES) return TILE_DOOR_ICON0 + dmg - 1;  // ab 1.71 Türen je Holzart
     if (t == BALLOON && isRaftDmg(dmg)) return TILE_RAFT_ICON0 + raftWood(dmg);  // ab 1.74 Floß je Holzart
-    if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_END) - 2, int(dmg) - 1));  // ab 1.75 Höhlenfunde
+    if (t == XITEM && dmg == XI_CRUSHER) return TILE_CRUSH_FRONT;  // ab 1.76 Zerkleinerer
+    if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
     if (isBucket(t)) return TILE_ITEM0 + 144 + (t == EMPTY_BUCKET ? 0 : t == WATER_BUCKET ? 1 : t == LAVA_BUCKET ? 2 : 3);  // 144-147 Eimer
     if (isVoltariteTool(t)) return TILE_ITEM0 + (t == VOLTARITE_PICK ? 140 : t == VOLTARITE_AXE ? 141 : t == VOLTARITE_SHOVEL ? 142 : 143);  // 140-143 Voltaritwerkzeuge
     if (isExtraItem(t)) return TILE_ITEM0 + (t == BOLT_NECKLACE ? 129 : 125 + (t - FIRE_WAND));  // ab 1.67: 125-127 Stäbe, 128 Leuchtstab, 129 Blitzkette
@@ -247,7 +249,7 @@ inline const char* itemName(uint8_t t) {
         case LIMONITE: return "LIMONIT"; case LIMONITE_BRICKS: return "LIMONITZIEGEL"; case LIMONITE_STAIRS: return "LIMONITZIEGELTREPPE";
         case MARBLE: return "WEISSER MARMOR"; case MARBLE_BRICKS: return "MARMORZIEGEL"; case MARBLE_STAIRS: return "MARMORZIEGELTREPPE";
         case BLUESCHIST: return "BLAUSCHIEFER"; case BLUESCHIST_BRICKS: return "BLAUSCHIEFERZIEGEL"; case BLUESCHIST_STAIRS: return "BLAUSCHIEFERZIEGELTREPPE";          case GLASS: return "GLAS";
-        case CHEST: return "TRUHE";              case TORCH: return "FACKEL";          case PHANTOM_TORCH: return "PHANTOMFACKEL"; case PHANTOM_CHEST: return "PHANTOMTRUHE"; case ECTOPLASM: return "EKTOPLASMA"; case FEATHER: return "FEDER"; case FEATHER_NECKLACE: return "FEDERKETTE"; case SLINGSHOT: return "STEINSCHLEUDER"; case PEBBLE: return "KLEINER STEIN"; case CLOTH: return "STOFF"; case WILD_GRASS_SEED: return "WILDGRASSAMEN"; case JELLY_GOO: return "QUALLENGELEE"; case XITEM: return "SPINNENSEIDE";
+        case CHEST: return "TRUHE";              case TORCH: return "FACKEL";          case PHANTOM_TORCH: return "PHANTOMFACKEL"; case PHANTOM_CHEST: return "PHANTOMTRUHE"; case ECTOPLASM: return "EKTOPLASMA"; case FEATHER: return "FEDER"; case FEATHER_NECKLACE: return "FEDERKETTE"; case SLINGSHOT: return "STEINSCHLEUDER"; case PEBBLE: return "KLEINER STEIN"; case CLOTH: return "STOFF"; case WILD_GRASS_SEED: return "WILDGRASSAMEN"; case JELLY_GOO: return "QUALLENGELEE"; case XITEM: return "LEUCHTPILZ";
         case STONE_BRICKS_ITEM: return "STEINZIEGEL";  // ab 1.70 (vor der Baumwolle: gleiche ID)
         case SNOW_BRICKS_ITEM: return "SCHNEEZIEGEL";  // ab 1.72 (IDs der oberen Baumwollhälfte und des Sprosses)
         case SNOWBALL: return "SCHNEEBALL";
@@ -363,7 +365,7 @@ inline const char* stackName(const Stack& s) {
     if (isVoltOreStack(s)) return "VOLTARITERZ";
     if (s.type == PLASTIC) return plasticnames::NAME[plasticNameRow(plasticForm(s.dmg))][plasticColor(s.dmg)];  // ab 1.73
     if (s.type == XITEM) {  // ab 1.75
-        static const char* N[XI_END] = {"SPINNENSEIDE", "SPINNENSEIDE", "SPINNENHERZ", "SPINNENKETTE", "VIOLETTE GRASSAMEN", "VIOLETTER PILZ"};
+        static const char* N[XI_END] = {"LEUCHTPILZ", "LEUCHTPILZ", "SPINNENHERZ", "SPINNENKETTE", "VIOLETTE GRASSAMEN", "LEUCHTPILZ", "ZERKLEINERER"};  // ab 1.76
         return N[s.dmg < XI_END ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -468,7 +470,7 @@ inline int maxDurability(uint8_t t) {
 inline bool isNecklace(uint8_t t) { return t == AMBER_NECKLACE || t == CROSS_NECKLACE || t == FEATHER_NECKLACE || t == BOLT_NECKLACE; }
 constexpr int STACK_MAX = 128;  // ab 1.61 (vorher 64)
 inline int stackMax(uint8_t t, uint16_t d = 0) {  // ab 1.75 mit dmg: die Spinnenkette einzeln
-    if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 1 : STACK_MAX;
+    if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 1 : STACK_MAX;  // (der Zerkleinerer stapelt wie Öfen)
     return t == EMPTY_BUCKET ? 16 : (maxDurability(t) > 0 || t == BACKPACK || isNecklace(t) || t == SLINGSHOT || t == BALLOON || isWand(t) || isFullBucket(t)) ? 1 : STACK_MAX;
 }  // ab 1.69 Eimer: leer 16, voll einzeln
 
@@ -491,7 +493,7 @@ inline BlockProps blockProps(uint8_t b) {
     if (b == MUSHROOM_B || b == VIOLET_VINE_B) return {0.0f, TC_NONE, false, 0};
     if (b == COBWEB_B) return {0.2f, TC_NONE, false, 0};
     if (b == EGG_SAC_B) return {0.3f, TC_NONE, false, 0};
-    if (b == POLY_B) return {3.5f, TC_PICK, true, 0};          // ab 1.73 Polymerisator wie der Ofen
+    if (b == POLY_B || b == CRUSHER_B) return {3.5f, TC_PICK, true, 0};  // ab 1.73 Polymerisator wie der Ofen, ab 1.76 auch der Zerkleinerer
     if (b == SAWTABLE_B) return {2.5f, TC_AXE, false, 0};  // Sägetisch wie die Werkbank
     if (isFreePane(b)) return {0.3f, TC_NONE, false, 0};  // freie Glasscheiben
     if (const reg::BlockDef* d = reg::def(b)) return {d->hardness, d->tool, d->needsTool, d->minTier};  // ab 1.55 aus blocks.json
@@ -571,6 +573,7 @@ inline uint8_t dropFor(uint8_t b, bool harvest) {
     if (b == PLASTIC_B || b == PLAMP_B) return PLASTIC;                 // ab 1.73: Form und Farbe setzt das Spiel als dmg dazu
     if (isCaveBlock175(b)) return b == VIOLET_GRASS_B ? DIRT : AIR;    // ab 1.75: Seide, Pilze und Samen legt das Spiel dazu
     if (b == POLY_B) return POLYMERIZER_ITEM;
+    if (b == CRUSHER_B) return XITEM;  // ab 1.76: die Sorte (XI_CRUSHER) setzt das Spiel als dmg dazu
     if (isFurnB(b) || b == SAWTABLE_B) return FURNITURE;  // ab 1.69: Art und Holz setzt das Spiel als dmg dazu
     if (isFreePane(b)) return GLASS_PANE;  // so viele Scheiben, wie im Block stehen (zählt das Spiel)
     if (isRecycler(b)) return RECYCLER;  // Tür: das Spiel lässt einmal WOOD_DOOR fallen; Grabstein: nur sein Inhalt
@@ -728,19 +731,20 @@ inline const std::vector<Recipe>& recipes() {
             const uint8_t planks[6] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS};
             for (int w = 0; w < 6; ++w) add(BALLOON, 1, {{logs[w], 4}, {planks[w], 4}, {STICK, 2}, {CLOTH, 1}}, T, raftDmg(w));
         }
-        // ab 1.75 (die Kletterkrallen gibt es nicht mehr): Garn aus Spinnenseide, die Spinnenkette aus dem Spinnenherz und Garn
-        add(YARN, 1, {{XITEM, 2, XI_SILK}});
+        // ab 1.75: die Spinnenkette aus dem Spinnenherz und Garn (ab 1.76 ohne Spinnenseide)
         add(XITEM, 1, {{XITEM, 1, XI_HEART}, {YARN, 1}}, false, XI_SPIDER_NECKLACE);
         add(EMPTY_BUCKET, 1, {{IRON_INGOT, 5}}, T);
         add(FURNITURE, 1, {{IRON_INGOT, 3}, {PLANKS, 6}}, T, furnDmg(FK_SAWTABLE, 0));  // Sägetisch (Bretter jeder Holzart, gemischt)
         // Kunststoff: Polymerisator aus 8 Eisenbarren (ab 1.74); Granulat färben (4 weiße + Farbstoff) und mischen (2 + 2);
         // aus 4 Granulat 1 Kunststoffblock (ab 1.74, vorher 2), daraus Stufen und Treppen; Möbel, Lampen und Scheiben aus Granulat
         add(POLYMERIZER_ITEM, 1, {{IRON_INGOT, 8}}, T);
+        add(XITEM, 1, {{IRON_INGOT, 6}, {COBBLE, 8}}, T, XI_CRUSHER);  // ab 1.76 Zerkleinerer
         {
             const uint16_t W = plasticDmg(PF_GRANULATE, 0);
             struct Dye { uint8_t t; int c; };
             const Dye dyes[6] = {{COAL, 1}, {RUBY_GRASS_SEED, 2}, {YELLOW_GRASS_SEED, 3}, {GRASS_SEED, 4}, {AZURE_GRASS_SEED, 5}, {ECTOPLASM, 6}};
             for (const Dye& d : dyes) add(PLASTIC, 4, {{d.t, 1}, {PLASTIC, 4, W}}, T, plasticDmg(PF_GRANULATE, d.c), d.c);
+            add(PLASTIC, 4, {{XITEM, 1, XI_MUSHROOM}, {PLASTIC, 4, W}}, T, plasticDmg(PF_GRANULATE, 12), 12);  // ab 1.76 Violett auch mit einem Leuchtpilz
             struct Mix { int a, b, c; };
             const Mix mix[7] = {{2, 0, 7}, {5, 0, 8}, {4, 0, 9}, {6, 0, 10}, {2, 3, 11}, {2, 5, 12}, {12, 7, 13}};  // Pink, Hellblau, Hellgrün, Mint, Orange, Violett, Magenta
             for (const Mix& m : mix)  // ab 1.75 je 1 und 1 ergeben 2 (vorher 2 und 2 = 4)
@@ -822,14 +826,23 @@ inline uint8_t smeltResult(uint8_t t) {
     }
 }
 
+// ab 1.76 Zerkleinerer: Stein und Bruchstein werden zu Kies, Kies zu Sand (je 10 s, Brennstoff wie im Ofen: 16 Kohle je 128 Stück)
+inline uint8_t crushResult(uint8_t t) {
+    switch (t) {
+        case STONE: case COBBLE: return GRAVEL;
+        case GRAVEL: return SAND;
+        default: return AIR;
+    }
+}
+
 struct Furnace {
     Stack in, fuel, out;
     float burn = 0.f, burnMax = 1.f, cook = 0.f;  // Rest der Brenndauer / Gesamt / Fortschritt (10 s je Stück)
     bool idle = false;  // ab 1.74: Erdöl brennt, aber es gibt nichts zu schmelzen (die Flamme ruht, das Erdöl bleibt)
     bool oilFuel() const { return burnMax >= fuelTime(OIL_BUCKET) - 0.5f; }
 
-    void update(float dt) {
-        uint8_t res = in.empty() ? uint8_t(AIR) : smeltResult(in.type);
+    void update(float dt, uint8_t (*resultOf)(uint8_t) = smeltResult) {  // ab 1.76 auch der Zerkleinerer (crushResult)
+        uint8_t res = in.empty() ? uint8_t(AIR) : resultOf(in.type);
         bool can = res != AIR && (out.empty() || (out.type == res && out.count < stackMax(res)));
         if (burn <= 0.f && can && !fuel.empty() && fuelTime(fuel.type) > 0.f) {
             burn = burnMax = fuelTime(fuel.type);
@@ -1004,7 +1017,7 @@ inline const std::vector<Recipe>& creativeRecipes() {
             if (isShaped(uint8_t(t)) && shapeAltMat(uint8_t(t)) != AIR && shapeAltMat(uint8_t(t)) != PLASTIC_B) { r.outDmg = 1; v.push_back(r); }  // (Kunststoff: eigener Stapel)  // ab 1.67 zweites Material (ab 1.70 auch Stufen)
             if (t == AZURITE_ORE) { r.outDmg = 1; v.push_back(r); }  // ab 1.68: Voltariterz (siehe isVoltOreStack)
         }
-        for (Recipe& r : v) if (r.out == XITEM && r.outDmg == 0) r.outDmg = XI_SILK;  // ab 1.75 Höhlenfunde: alle Sorten
+        v.erase(std::remove_if(v.begin(), v.end(), [](const Recipe& r) { return r.out == XITEM && r.outDmg == 0; }), v.end());  // ab 1.75 Höhlenfunde: alle Sorten
         for (int k = XI_HEART; k < XI_END; ++k) { Recipe r; r.out = XITEM; r.n = 1; r.outDmg = uint16_t(k); v.push_back(r); }
         return v;
     }();

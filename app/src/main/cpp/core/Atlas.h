@@ -17,7 +17,7 @@
 #include <vector>
 
 // ab 1.49 32 x 32 Kacheln (vorher 16 x 16, das war voll)
-constexpr int ATLAS_N = 32, TILE_PX = 16, ATLAS_PX = ATLAS_N * TILE_PX;
+constexpr int ATLAS_N = 64, TILE_PX = 16, ATLAS_PX = ATLAS_N * TILE_PX;  // ab 1.76 64 x 64 Kacheln (vorher 32 x 32, war voll)
 constexpr int ATLAS_MAX_MIP = TILE_PX >= 32 ? 5 : 4;  // log2(TILE_PX): Mip-Texel überspannen nie zwei Kacheln -> kein Übersprechen
 enum Tile { TILE_GRASS_TOP = 0, TILE_GRASS_SIDE, TILE_DIRT, TILE_STONE, TILE_SAND,
             TILE_WOOD_SIDE, TILE_WOOD_TOP, TILE_LEAVES, TILE_WATER,
@@ -95,10 +95,11 @@ inline int pick(float n, int count) { return std::min(count - 1, std::max(0, int
 
 inline void makeAtlasExtras169(std::vector<uint8_t>& px);
 inline void makeAtlasCave175(std::vector<uint8_t>& px);
+inline void makeAtlas176(std::vector<uint8_t>& px);
 inline void makeAtlas(std::vector<uint8_t>& px) {
     using namespace atlas_detail;
     px.assign(size_t(ATLAS_PX) * ATLAS_PX * 4, 255);
-    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
+    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
 
     // Paletten, jeweils dunkel -> hell
     static const Col STONE_P[5] = {{0.38f, 0.39f, 0.42f}, {0.46f, 0.47f, 0.50f}, {0.53f, 0.54f, 0.57f}, {0.60f, 0.61f, 0.64f}, {0.68f, 0.69f, 0.71f}};
@@ -1477,6 +1478,14 @@ constexpr int TILE_VGRASS_TOP = TILE_C175 + 14, TILE_VGRASS_SIDE = TILE_C175 + 1
 constexpr int TILE_MSTEM = TILE_C175 + 28, TILE_MSTEM_TOP = TILE_C175 + 29, TILE_MCAP = TILE_C175 + 30, TILE_MCAP_UNDER = TILE_C175 + 31;
 constexpr int TILE_MUSHROOM = TILE_C175 + 32, TILE_C175_END = TILE_C175 + 33;
 static_assert(TILE_C175_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.76 Zerkleinerer (Vorderseite, Vorderseite in Betrieb, rechts, hinten, links, oben, unten) und Buntglas: je Farbe die
+// 16 Rahmen-Varianten des Glases (wie TILE_PANE0, Bit 1 links, 2 rechts, 4 oben, 8 unten: dort Rahmen), eingefärbt
+constexpr int TILE_CRUSH_FRONT = TILE_C175_END, TILE_CRUSH_LIT = TILE_CRUSH_FRONT + 1, TILE_CRUSH_RIGHT = TILE_CRUSH_FRONT + 2,
+              TILE_CRUSH_BACK = TILE_CRUSH_FRONT + 3, TILE_CRUSH_LEFT = TILE_CRUSH_FRONT + 4, TILE_CRUSH_TOP = TILE_CRUSH_FRONT + 5,
+              TILE_CRUSH_BOTTOM = TILE_CRUSH_FRONT + 6;
+constexpr int TILE_DGLASS0 = TILE_CRUSH_FRONT + 7;  // + Farbe * 16 + Variante
+constexpr int TILE_C176_END = TILE_DGLASS0 + 16 * 14;
+static_assert(TILE_C176_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // Farben des Kunststoffs (0 Naturweiß, 1 Schwarz, 2 Rot, 3 Zitronengelb, 4 Grün, 5 Blau, 6 Türkis, 7 Pink, 8 Hellblau, 9 Hellgrün,
 // 10 Mint, 11 Orange, 12 Violett, 13 Magenta)
 inline const uint8_t* plasticRGB(int c) {
@@ -1926,4 +1935,5 @@ inline void makeAtlasExtras169(std::vector<uint8_t>& px) {
         }
     }
 }
+#include "Textures176.h"
 #include "CaveTextures.h"

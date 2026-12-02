@@ -43,6 +43,7 @@ inline bool getStack(const uint8_t*& p, const uint8_t* e, Stack& s) {
     Stack t{p[0], p[1], uint16_t(p[2] | (p[3] << 8))};
     if (t.type == PLASTIC && (t.dmg >> 4) == PF_PHLAMP) t.dmg = plasticDmg(PF_LAMP, t.dmg & 15);  // ab 1.75: Phantomlampen werden normale Lampen
     if (t.type == XITEM && t.dmg == 0) t = Stack();  // ab 1.75: die Kletterkrallen gibt es nicht mehr
+    if (t.type == XITEM && t.dmg == XI_SILK) t = Stack{CHITIN, t.count, 0};  // ab 1.76: aus Spinnenseide wird Chitin
     // bis 1.68 verschwanden hier Kakteen (ID 18); ab 1.69 trägt die 18 die Möbel
     // ab 1.59 tragen 116 (früher Goldschwert) und 128/129 (Pinguinfleisch aus 1.29) Glasscheibe, Zaun und Zauntor
     if (!validStack(t)) return false;

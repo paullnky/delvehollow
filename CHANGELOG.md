@@ -2,6 +2,46 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.76 – 02.12.2026
+
+### Neu
+- **Zerkleinerer:** Neue Werkstation aus 6 Eisenbarren und 8 Bruchstein. Stein und Bruchstein werden zu Kies, Kies wird zu Sand.
+  Brennstoff wie im Ofen: 10 Sekunden je Stück, eine Kohle reicht für 8 Stück, ein Stapel von 128 braucht 16 Kohle. Eigene Texturen für
+  alle sechs Seiten; während er arbeitet, leuchtet der rote Knopf. Steht im Rezeptbuch bei den Arbeitsplätzen.
+- **Knopf ESSEN:** Mit etwas Essbarem in der Hand (Fleisch, Fisch, Leuchtpilz) erscheint über dem Sprung-Knopf ein eigener Knopf.
+  Gegessen wird nicht mehr sofort: Die Figur isst einen Moment lang, mit Kaugeräusch, Krümeln und einer Bewegung des Essens zum Mund.
+  Ein Wechsel des Gegenstands bricht ab, das Stück bleibt erhalten.
+- **Lavaseen:** Tief unten liegen häufig Lavaseen in vielen Größen und Formen. Die Lava reicht höchstens bis Höhe 6 und ist drei bis vier
+  Blöcke tief, darüber liegt eine flache Höhle mit Steinufer.
+
+### Geändert
+- **Pilzhöhle:** Immer ein großer Raum aus einer bis drei ineinander übergehenden Kuppeln, jedes Mal anders geformt und verschieden groß,
+  mit einem Teich oder See, in dem Quallen schwimmen. Der Bach entfällt, die Gänge bleiben kahl. Etwa doppelt so häufig, etwas höher
+  gelegen, aber nie an der Oberfläche und nie in der Nähe von Lava.
+- **Spinnenhöhle:** Deutlich häufiger, aber seltener als die Pilzhöhle.
+- **Anschluss:** Beide Höhlen haben vier lange Gänge, die bis in die Höhe der übrigen Höhlen steigen und so immer an andere Höhlen
+  anschließen.
+- **Höhlen ohne Lavafüllung:** Tiefe Höhlen sind nicht mehr mit Lava gefüllt; Lava gibt es unter der Erde nur noch in den Lavaseen.
+- **Wasser:** Wasser aus der Weltentstehung, neben oder unter dem Luft ist, fließt beim Laden ganz normal weiter und fällt nach unten.
+- **Erdöl:** Erdölteiche kommen doppelt so oft vor.
+- **Buntglas:** Hat jetzt genau die Textur des normalen Glases in der jeweiligen Farbe; Blöcke und Scheiben derselben Farbe verschmelzen
+  wie Glas, der Rahmen läuft nur am Außenrand.
+- **Leuchtpilz:** Der violette Pilz heißt jetzt Leuchtpilz. Mit 4 weißem Granulat ergibt er an der Werkbank 4 violettes Granulat
+  (zusätzlich zur Mischung aus Rot und Blau).
+- **Spinnen:** Spinnen lassen 1-3 Chitin fallen, die Spinnenkönigin 3-5 Chitin und das Spinnenherz.
+- **Unsterblich:** In Welten mit der Einstellung UNSTERBLICH greifen feindliche Tiere nicht mehr an.
+- **Klang:** Abbauen von Stein und Erzen klingt deutlich weicher; Schritte auf Sand und Kies sind leiser und weicher.
+- **Musik:** Rauschen und Knacken in den atmosphärischen Stücken wurden entfernt.
+- **Texturen:** Der Atlas hat jetzt Platz für 4096 Kacheln (vorher 1024).
+
+### Entfernt
+- **Spinnenseide:** Gibt es nicht mehr. Vorhandene Spinnenseide wird beim Laden zu Chitin; Spinnweben und Eiersäcke lassen nichts mehr
+  fallen.
+
+### Behoben
+- Ein Leuchtpilz in der Hand zeigte das Bild der früheren Spinnenseide.
+- Gegenüberliegende Gebiete der Welt (gespiegelt um den Ursprung) hatten dieselben Spinnen- und Pilzhöhlen.
+
 ## 1.75 – 02.12.2026
 
 ### Neu

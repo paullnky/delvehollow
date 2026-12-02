@@ -52,6 +52,8 @@ constexpr uint8_t GOLD_STAIRS = 228, GOLD_PLANK_SLAB = 229, YELLOW_GRASS = 230;
 constexpr uint8_t VIOLET_GRASS_B = 117, MUSH_STEM_B = 120, MUSH_CAP_B = 121, MUSHROOM_B = 122,
                   COBWEB_B = 123, EGG_SAC_B = 124, DGLASS_B = 125, VIOLET_VINE_B = 126;
 inline bool isCaveBlock175(uint8_t b) { return b == 117 || (b >= 120 && b <= 126); }
+// ab 1.76 Zerkleinerer (auf der Gegenstands-ID 119): Richtung in Bit 0-1 des Zustands, Bit 2 = in Betrieb (wie der Polymerisator)
+constexpr uint8_t CRUSHER_B = 119;
 static_assert(CRAFTING_TABLE == 15, "Werkbank-ID");
 inline bool isCraftTable(uint8_t b) { return b == 15 /* CRAFTING_TABLE */; }
 inline bool isRecycler(uint8_t b) { return b == RECYCLER; }
@@ -188,7 +190,7 @@ inline bool gateAlongX(int meta) { return (meta & 1) == 0; }  // geschlossene Pl
 constexpr uint8_t GLOWSTICK_B = 148, VOLTARITE_ORE = 149;
 inline bool isStairs(uint8_t b);
 inline bool isSlab(uint8_t b);
-inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b)) ; }
+inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B) ; }
 
 inline bool isLava(uint8_t b) { return b >= LAVA && b <= LAVA_FLOW3; }
 inline int lavaLevel(uint8_t b) { return b - LAVA; }  // 0 = Quelle, 1..3 = fließend

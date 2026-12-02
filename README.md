@@ -8,9 +8,9 @@ Alle Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Die aktuelle
 
 ## Spielinhalt
 - **Welt:** Wald, Sonnenheide, Wüste, Rubinwald, Azurwald, Winterwald, Ascheöde und fliegende Inseln; Berge, Flüsse und Meere;
-  Höhlen mit unterirdischen Seen, Erdöl und versteckten Räumen; selten eine Spinnenhöhle oder eine Pilzhöhle.
+  Höhlen mit unterirdischen Seen, Erdöl, Lavaseen in der Tiefe und versteckten Räumen; Pilzhöhlen und Spinnenhöhlen.
 - **Tag und Nacht, Wetter:** Abendrot, Polarlichter, Regen, Schnee und Sandsturm.
-- **Abbauen und Herstellen:** Werkzeuge, Waffen und Rüstung aus vielen Erzen, Amboss, Ofen, Recycler, Sägetisch, Polymerisator;
+- **Abbauen und Herstellen:** Werkzeuge, Waffen und Rüstung aus vielen Erzen, Amboss, Ofen, Zerkleinerer, Recycler, Sägetisch, Polymerisator;
   hergestellt wird über eine Rezeptliste mit Rubriken und Lieblingsrezepten.
 - **Bauen:** Gesteine, Ziegel, Treppen, Stufen, Glas und Buntglas, Türen, Zäune, Möbel aus Holz und Kunststoff, farbige Lampen.
 - **Tiere und Gegner:** von Wildschwein und Pinguin bis Troll, Yeti, Mumie, Spinnen und der Spinnenkönigin.
@@ -24,6 +24,7 @@ Alle Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Die aktuelle
 - **Abbauen:** rechte Bildschirmhälfte gedrückt halten, bis der anvisierte Block zerbricht.
 - **Setzen und Benutzen:** rechte Bildschirmhälfte kurz antippen. Werkbank, Ofen, Truhen und ähnliche Blöcke öffnen sich so.
 - **Springen und Schwimmen:** grauer Pfeil-Knopf unten rechts.
+- **Essen:** Mit etwas Essbarem in der Hand erscheint über dem Sprung-Knopf der Knopf ESSEN.
 - **Hotbar:** Platz antippen zum Auswählen. Oben rechts öffnet der Rucksack-Knopf das Inventar.
 - **Zurück:** schließt Fenster; im Spiel speichert es und führt ins Startmenü.
 - Ein Controller wird ebenfalls unterstützt.
