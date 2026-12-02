@@ -270,3 +270,62 @@ inline void makeAtlas178(std::vector<uint8_t>& px) {
             }
     }
 }
+
+// ab 1.79: weicher runder Schatten unter Tieren, Spieler und Gegenständen (schwarz, Deckkraft zum Rand hin weich auslaufend)
+inline void makeAtlas179Creatures(std::vector<uint8_t>& px);
+inline void makeAtlas179(std::vector<uint8_t>& px) {
+    makeAtlas179Creatures(px);
+    const int tile = TILE_SHADOW;
+    for (int y = 0; y < TILE_PX; ++y)
+        for (int x = 0; x < TILE_PX; ++x) {
+            uint8_t* d = &px[(size_t((tile / ATLAS_N) * TILE_PX + y) * ATLAS_PX + (tile % ATLAS_N) * TILE_PX + x) * 4];
+            const float dx = (x + 0.5f - 8.f) / 7.5f, dy = (y + 0.5f - 8.f) / 7.5f, r = std::sqrt(dx * dx + dy * dy);
+            const float k = std::max(0.f, std::min(1.f, (1.f - r) / 0.5f)), a = k * k * (3.f - 2.f * k);  // innen voll, außen weich
+            d[0] = d[1] = d[2] = 0; d[3] = uint8_t(std::lround(a * 235.f));
+        }
+}
+
+// ab 1.79 Tiere der Umgebung (nur flache Flächen): ein Flügel je Kachel, das Gelenk liegt am linken Rand (u = 0), vorn ist oben
+inline void makeAtlas179Creatures(std::vector<uint8_t>& px) {
+    auto put = [&](int tile, int x, int y, float r, float g, float b, float a = 1.f) {
+        if (x < 0 || y < 0 || x >= TILE_PX || y >= TILE_PX) return;
+        uint8_t* d = &px[(size_t((tile / ATLAS_N) * TILE_PX + y) * ATLAS_PX + (tile % ATLAS_N) * TILE_PX + x) * 4];
+        d[0] = uint8_t(std::lround(std::min(1.f, r) * 255.f)); d[1] = uint8_t(std::lround(std::min(1.f, g) * 255.f));
+        d[2] = uint8_t(std::lround(std::min(1.f, b) * 255.f)); d[3] = uint8_t(std::lround(a * 255.f));
+    };
+    for (int t = TILE_SHADOW + 1; t < TILE_C179_END; ++t)
+        for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) put(t, x, y, 0, 0, 0, 0);
+    // Schmetterling: großer Vorderflügel (oben), kleiner Hinterflügel, dunkler Rand, helle Flecken
+    static const float COL[3][3] = {{0.98f, 0.55f, 0.12f}, {0.28f, 0.55f, 0.98f}, {1.0f, 0.92f, 0.35f}};
+    for (int k = 0; k < 3; ++k) {
+        const int t = TILE_BUTTERFLY0 + k;
+        for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) {
+            const float fx = (x + 0.5f) / 16.f, fy = (y + 0.5f) / 16.f;
+            const float e1 = std::pow((fx - 0.0f) / 0.98f, 2.f) + std::pow((fy - 0.36f) / 0.34f, 2.f);   // Vorderflügel
+            const float e2 = std::pow((fx - 0.0f) / 0.66f, 2.f) + std::pow((fy - 0.74f) / 0.23f, 2.f);   // Hinterflügel
+            const float e = std::min(e1, e2);
+            if (e > 1.f) continue;
+            float r = COL[k][0], g = COL[k][1], b = COL[k][2];
+            if (e > 0.72f || (x <= 1 && (y < 3 || y > 12))) { r = 0.10f; g = 0.08f; b = 0.07f; }        // Rand
+            else if ((x == 9 || x == 10) && (y == 3 || y == 4)) { r = g = b = 0.97f; }                  // heller Fleck
+            else if (((x + y * 3) % 7) == 0 && e > 0.4f) { r *= 0.6f; g *= 0.6f; b *= 0.6f; }           // Adern
+            put(t, x, y, r, g, b);
+        }
+    }
+    // Glühwürmchen: kleiner gelbgrüner Punkt (leuchtet über die Leuchtmaske)
+    for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) {
+        const float dx = x + 0.5f - 8.f, dy = y + 0.5f - 8.f, d = std::sqrt(dx * dx + dy * dy);
+        if (d < 6.5f) put(TILE_FIREFLY, x, y, 0.85f + 0.15f * (d < 3.f), 1.0f, 0.35f + 0.4f * (d < 3.f));
+    }
+    // Spore der Pilzhöhle: kleiner violetter Punkt (leuchtet über die Leuchtmaske)
+    for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) {
+        const float dx = x + 0.5f - 8.f, dy = y + 0.5f - 8.f, d = std::sqrt(dx * dx + dy * dy);
+        if (d < 6.5f) put(TILE_SPORE, x, y, 0.80f + 0.15f * (d < 3.f), 0.50f + 0.35f * (d < 3.f), 1.0f);
+    }
+    // Vogel: dunkler, spitz zulaufender Flügel (Gelenk links, Spitze rechts)
+    for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) {
+        const float fx = (x + 0.5f) / 16.f, fy = (y + 0.5f) / 16.f;
+        const float half = 0.36f * (1.f - fx) + 0.05f;  // halbe Breite: am Körper breit, außen spitz
+        if (std::fabs(fy - 0.5f + 0.12f * fx) < half) put(TILE_BIRD, x, y, 0.13f, 0.12f, 0.14f);
+    }
+}

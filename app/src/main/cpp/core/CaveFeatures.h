@@ -311,7 +311,10 @@ inline bool lakeAt(int64_t seed, int cx, int cz, Lake& L) {
     const bool huge = size >= 0.95f;
     const float r0 = size < 0.55f ? 3.5f + R() * 3.f : (!huge ? 6.5f + R() * 5.f : 16.f + R() * 11.f);
     L.depth = huge || R() < 0.5f ? 4 : 3;
-    L.air = huge ? 6 + int(R() * 4.f) : 3 + int(R() * 3.f);
+    // ab 1.79: die Halle wächst mit dem See (vorher bei allen 3-5, bei riesigen 6-9 Blöcke hoch): klein 3-4, mittel 4-8,
+    // riesig 14-17 Blöcke über der Lava (zur Mitte am höchsten)
+    const float ra = R();
+    L.air = huge ? 10 + int(r0 * 0.22f) + int(ra * 2.f) : (r0 < 6.5f ? 3 + int(ra * 2.f) : 4 + int((r0 - 6.5f) * 0.55f) + int(ra * 2.f));
     L.nl = 1 + int(R() * 2.99f);
     L.lx[0] = float(L.x); L.lz[0] = float(L.z); L.lr[0] = r0;
     for (int i = 1; i < L.nl; ++i) {

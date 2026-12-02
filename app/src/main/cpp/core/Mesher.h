@@ -16,13 +16,13 @@ struct Mesh {
     std::vector<Vertex> wvertices;  // Wasser (wird separat, halbtransparent gezeichnet)
     std::vector<uint32_t> windices;
     // Höhenabschnitte (je 16 Blöcke): Indizes von sec[s] bis sec[s+1] gehören zu Abschnitt s (fürs Wegschneiden außerhalb des Blickfelds)
-    static constexpr int SECTIONS = 8;
+    static constexpr int SECTIONS = CY / 16;  // ab 1.79: 12
     uint32_t sec[SECTIONS + 1] = {}, wsec[SECTIONS + 1] = {};
     // ab 1.64 Verdeckungsprüfung: welche Seiten jedes Abschnitts (16x16x16) durch nicht-feste Zellen verbunden sind.
     // Bit a*6+b (Flächen wie unten: 0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z). Alle Bits = offen.
     uint64_t vis[SECTIONS] = {};
     // ab 1.65: nur diese Abschnitte wurden gebaut (Bit s); Ecken von Abschnitt s: vsec[s] .. vsec[s+1] (Wasser: wvsec)
-    uint8_t mask = 0xFF;
+    SecMask mask = SEC_ALL;
     uint32_t vsec[SECTIONS + 1] = {}, wvsec[SECTIONS + 1] = {};
     void clear() { vertices.clear(); indices.clear(); wvertices.clear(); windices.clear(); }
 };
@@ -489,8 +489,8 @@ inline uint32_t texHash(int x, int y, int z, int f) {
 // - Weiche Ecken-Verdunklung (Ambient Occlusion) an festen Blöcken, Himmelslicht für Höhlen/Überhänge.
 // Alle Nachbarabfragen laufen über eine lokale Kopie (Chunk + 1 Block Rand), daher schnell.
 template <class W>
-inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xFF) {  // ab 1.65: secMask = nur diese Abschnitte bauen
-    if (!secMask) secMask = 0xFF;
+inline void buildMesh(const W& w, const Chunk& c, Mesh& m, SecMask secMask = SEC_ALL) {  // ab 1.65: secMask = nur diese Abschnitte bauen
+    if (!secMask) secMask = SEC_ALL;
     int sLo = 0, sHi = Mesh::SECTIONS - 1;
     while (!(secMask >> sLo & 1)) ++sLo;
     while (!(secMask >> sHi & 1)) --sHi;
@@ -703,6 +703,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     const int ox = c.cx * CX, oz = c.cz * CZ;
     static_assert(CY == Mesh::SECTIONS * 16, "Abschnitte passen nicht zur Welthöhe");
     m.mask = secMask;
+    std::vector<uint8_t> wdep;  // ab 1.79: Wassertiefe je Wasser-Ecke (0 = kein Wasser, 1..7 = 0..6 Blöcke Wasser darunter), in Bit 5-7 der Lichtfarbe
     for (int y = 0; y < CY; ++y) {
         if (y % 16 == 0) {
             m.sec[y / 16] = uint32_t(m.indices.size()); m.wsec[y / 16] = uint32_t(m.windices.size());
@@ -1122,7 +1123,11 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         const float dark = skyAt(x + D[f][0], y + D[f][1], z + D[f][2]);
                         const float tv = torchAt(x + D[f][0], y + D[f][1], z + D[f][2]);  // Fackellicht vor der Fläche
                         const float drop = 1.f - waterH(x, y, z);  // ab 1.68 je nach Fließstufe
+                        int dep = 0;  // 0 = kein Wasser (Erdöl), sonst 1 + Blöcke Wasser darunter (höchstens 6)
+                        if (b == WATER) { dep = 1; while (dep < 7 && y - dep >= 0 && P(x, y - dep, z) == WATER) ++dep; }
+                        wdep.resize(m.wvertices.size(), 0);
                         emitFlat(m.wvertices, m.windices, f, b, wx, y, wz, drop, dark, tv);
+                        wdep.resize(m.wvertices.size(), uint8_t(dep));
                         addBack(m.windices);
                         continue;
                     }
@@ -1200,4 +1205,6 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
         lightQuads(m.vertices);
         lightQuads(m.wvertices);
     }
+    wdep.resize(m.wvertices.size(), 0);
+    for (size_t k = 0; k < m.wvertices.size(); ++k) if (wdep[k]) m.wvertices[k].lampC += 32.f * float(wdep[k]);  // ab 1.79 Wassertiefe
 }

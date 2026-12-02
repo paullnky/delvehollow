@@ -2,6 +2,43 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.79 – 02.12.2026
+
+### Neu
+- **Bauhöhe:** Gebaut werden kann jetzt bis Höhe 191 statt 127. Die Wolken bleiben auf Höhe 128, darüber ist Platz für
+  64 weitere Blöcke. Vorhandene Welten werden beim Laden oben mit Luft ergänzt und behalten alles Gebaute.
+- **Tiere der Umgebung:** Tagsüber flattern Schmetterlinge in drei Farben über dem Gras in Wald, Sonnenheide, Rubinwald und
+  Azurwald (nicht bei Regen). Nachts leuchten in den Wäldern Glühwürmchen als kleine blinkende Punkte dicht über dem Boden. Ab und
+  zu zieht am Tag ein Vogelschwarm knapp unter den Wolken über den Himmel. Alle bestehen nur aus flachen Flächen und brauchen kaum
+  Leistung; im Leistungsmodus gibt es weniger davon.
+- **Funken über Lavaseen** und **leuchtende Sporen in der Pilzhöhle**.
+- **Leuchtende Pixel:** Lava, Erzadern, der Leuchtpilz, die Punkte auf den Hüten der Großpilze und die Augen der Gegner bleiben im
+  Dunkeln sichtbar, ohne Licht auszusenden.
+- **Runde Schatten** unter Tieren, Gegnern, Gegenständen am Boden und dem Spieler in der Außensicht; je höher etwas schwebt, desto
+  schwächer der Schatten. Im Leistungsmodus aus.
+- **Sichtbares Sterben:** Besiegte Tiere und Gegner kippen zur Seite und verblassen in etwa einer Sekunde.
+- **Renderqualität:** Neuer Regler in den Optionen unter GRAFIK (50 bis 100). Unter 100 wird die Welt mit entsprechend geringerer
+  Auflösung gezeichnet und hochskaliert; Bedienelemente und Schrift bleiben scharf.
+- **Handbuch:** Einträge zu Bauhöhe, Grafik und Leistung sowie den Tieren der Umgebung.
+
+### Geändert
+- **Licht:** Fackeln, Lava und Ofen flackern leicht, Phantomlicht und Leuchtpilz pulsieren sanft. Die Kunststofflampen leuchten
+  weiterhin ruhig.
+- **Nebel in Höhlen:** Unter der Erde geht der Nebel ins dunkle Braun statt in die Himmelsfarbe; mit Nachtsicht heller.
+- **Unter Wasser:** Naher blauer Nebel nach Tageslicht statt einer blauen Fläche über dem Bild, dazu tanzende Lichtflecken.
+- **Wasser:** Tiefes Wasser ist dunkler und dichter als seichtes.
+- **Farbstimmung je Biom** unter freiem Himmel: Ascheöde grau-rot, Winterwald kühl, Rubinwald und Wüste warm, Sonnenheide golden,
+  Azurwald bläulich; an den Grenzen weich übergeblendet.
+- **Lavaseen:** Die Halle über einem See wächst mit seiner Größe: kleine Seen 3 bis 4 Blöcke, mittlere 4 bis 8, riesige 14 bis
+  17 Blöcke hoch (vorher höchstens 9).
+- **Laden:** Wer schnell unterwegs ist, etwa im Ballon, bekommt die Chunks in Fahrtrichtung zuerst und 1 bis 3 Chunks über die
+  Sichtweite hinaus schon vorab erzeugt.
+- **Tiere zeichnen:** Die Ecken ferner Tiere werden zwischengespeichert und nur jedes zweite bis vierte Bild neu gebaut.
+- **Shader:** Fehler beim Verknüpfen der Grafikprogramme werden jetzt ebenfalls gemeldet.
+
+### Behoben
+- Gras wuchs auf die Erde unter Gemüse- und Baumwollpflanzen zurück.
+
 ## 1.78 – 02.12.2026
 
 ### Neu

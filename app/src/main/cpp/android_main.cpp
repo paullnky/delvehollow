@@ -52,6 +52,7 @@
 #include <unordered_set>
 #include "Sound.h"
 #include "Weather.h"  // ab 1.72
+#include "Emissive.h"  // ab 1.79
 #include "Lang.h"
 #include "SaveWriter.h"
 #define STB_VORBIS_HEADER_ONLY
@@ -161,7 +162,7 @@ layout(location = 2) in float a_shade;
 layout(location = 3) in float a_torch;
 layout(location = 4) in float a_sky;
 layout(location = 5) in float a_blue;  // ab 1.54 hellblaues Phantomlicht (ohne Attribut: 0)
-layout(location = 6) in vec2 a_lamp;   // ab 1.74 Kunststofflampen: x = Stärke 0..255, y = Lichtfarbe 0..27 (ohne Attribut: 0)
+layout(location = 6) in vec2 a_lamp;   // ab 1.74 Kunststofflampen: x = Stärke 0..255, y = Lichtfarbe 0..27 (ohne Attribut: 0); ab 1.79 Bit 5-7: Wassertiefe
 uniform vec3 u_lampCol[28];
 uniform mat4 u_mvp;
 uniform float u_posScale;  // ab 1.65: Chunk-Ecken kommen kompakt (16 Bit je Achse, 1/256 Block, relativ zum Chunk); sonst 1
@@ -173,20 +174,35 @@ uniform vec4 u_hand;  // Licht in der Zweithand: xyz = Lichtquelle (beim Spieler
 uniform vec3 u_amb;     // Tag/Nacht-Anteil des Himmelslichts
 uniform float u_gamma;  // ab 1.55 Helligkeitsregler: Licht hoch u_gamma (1 = normal, kleiner = heller)
 uniform float u_nv;     // ab 1.75 Nachtsicht (violetter Pilz): 0 = aus, 1 = alles mindestens hell
+uniform float u_time;   // ab 1.79 Sekunden (für Flackern und Pulsieren)
+uniform float u_flicker; // ab 1.79 Stärke des Flackerns (0 = aus)
 out vec2 v_uv;
 out vec3 v_light;  // ab 1.66: fertiges Licht je Ecke (die Rechnung samt pow lief bis 1.65 für jedes Pixel)
 out float v_fog;
+out float v_skyF;   // ab 1.79 Himmelslicht der Ecke (Nebelfarbe, Farbstimmung des Bioms)
+out float v_depth;  // ab 1.79 Wassertiefe 0..1
+out vec3 v_wpos;    // ab 1.79 Weltlage (Lichtflecken unter Wasser)
 void main() {
     vec3 p = a_pos * u_posScale + u_posOff;
     gl_Position = u_mvp * vec4(p, 1.0);
     v_uv = a_uv;
+    v_wpos = p;
+    v_skyF = a_sky;
+    // ab 1.79 Flackern (Fackel, Lava, Ofen) und sanftes Pulsieren (Phantomlicht, Leuchtpilz): räumlich langsam wechselnde Phase,
+    // damit nebeneinanderliegende Flächen gleich schwanken
+    float ph = dot(p, vec3(0.31, 0.17, 0.43));
+    float fl = 1.0 + u_flicker * (0.045 * sin(u_time * 9.3 + ph) + 0.030 * sin(u_time * 15.7 + ph * 2.3) + 0.020 * sin(u_time * 23.1 + ph * 0.7));
+    float pulse = 1.0 + u_flicker * 0.075 * sin(u_time * 2.1 + ph * 0.6);
     // Handfackel: nimmt wie eine gesetzte Fackel je Block Abstand eine Stufe ab (Stufe 13 an der Quelle), ohne Schatten
     float hl = clamp((13.0 - distance(p, u_hand.xyz)) / 14.0, 0.0, 1.0);
     float handL = u_hand.w > 0.5 ? pow(hl, 1.8) : 0.0;
-    float torch = max(a_torch, u_hand.w < 1.5 ? handL : 0.0);
+    float torch = max(a_torch, u_hand.w < 1.5 ? handL : 0.0) * fl;
     float gb = u_hand.w > 1.5 ? handL : 0.0;  // Phantomfackel: hellblau
     for (int i = 0; i < 8; ++i) gb += u_ghost[i].w * pow(clamp((6.0 - distance(p, u_ghost[i].xyz)) / 6.0, 0.0, 1.0), 1.6);
-    float blue = max(a_blue, min(gb, 1.0));
+    float blue = max(a_blue, min(gb, 1.0)) * pulse;
+    float lampIdx = mod(a_lamp.y, 32.0);
+    v_depth = floor(a_lamp.y / 32.0 + 0.01);  // 0 = kein Wasser, 1..7 = Wasser mit 0..6 Blöcken darunter
+    float lampK = (a_lamp.x / 255.0) * (abs(lampIdx - 14.0) < 0.5 ? pulse : 1.0);  // nur der Leuchtpilz pulsiert, die Kunststofflampen nicht
     // ab 1.56: Licht = Grundlicht (wie ganz ohne Himmel, 0,17) + Himmelsanteil darüber; nur der Himmelsanteil folgt Tag und
     // Nacht (u_amb). So ist eine Höhle nie heller als draußen bei Nacht, auch nicht nahe am Eingang. ratio = Flächen- und
     // Ecken-Verdunklung (a_shade enthält sie, a_sky nicht).
@@ -195,30 +211,61 @@ void main() {
     vec3 l = ratio * (vec3(BASE) + max(a_sky - BASE, 0.0) * u_amb);
     // Himmels- und Fackellicht weich überlagern ("Screen"): kein harter Rand, wo das Fackellicht schwächer als das Tageslicht wird
     vec3 tw = min(vec3(1.0), torch * vec3(1.0, 0.70, 0.42) + blue * vec3(0.45, 0.78, 1.0) +  // Fackellicht warm, Phantomlicht hellblau,
-                  (a_lamp.x / 255.0) * u_lampCol[int(clamp(a_lamp.y, 0.0, 27.0) + 0.5)]);       // Lampenlicht in seiner Farbe
+                  lampK * u_lampCol[int(clamp(lampIdx, 0.0, 27.0) + 0.5)]);              // Lampenlicht in seiner Farbe
     v_light = pow(clamp(l + tw * (1.0 - l), 0.0, 1.0), vec3(u_gamma));
     v_light = max(v_light, vec3(0.80, 0.78, 0.84) * u_nv * min(1.0, a_shade / max(a_sky, 0.05)));  // Nachtsicht: hell, die Flächen behalten ihre Schattierung
     v_fog = clamp(distance(p, u_cam) / u_fogEnd, 0.0, 1.0);
 })";
 
 // ab 1.66 schlank: nur noch Textur x Licht (aus dem Vertex-Shader), Färbung und Nebel
+// ab 1.79: Leuchtmaske (leuchtende Pixel, ohne Licht auszusenden), dunkler Nebel in Höhlen, Farbstimmung je Biom, Unterwasser-Nebel
+// mit Lichtflecken, tiefes Wasser dunkler und dichter
 const char* WORLD_FS = R"(#version 300 es
 precision highp float;
 in vec2 v_uv;
 in mediump vec3 v_light;
 in mediump float v_fog;
+in mediump float v_skyF;
+in mediump float v_depth;
+in vec3 v_wpos;
 uniform sampler2D u_tex;
+uniform sampler2D u_emit;   // ab 1.79 Leuchtmaske (Rotkanal)
+uniform float u_cut;        // ab 1.79 Alpha-Schwelle (sonst 0,5)
 uniform vec3 u_sky;
 uniform float u_alpha;
 uniform vec3 u_tint;  // Färbung (Tiere: rot nach einem Treffer, grün bei Gift); sonst 1
 uniform float u_fade;   // ab 1.55: neue Chunks blenden aus der Himmelsfarbe ein (0 = unsichtbar, 1 = voll da)
+uniform float u_time;
+uniform vec4 u_biome;    // ab 1.79 Farbstimmung: rgb = Faktor, a = Entsättigung (nur unter freiem Himmel)
+uniform vec3 u_caveFog;  // ab 1.79 Nebelfarbe unter der Erde
+uniform vec3 u_waterFog; // ab 1.79 Nebelfarbe unter Wasser
+uniform float u_under;   // ab 1.79 1 = Kamera unter Wasser
+uniform float u_water;   // ab 1.79 1 = Wasser-Durchgang (Tiefe wirkt)
+uniform float u_camOpen; // ab 1.79 1 = Kamera draußen (Nebel überall himmelfarben), 0 = tief in der Höhle
 out vec4 o_color;
 void main() {
     vec4 t = texture(u_tex, v_uv);
-    if (t.a < 0.5) discard;  // durchsichtige Stellen (Laub)
-    vec3 c = t.rgb * v_light * u_tint;
+    if (t.a < u_cut) discard;  // durchsichtige Stellen (Laub); ab 1.79 einstellbar (weiche Schatten: fast 0)
+    float e = texture(u_emit, v_uv).r;
+    vec3 lit = max(v_light, vec3(e));
+    vec3 c = t.rgb * lit * u_tint;
+    float open = smoothstep(0.18, 0.62, v_skyF);  // 0 tief in der Höhle, 1 unter freiem Himmel
+    float lum = dot(c, vec3(0.30, 0.59, 0.11));
+    c = mix(c, mix(c, vec3(lum), u_biome.a) * u_biome.rgb, open);
+    if (u_under > 0.5) {  // tanzende Lichtflecken (Kaustik)
+        vec2 q = v_wpos.xz * 1.7 + vec2(v_wpos.y * 0.6);
+        float k = sin(q.x + u_time * 1.3) * sin(q.y * 1.13 - u_time * 1.1) + 0.6 * sin((q.x + q.y) * 0.71 + u_time * 1.9);
+        c += t.rgb * lit * max(0.0, k - 0.45) * 0.85 * (1.0 - v_fog);
+    }
     float ta = t.a > 0.99 ? 1.0 : t.a;  // ab 1.63: halbdurchsichtige Kacheln (Geleeblock) im Wasser-Durchgang
-    o_color = vec4(mix(c, u_sky, max(v_fog * v_fog, 1.0 - u_fade)), u_alpha * ta);
+    float a = u_alpha * ta;
+    if (u_water > 0.5 && u_under < 0.5 && v_depth > 0.5) {
+        float d = clamp((v_depth - 1.0) / 6.0, 0.0, 1.0);
+        c *= mix(1.0, 0.50, d); a = min(0.97, a * mix(0.82, 1.18, d));
+    }
+    vec3 fogC = u_under > 0.5 ? u_waterFog : mix(u_caveFog, u_sky, max(open, u_camOpen));
+    float fg = u_under > 0.5 ? v_fog : v_fog * v_fog;
+    o_color = vec4(mix(c, fogC, max(fg, 1.0 - u_fade)), a);
 })";
 
 // ab 1.65: Farbe, Deckkraft und "mit Kachel" je Ecke, damit die ganze Oberfläche in wenigen Zeichenaufrufen aus einem Puffer kommt
@@ -309,6 +356,13 @@ GLuint buildProgram(const char* vs, const char* fs) {
     glAttachShader(p, a);
     glAttachShader(p, b);
     glLinkProgram(p);
+    GLint ok = 0;  // ab 1.79 auch Verknüpfungsfehler melden
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[512];
+        glGetProgramInfoLog(p, 512, nullptr, log);
+        LOGE("Programm-Fehler: %s", log);
+    }
     glDeleteShader(a);
     glDeleteShader(b);
     return p;
@@ -448,10 +502,12 @@ struct Game {
     GLuint progWorld = 0, progUi = 0, progLine = 0, progSky = 0;
     GLint uSkFwd = -1, uSkRight = -1, uSkUp = -1, uSkSun = -1, uSkHor = -1, uSkZen = -1, uSkGlow = -1, uSkGlowAmt = -1;
     GLint uHand = -1, uTexAlpha = -1, uTexTint = -1, uTint = -1, uGhost = -1, uGamma = -1, uFade = -1, uNv = -1;
+    GLint uTime = -1, uFlicker = -1, uBiome = -1, uCaveFog = -1, uWaterFog = -1, uUnder = -1, uWater = -1, uEmit = -1, uCamOpen = -1, uCut = -1;  // ab 1.79
     GLint uPosScale = -1, uPosOff = -1;  // ab 1.65
     GLint uMvp = -1, uCam = -1, uFog = -1, uSky = -1, uAmb = -1, uRes = -1, uColor = -1;
     GLint uTexW = -1, uTexU = -1, uUseTex = -1, uAlpha = -1, uLMvp = -1, uLColor = -1;
     GLuint tex = 0;  // Textur-Atlas
+    GLuint emitTex = 0;  // ab 1.79 Leuchtmaske zum Atlas (Einheit 1)
 
     World world{1337};
     std::unordered_map<int64_t, GpuChunk> gpu;
@@ -1217,6 +1273,7 @@ struct Game {
     bool texRotate = true;      // ab 1.67: richtungslose Kacheln zufällig drehen (Stein, Erde, Sand ...)
     bool invertLook = false;    // ab 1.68: Blick nach oben/unten umkehren
     int uiTransPct = 0;         // ab 1.69: Transparenz der Oberfläche (0 = deckend wie bisher, 100 = sehr durchsichtig)
+    static constexpr int RENDER_MIN = 50;  // ab 1.79 Renderqualität: 50..100 % (siehe renderPct)
     static constexpr int SND_CATS = SoundSystem::CATS;  // ab 1.68: Lautstärke je Geräuschart (siehe Sound.h)
     int sndPct[SND_CATS] = {100, 100, 100, 100, 100, 100, 70};  // ab 1.73 Wetter (70 %)
     bool showCoords = false;     // ab 1.61 standardmäßig aus; Option: Koordinaten oben links anzeigen  // früherer globaler Schalter (bis 1.22): Vorgabe für Welten, die noch keine eigene Einstellung haben
@@ -1335,19 +1392,52 @@ struct Game {
     }
     std::vector<std::pair<int, int>> loadOrder;
     float loadOrderYaw = 1e9f;
+    // ab 1.79: Bewegung (geglättet): wer schnell unterwegs ist (Laufen, Ballon, Floß), bekommt die Chunks in Fahrtrichtung zuerst
+    // und 1 bis 3 Chunks über die Sichtweite hinaus schon vorab erzeugt
+    float motX = 0.f, motZ = 0.f, lastStreamX = 0.f, lastStreamZ = 0.f;
+    double lastStreamT = -1.0;
+    int loadAhead = 0, loadOrderAhead = -1, loadOrderBase = 0;
     void updateLoadOrder() {
-        const float dyaw = std::remainder(yaw - loadOrderYaw, 6.2831853f);  // (Schleifen hingen bei großen Werten)
-        if (loadOrder.size() == offsets.size() && std::fabs(dyaw) < 0.26f) return;
-        loadOrderYaw = yaw;
-        const float fx = std::sin(yaw), fz = -std::cos(yaw);
+        const double t = now();
+        if (lastStreamT < 0.0 || t - lastStreamT > 1.0) { lastStreamT = t; lastStreamX = pos.x; lastStreamZ = pos.z; motX = motZ = 0.f; }
+        else if (t - lastStreamT >= 0.1) {
+            const float dt = float(t - lastStreamT);
+            const float vx = (pos.x - lastStreamX) / dt, vz = (pos.z - lastStreamZ) / dt;
+            if (std::fabs(vx) < 200.f && std::fabs(vz) < 200.f) { motX += (vx - motX) * 0.35f; motZ += (vz - motZ) * 0.35f; }  // (kein Teleport)
+            lastStreamT = t; lastStreamX = pos.x; lastStreamZ = pos.z;
+        }
+        const float speed = std::hypot(motX, motZ);
+        const bool moving = speed > 3.f;
+        const float dirYaw = moving ? std::atan2(motX, -motZ) : yaw;
+        const int ahead = moving ? std::max(1, std::min(3, int(speed * 3.f / 16.f) + 1)) : 0;  // etwa 3 s voraus
+        const float dyaw = std::remainder(dirYaw - loadOrderYaw, 6.2831853f);  // (Schleifen hingen bei großen Werten)
+        if (loadOrderBase == int(offsets.size()) && std::fabs(dyaw) < 0.26f && ahead == loadOrderAhead) return;
+        loadOrderYaw = dirYaw; loadOrderAhead = ahead; loadAhead = ahead;
+        const float fx = std::sin(dirYaw), fz = -std::cos(dirYaw);
         auto score = [&](const std::pair<int, int>& o) {
             const float d = std::sqrt(float(o.first * o.first + o.second * o.second));
             if (d <= 2.01f) return d * 0.5f;  // (immer vor allen anderen: deren Wert ist mindestens 2,24 x 0,55)
             const float c = (o.first * fx + o.second * fz) / d;
+            if (moving) return d * (c > 0.6f ? 0.45f : (c > 0.f ? 0.75f : 1.3f));  // in Fahrtrichtung deutlich zuerst
             return d * (c > 0.55f ? 0.55f : (c > -0.2f ? 0.80f : 1.15f));
         };
         loadOrder = offsets;
+        loadOrderBase = int(offsets.size());
         std::stable_sort(loadOrder.begin(), loadOrder.end(), [&](const auto& a, const auto& b) { return score(a) < score(b); });
+        if (ahead > 0) {  // voraus, außerhalb der Sichtweite: nur erzeugen (gezeichnet wird erst beim Näherkommen)
+            const int R = fullR(), vr2 = R * R + R;
+            std::vector<std::pair<int, int>> extra;
+            for (int dx = -(R + ahead); dx <= R + ahead; ++dx)
+                for (int dz = -(R + ahead); dz <= R + ahead; ++dz) {
+                    const int d2 = dx * dx + dz * dz;
+                    if (d2 <= vr2 || d2 > (R + ahead) * (R + ahead) + R + ahead) continue;
+                    const float d = std::sqrt(float(d2));
+                    if ((dx * fx + dz * fz) / d < 0.82f) continue;
+                    extra.push_back({dx, dz});
+                }
+            std::sort(extra.begin(), extra.end(), [](const auto& a, const auto& b) { return a.first * a.first + a.second * a.second < b.first * b.first + b.second * b.second; });
+            loadOrder.insert(loadOrder.end(), extra.begin(), extra.end());
+        }
     }
     float fogEnd() const { return viewR * 16.f - 6.f; }  // Nebel verdeckt das Ende der geladenen Chunks
     std::string optionsPath() const { return dataDir() + "/options.cfg"; }
@@ -1375,6 +1465,7 @@ struct Game {
                 if (std::sscanf(line, "texrot=%d", &v) == 1) texRotate = v != 0;
                 if (std::sscanf(line, "invert=%d", &v) == 1) invertLook = v != 0;
                 if (std::sscanf(line, "uitrans=%d", &v) == 1) uiTransPct = std::max(0, std::min(100, v));
+                if (std::sscanf(line, "render=%d", &v) == 1) renderPct = std::max(RENDER_MIN, std::min(100, v));  // ab 1.79
                 int c;
                 if (std::sscanf(line, "snd%d=%d", &c, &v) == 2 && c >= 0 && c < SND_CATS) sndPct[c] = std::max(0, std::min(100, v));
                 if (std::sscanf(line, "lang=%d", &v) == 1) lang::current() = (v == lang::EN) ? lang::EN : lang::DE;
@@ -1394,6 +1485,7 @@ struct Game {
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, lowPerf ? 1 : 0, texRotate ? 1 : 0, invertLook ? 1 : 0);
         for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
+        std::fprintf(f, "render=%d\n", renderPct);
         for (uint32_t fk : bookFavs) std::fprintf(f, "fav=%u\n", unsigned(fk));  // ab 1.74 Lieblingsrezepte
         std::fprintf(f, "view=%d\nvolume=%d\nkeepinv=%d\ncoords=%d\nfps=%d\nautojump=%d\nlang=%d\nmusic=%d\nbright=%d\n", viewR, volumePct, legacyKeepInv ? 1 : 0,
                      showCoords ? 1 : 0, fpsLimit, autoJump ? 1 : 0, lang::current(), musicPct, brightPct);
@@ -1495,6 +1587,21 @@ struct Game {
         uGhost = glGetUniformLocation(progWorld, "u_ghost");
         uGamma = glGetUniformLocation(progWorld, "u_gamma");
         uNv = glGetUniformLocation(progWorld, "u_nv");  // ab 1.75
+        uTime = glGetUniformLocation(progWorld, "u_time");  // ab 1.79
+        uFlicker = glGetUniformLocation(progWorld, "u_flicker");
+        uBiome = glGetUniformLocation(progWorld, "u_biome");
+        uCaveFog = glGetUniformLocation(progWorld, "u_caveFog");
+        uWaterFog = glGetUniformLocation(progWorld, "u_waterFog");
+        uUnder = glGetUniformLocation(progWorld, "u_under");
+        uWater = glGetUniformLocation(progWorld, "u_water");
+        uEmit = glGetUniformLocation(progWorld, "u_emit");
+        uCamOpen = glGetUniformLocation(progWorld, "u_camOpen");
+        uCut = glGetUniformLocation(progWorld, "u_cut");
+        glUniform1f(uCut, 0.5f);
+        glUniform1f(uCamOpen, 1.f);
+        glUniform1i(uEmit, 1);
+        glUniform4f(uBiome, 1.f, 1.f, 1.f, 0.f);
+        glUniform1f(uUnder, 0.f); glUniform1f(uWater, 0.f); glUniform1f(uFlicker, 1.f);
         {   // ab 1.74 Lichtfarben der Kunststofflampen (fest)
             float lc[LAMP_LIGHTS * 3];
             for (int c = 0; c < LAMP_LIGHTS; ++c) lampLightRGB(c, lc + 3 * c);
@@ -1546,8 +1653,27 @@ struct Game {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, ATLAS_MAX_MIP);
         glGenerateMipmap(GL_TEXTURE_2D);
+        {   // ab 1.79 Leuchtmaske auf Einheit 1 (bleibt dort gebunden; alles andere nutzt Einheit 0)
+            std::vector<uint8_t> em;
+            emissive::build(atlas, em);
+            glGenTextures(1, &emitTex);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, emitTex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ATLAS_PX, ATLAS_PX, 0, GL_RED, GL_UNSIGNED_BYTE, em.data());
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, ATLAS_MAX_MIP);
+            glGenerateMipmap(GL_TEXTURE_2D);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, tex);
+        }
 
         gpu.clear();  // neuer Kontext: alte Buffer sind weg
+        fbo = fboColor = fboDepth = 0; fboW = fboH = 0; fboOn = false; fboFailed = false;  // ab 1.79 Zwischenbild neu anlegen
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;  // Wolken neu aufbauen
         // ab 1.67: auch der UI-Puffer gehört zum alten Kontext. Bis dahin blieb sein Name stehen und fiel nach dem Zurückkehren
         // in die App mit einem neu angelegten Puffer (Wolken, Wasser, Chunks) zusammen: die Oberfläche schrieb dann jedes Bild
@@ -2153,7 +2279,7 @@ struct Game {
         balloons.insert(balloons.end(), loadedRafts.begin(), loadedRafts.end());
         loadedRafts.clear(); loadedRaftRide = -1;
         recyclers = loadedR;
-        ashSkyInit = false;
+        ashSkyInit = false; biomeTintInit = false; butterflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
         pos = {x, y, z};
         yaw = yw;
         pitch = std::max(-1.5f, std::min(1.5f, pt));
@@ -2395,7 +2521,7 @@ struct Game {
         phantomChest = Chest();
         phantomOpen = false;
         recyclers.clear();
-        ashSkyInit = false;
+        ashSkyInit = false; biomeTintInit = false; butterflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
         particles.clear();
         drops.clear(); saplings.clear(); respawnCores.clear(); graves.clear(); lastDeath = {0, -1, 0}; waypoints.clear(); glowLife.clear(); glowProj.clear(); spells.clear(); bolts.clear(); dmgNums.clear(); mana = MANA_MAX; wandCd[0] = wandCd[1] = wandCd[2] = 0.f; wpEdit = -1; kbOpen = false; mobs.clear(); balloons.clear(); riding = -1; seated = false; balVert = 0.f; balBreak = -1; balProg = 0.f; pebbles.clear(); lastShotT = -10.0; eagleSpawnT = 0.f; jellySpawnT = 0.f; spawnedChunks.clear(); mobSpawnT = 0.f; leafQ = decltype(leafQ)(); leafQueued.clear(); leafScanned.clear();
         thumbNextT = 0.0; menuAfterThumb = false; thumbUnsaved = false;  // ab 1.70
@@ -2649,24 +2775,86 @@ struct Game {
         }
     }
     // Ausschnitt aus dem gerade gezeichneten Bild (nach der Welt, vor Hand und Bedienelementen) lesen und verkleinern
+    // ----- ab 1.79 Renderqualität: die Welt in ein kleineres Zwischenbild zeichnen und hochskalieren (Oberfläche bleibt scharf) -----
+    int renderPct = 100;  // 50..100 % der Auflösung je Achse
+    GLuint fbo = 0, fboColor = 0, fboDepth = 0;
+    int fboW = 0, fboH = 0;
+    bool fboOn = false, fboFailed = false;
+    void freeFbo() {
+        if (fbo) glDeleteFramebuffers(1, &fbo);
+        if (fboColor) glDeleteTextures(1, &fboColor);
+        if (fboDepth) glDeleteRenderbuffers(1, &fboDepth);
+        fbo = fboColor = fboDepth = 0; fboW = fboH = 0;
+    }
+    bool ensureFbo(int w, int h) {
+        if (fboFailed) return false;
+        if (fbo && fboW == w && fboH == h) return true;
+        freeFbo();
+        glGenTextures(1, &fboColor);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, fboColor);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glGenRenderbuffers(1, &fboDepth);
+        glBindRenderbuffer(GL_RENDERBUFFER, fboDepth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fboColor, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fboDepth);
+        const bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        if (!ok) { LOGE("Zwischenbild nicht moeglich: volle Aufloesung"); freeFbo(); fboFailed = true; return false; }
+        fboW = w; fboH = h;
+        return true;
+    }
+    // vor dem Zeichnen der Welt: ins Zwischenbild umlenken (sonst nichts)
+    void beginWorldTarget() {
+        fboOn = false;
+        if (renderPct >= 100) return;
+        const int rw = std::max(16, W * renderPct / 100), rh = std::max(16, H * renderPct / 100);
+        if (!ensureFbo(rw, rh)) return;
+        fboOn = true;
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glDisable(GL_SCISSOR_TEST);
+        glViewport(0, 0, rw, rh);
+    }
+    // nach der Welt (vor der Oberfläche): hochskaliert in den sicheren Bereich des Bildschirms kopieren
+    void endWorldTarget() {
+        if (!fboOn) return;
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glBlitFramebuffer(0, 0, fboW, fboH, insL, insB, insL + W, insB + H, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(insL, insB, W, H);
+        if (insL || insT || insR || insB) { glEnable(GL_SCISSOR_TEST); glScissor(insL, insB, W, H); }
+        fboOn = false;
+    }
     void captureThumb() {
         if (curSlot < 0 || curSlot >= NUM_WORLDS || W <= 0 || H <= 0) return;
         const int side = std::min(W, H), x0 = (W - side) / 2, y0 = (H - side) / 2;
         static std::vector<uint8_t> raw;
-        raw.assign(size_t(side) * side * 4, 0);
+        // ab 1.79: bei geringerer Renderqualität liegt das Bild noch im kleineren Zwischenbild
+        const float sc = fboOn ? float(fboW) / float(W) : 1.f;
+        const int rs = std::max(1, int(float(side) * sc)), rx = fboOn ? int(float(x0) * sc) : x0 + insL, ry = fboOn ? int(float(y0) * sc) : y0 + insB;
+        raw.assign(size_t(rs) * rs * 4, 0);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
-        glReadPixels(x0 + insL, y0 + insB, side, side, GL_RGBA, GL_UNSIGNED_BYTE, raw.data());  // ab 1.73 sicherer Bereich
+        glReadPixels(rx, ry, rs, rs, GL_RGBA, GL_UNSIGNED_BYTE, raw.data());  // ab 1.73 sicherer Bereich
         std::vector<uint8_t> out(size_t(THUMB) * THUMB * 3);
-        const float k = float(side) / THUMB;
+        const float k = float(rs) / THUMB;
         const int stp = std::max(1, int(k / 4.f));  // höchstens etwa 4 x 4 Stichproben je Bildpunkt
         for (int ty = 0; ty < THUMB; ++ty)
             for (int tx = 0; tx < THUMB; ++tx) {
                 const int sx0 = int(tx * k), sx1 = std::max(sx0 + 1, int((tx + 1) * k));
                 const int sy0 = int((THUMB - 1 - ty) * k), sy1 = std::max(sy0 + 1, int((THUMB - ty) * k));  // GL: Zeile 0 unten
                 int sum[3] = {0, 0, 0}, n = 0;
-                for (int sy = sy0; sy < sy1 && sy < side; sy += stp)
-                    for (int sx = sx0; sx < sx1 && sx < side; sx += stp) {
-                        const uint8_t* p = &raw[(size_t(sy) * side + sx) * 4];
+                for (int sy = sy0; sy < sy1 && sy < rs; sy += stp)
+                    for (int sx = sx0; sx < sx1 && sx < rs; sx += stp) {
+                        const uint8_t* p = &raw[(size_t(sy) * rs + sx) * 4];
                         sum[0] += p[0]; sum[1] += p[1]; sum[2] += p[2]; ++n;
                     }
                 uint8_t* o = &out[(size_t(ty) * THUMB + tx) * 3];
@@ -2842,6 +3030,10 @@ struct Game {
         else if (dayMode == 2) worldTime = daynight::DAY_LEN + daynight::NIGHT_LEN * 0.5f;
         else worldTime = daynight::wrapTime(worldTime + dt);
         updateAshSky(dt);
+        updateAmbientParticles(dt);  // ab 1.79
+        updateCorpses(dt);
+        updateCritters(dt);  // ab 1.79
+        updateBiomeTint(dt);  // ab 1.79
         updateWeather(dt);  // ab 1.72
         updateCaveReverb(dt);  // ab 1.75
         if (nightVisionT > 0.f) nightVisionT = std::max(0.f, nightVisionT - dt);  // ab 1.75 Nachtsicht läuft ab
@@ -3588,6 +3780,7 @@ struct Game {
                         continue;
                     }
                     if (b != DIRT || c->get(lx, y + 1, lz) == WATER) continue;
+                    if (c->get(lx, y + 1, lz) == VEG_B || c->get(lx, y + 1, lz) == COTTON_LOWER) continue;  // ab 1.79: Beete (Gemüse, Baumwolle) bleiben Erde
                     uint8_t near = AIR;  // ab 1.52: Erde wird zu der Grassorte, die daneben wächst
                     for (int dy = -1; dy <= 3 && near == AIR; ++dy)
                         for (int dx = -1; dx <= 1 && near == AIR; ++dx)
@@ -4521,8 +4714,144 @@ struct Game {
             ++i;
         }
     }
+    // ab 1.79: besiegte Tiere kippen zur Seite und verblassen (etwa 1,1 s), statt einfach zu verschwinden
+    struct Corpse { std::vector<Vertex> v; float x = 0, y = 0, z = 0, ax = 1, az = 0, r = 0.4f, t = 0.f; };
+    std::vector<Corpse> corpses;
+    static constexpr float CORPSE_TIME = 1.1f;
+    void addCorpse(const Mob& m) {
+        if (m.type == MOB_GHOST) return;  // der Geist versinkt im Boden
+        Corpse c;
+        float light, torchL, blueL;
+        approxLight(m.x, m.y + 0.5f, m.z, light, torchL, blueL);
+        mobMesh(m, float(clockT), light, c.v, torchL);
+        if (c.v.empty()) return;
+        for (Vertex& v : c.v) { v.sky = light; if (blueL > 0.f) v.blue = blueL; }
+        c.x = m.x; c.y = m.y; c.z = m.z; c.ax = std::sin(m.yaw); c.az = -std::cos(m.yaw);  // Achse = Blickrichtung: kippt zur Seite
+        c.r = mobInfo(m.type).radius * mobInfo(m.type).scale;
+        corpses.push_back(std::move(c));
+        if (corpses.size() > 24) corpses.erase(corpses.begin());
+    }
+    void updateCorpses(float dt) {
+        for (size_t i = 0; i < corpses.size();) {
+            corpses[i].t += dt;
+            if (corpses[i].t >= CORPSE_TIME) { corpses[i] = std::move(corpses.back()); corpses.pop_back(); } else ++i;
+        }
+    }
+    // Ecken eines kippenden Tiers: Drehung um die Kante auf der Seite, zu der es fällt (Achse = Blickrichtung)
+    static void corpsePose(const Corpse& c, std::vector<Vertex>& out, float& alpha) {
+        const float k = std::min(1.f, c.t / 0.45f), ang = 1.5707963f * k * k;
+        alpha = 1.f - std::max(0.f, std::min(1.f, (c.t - 0.55f) / (CORPSE_TIME - 0.55f)));
+        const float ca = std::cos(ang), sa = std::sin(ang);
+        const float dx = -c.az, dz = c.ax;  // Fallrichtung
+        const float px = c.x + dx * c.r, pz = c.z + dz * c.r, py = c.y;
+        out = c.v;
+        for (Vertex& v : out) {
+            const float vx = v.x - px, vy = v.y - py, vz = v.z - pz;
+            // Rodrigues: k = (ax, 0, az)
+            const float kx = c.ax, kz = c.az;
+            const float cxv = 0.f * vz - kz * vy, cyv = kz * vx - kx * vz, czv = kx * vy - 0.f * vx;  // k x v
+            const float kd = kx * vx + kz * vz;
+            v.x = px + vx * ca + cxv * sa + kx * kd * (1.f - ca);
+            v.y = py + vy * ca + cyv * sa;
+            v.z = pz + vz * ca + czv * sa + kz * kd * (1.f - ca);
+        }
+    }
+    // ab 1.79: weiche runde Schatten unter Tieren, Gegnern, dem Spieler (Außensicht) und Gegenständen am Boden
+    std::vector<Vertex> shadowV;
+    int shadowCount = 0;  // (für Tests: im letzten Bild gezeichnet)
+    // Boden unter (x, y, z) bis 6 Blöcke tiefer: Höhe der Oberkante, oder -1e9 ohne Boden
+    float shadowGround(float x, float y, float z) const {
+        const int bx = (int)std::floor(x), bz = (int)std::floor(z);
+        for (int yy = (int)std::floor(y + 0.2f); yy >= (int)std::floor(y) - 6 && yy >= 0; --yy) {
+            const uint8_t b = world.get(bx, yy, bz);
+            if (isLiquid(b)) return -1e9f;  // auf dem Wasser kein Schatten
+            if (!mobSolid(bx, yy, bz)) continue;
+            float top = float(yy + 1);
+            if (top > y && top - y < 0.6f) top = y;  // Stufe, Platte: an den Füßen
+            return top;
+        }
+        return -1e9f;
+    }
+    void addShadow(float x, float y, float z, float radius, float strength) {
+        const float gy = shadowGround(x, y, z);
+        if (gy < -1e8f) return;
+        const float h = y - gy;
+        if (h < -0.05f || h > 6.f) return;
+        const float dx = x - pos.x, dz = z - pos.z, d = std::sqrt(dx * dx + dz * dz);
+        const float a = strength * (1.f - h / 6.f) * std::max(0.f, 1.f - d / 36.f);
+        if (a < 0.03f) return;
+        const float rr = radius * (1.f + h * 0.12f);
+        float lt, tl, bl;
+        approxLight(x, gy + 0.2f, z, lt, tl, bl);
+        const float invN = 1.f / ATLAS_N, e = 0.02f;
+        const float u0 = ((TILE_SHADOW % ATLAS_N) + e) * invN, u1 = ((TILE_SHADOW % ATLAS_N) + 1 - e) * invN;
+        const float v0 = ((TILE_SHADOW / ATLAS_N) + e) * invN, v1 = ((TILE_SHADOW / ATLAS_N) + 1 - e) * invN;
+        const float yy = gy + 0.02f;
+        // Deckkraft je Schatten über die Helligkeit (shade) nicht möglich: Schatten sind schwarz; a steckt in torch (unbenutzt) -> u_alpha je Gruppe
+        Vertex q0{x - rr, yy, z - rr, u0, v0, a, 0.f, lt}, q1{x + rr, yy, z - rr, u1, v0, a, 0.f, lt},
+               q2{x + rr, yy, z + rr, u1, v1, a, 0.f, lt}, q3{x - rr, yy, z + rr, u0, v1, a, 0.f, lt};
+        shadowV.insert(shadowV.end(), {q0, q2, q1, q0, q3, q2});
+        ++shadowCount;
+    }
+    void drawShadows(const Frustum& fr) {
+        shadowV.clear();
+        shadowCount = 0;
+        if (lowPerf) return;
+        for (const Mob& m0 : mobs) {
+            const Mob m = interpMob(m0);
+            const float dx = m.x - pos.x, dz = m.z - pos.z;
+            if (dx * dx + dz * dz > 36.f * 36.f || m.type == MOB_EAGLE || m.type == MOB_JELLY || m.vanish >= 0.f) continue;
+            if (!fr.box(m.x - 2.f, m.y - 6.f, m.z - 2.f, m.x + 2.f, m.y + 1.f, m.z + 2.f)) continue;
+            const MobInfo& mi = mobInfo(m.type);
+            addShadow(m.x, m.y, m.z, std::max(0.3f, mi.radius * mi.scale * 1.75f), m.type == MOB_GHOST ? 0.25f : 0.62f);
+        }
+        if (thirdPersonOn() && !dead) addShadow(pos.x, pos.y, pos.z, 0.5f, 0.62f);
+        for (const ItemDrop& dr : drops) {
+            const float ta = tickAlpha();
+            const V3 dp = dr.hasPrev ? dr.pp + (dr.p - dr.pp) * ta : dr.p;
+            addShadow(dp.x, dp.y, dp.z, 0.2f, 0.5f);
+        }
+        if (shadowV.empty()) return;
+        // Deckkraft je Ecke: Licht (shade) bleibt 0 = schwarz; die Stärke steckt in shade und wird hier zur Deckkraft gemacht
+        static std::vector<Vertex> V;
+        V = shadowV;
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-1.f, -2.f);
+        glDisable(GL_CULL_FACE);
+        glUniform1f(uCut, 0.02f);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        for (int i = 0; i < 5; ++i) glEnableVertexAttribArray(GLuint(i));
+        glDisableVertexAttribArray(5);
+        glDisableVertexAttribArray(6);
+        // ein Zeichenaufruf je Stärkestufe (8 Stufen): u_alpha = Stufe
+        for (int lvl = 1; lvl <= 8; ++lvl) {
+            const float lo = (lvl - 1) / 8.f * 0.6f, hi = lvl / 8.f * 0.6f;
+            V.clear();
+            for (size_t k = 0; k + 5 < shadowV.size(); k += 6) { const float a = shadowV[k].shade; if (a > lo && (a <= hi || lvl == 8)) V.insert(V.end(), shadowV.begin() + long(k), shadowV.begin() + long(k) + 6); }
+            if (V.empty()) continue;
+            for (Vertex& v : V) v.shade = 0.f;
+            glUniform1f(uAlpha, hi);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].x);
+            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].u);
+            glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].shade);
+            glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].torch);
+            glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].sky);
+            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)V.size());
+        }
+        glUniform1f(uAlpha, 1.f);
+        glUniform1f(uCut, 0.5f);
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+        glEnable(GL_CULL_FACE);
+    }
     void killMob(size_t i) {
         const Mob m = mobs[i];
+        addCorpse(interpMob(m));  // ab 1.79
         mobSound(m, 1);  // ab 1.62: Todesgeräusch
         if (m.type < GameStats::MOBS) ++stats.kills[m.type];
         mobs.erase(mobs.begin() + long(i));
@@ -4824,6 +5153,232 @@ struct Game {
     }
     float caveFeatT = 0.f, spiderSpawnT = 0.f;
     int bossIdx = -1;  // Spinnenkönigin, deren Lebensleiste oben steht (-1 = keine)
+    // ----- ab 1.79 Funken über Lavaseen, Sporen in der Pilzhöhle -----
+    std::vector<std::array<int, 3>> lavaSurf;  // Lavazellen mit Luft darüber in der Nähe (alle 1,5 s neu gesucht)
+    double lavaSurfNext = 0.0;
+    float sparkAcc = 0.f, sporeAcc = 0.f, sporeHallT = 0.f;
+    cavefeat::Feature sporeHall;
+    bool inSporeHall = false;
+    int ambientSparks = 0, ambientSpores = 0;  // (für Tests: bisher erzeugt)
+    void updateAmbientParticles(float dt) {
+        if (dead) return;
+        const int px = (int)std::floor(pos.x), py = (int)std::floor(pos.y), pz = (int)std::floor(pos.z);
+        if (clockT >= lavaSurfNext) {
+            lavaSurfNext = clockT + 1.5;
+            lavaSurf.clear();
+            int pcx, pcz; playerChunk(pcx, pcz);
+            for (int dcx = -2; dcx <= 2; ++dcx) for (int dcz = -2; dcz <= 2; ++dcz) {
+                const Chunk* c = world.find(pcx + dcx, pcz + dcz);
+                if (!c || c->lavaTop < 0) continue;
+                const int y0 = std::max(1, py - 24), y1 = std::min(c->lavaTop, py + 16);
+                for (int y = y0; y <= y1; ++y) for (int z = 0; z < CZ; ++z) for (int x = 0; x < CX; ++x)
+                    if (isLava(c->get(x, y, z)) && c->get(x, y + 1, z) == AIR) lavaSurf.push_back({c->cx * CX + x, y, c->cz * CZ + z});
+            }
+        }
+        const float invN = 1.f / ATLAS_N;
+        if (!lavaSurf.empty()) {  // Funken: steigen langsam auf und verglühen (je nach Seegröße, höchstens 40 je Sekunde, nah am Spieler)
+            sparkAcc += dt * std::min(40.f, 2.f + float(lavaSurf.size()) * 0.08f) * (lowPerf ? 0.35f : 1.f);
+            const int tile = tileFor(LAVA, 2);
+            while (sparkAcc >= 1.f) {
+                sparkAcc -= 1.f;
+                const auto* cp = &lavaSurf[size_t(frand() * float(lavaSurf.size())) % lavaSurf.size()];
+                for (int tries = 0; tries < 3; ++tries) {  // nahe Zellen bevorzugen (dort sieht man die Funken)
+                    const float ddx = (*cp)[0] - pos.x, ddz = (*cp)[2] - pos.z;
+                    if (ddx * ddx + ddz * ddz < 18.f * 18.f) break;
+                    cp = &lavaSurf[size_t(frand() * float(lavaSurf.size())) % lavaSurf.size()];
+                }
+                const auto& c = *cp;
+                Particle q;
+                q.p = {c[0] + frand(), c[1] + 0.95f, c[2] + frand()};
+                q.v = {(frand() - 0.5f) * 0.5f, 0.6f + 1.2f * frand(), (frand() - 0.5f) * 0.5f};
+                q.life = 1.2f + 1.8f * frand();
+                q.size = 0.035f + 0.035f * frand();
+                q.u0 = ((tile % ATLAS_N) + (1 + int(frand() * 1.99f)) * 0.25f + 0.005f) * invN;
+                q.v0 = ((tile / ATLAS_N) + (1 + int(frand() * 1.99f)) * 0.25f + 0.005f) * invN;
+                q.lt = 0.05f; q.tl = 0.f; q.grav = -0.25f;  // leuchtet über die Leuchtmaske (Lava), nicht über das Licht
+                particles.push_back(q);
+                ++ambientSparks;
+            }
+        }
+        sporeHallT -= dt;
+        if (sporeHallT <= 0.f) {  // liegt der Spieler in einer Pilzhöhle?
+            sporeHallT = 1.f;
+            inSporeHall = false;
+            world.caveFeaturesNear(px - 40, pz - 40, px + 40, pz + 40, [&](const cavefeat::Feature& f) {
+                if (f.kind == cavefeat::MUSHROOM && cavefeat::ellipse(f, px, pz) < 1.3f && pos.y > f.floorY - 4 && pos.y < f.floorY + f.hy + 4) { sporeHall = f; inSporeHall = true; }
+            });
+        }
+        if (inSporeHall) {  // Sporen: schweben langsam, leuchten violett
+            sporeAcc += dt * (lowPerf ? 6.f : 20.f);
+            const int tile = TILE_SPORE;
+            while (sporeAcc >= 1.f) {
+                sporeAcc -= 1.f;
+                const float a = frand() * 6.2831853f, d = 1.5f + 11.f * frand();
+                const float x = pos.x + std::cos(a) * d, z = pos.z + std::sin(a) * d, y = pos.y + (frand() - 0.3f) * 7.f;
+                if (world.get((int)std::floor(x), (int)std::floor(y), (int)std::floor(z)) != AIR) continue;
+                if (fireflies.size() > 90) break;
+                Firefly q;
+                q.p = {x, y, z};
+                q.v = {(frand() - 0.5f) * 0.35f, 0.05f + 0.15f * frand(), (frand() - 0.5f) * 0.35f};
+                q.life = 3.5f + 3.5f * frand();
+                q.ph = frand() * 6.28f; q.w = 0.8f + 0.6f * frand(); q.spore = true;
+                fireflies.push_back(q);
+                ++ambientSpores;
+            }
+        }
+        if (particles.size() > 700) particles.erase(particles.begin(), particles.end() - 700);
+    }
+    // ----- ab 1.79 Tiere der Umgebung (nur Deko, ohne KI und Kollision, aus flachen Flächen) -----
+    // Schmetterlinge am Tag über Gras in Wald, Sonnenheide, Rubin- und Azurwald; Glühwürmchen nachts in den Wäldern;
+    // ab und zu ein Vogelschwarm knapp unter den Wolken
+    struct Butterfly { V3 p, anchor, target; float yaw = 0, ph = 0, retarget = 0; int col = 0; };
+    struct Firefly { V3 p, v; float ph = 0, w = 1, life = 0; bool spore = false; };  // spore: Spore der Pilzhöhle (leuchtet ruhig)
+    struct Bird { V3 p; float ph = 0; };
+    struct Flock { std::vector<Bird> birds; V3 dir; float speed = 9.f, travelled = 0.f, length = 260.f; };
+    std::vector<Butterfly> butterflies;
+    std::vector<Firefly> fireflies;
+    std::vector<Flock> flocks;
+    float critterT = 0.f, flockT = 40.f;
+    static bool butterflyBiome(int b) { return b == int(wgen::FOREST) || b == int(wgen::SAVANNA) || b == int(wgen::RUBY_FOREST) || b == int(wgen::AZURE_FOREST); }
+    static bool fireflyBiome(int b) { return b == int(wgen::FOREST) || b == int(wgen::RUBY_FOREST) || b == int(wgen::AZURE_FOREST); }
+    void updateCritters(float dt) {
+        const float day = daynight::daylightAt(worldTime);
+        const bool outside = caveFogAmt < 0.3f && !dead;
+        const bool wet = wx.strongest() > 0.3f;
+        critterT -= dt;
+        if (critterT <= 0.f) {  // zweimal je Sekunde: neue erscheinen, ferne verschwinden
+            critterT = 0.5f;
+            auto far = [&](const V3& p, float d) { const float dx = p.x - pos.x, dz = p.z - pos.z; return dx * dx + dz * dz > d * d; };
+            butterflies.erase(std::remove_if(butterflies.begin(), butterflies.end(), [&](const Butterfly& b) { return far(b.p, 30.f) || day < 0.25f || wet; }), butterflies.end());
+            fireflies.erase(std::remove_if(fireflies.begin(), fireflies.end(), [&](const Firefly& f) { return far(f.p, 24.f) || f.life <= 0.f || (!f.spore && day > 0.25f); }), fireflies.end());
+            const int bio = int(world.biomeAt((int)std::floor(pos.x), (int)std::floor(pos.z)));
+            const size_t maxB = lowPerf ? 3 : 7, maxF = lowPerf ? 8 : 26;
+            if (outside && !wet && day > 0.4f && butterflyBiome(bio) && butterflies.size() < maxB) {
+                const float a = frand() * 6.2831853f, d = 6.f + 12.f * frand();
+                const int x = (int)std::floor(pos.x + std::cos(a) * d), z = (int)std::floor(pos.z + std::sin(a) * d);
+                const int sh = world.surfaceHeight(x, z);
+                if (sh > 0 && isGrassB(world.get(x, sh, z)) && butterflyBiome(int(world.biomeAt(x, z)))) {
+                    Butterfly b;
+                    b.anchor = {x + 0.5f, float(sh) + 1.6f, z + 0.5f};
+                    b.p = b.anchor + V3{0.f, 0.4f, 0.f}; b.target = b.anchor;
+                    b.ph = frand() * 6.28f; b.col = int(frand() * 2.99f);
+                    butterflies.push_back(b);
+                }
+            }
+            if (outside && day < 0.15f && fireflyBiome(bio))
+                for (int k = 0; k < 3 && size_t(std::count_if(fireflies.begin(), fireflies.end(), [](const Firefly& f) { return !f.spore; })) < maxF; ++k) {
+                    const float a = frand() * 6.2831853f, d = 2.f + 14.f * frand();
+                    const int x = (int)std::floor(pos.x + std::cos(a) * d), z = (int)std::floor(pos.z + std::sin(a) * d);
+                    const int sh = world.surfaceHeight(x, z);
+                    if (sh <= 0 || !fireflyBiome(int(world.biomeAt(x, z)))) continue;
+                    const uint8_t top = world.get(x, sh, z);
+                    if (!isGrassB(top) && !isLeaves(top)) continue;
+                    int gy = sh;  // unter Baumkronen: bis zum Boden hinab
+                    if (isLeaves(top)) { gy = sh - 1; while (gy > 1 && (world.get(x, gy, z) == AIR || isLeaves(world.get(x, gy, z)) || isLog(world.get(x, gy, z)))) --gy; if (!isGrassB(world.get(x, gy, z))) continue; }
+                    Firefly f;
+                    f.p = {x + frand(), float(gy) + 1.3f + 2.2f * frand(), z + frand()};
+                    if (world.get(x, (int)std::floor(f.p.y), z) != AIR) continue;
+                    f.v = {(frand() - 0.5f) * 0.5f, (frand() - 0.5f) * 0.2f, (frand() - 0.5f) * 0.5f};
+                    f.ph = frand() * 6.28f; f.w = 1.6f + 1.4f * frand(); f.life = 12.f + 18.f * frand();
+                    fireflies.push_back(f);
+                }
+        }
+        // Vogelschwarm: am Tag alle 45 bis 150 s, quer über den Himmel knapp unter den Wolken
+        flockT -= dt;
+        if (flockT <= 0.f) {
+            flockT = (lowPerf ? 90.f : 45.f) + 105.f * frand();
+            if (day > 0.35f && !wet && flocks.size() < 2 && outside) {
+                Flock fl;
+                const float a = frand() * 6.2831853f;
+                fl.dir = {std::cos(a), 0.f, std::sin(a)};
+                const V3 side{-fl.dir.z, 0.f, fl.dir.x};
+                const float off = (frand() < 0.5f ? -1.f : 1.f) * (10.f + 45.f * frand());
+                const float y = clouds::BASE_Y - 6.f - 6.f * frand();
+                const V3 c = V3{pos.x, y, pos.z} - fl.dir * 110.f + side * off;
+                fl.speed = 8.f + 3.f * frand(); fl.length = 220.f;
+                const int n = 5 + int(frand() * 8.f);
+                for (int i = 0; i < n; ++i) {  // lockeres V
+                    const int row = (i + 1) / 2, sgn = (i % 2) ? -1 : 1;
+                    Bird b;
+                    b.p = c - fl.dir * (1.6f * row + frand() * 0.8f) + side * (sgn * 1.5f * row + (frand() - 0.5f)) + V3{0.f, (frand() - 0.5f) * 1.2f, 0.f};
+                    b.ph = frand() * 6.28f;
+                    fl.birds.push_back(b);
+                }
+                flocks.push_back(std::move(fl));
+            }
+        }
+        for (auto& fl : flocks) {
+            fl.travelled += fl.speed * dt;
+            for (auto& b : fl.birds) { b.p = b.p + fl.dir * (fl.speed * dt); b.p.y += std::sin(float(clockT) * 0.7f + b.ph) * 0.15f * dt; }
+        }
+        flocks.erase(std::remove_if(flocks.begin(), flocks.end(), [](const Flock& f) { return f.travelled > f.length; }), flocks.end());
+        for (auto& b : butterflies) {  // flattern ziellos um ihren Platz
+            b.retarget -= dt;
+            if (b.retarget <= 0.f) {
+                b.retarget = 0.8f + 2.f * frand();
+                b.target = b.anchor + V3{(frand() - 0.5f) * 5.f, (frand() - 0.3f) * 1.4f, (frand() - 0.5f) * 5.f};
+            }
+            const V3 d = b.target - b.p;
+            const float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            if (len > 0.05f) {
+                const V3 step = d * (std::min(len, 1.6f * dt) / len);
+                const V3 np = b.p + step + V3{0.f, std::sin(float(clockT) * 6.f + b.ph) * 0.6f * dt, 0.f};
+                if (world.get((int)std::floor(np.x), (int)std::floor(np.y), (int)std::floor(np.z)) == AIR) b.p = np; else b.retarget = 0.f;
+                const float ty = std::atan2(d.x, -d.z);
+                b.yaw += std::remainder(ty - b.yaw, 6.2831853f) * std::min(1.f, dt * 4.f);
+            }
+        }
+        for (auto& f : fireflies) {  // treiben langsam
+            f.life -= dt;
+            if (frand() < dt * 0.6f) f.v = {(frand() - 0.5f) * 0.5f, (frand() - 0.5f) * 0.25f, (frand() - 0.5f) * 0.5f};
+            const V3 np = f.p + f.v * dt;
+            if (world.get((int)std::floor(np.x), (int)std::floor(np.y), (int)std::floor(np.z)) == AIR) f.p = np; else f.v = f.v * -1.f;
+        }
+    }
+    // Flügel: zwei Flächen am Gelenk (Länge hl entlang der Blickrichtung), jede um flap gegen die Waagrechte gekippt
+    static void wingPair(std::vector<Vertex>& V, const V3& p, float yaw, float flap, float hl, float len, int tile, float lt, float tl) {
+        const V3 f{std::sin(yaw), 0.f, -std::cos(yaw)}, rgt{std::cos(yaw), 0.f, std::sin(yaw)}, up{0.f, 1.f, 0.f};
+        const float invN = 1.f / ATLAS_N, e = 0.02f;
+        const float u0 = ((tile % ATLAS_N) + e) * invN, u1 = ((tile % ATLAS_N) + 1 - e) * invN;
+        const float v0 = ((tile / ATLAS_N) + e) * invN, v1 = ((tile / ATLAS_N) + 1 - e) * invN;
+        const V3 hf = p + f * hl, hb = p - f * hl;
+        for (int s = -1; s <= 1; s += 2) {
+            const V3 d = rgt * (float(s) * std::cos(flap) * len) + up * (std::sin(flap) * len);
+            const V3 tf = hf + d, tb = hb + d;
+            Vertex a{hf.x, hf.y, hf.z, u0, v0, lt, tl, lt}, b{tf.x, tf.y, tf.z, u1, v0, lt, tl, lt}, c{tb.x, tb.y, tb.z, u1, v1, lt, tl, lt}, dd{hb.x, hb.y, hb.z, u0, v1, lt, tl, lt};
+            V.insert(V.end(), {a, b, c, a, c, dd});
+        }
+    }
+    std::vector<Vertex> critterV;
+    int critterQuads = 0;  // (für Tests: im letzten Bild)
+    void buildCritters(const V3& sR, const V3& uU) {
+        critterV.clear();
+        const float t = float(clockT);
+        for (const auto& b : butterflies) {
+            float lt, tl, bl; approxLight(b.p.x, b.p.y, b.p.z, lt, tl, bl);
+            const float flap = 0.15f + 1.15f * std::fabs(std::sin(t * 11.f + b.ph));  // schnelles Flattern
+            wingPair(critterV, b.p, b.yaw, flap, 0.08f, 0.2f, TILE_BUTTERFLY0 + b.col, lt, tl);
+        }
+        for (const auto& f : fireflies) {
+            const float glow = f.spore ? 0.55f + 0.35f * std::sin(t * f.w + f.ph) : std::pow(std::max(0.f, std::sin(t * f.w + f.ph)), 2.f);
+            const float sz = f.spore ? 0.016f + 0.012f * glow : 0.018f + 0.03f * glow;
+            if (glow < 0.05f) continue;  // aus
+            const int tile = f.spore ? TILE_SPORE : TILE_FIREFLY;
+            const float invN = 1.f / ATLAS_N, e = 0.1f;
+            const float u0 = ((tile % ATLAS_N) + e) * invN, u1 = ((tile % ATLAS_N) + 1 - e) * invN;
+            const float v0 = ((tile / ATLAS_N) + e) * invN, v1 = ((tile / ATLAS_N) + 1 - e) * invN;
+            const V3 a = sR * sz, b = uU * sz;
+            const V3 c0 = f.p - a - b, c1 = f.p + a - b, c2 = f.p + a + b, c3 = f.p - a + b;
+            Vertex q0{c0.x, c0.y, c0.z, u0, v1, 0.05f, 0.f, 0.05f}, q1{c1.x, c1.y, c1.z, u1, v1, 0.05f, 0.f, 0.05f},
+                   q2{c2.x, c2.y, c2.z, u1, v0, 0.05f, 0.f, 0.05f}, q3{c3.x, c3.y, c3.z, u0, v0, 0.05f, 0.f, 0.05f};
+            critterV.insert(critterV.end(), {q0, q1, q2, q0, q2, q3});
+        }
+        for (const auto& fl : flocks) {
+            const float yaw = std::atan2(fl.dir.x, -fl.dir.z);
+            for (const auto& b : fl.birds) wingPair(critterV, b.p, yaw, 0.55f * std::sin(t * 7.5f + b.ph), 0.22f, 0.95f, TILE_BIRD, 1.f, 0.f);
+        }
+        critterQuads = int(critterV.size() / 6);
+    }
     void updateFeatureCaves(float dt) {
         caveFeatT += dt;
         if (caveFeatT < 1.f || dead) return;
@@ -5570,23 +6125,48 @@ struct Game {
     std::vector<Vertex> mobVerts[3];  // normal, getroffen (rot), vergiftet (grün)
     std::vector<Vertex> mobTmp;
     int mobDrawCalls = 0;  // (für Tests)
+    // ab 1.79: Ecken je Tier zwischengespeichert; ferne Tiere werden nur jedes 2. bis 4. Bild neu gebaut (sonst nur verschoben)
+    struct MobMeshCache { std::vector<Vertex> v; float x = 0, y = 0, z = 0; uint32_t seen = 0; int cat = 0; };
+    std::unordered_map<uint32_t, MobMeshCache> mobMeshCache;
+    uint32_t nextMobUid = 1, mobMeshFrame = 0;
+    int mobMeshBuilt = 0, mobMeshReused = 0;  // (für Tests: im letzten Bild)
     void collectMobVerts(const Frustum* fr, float maxD) {
         for (auto& v : mobVerts) v.clear();
+        ++mobMeshFrame;
+        mobMeshBuilt = mobMeshReused = 0;
+        if (mobMeshFrame % 120u == 0u)
+            for (auto it = mobMeshCache.begin(); it != mobMeshCache.end();) { if (it->second.seen + 60u < mobMeshFrame) it = mobMeshCache.erase(it); else ++it; }
         for (const Mob& m0 : mobs) {
             const Mob m = interpMob(m0);  // ab 1.55: zwischen den Welttakten weich gezeichnet
             const float dx = m.x - pos.x, dz = m.z - pos.z;
             if (dx * dx + dz * dz > maxD * maxD) continue;
             if (m.type != MOB_EAGLE && (std::fabs(dx) >= MOB_RANGE || std::fabs(dz) >= MOB_RANGE)) continue;  // ab 1.36: außerhalb von 4 Chunks gar nicht da (Adler ab 1.61 weiter)
             if (fr && !fr->box(m.x - 2.5f, m.y - 1.5f, m.z - 2.5f, m.x + 2.5f, m.y + 3.5f, m.z + 2.5f)) continue;  // ab 1.65: außerhalb des Blickfelds
+            if (!m0.uid) m0.uid = nextMobUid++;
+            MobMeshCache& C = mobMeshCache[m0.uid];
+            const int cat = m.hurt > 0.f ? 1 : (m.poisonLeft > 0.f ? 2 : 0);
+            const float d2 = dx * dx + dz * dz;
+            const uint32_t every = d2 < 24.f * 24.f ? 1u : d2 < 40.f * 40.f ? 2u : d2 < 64.f * 64.f ? 3u : 4u;
+            const bool reuse = every > 1u && !C.v.empty() && C.cat == cat && C.seen + 1u == mobMeshFrame && (mobMeshFrame + m0.uid) % every != 0u;
+            C.seen = mobMeshFrame;
+            if (reuse) {  // nur verschieben
+                const float ox = m.x - C.x, oy = m.y - C.y, oz = m.z - C.z;
+                const size_t n0 = mobVerts[cat].size();
+                mobVerts[cat].insert(mobVerts[cat].end(), C.v.begin(), C.v.end());
+                for (size_t k = n0; k < mobVerts[cat].size(); ++k) { Vertex& v = mobVerts[cat][k]; v.x += ox; v.y += oy; v.z += oz; }
+                ++mobMeshReused;
+                continue;
+            }
             float light, torchL, blueL;
             mobLight(m0, m, light, torchL, blueL);
             mobTmp.clear();
             mobMesh(m, float(clockT), light, mobTmp, torchL);
-            if (mobTmp.empty()) continue;
+            if (mobTmp.empty()) { C.v.clear(); continue; }
             if (m.type == MOB_GHOST) blueL = std::max(blueL, 0.55f);  // der Geist schimmert selbst hellblau (auch nachts gut zu sehen)
             for (Vertex& v : mobTmp) { v.sky = light; if (blueL > 0.f) v.blue = blueL; }  // ab 1.56: Himmelsanteil wie bei Blöcken
-            const int cat = m.hurt > 0.f ? 1 : (m.poisonLeft > 0.f ? 2 : 0);
             mobVerts[cat].insert(mobVerts[cat].end(), mobTmp.begin(), mobTmp.end());
+            ++mobMeshBuilt;
+            if (every > 1u) { C.v = mobTmp; C.x = m.x; C.y = m.y; C.z = m.z; C.cat = cat; } else C.v.clear();
         }
     }
     void drawMobVerts(const Frustum& fr, float maxD) {
@@ -5619,6 +6199,30 @@ struct Game {
         glDisable(GL_CULL_FACE);
         const float maxD = fullR() * 16.f;
         drawMobVerts(fr, maxD);  // ab 1.66: alle Tiere in höchstens drei Zeichenaufrufen (auf dem Prozessor gebaut)
+        if (!corpses.empty()) {  // ab 1.79 kippende, verblassende Tiere
+            static std::vector<Vertex> CV;
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+            for (int i = 0; i < 6; ++i) glEnableVertexAttribArray(GLuint(i));
+            for (const Corpse& c : corpses) {
+                float alpha;
+                corpsePose(c, CV, alpha);
+                if (CV.empty() || alpha <= 0.01f) continue;
+                glUniform1f(uAlpha, alpha);
+                glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].x);
+                glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].u);
+                glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].shade);
+                glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].torch);
+                glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].sky);
+                glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].blue);
+                glDrawArrays(GL_TRIANGLES, 0, (GLsizei)CV.size());
+            }
+            glDisableVertexAttribArray(5);
+            glUniform1f(uAlpha, 1.f);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+        }
         // ab 1.61: Heißluftballons und fliegende Steine der Steinschleuder, in der Außenperspektive der Spieler selbst
         V.clear();
         if (thirdPersonOn() && !dead) {
@@ -6305,7 +6909,7 @@ struct Game {
         auto qp = [](float f) { return uint16_t(std::lround(std::min(255.99f, std::max(0.f, f + PV_OFF)) * PV_SCALE)); };
         for (uint32_t i = v0; i < v1; ++i) {
             const Vertex& a = v[i];
-            pv[i - v0] = PackedVertex{qp(a.x - ox), qp(a.y), qp(a.z - oz), q8(a.lamp), uint8_t(std::lround(std::min(27.f, std::max(0.f, a.lampC)))),
+            pv[i - v0] = PackedVertex{qp(a.x - ox), qp(a.y), qp(a.z - oz), q8(a.lamp), uint8_t(std::lround(std::min(255.f, std::max(0.f, a.lampC)))),
                                       q16(a.u), q16(a.v), q8(a.shade), q8(a.torch), q8(a.sky), q8(a.blue)};
         }
         const bool fresh = !g.vao;
@@ -6384,7 +6988,7 @@ struct Game {
                 if (editJob) pendingEdit.erase(k); else pendingMesh.erase(k);
                 if (!world.find(r.cx, r.cz) || std::abs(r.cx - pcx) > fullR() + 1 || std::abs(r.cz - pcz) > fullR() + 1) return;
                 auto it = gpu.find(k);
-                if (it == gpu.end() && r.mesh.mask != 0xFF) return;  // Teil-Mesh ohne vorhandenes Mesh: nichts zu ersetzen
+                if (it == gpu.end() && r.mesh.mask != SEC_ALL) return;  // Teil-Mesh ohne vorhandenes Mesh: nichts zu ersetzen
                 GpuChunk& g = gpu[k];
                 upload(g, r.mesh, r.cx, r.cz, r.seq);  // je Abschnitt nur, wenn neuer
                 mapPending.insert(k);  // ab 1.56: erkundet -> auf die Karte (ab 1.66 gesammelt, siehe flushMap)
@@ -6415,14 +7019,16 @@ struct Game {
             const int cx = pcx + o.first, cz = pcz + o.second;
             const int64_t k = ckey(cx, cz);
             Chunk* cp = world.findMut(cx, cz);
+            const bool aheadOnly = o.first * o.first + o.second * o.second > vr2;  // ab 1.79 voraus: nur erzeugen
             if (!cp) {
-                if (!pendingGen.count(k) && genFlight < GEN_MAX) {
+                if (!pendingGen.count(k) && genFlight < (aheadOnly ? GEN_MAX - 2 : GEN_MAX)) {  // (Platz für die Nähe lassen)
                     workers.pushGen(GenJob{cx, cz, world.seed(), genEpoch, world.terrain()});
                     pendingGen.insert(k);
                     ++genFlight;
                 }
                 continue;
             }
+            if (aheadOnly) continue;
             Chunk& c = *cp;
             if (!spawnedChunks.count(k) && std::abs(o.first) <= MOB_CHUNKS && std::abs(o.second) <= MOB_CHUNKS) {
                 // erster Besuch (ab 1.35 erst, wenn der Chunk höchstens 4 Chunks entfernt ist): mit 10 % Wahrscheinlichkeit eine Gruppe Tiere
@@ -6449,7 +7055,7 @@ struct Game {
             // normalen Mesh-Thread.
             if (hasMesh && near && now() - lastEditT < 0.5) {
                 if (pendingEdit.count(k)) continue;  // läuft gerade; danach gleich noch einmal (dirty bleibt)
-                const uint8_t mask = c.dirtyMask ? c.dirtyMask : uint8_t(0xFF);
+                const SecMask mask = c.dirtyMask ? c.dirtyMask : SEC_ALL;
                 MeshJob j{cx, cz, genEpoch, ++meshSeq, MeshSource::snapshot(world, cx, cz, &snapCache), mask};
                 workers.edit.push(std::move(j));
                 pendingEdit.insert(k);
@@ -6468,7 +7074,7 @@ struct Game {
             if (hasMesh && !remeshSettled(k, c)) continue;  // ab 1.66: Änderungen bündeln
             if (hasMesh && remeshBudget <= 0) continue;
             if (hasMesh) { --remeshBudget; remeshWait.erase(k); }
-            const uint8_t mask = hasMesh && c.dirtyMask ? c.dirtyMask : uint8_t(0xFF);  // ab 1.65: nur geänderte Abschnitte
+            const SecMask mask = hasMesh && c.dirtyMask ? c.dirtyMask : SEC_ALL;  // ab 1.65: nur geänderte Abschnitte
             workers.pushMesh(MeshJob{cx, cz, genEpoch, ++meshSeq, MeshSource::snapshot(world, cx, cz, &snapCache), mask});
             pendingMesh.insert(k);
             ++meshFlight;
@@ -8934,11 +9540,11 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 15, OPT_TOGGLES = 8, OPT_TABS = 3;  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 16, OPT_TOGGLES = 8, OPT_TABS = 3;  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter, ab 1.79 15: Renderqualität
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
-        static const std::vector<int> S[OPT_TABS] = {{6}, {0, 3, 4, 5, 13}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};
+        static const std::vector<int> S[OPT_TABS] = {{6}, {0, 15, 3, 4, 5, 13}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
@@ -8998,6 +9604,7 @@ struct Game {
             case 6: return {&lookPct, 0, 100, 5, 1, "BLICKEMPFINDLICHKEIT: %d"};
             case 13: return {&uiTransPct, 0, 100, 5, 1, "TRANSPARENZ DER OBERFLAECHE: %d"};
             case 14: return {&sndPct[SoundSystem::SC_WEATHER], 0, 100, 5, 1, "WETTER: %d"};  // ab 1.73
+            case 15: return {&renderPct, RENDER_MIN, 100, 5, 5, "RENDERQUALITAET: %d"};  // ab 1.79
             default: {
                 static const char* F[SND_CATS] = {"BLOECKE UND SCHRITTE: %d", "TIERE: %d", "KAMPF UND ZAUBER: %d", "WASSER UND UMGEBUNG: %d",
                                                   "EINSAMMELN: %d", "MENUES UND KNOEPFE: %d", "WETTER: %d"};
@@ -10612,10 +11219,10 @@ struct Game {
     // flackerte beim Wechsel der Abschnitte) und nicht bei X-Ray (alles ist durchsichtig)
     bool occlusionActive() const { return occlusionOn && !noclip && !xray; }
     int visR = 0, visCX = 0, visCZ = 0;
-    std::vector<uint8_t> visMask;  // je Chunk im Umkreis: Bit s = Abschnitt s sichtbar
-    uint8_t sectionMask(int cx, int cz) const {
+    std::vector<SecMask> visMask;  // je Chunk im Umkreis: Bit s = Abschnitt s sichtbar (ab 1.79 16 Bit)
+    SecMask sectionMask(int cx, int cz) const {
         const int dx = cx - visCX + visR, dz = cz - visCZ + visR, n = 2 * visR + 1;
-        if (!occlusionActive() || dx < 0 || dz < 0 || dx >= n || dz >= n) return 0xFF;
+        if (!occlusionActive() || dx < 0 || dz < 0 || dx >= n || dz >= n) return SEC_ALL;
         return visMask[size_t(dx) * n + dz];
     }
     int visDrawnSections = 0;  // (für Tests)
@@ -10634,13 +11241,13 @@ struct Game {
         static const int DX[6] = {1, -1, 0, 0, 0, 0}, DY[6] = {0, 0, 1, -1, 0, 0}, DZ[6] = {0, 0, 0, 0, 1, -1};
         auto idx = [&](int dx, int dz, int sy) { return (size_t(dx) * n + dz) * SEC + sy; };
         const int sx0 = ccx - pcx + visR, sz0 = ccz - pcz + visR;
-        if (sx0 < 0 || sz0 < 0 || sx0 >= n || sz0 >= n) { std::fill(visMask.begin(), visMask.end(), 0xFF); return; }
+        if (sx0 < 0 || sz0 < 0 || sx0 >= n || sz0 >= n) { std::fill(visMask.begin(), visMask.end(), SEC_ALL); return; }
         q.push_back(Q{int8_t(sx0), int8_t(sz0), int8_t(csy), -1, 0});
         seen[idx(sx0, sz0, csy)] = 1;
         visDrawnSections = 0;
         for (size_t h = 0; h < q.size(); ++h) {
             const Q c = q[h];
-            visMask[size_t(c.dx) * n + c.dz] |= uint8_t(1u << c.sy);
+            visMask[size_t(c.dx) * n + c.dz] |= SecMask(1u << c.sy);
             ++visDrawnSections;
             const int wcx = pcx + c.dx - visR, wcz = pcz + c.dz - visR;
             uint64_t m = ~0ULL;  // ohne Mesh (noch nicht geladen): offen
@@ -10663,7 +11270,7 @@ struct Game {
         }
     }
     // ab 1.65: ein Chunk, Abschnitt für Abschnitt (je ein VAO-Bind und ein Zeichenaufruf); water = Wasser-Puffer
-    int drawChunk(const Frustum& fr, int cx, int cz, const GpuChunk& g, uint8_t secMask, bool water) {
+    int drawChunk(const Frustum& fr, int cx, int cz, const GpuChunk& g, SecMask secMask, bool water) {
         const float x0 = cx * 16.f, z0 = cz * 16.f;
         int drawn = 0;
         bool first = true;
@@ -10920,9 +11527,16 @@ struct Game {
         const float closed = float(deep) / float(n);
         return depth * closed * (covered == 5 ? 1.f : 0.6f);
     }
+    float caveFogAmt = 0.f, caveFogTarget = 0.f;  // ab 1.79
     void updateCaveReverb(float dt) {
         caveCheckT -= dt;
-        if (caveCheckT <= 0.f) { caveCheckT = 0.3f; caveReverb = (noclip || dead) ? 0.f : caveEnclosure(); }
+        if (caveCheckT <= 0.f) {
+            caveCheckT = 0.3f;
+            const float enc = dead ? 0.f : caveEnclosure();
+            caveReverb = noclip ? 0.f : enc;
+            caveFogTarget = enc;  // ab 1.79: in der Höhle geht der Nebel ins Dunkle
+        }
+        caveFogAmt += (caveFogTarget - caveFogAmt) * std::min(1.f, dt * 1.5f);
         sfx.mixer.setReverb(caveReverb);
     }
     void updateWeather(float dt) {
@@ -10950,6 +11564,39 @@ struct Game {
             if (!ashSkyInit) { ashSky = ashSkyTarget; ashSkyInit = true; }
         }
         ashSky += (ashSkyTarget - ashSky) * std::min(1.f, dt * 0.6f);
+    }
+    // ab 1.79 Farbstimmung je Biom (nur unter freiem Himmel): Faktor je Farbe und etwas Entsättigung, weich übergeblendet
+    static void biomeTintOf(int b, float* t) {
+        float r = 1.f, g = 1.f, bl = 1.f, d = 0.f;
+        switch (b) {
+            case int(wgen::SAVANNA): r = 1.045f; g = 1.01f; bl = 0.92f; break;       // Sonnenheide: golden warm
+            case int(wgen::DESERT): r = 1.06f; g = 1.00f; bl = 0.88f; break;         // Wüste: heiß
+            case int(wgen::RUBY_FOREST): r = 1.07f; g = 0.96f; bl = 0.94f; break;    // Rubinwald: warm rötlich
+            case int(wgen::AZURE_FOREST): r = 0.94f; g = 1.00f; bl = 1.07f; break;   // Azurwald: kühl blau
+            case int(wgen::TUNDRA): case int(wgen::TAIGA): r = 0.93f; g = 0.98f; bl = 1.08f; d = 0.08f; break;  // Winterwald: kalt
+            case int(wgen::ASH_WASTE): r = 1.05f; g = 0.92f; bl = 0.88f; d = 0.30f; break;  // Ascheöde: grau-rot
+            default: break;                                                          // Wald: neutral
+        }
+        t[0] = r; t[1] = g; t[2] = bl; t[3] = d;
+    }
+    float biomeTint[4] = {1.f, 1.f, 1.f, 0.f}, biomeTintTarget[4] = {1.f, 1.f, 1.f, 0.f};
+    double biomeTintNext = 0.0;
+    bool biomeTintInit = false;
+    void updateBiomeTint(float dt) {
+        if (clockT >= biomeTintNext || !biomeTintInit) {
+            biomeTintNext = clockT + 0.3;
+            const int x = (int)std::floor(pos.x), z = (int)std::floor(pos.z);
+            static const int O[5][2] = {{0, 0}, {20, 0}, {-20, 0}, {0, 20}, {0, -20}};
+            float acc[4] = {0, 0, 0, 0};
+            for (int k = 0; k < 5; ++k) {
+                float t[4]; biomeTintOf(int(world.biomeAt(x + O[k][0], z + O[k][1])), t);
+                const float w = k == 0 ? 2.f : 1.f;
+                for (int i = 0; i < 4; ++i) acc[i] += t[i] * w;
+            }
+            for (int i = 0; i < 4; ++i) biomeTintTarget[i] = acc[i] / 6.f;
+            if (!biomeTintInit) { std::copy(biomeTintTarget, biomeTintTarget + 4, biomeTint); biomeTintInit = true; }
+        }
+        for (int i = 0; i < 4; ++i) biomeTint[i] += (biomeTintTarget[i] - biomeTint[i]) * std::min(1.f, dt * 0.5f);
     }
     float wxFogMul = 1.f, wxLight = 1.f, wxCloud = 1.f, wxHide = 0.f;  // ab 1.72, je Bild aus dem Wetter
     static constexpr float WX_ALPHA[weather::KINDS] = {0.42f, 0.95f, 0.92f, 0.34f};  // Deckkraft der Teilchen
@@ -10993,6 +11640,7 @@ struct Game {
     }
     void render() {
         glViewport(insL, insB, W, H);  // ab 1.73 sicherer Bereich
+        beginWorldTarget();  // ab 1.79 Renderqualität
         daynight::State ds = daynight::state(worldTime);
         // ab 1.72 Wetter: Himmel und Nebel grauer bzw. staubig, Nebel näher, etwas dunkler; Sonne, Mond und Sterne verblassen
         weather::applySky(wx.local, ds.sky, ds.zenith, wxFogMul, wxLight, wxCloud);
@@ -11007,7 +11655,13 @@ struct Game {
             for (int i = 0; i < 3; ++i) skyC[i] += (gc[i] - skyC[i]) * ashSky;
         }
         const float* sky = skyC;
-        glClearColor(sky[0], sky[1], sky[2], 1.f);
+        // ab 1.79 unter Wasser: naher blauer Nebel statt Himmel (Farbe nach Tageslicht, mit Nachtsicht heller)
+        const bool underW = world.get((int)std::floor(pos.x), (int)std::floor(pos.y + EYE_H), (int)std::floor(pos.z)) == WATER;
+        const float nvNow = nightVision();
+        float waterFog[3] = {0.045f, 0.18f, 0.27f};
+        for (int i = 0; i < 3; ++i) waterFog[i] *= (0.22f + 0.78f * ds.dl) * wxLight + nvNow * 0.5f;
+        if (underW) glClearColor(waterFog[0], waterFog[1], waterFog[2], 1.f);
+        else glClearColor(sky[0], sky[1], sky[2], 1.f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         V3 eye{pos.x, pos.y + EYE_H, pos.z};  // echte Augenposition (Zielen, Fadenkreuz)
@@ -11029,7 +11683,7 @@ struct Game {
         perspective(proj, float(fovDeg) * 3.14159265f / 180.f, float(W) / float(H), 0.1f, std::max(300.f, viewR * 16.f + 120.f));  // ab 1.64 Sichtfeld einstellbar
         lookAt(view, cam, cam + look, up);
         mul(mvp, proj, view);
-        drawSky(ds, proj, look, up, cam.y);
+        if (!underW) drawSky(ds, proj, look, up, cam.y);
         std::copy(mvp, mvp + 16, frameMvp);  // ab 1.67: für Schadenszahlen und Wegpunkte in der Oberfläche
 
         // Welt
@@ -11048,6 +11702,18 @@ struct Game {
         glUniform3f(uSky, sky[0], sky[1], sky[2]);
         glUniform3f(uAmb, ds.amb[0], ds.amb[1], ds.amb[2]);
         glUniform1f(uAlpha, 1.f);
+        {   // ab 1.79: Flackern, Farbstimmung, Höhlennebel, Unterwasser
+            glUniform1f(uTime, float(std::fmod(clockT, 3600.0)));
+            glUniform1f(uFlicker, 1.f);
+            glUniform4f(uBiome, biomeTint[0], biomeTint[1], biomeTint[2], biomeTint[3]);
+            const float cf[3] = {0.032f + 0.30f * nvNow, 0.027f + 0.29f * nvNow, 0.024f + 0.33f * nvNow};  // dunkel bräunlich
+            glUniform3f(uCaveFog, cf[0], cf[1], cf[2]);
+            glUniform1f(uCamOpen, 1.f - std::min(1.f, caveFogAmt * 1.6f));
+            glUniform3f(uWaterFog, waterFog[0], waterFog[1], waterFog[2]);
+            glUniform1f(uUnder, underW ? 1.f : 0.f);
+            glUniform1f(uWater, 0.f);
+            if (underW) glUniform1f(uFog, 20.f + 10.f * nvNow);  // unter Wasser sieht man nur ein paar Blöcke weit
+        }
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, tex);
         glUniform1i(uTexW, 0);
@@ -11065,12 +11731,13 @@ struct Game {
             const int cx = pcx + o.first, cz = pcz + o.second;
             auto it = gpu.find(ckey(cx, cz));
             if (it == gpu.end() || it->second.count == 0) continue;
-            const uint8_t sm = sectionMask(cx, cz);
+            const SecMask sm = sectionMask(cx, cz);
             if (!sm) continue;
             if (!frustum.box(cx * 16.f, 0.f, cz * 16.f, cx * 16.f + 16.f, float(CY), cz * 16.f + 16.f)) continue;  // ganzer Chunk außerhalb
             drawChunk(frustum, cx, cz, it->second, sm, false);
         }
         endChunks();
+        drawShadows(frustum);  // ab 1.79
 
         // Abbau-Partikel: Bruchstücke des Blocks, fallen kurz und schrumpfen
         if (!particles.empty() || !drops.empty() || fishing) {
@@ -11126,6 +11793,24 @@ struct Game {
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)pv.size());
         }
 
+        {   // ab 1.79 Schmetterlinge, Glühwürmchen, Vögel: ein Zeichenaufruf
+            const V3 f = forward();
+            const V3 sR = normalize(cross(f, V3{0, 1, 0})), uU = cross(sR, f);
+            buildCritters(sR, uU);
+            if (!critterV.empty()) {
+                glDisable(GL_CULL_FACE);
+                glBindVertexArray(0);
+                glBindBuffer(GL_ARRAY_BUFFER, 0);
+                for (int i = 0; i < 5; ++i) glEnableVertexAttribArray(GLuint(i));
+                glDisableVertexAttribArray(5); glDisableVertexAttribArray(6);
+                glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &critterV[0].x);
+                glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &critterV[0].u);
+                glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &critterV[0].shade);
+                glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &critterV[0].torch);
+                glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &critterV[0].sky);
+                glDrawArrays(GL_TRIANGLES, 0, (GLsizei)critterV.size());
+            }
+        }
         drawWeather(cam, look, up);  // ab 1.72
 
         // Risse auf dem Block, der gerade abgebaut wird (10 Stufen je nach Fortschritt)
@@ -11219,16 +11904,18 @@ struct Game {
         glDepthMask(GL_FALSE);
         glEnable(GL_CULL_FACE);
         glUniform1f(uAlpha, 0.80f);  // Wasser: weniger durchsichtig (bis 1.25: 0,65)
+        glUniform1f(uWater, 1.f);    // ab 1.79 tiefes Wasser dunkler und dichter
         beginChunks();
         for (auto o = offsets.rbegin(); o != offsets.rend(); ++o) {
             const int cx = pcx + o->first, cz = pcz + o->second;
             auto g = gpu.find(ckey(cx, cz));
             if (g == gpu.end() || g->second.wcount == 0) continue;
-            const uint8_t sm = sectionMask(cx, cz);
+            const SecMask sm = sectionMask(cx, cz);
             if (!sm) continue;
             drawChunk(frustum, cx, cz, g->second, sm, true);
         }
         endChunks();
+        glUniform1f(uWater, 0.f);
         glDepthMask(GL_TRUE);
 
 
@@ -11238,6 +11925,7 @@ struct Game {
             else { captureThumb(); thumbNextT = clockT + 60.0; }
         }
         if (!invOpen && !dead && !thirdPersonOn()) draw3DHand(sky);  // Gegenstand in der Hand, räumlich, vor allem anderen
+        endWorldTarget();  // ab 1.79
 
         // Bedienelemente
         glDisable(GL_DEPTH_TEST);
@@ -11257,7 +11945,7 @@ struct Game {
 
         {
             const uint8_t eyeB = world.get((int)std::floor(eye.x), (int)std::floor(eye.y), (int)std::floor(eye.z));
-            if (eyeB == WATER) rect(0, 0, (float)W, (float)H, 0.1f, 0.3f, 0.7f, 0.35f);   // Unterwasser-Tönung
+            if (eyeB == WATER) rect(0, 0, (float)W, (float)H, 0.1f, 0.3f, 0.7f, 0.12f);   // Unterwasser-Tönung (ab 1.79 schwächer: der Nebel macht den Rest)
             else if (eyeB == OIL) rect(0, 0, (float)W, (float)H, 0.03f, 0.02f, 0.04f, 0.88f);  // ab 1.69 im Erdöl: fast schwarz
             else if (isLava(eyeB)) rect(0, 0, (float)W, (float)H, 0.95f, 0.35f, 0.05f, 0.85f);  // in der Lava: fast nur noch Glut
         }

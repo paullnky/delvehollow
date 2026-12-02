@@ -206,11 +206,11 @@ inline const std::vector<Entry>& basics() {
          "Wasser und Lava fliessen: sie fallen nach unten und breiten sich auf festem Grund bis zu 3 Bloecke weit aus. Ohne Nachschub weichen sie zurueck.\n"
          "Treffen Wasser und Lava aufeinander, entsteht Stein.\n"
          "Lava verbrennt, Gegenstaende darin sind verloren.\n"
-         "Tief unten liegen sehr viele Lavaseen, jeder in einer flachen Hoehle: meist kleine und mittelgrosse, ab und zu ein riesiger See mit ueber 30 Bloecken Durchmesser. Die Lava reicht hoechstens bis Hoehe 6 und ist drei bis vier Bloecke tief. Pilzhoehlen beruehren nie Lava.",
+         "Tief unten liegen sehr viele Lavaseen, jeder in einer eigenen Halle, die mit dem See waechst: meist kleine und mittelgrosse, ab und zu ein riesiger See mit ueber 30 Bloecken Durchmesser und einer Halle bis zu 17 Bloecke hoch. Ueber der Lava steigen Funken auf. Die Lava reicht hoechstens bis Hoehe 6 und ist drei bis vier Bloecke tief. Pilzhoehlen beruehren nie Lava.",
          "Water and lava flow: they fall down and spread up to 3 blocks on solid ground. Without supply they draw back.\n"
          "Where water and lava meet, stone appears.\n"
          "Lava burns, items in it are lost.\n"
-         "Deep down there are a great many lava lakes, each in a flat cave: mostly small and medium ones, now and then a huge lake more than 30 blocks across. The lava reaches at most height 6 and is three to four blocks deep. Mushroom caves never touch lava."},
+         "Deep down there are a great many lava lakes, each in its own hall that grows with the lake: mostly small and medium ones, now and then a huge lake more than 30 blocks across under a hall up to 17 blocks high. Sparks rise above the lava. The lava reaches at most height 6 and is three to four blocks deep. Mushroom caves never touch lava."},
         {AZURE_GRASS, 0, -1, "BIOME UND SONDERERZE", "BIOMES AND SPECIAL ORES",
          "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Ascheoede, Winterwald und Berge. In neuen Welten haben die Waelder kleine Lichtungen.\n"
          "Tief im Gestein, unter etwa Hoehe 16, liegt je Biom ein Sondererz: Diamant unter Wald und Sonnenheide, Glasit unter der Wueste, Obsidianit unter der Ascheoede, Frostium unter dem Winterwald, Rubin unter dem Rubinwald, Azurit unter dem Azurwald. Dafuer reicht eine Eisenspitzhacke.\n"
@@ -295,6 +295,31 @@ inline const std::vector<Entry>& basics() {
          "You hear rain and sandstorms, snow and ash fall silently. The volume is set by the WEATHER slider in the options under SOUND.\n"
          "The weather is saved with the world: if it rains when you leave, it keeps raining next time.\n"
          "In the world settings: WEATHER normal, always on or always off."},
+        {STONE, 0, -1, "BAUHOEHE", "BUILD HEIGHT",
+         "Gebaut werden kann von ganz unten bis Hoehe 191. Die Wolken bleiben auf Hoehe 128, darueber ist noch Platz fuer 64 Bloecke.\n"
+         "Alte Welten behalten alles, was schon gebaut wurde, und bekommen den neuen Platz oben dazu.",
+         "You can build from the very bottom up to height 191. The clouds stay at height 128, leaving room for 64 more blocks above them.\n"
+         "Old worlds keep everything already built and gain the new space on top."},
+        {TORCH, 0, -1, "GRAFIK UND LEISTUNG", "GRAPHICS AND PERFORMANCE",
+         "Fackeln, Lava und Ofen flackern leicht, Phantomlicht und Leuchtpilz pulsieren sanft, die Kunststofflampen leuchten ruhig.\n"
+         "Lava, Erzadern, der Leuchtpilz, die Punkte der Grosspilze und die Augen der Gegner leuchten im Dunkeln, ohne Licht auszusenden.\n"
+         "In Hoehlen geht der Nebel ins Dunkle statt in die Himmelsfarbe. Unter Wasser sieht man nur ein paar Bloecke weit, auf dem Grund tanzen Lichtflecken. Tiefes Wasser ist dunkler und dichter als seichtes.\n"
+         "Jedes Biom hat unter freiem Himmel seine eigene Farbstimmung, etwa grau-rot in der Ascheoede und kuehl im Winterwald. Tiere, Gegner und Gegenstaende werfen einen weichen runden Schatten, besiegte Tiere kippen um und verblassen.\n"
+         "RENDERQUALITAET in den Optionen unter GRAFIK: 100 zeichnet die Welt in voller Aufloesung, kleinere Werte bis 50 zeichnen sie mit so viel Prozent der Aufloesung und vergroessern sie dann. Das spart auf hochaufloesenden Handys viel Leistung, die Bedienelemente bleiben scharf.\n"
+         "Der LEISTUNGSMODUS spart zusaetzlich: weniger Partikel und Tiere der Umgebung, keine Wolken und keine Schatten, einfachere Baumkronen.",
+         "Torches, lava and furnaces flicker slightly, phantom light and glowing mushrooms pulse softly, plastic lamps shine steadily.\n"
+         "Lava, ore veins, the glowing mushroom, the spots of giant mushrooms and the eyes of enemies glow in the dark without giving off light.\n"
+         "In caves the fog fades into darkness instead of the sky colour. Under water you only see a few blocks far, and patches of light dance on the bottom. Deep water is darker and denser than shallow water.\n"
+         "Every biome has its own colour mood under the open sky, such as grey-red in the ash waste and cool in the winter forest. Animals, enemies and items cast a soft round shadow, defeated animals topple over and fade.\n"
+         "RENDER QUALITY in the options under GRAPHICS: 100 draws the world at full resolution, lower values down to 50 draw it at that percentage of the resolution and then enlarge it. This saves a lot of power on high-resolution phones while the controls stay sharp.\n"
+         "PERFORMANCE MODE saves even more: fewer particles and less wildlife, no clouds and no shadows, simpler tree tops."},
+        {GRASS, 0, -1, "TIERE DER UMGEBUNG", "WILDLIFE",
+         "Tagsueber flattern Schmetterlinge ueber dem Gras in Wald, Sonnenheide, Rubinwald und Azurwald, bei Regen nicht. Nachts leuchten in den Waeldern Gluehwuermchen dicht ueber dem Boden.\n"
+         "Ab und zu zieht am Tag ein Vogelschwarm knapp unter den Wolken quer ueber den Himmel. In der Pilzhoehle schweben leuchtende Sporen.\n"
+         "Sie sind nur Teil der Umgebung: Man kann sie nicht fangen, und sie tun niemandem etwas.",
+         "During the day butterflies flutter above the grass in forest, sunheath, ruby forest and azure forest, but not in the rain. At night fireflies glow close to the ground in the forests.\n"
+         "Now and then during the day a flock of birds crosses the sky just below the clouds. In the mushroom cave glowing spores float through the air.\n"
+         "They are only part of the scenery: they cannot be caught and do no harm."},
         {XITEM, XI_VEG0 + 4, -1, "GEMUESE", "VEGETABLES",
          "Fuenf Gemuesesorten: Brokkoli, Bohnen, Blumenkohl, Karotten und Tomaten. Ihre Samen findet man in den Truhen der unterirdischen Raeume, jeweils von ein oder zwei Sorten.\n"
          "Samen saet man auf jede Erde und jedes Gras, aus Gras wird dabei Erde. Die Pflanze waechst in 20 bis 30 Stunden Spielzeit, erst als Spross, dann jung, dann reif. Das geht nur, solange die Gegend geladen ist. Reif geerntet gibt sie 1 Gemuese und 1 bis 2 Samen, vorher nur den Samen zurueck.\n"

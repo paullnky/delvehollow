@@ -9,7 +9,7 @@ Alle Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Die aktuelle
 ## Spielinhalt
 - **Welt:** Wald, Sonnenheide, Wüste, Rubinwald, Azurwald, Winterwald, Ascheöde und fliegende Inseln; Berge, Flüsse und Meere;
   Höhlen mit unterirdischen Seen, Erdöl, Lavaseen in der Tiefe und versteckten Räumen; Pilzhöhlen und Spinnenhöhlen.
-- **Tag und Nacht, Wetter:** Abendrot, Polarlichter, Regen, Schnee und Sandsturm.
+- **Tag und Nacht, Wetter:** Abendrot, Polarlichter, Regen, Schnee und Sandsturm; Schmetterlinge, Glühwürmchen und Vogelschwärme.
 - **Abbauen und Herstellen:** Werkzeuge, Waffen und Rüstung aus vielen Erzen, Amboss, Ofen, Zerkleinerer, Recycler, Sägetisch, Polymerisator;
   hergestellt wird über eine Rezeptliste mit Rubriken und Lieblingsrezepten.
 - **Bauen:** Gesteine, Ziegel, Treppen, Stufen, Glas und Buntglas, Türen, Zäune, Möbel aus Holz und Kunststoff, farbige Lampen.

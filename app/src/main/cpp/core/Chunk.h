@@ -584,18 +584,21 @@ inline Box unionBoxes(const Box* b, int n) {
     return u;
 }
 
-constexpr int CX = 16, CY = 128, CZ = 16;
+constexpr int CX = 16, CY = 192, CZ = 16;  // ab 1.79 Bauhöhe 192 (vorher 128)
+constexpr int CY_OLD = 128;                // Welthöhe bis 1.78 (Spielstände, Wolken)
+using SecMask = uint16_t;                  // ab 1.79: ein Bit je Höhenabschnitt (16 Blöcke), 12 Abschnitte
+constexpr SecMask SEC_ALL = SecMask((1u << (CY / 16)) - 1u);
 
 class Chunk {
 public:
     int cx, cz;          // Chunk-Koordinaten
     bool dirty = true;   // Mesh muss neu gebaut werden
-    uint8_t dirtyMask = 0xFF;  // ab 1.65: welche Höhenabschnitte (je 16 Blöcke) neu gebaut werden müssen
-    static uint8_t sectionsNear(int y) {  // Abschnitte, die eine Änderung bei y berühren kann (Licht reicht 15 Blöcke)
+    SecMask dirtyMask = SEC_ALL;  // ab 1.65: welche Höhenabschnitte (je 16 Blöcke) neu gebaut werden müssen
+    static SecMask sectionsNear(int y) {  // Abschnitte, die eine Änderung bei y berühren kann (Licht reicht 15 Blöcke)
         const int lo = std::max(0, (y - 15) >> 4), hi = std::min(CY / 16 - 1, (y + 15) >> 4);
-        return uint8_t(((2u << hi) - 1u) & ~((1u << lo) - 1u));
+        return SecMask(((2u << hi) - 1u) & ~((1u << lo) - 1u));
     }
-    void markAll() { dirty = true; dirtyMask = 0xFF; }
+    void markAll() { dirty = true; dirtyMask = SEC_ALL; }
     std::vector<std::array<int, 3>> torches;  // Fackeln in diesem Chunk (Weltkoordinaten), fürs Licht
     bool edited = false; // vom Spieler verändert -> wird gespeichert
     int lavaTop = -1;     // höchste Lava-Zelle (-1 = keine Lava); Lava leuchtet, das Licht muss dann berechnet werden
