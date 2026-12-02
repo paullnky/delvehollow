@@ -286,7 +286,7 @@ inline void forNear(int64_t seed, int x0, int z0, int x1, int z1, Fn fn) {
 }  // namespace cavefeat
 
 // ---------- ab 1.76 Lavaseen ----------
-// Tief unten: die Lava steht immer bis Höhe 6 und ist drei bis vier Blöcke tief (am Rand flacher), darüber eine flache Höhle mit
+// Tief unten (ab 1.78 die einzige Lava unter der Erde): die Lava steht immer bis Höhe 6 und ist drei bis vier Blöcke tief (am Rand flacher), darüber eine flache Höhle mit
 // einem Ufer aus Stein. Die Welt ist in Felder von 32 x 32 Blöcken geteilt (ab 1.77); in 90 % liegt ein See, aus ein bis drei
 // Rundungen, mal klein wie ein Tümpel, mal groß. Neben einer Pilzhöhle liegt nie ein Lavasee.
 namespace lavafeat {
@@ -306,15 +306,17 @@ inline bool lakeAt(int64_t seed, int cx, int cz, Lake& L) {
     uint32_t k = 1;
     auto R = [&]() { return h01(hash(h, k++, uint32_t(cx), uint32_t(cz))); };
     L.x = cx * CELL + 6 + int(R() * 20.f); L.z = cz * CELL + 6 + int(R() * 20.f);
+    // ab 1.78: kleine und mittlere Seen sehr oft, ab und zu ein riesiger See
     const float size = R();
-    const float r0 = size < 0.35f ? 3.f + R() * 2.f : (size < 0.8f ? 5.f + R() * 3.f : 8.f + R() * 3.5f);  // Tümpel, mittel, groß
-    L.depth = R() < 0.5f ? 3 : 4;
-    L.air = 3 + int(R() * 3.f);
+    const bool huge = size >= 0.95f;
+    const float r0 = size < 0.55f ? 3.5f + R() * 3.f : (!huge ? 6.5f + R() * 5.f : 16.f + R() * 11.f);
+    L.depth = huge || R() < 0.5f ? 4 : 3;
+    L.air = huge ? 6 + int(R() * 4.f) : 3 + int(R() * 3.f);
     L.nl = 1 + int(R() * 2.99f);
     L.lx[0] = float(L.x); L.lz[0] = float(L.z); L.lr[0] = r0;
     for (int i = 1; i < L.nl; ++i) {
-        const float a = R() * 6.2831853f, d = r0 * (0.6f + 0.5f * R());
-        L.lx[i] = float(L.x) + std::cos(a) * d; L.lz[i] = float(L.z) + std::sin(a) * d; L.lr[i] = r0 * (0.45f + 0.35f * R());
+        const float a = R() * 6.2831853f, d = r0 * (0.55f + 0.35f * R());  // Rundungen dicht an der Mitte: ein See, kein Gang
+        L.lx[i] = float(L.x) + std::cos(a) * d; L.lz[i] = float(L.z) + std::sin(a) * d; L.lr[i] = r0 * (0.55f + 0.30f * R());
     }
     return true;
 }
@@ -332,8 +334,8 @@ inline float extent(const Lake& L) {
 template <class Fn>
 inline void forNear(int64_t seed, int x0, int z0, int x1, int z1, Fn fn) {
     using cavefeat::floorDiv;
-    for (int cx = floorDiv(x0 - 40, CELL); cx <= floorDiv(x1 + 40, CELL); ++cx)
-        for (int cz = floorDiv(z0 - 40, CELL); cz <= floorDiv(z1 + 40, CELL); ++cz) {
+    for (int cx = floorDiv(x0 - 80, CELL); cx <= floorDiv(x1 + 80, CELL); ++cx)  // ab 1.78 Platz für die riesigen Seen
+        for (int cz = floorDiv(z0 - 80, CELL); cz <= floorDiv(z1 + 80, CELL); ++cz) {
             Lake L;
             if (!lakeAt(seed, cx, cz, L)) continue;
             const float e = extent(L);

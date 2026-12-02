@@ -73,7 +73,10 @@ constexpr uint8_t WILD_GRASS_SEED = 240;  // ab 1.62: Wildgrassamen (auf jedem G
 // dmg 0 sind die alten Kletterkrallen; sie gibt es nicht mehr und sie verschwinden beim Laden (siehe getStack).
 constexpr uint8_t XITEM = 242;
 // ab 1.76: die Spinnenseide (dmg 1) gibt es nicht mehr; sie wird beim Laden zu Chitin (siehe getStack). dmg 6 ist der Zerkleinerer.
-enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET_SEEDS, XI_MUSHROOM, XI_CRUSHER, XI_END };
+// ab 1.78 Gemüse: je Sorte (Brokkoli, Bohnen, Blumenkohl, Karotte, Tomate) ein Samen (7-11) und das Gemüse (12-16), dazu die Suppe (17)
+enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET_SEEDS, XI_MUSHROOM, XI_CRUSHER,
+                            XI_SEED0 = 7, XI_VEG0 = 12, XI_SOUP = 17, XI_END = 18 };
+constexpr int VEG_KINDS = 5;
 inline bool validXDmg(uint16_t d) { return d >= XI_HEART && d < XI_END; }
 // ab 1.67: Voltarit (Edelstein aus dem Voltariterz), Feuer-, Frost- und Blitzkern, Voltaritrüstung. 247..250 sind gedrehte Truhen,
 // die es nur in der Welt gibt (wie die Türzustände 231..246): als Gegenstand frei.
@@ -155,6 +158,9 @@ struct Stack {
     bool empty() const { return count == 0 || type == AIR; }
 };
 inline bool isX(const Stack& s, int k) { return !s.empty() && s.type == XITEM && s.dmg == k; }  // ab 1.75 Höhlenfund dieser Sorte
+// ab 1.78 Gemüse: Sorte 0-4 oder -1
+inline int vegSeedKind(const Stack& s) { return !s.empty() && s.type == XITEM && s.dmg >= XI_SEED0 && s.dmg < XI_SEED0 + VEG_KINDS ? int(s.dmg - XI_SEED0) : -1; }
+inline int vegKind(const Stack& s) { return !s.empty() && s.type == XITEM && s.dmg >= XI_VEG0 && s.dmg < XI_VEG0 + VEG_KINDS ? int(s.dmg - XI_VEG0) : -1; }
 
 inline bool isItem(uint8_t t) {
     return (t >= ITEM_BASE && t < ITEM_END && t != GOLD_SWORD_REMOVED && t != OLD_PENGUIN_MEAT && t != OLD_COOKED_PENGUIN) || (t >= ITEM2_FIRST && t <= ITEM2_LAST) || (t >= ITEM3_FIRST && t <= ITEM3_LAST) || isExtraItem(t);
@@ -181,6 +187,9 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == WOOD_DOOR && dmg >= 1 && dmg < WOOD_TYPES) return TILE_DOOR_ICON0 + dmg - 1;  // ab 1.71 Türen je Holzart
     if (t == BALLOON && isRaftDmg(dmg)) return TILE_RAFT_ICON0 + raftWood(dmg);  // ab 1.74 Floß je Holzart
     if (t == XITEM && dmg == XI_CRUSHER) return TILE_CRUSH_FRONT;  // ab 1.76 Zerkleinerer
+    if (t == XITEM && dmg >= XI_SEED0 && dmg < XI_SEED0 + VEG_KINDS) return TILE_VEG0 + int(dmg - XI_SEED0) * 5 + 1;  // ab 1.78 Samen
+    if (t == XITEM && dmg >= XI_VEG0 && dmg < XI_VEG0 + VEG_KINDS) return TILE_VEG0 + int(dmg - XI_VEG0) * 5;        // Gemüse
+    if (t == XITEM && dmg == XI_SOUP) return TILE_SOUP;
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
     if (isBucket(t)) return TILE_ITEM0 + 144 + (t == EMPTY_BUCKET ? 0 : t == WATER_BUCKET ? 1 : t == LAVA_BUCKET ? 2 : 3);  // 144-147 Eimer
     if (isVoltariteTool(t)) return TILE_ITEM0 + (t == VOLTARITE_PICK ? 140 : t == VOLTARITE_AXE ? 141 : t == VOLTARITE_SHOVEL ? 142 : 143);  // 140-143 Voltaritwerkzeuge
@@ -365,7 +374,9 @@ inline const char* stackName(const Stack& s) {
     if (isVoltOreStack(s)) return "VOLTARITERZ";
     if (s.type == PLASTIC) return plasticnames::NAME[plasticNameRow(plasticForm(s.dmg))][plasticColor(s.dmg)];  // ab 1.73
     if (s.type == XITEM) {  // ab 1.75
-        static const char* N[XI_END] = {"LEUCHTPILZ", "LEUCHTPILZ", "SPINNENHERZ", "SPINNENKETTE", "VIOLETTE GRASSAMEN", "LEUCHTPILZ", "ZERKLEINERER"};  // ab 1.76
+        static const char* N[XI_END] = {"LEUCHTPILZ", "LEUCHTPILZ", "SPINNENHERZ", "SPINNENKETTE", "VIOLETTE GRASSAMEN", "LEUCHTPILZ", "ZERKLEINERER",  // ab 1.76
+                                        "BROKKOLISAMEN", "BOHNENSAMEN", "BLUMENKOHLSAMEN", "KAROTTENSAMEN", "TOMATENSAMEN",            // ab 1.78
+                                        "BROKKOLI", "BOHNEN", "BLUMENKOHL", "KAROTTE", "TOMATE", "GEMUESESUPPE"};
         return N[s.dmg < XI_END ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -493,6 +504,7 @@ inline BlockProps blockProps(uint8_t b) {
     if (b == MUSHROOM_B || b == VIOLET_VINE_B) return {0.0f, TC_NONE, false, 0};
     if (b == COBWEB_B) return {0.2f, TC_NONE, false, 0};
     if (b == EGG_SAC_B) return {0.3f, TC_NONE, false, 0};
+    if (b == VEG_B) return {0.0f, TC_NONE, false, 0};  // ab 1.78 Gemüse: bricht sofort (die Ernte verteilt das Spiel)
     if (b == POLY_B || b == CRUSHER_B) return {3.5f, TC_PICK, true, 0};  // ab 1.73 Polymerisator wie der Ofen, ab 1.76 auch der Zerkleinerer
     if (b == SAWTABLE_B) return {2.5f, TC_AXE, false, 0};  // Sägetisch wie die Werkbank
     if (isFreePane(b)) return {0.3f, TC_NONE, false, 0};  // freie Glasscheiben
@@ -574,6 +586,7 @@ inline uint8_t dropFor(uint8_t b, bool harvest) {
     if (isCaveBlock175(b)) return b == VIOLET_GRASS_B ? DIRT : AIR;    // ab 1.75: Seide, Pilze und Samen legt das Spiel dazu
     if (b == POLY_B) return POLYMERIZER_ITEM;
     if (b == CRUSHER_B) return XITEM;  // ab 1.76: die Sorte (XI_CRUSHER) setzt das Spiel als dmg dazu
+    if (b == VEG_B) return AIR;        // ab 1.78: Gemüse und Samen verteilt das Spiel
     if (isFurnB(b) || b == SAWTABLE_B) return FURNITURE;  // ab 1.69: Art und Holz setzt das Spiel als dmg dazu
     if (isFreePane(b)) return GLASS_PANE;  // so viele Scheiben, wie im Block stehen (zählt das Spiel)
     if (isRecycler(b)) return RECYCLER;  // Tür: das Spiel lässt einmal WOOD_DOOR fallen; Grabstein: nur sein Inhalt
@@ -732,6 +745,8 @@ inline const std::vector<Recipe>& recipes() {
             for (int w = 0; w < 6; ++w) add(BALLOON, 1, {{logs[w], 4}, {planks[w], 4}, {STICK, 2}, {CLOTH, 1}}, T, raftDmg(w));
         }
         // ab 1.75: die Spinnenkette aus dem Spinnenherz und Garn (ab 1.76 ohne Spinnenseide)
+        // ab 1.78 Gemüsesuppe aus allen fünf Gemüsesorten
+        add(XITEM, 1, {{XITEM, 1, XI_VEG0}, {XITEM, 1, XI_VEG0 + 1}, {XITEM, 1, XI_VEG0 + 2}, {XITEM, 1, XI_VEG0 + 3}, {XITEM, 1, XI_VEG0 + 4}}, false, XI_SOUP);
         add(XITEM, 1, {{XITEM, 1, XI_HEART}, {YARN, 1}}, false, XI_SPIDER_NECKLACE);
         add(EMPTY_BUCKET, 1, {{IRON_INGOT, 5}}, T);
         add(FURNITURE, 1, {{IRON_INGOT, 3}, {PLANKS, 6}}, T, furnDmg(FK_SAWTABLE, 0));  // Sägetisch (Bretter jeder Holzart, gemischt)

@@ -2,6 +2,29 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.78 – 02.12.2026
+
+### Neu
+- **Gemüse:** Brokkoli, Bohnen, Blumenkohl, Karotten und Tomaten, jeweils mit eigenen Samen. Samen lassen sich auf jede Erde und
+  jedes Gras säen; Gras wird dabei zu Erde. Die Pflanze wächst in 20 bis 30 Stunden Spielzeit vom Spross über die junge zur reifen
+  Pflanze, jede Stufe mit eigener Textur. Reif geerntet gibt sie ein Gemüse und ein bis zwei Samen, unreif nur den Samen zurück.
+  Gemüse wächst, solange die Gegend geladen ist.
+- **Samen in Truhen:** Die Truhen in den unterirdischen Räumen enthalten Gemüsesamen: eine oder zwei Sorten, zusammen 8 bis 16 Stück.
+- **Gemüse essen:** Jedes Gemüse heilt 10 HP.
+- **Gemüsesuppe:** Aus je einem Brokkoli, Bohnen, Blumenkohl, Karotte und Tomate. Heilt 100 HP und macht einen Spieltag lang
+  15 % stärker und 15 % schneller; lässt sich dafür auch mit vollen HP essen. Die verbleibende Zeit steht im Inventar oben neben
+  dem Helm, auch gleichzeitig mit der Nachtsicht des Leuchtpilzes. Die Wirkung bleibt beim Speichern erhalten.
+- **Handbuch und Rezeptbuch:** Eintrag zu Gemüse und Suppe; die Samen stehen bei den Baumwollsamen, Gemüse und Suppe beim Essen.
+
+### Geändert
+- **Lava im Untergrund:** Höhlen füllen sich nicht mehr bis zum Grund mit Lava. Lava gibt es unten nur noch in Lavaseen: kleine und
+  mittelgroße sehr häufig, ab und zu ein riesiger See mit über 30 Blöcken Durchmesser und höherer Höhle darüber.
+  Lavaseen werden nur noch direkt neben dem Raum einer Pilzhöhle ausgelassen, nicht mehr entlang ihrer Gänge.
+- **Erdölteiche:** Deutlich größer, 6 bis 11 Blöcke breit, manchmal mit Ausbuchtung.
+- **Handbuch:** Leben und Schaden stehen überall in HP, zum Beispiel 70 HP Schaden beim Troll und Yeti, 20 HP je Biss der Spinne,
+  800 HP Leben der Spinnenkönigin.
+- **Skin-Editor:** Der Radierer färbt jetzt weiß, auch auf dem Standard-Skin, statt den Standard-Skin wiederherzustellen.
+
 ## 1.77 – 02.12.2026
 
 ### Geändert

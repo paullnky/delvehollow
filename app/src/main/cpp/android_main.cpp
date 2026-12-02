@@ -1940,6 +1940,7 @@ struct Game {
         loadedScaled = false;
         loadedRafts.clear(); loadedRaftRide = -1;  // ab 1.74
         loadedSpiderJewel = Stack(); nightVisionT = 0.f; queensDone.clear();  // ab 1.75
+        soupT = 0.f;  // ab 1.78
         saver.wait();  // ab 1.66: ein noch laufender Hintergrund-Speichervorgang muss fertig sein
         FILE* f = fopen(slotPath(curSlot).c_str(), "rb");
         if (!f) return false;
@@ -2190,8 +2191,8 @@ struct Game {
     int eatSlot = -1, eatChews = 0;
     Stack eatStack;
     float eatCrumbT = 0.f;
-    static bool edible(const Stack& s) { return !s.empty() && (isX(s, XI_MUSHROOM) || (foodHeal(s.type) > 0 && s.type != CHITIN_BANDAGE)); }
-    bool eatUseful(const Stack& s) const { return isX(s, XI_MUSHROOM) || hp < MAX_HP; }  // satt: Fleisch und Fisch bringen nichts, der Leuchtpilz immer
+    static bool edible(const Stack& s) { return !s.empty() && (isX(s, XI_MUSHROOM) || vegKind(s) >= 0 || isX(s, XI_SOUP) || (foodHeal(s.type) > 0 && s.type != CHITIN_BANDAGE)); }
+    bool eatUseful(const Stack& s) const { return isX(s, XI_MUSHROOM) || isX(s, XI_SOUP) || hp < MAX_HP; }  // satt: Fleisch, Fisch, Gemüse bringen nichts, Leuchtpilz und Suppe immer
     bool showEatBtn() const { return !invOpen && !dead && riding < 0 && !seated && !noclip && edible(inv.slots[selected]); }
     void startEat() {
         const Stack& s = inv.slots[selected];
@@ -2234,9 +2235,14 @@ struct Game {
     }
     void finishEat() {
         const Stack& s = inv.slots[selected];
-        if (isX(s, XI_MUSHROOM)) {  // ab 1.75 Leuchtpilz: 4 Minuten Nachtsicht und ein halbes Herz
+        if (isX(s, XI_MUSHROOM)) {  // ab 1.75 Leuchtpilz: 4 Minuten Nachtsicht und 10 HP
             nightVisionT = NIGHT_VISION_S;
             hp = std::min(MAX_HP, hp + 1.f * HP_SCALE);
+        } else if (vegKind(s) >= 0) {  // ab 1.78 Gemüse: 10 HP
+            hp = std::min(MAX_HP, hp + VEG_HEAL);
+        } else if (isX(s, XI_SOUP)) {  // ab 1.78 Gemüsesuppe: 100 HP, einen Tag lang 15 % stärker und schneller
+            hp = std::min(MAX_HP, hp + SOUP_HEAL);
+            soupT = SOUP_TIME;
         } else {
             hp = std::min(MAX_HP, hp + float(foodHeal(s.type)) * HP_SCALE);  // ab 1.69 zehnfach
         }
@@ -2250,12 +2256,17 @@ struct Game {
     // Nachtsicht 0..1 (in den letzten 10 s blendet sie aus)
     float nightVision() const { return nightVisionT <= 0.f ? 0.f : std::min(1.f, nightVisionT / 10.f); }
     float nightVisionT = 0.f;
+    // ab 1.78 Gemüsesuppe: so lange (Sekunden) 15 % mehr Schaden und Tempo
+    static constexpr float SOUP_TIME = daynight::CYCLE, SOUP_BOOST = 1.15f, VEG_HEAL = 10.f, SOUP_HEAL = 100.f;
+    float soupT = 0.f;
+    float soupBoost() const { return soupT > 0.f ? SOUP_BOOST : 1.f; }
     std::set<int64_t> queensDone;
     void serializeCave175(std::vector<uint8_t>& d) const {
         putStack(d, inv.spiderJewel);
         putF32(d, nightVisionT);
         putU32(d, uint32_t(queensDone.size()));
         for (int64_t k : queensDone) { putU32(d, uint32_t(uint64_t(k) & 0xFFFFFFFFu)); putU32(d, uint32_t(uint64_t(k) >> 32)); }
+        putF32(d, soupT);  // ab 1.78
     }
     void deserializeCave175(const uint8_t* p, const uint8_t* e) {
         Stack s;
@@ -2266,6 +2277,8 @@ struct Game {
         uint32_t n;
         if (!getU32(p, e, n) || n > 100000u) return;
         for (uint32_t i = 0; i < n; ++i) { uint32_t lo, hi; if (!getU32(p, e, lo) || !getU32(p, e, hi)) return; queensDone.insert(int64_t(uint64_t(lo) | (uint64_t(hi) << 32))); }
+        float st;
+        if (getF32(p, e, st) && std::isfinite(st)) soupT = std::max(0.f, std::min(SOUP_TIME, st));  // ab 1.78
     }
     bool deserializeRafts(const uint8_t*& p, const uint8_t* e) {
         uint32_t n = 0, r = 0;
@@ -2832,6 +2845,7 @@ struct Game {
         updateWeather(dt);  // ab 1.72
         updateCaveReverb(dt);  // ab 1.75
         if (nightVisionT > 0.f) nightVisionT = std::max(0.f, nightVisionT - dt);  // ab 1.75 Nachtsicht läuft ab
+        if (soupT > 0.f) soupT = std::max(0.f, soupT - dt);  // ab 1.78 Gemüsesuppe läuft ab
         updateEating(dt);  // ab 1.76
         updateAurora(dt);  // ab 1.69 Polarlichter im Winterwald
         updateFishing();
@@ -3048,7 +3062,7 @@ struct Game {
         const bool inOil = bodyB == OIL;
         // volle Glasit-Rüstung: 30 % schneller (ab 1.31); Bernsteinkette im Schmuckplatz: weitere 20 % (ab 1.61, vorher 10 %; beides zusammen 56 %)
         const bool amber = wearsJewel(AMBER_NECKLACE);
-        const float landSpeed = 4.5f * (fullArmorSet(inv.armor, 3) ? 1.3f : 1.f) * (amber ? 1.2f : 1.f)  /* ab 1.61: 20 % (vorher 10 %) */;
+        const float landSpeed = 4.5f * (fullArmorSet(inv.armor, 3) ? 1.3f : 1.f) * (amber ? 1.2f : 1.f)  /* ab 1.61: 20 % (vorher 10 %) */ * soupBoost() /* ab 1.78 */;
         const bool webbed = bodyB == COBWEB_B || world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 1.4f), (int)std::floor(pos.z)) == COBWEB_B;  // ab 1.75 Spinnwebe bremst
         const float speed = (inLava ? 1.3f : (inOil ? 1.8f : (inWater ? 2.7f : landSpeed))) * (webbed ? 0.3f : 1.f);  // Lava ist zäh, Erdöl etwas
         float fwd = -moveY, str = moveX;
@@ -3640,6 +3654,20 @@ struct Game {
     bool growSapling(Sapling& sp) {  // true = erledigt (Baum gewachsen oder Setzling gelöst)
         const uint8_t below = world.get(sp.x, sp.y - 1, sp.z);
         const uint8_t kind = world.get(sp.x, sp.y, sp.z);  // Setzling, Rubin-Setzling oder Baumwollspross
+        if (kind == VEG_B) {  // ab 1.78 Gemüse: Spross -> junge Pflanze -> reif (je die Hälfte der Wachstumszeit)
+            const uint8_t m = world.getMeta(sp.x, sp.y, sp.z);
+            if (!isGrassB(below) && below != DIRT) {
+                world.set(sp.x, sp.y, sp.z, AIR);
+                spawnDropStack(Stack{XITEM, 1, uint16_t(XI_SEED0 + vegCropOf(m))}, sp.x + 0.5f, sp.y + 0.3f, sp.z + 0.5f);
+                return true;
+            }
+            const int st = std::min(2, vegStageOf(m) + 1);
+            world.set(sp.x, sp.y, sp.z, VEG_B, vegMeta(vegCropOf(m), st));
+            needsSave = true;
+            if (st >= 2) return true;  // reif: bleibt stehen, bis geerntet wird
+            sp.remaining = vegStageTime();
+            return false;
+        }
         if (kind == COTTON_SPROUT) {  // Baumwolle: wird zur zwei Blöcke hohen Pflanze, wenn darüber Platz ist
             if (!isGrassB(below) && below != DIRT) { world.set(sp.x, sp.y, sp.z, AIR); spawnDrop(COTTON_SEED, sp.x + 0.5f, sp.y + 0.3f, sp.z + 0.5f); return true; }
             if (world.get(sp.x, sp.y + 1, sp.z) != AIR) { sp.remaining = 30.f + 30.f * frand(); return false; }  // später noch einmal
@@ -3676,11 +3704,14 @@ struct Game {
         return false;
     }
 
+    // ab 1.78 Gemüse wächst in 20 bis 30 Stunden Spielzeit (eine Stunde = CYCLE / 24, eine Minute echte Zeit), in zwei Schritten
+    float vegStageTime() { return daynight::CYCLE / 24.f * (20.f + 10.f * frand()) * 0.5f; }
     void updateSaplings(float dt) {
         for (size_t i = 0; i < saplings.size();) {
             Sapling& sp = saplings[i];
             if (!growth::chunkLoaded(world, sp.x, sp.z)) { ++i; continue; }  // wächst nur, solange die Gegend geladen ist
-            if (!isSaplingB(world.get(sp.x, sp.y, sp.z))) { saplings[i] = saplings.back(); saplings.pop_back(); continue; }
+            const uint8_t sb = world.get(sp.x, sp.y, sp.z);
+            if (!isSaplingB(sb) && !(sb == VEG_B && vegStageOf(world.getMeta(sp.x, sp.y, sp.z)) < 2)) { saplings[i] = saplings.back(); saplings.pop_back(); continue; }
             sp.remaining -= dt;
             if (sp.remaining > 0.f) { ++i; continue; }
             if (growSapling(sp)) { saplings[i] = saplings.back(); saplings.pop_back(); } else ++i;
@@ -3795,6 +3826,17 @@ struct Game {
         if (loud) sfx.playRec(soundMatM(b, brokenMeta) == SM_STONE ? REC_BREAK_STONE : REC_BREAK, 0.75f);  // ab 1.47: Aufnahme für alle Blöcke (ab 1.76 Gestein weicher)
         const float cx = x + 0.5f, cy = y + 0.5f, cz = z + 0.5f;
         if (isSaplingB(b)) removeSaplingAt(x, y, z);
+        if (b == VEG_B) {  // ab 1.78 Gemüse: reif 1 Gemüse und 1-2 Samen, sonst der Samen zurück
+            removeSaplingAt(x, y, z);
+            const int crop = vegCropOf(brokenMeta);
+            if (vegStageOf(brokenMeta) >= 2) {
+                spawnDropStack(Stack{XITEM, 1, uint16_t(XI_VEG0 + crop)}, cx, cy, cz);
+                const int ns = 1 + int(frand() * 2.f) % 2;
+                for (int k = 0; k < ns; ++k) spawnDropStack(Stack{XITEM, 1, uint16_t(XI_SEED0 + crop)}, cx, cy, cz);
+            } else {
+                spawnDropStack(Stack{XITEM, 1, uint16_t(XI_SEED0 + crop)}, cx, cy, cz);
+            }
+        }
         if (isCotton(b)) {  // Baumwolle: beide Hälften verschwinden; 1-2 Garn und 0-1 Samen
             const int oy = b == COTTON_UPPER ? y - 1 : y + 1;
             if (isCotton(world.get(x, oy, z))) world.set(x, oy, z, AIR);
@@ -3849,7 +3891,7 @@ struct Game {
             scheduleOrphansIn(x - R, y - R, z - R, x + R, y + R, z + R);
         }
         const uint8_t above = world.get(x, y + 1, z);
-        if (above == COTTON_LOWER) {  // eine Baumwollpflanze auf dem Block bricht mit ab
+        if (above == COTTON_LOWER || above == VEG_B) {  // eine Baumwoll- oder (ab 1.78) Gemüsepflanze auf dem Block bricht mit ab
             removeBlockWithDrops(x, y + 1, z, above, true, false);
         } else if (isSaplingB(above)) {  // ein Setzling auf dem Block fällt ab
             world.set(x, y + 1, z, AIR);
@@ -4515,7 +4557,7 @@ struct Game {
     }
     // Treffer auf ein Tier (Schlag oder ab 1.61 Stein der Steinschleuder): Schaden, Rückstoß, Flucht bzw. Gegenwehr
     void hitMob(size_t best, float dmg, V3 d, bool swordHit) {  // dmg in alten Einheiten (Schwerttabelle usw.), ab 1.69 x10
-        dmg *= HP_SCALE;
+        dmg *= HP_SCALE * soupBoost();  // ab 1.78 Gemüsesuppe: 15 % mehr Schaden
         Mob& m = mobs[best];
         {   const MobInfo& ni = mobInfo(m.type); addDmgNum(m.x, m.y + ni.height * ni.scale + 0.2f, m.z, dmg); }  // ab 1.67 Schadenszahl
         stats.dmgDealt += std::min(dmg, std::max(0.f, m.hp));
@@ -5712,7 +5754,7 @@ struct Game {
     void fillRoomLoot(Chest& ch) {
         std::vector<Stack> items;
         auto ri = [&](int a, int b) { return a + int(frand() * float(b - a + 1)) % (b - a + 1); };
-        auto add = [&](uint8_t t, int n) { if (n > 0) items.push_back(Stack{t, uint8_t(n), 0}); };
+        auto add = [&](uint8_t t, int n, uint16_t d = 0) { if (n > 0) items.push_back(Stack{t, uint8_t(n), d}); };
         add(DIAMOND, ri(1, 3));
         add(IRON_INGOT, ri(5, 10));
         add(CLOTH, ri(0, 5));
@@ -5721,13 +5763,21 @@ struct Game {
         add(CHITIN_BANDAGE, ri(1, 3));
         if (frand() < 0.10f) { static const uint8_t N[4] = {AMBER_NECKLACE, CROSS_NECKLACE, FEATHER_NECKLACE, BOLT_NECKLACE}; add(N[ri(0, 3)], 1); }
         if (frand() < 0.10f) { static const uint8_t K[3] = {FIRE_CORE, FROST_CORE, BOLT_CORE}; add(K[ri(0, 2)], 1); }
+        {   // ab 1.78 Gemüsesamen: eine oder zwei Sorten, zusammen 8 bis 16 Samen
+            const int total = ri(8, 16), a = ri(0, VEG_KINDS - 1);
+            if (frand() < 0.5f) { add(XITEM, total, uint16_t(XI_SEED0 + a)); }
+            else {
+                const int b = (a + ri(1, VEG_KINDS - 1)) % VEG_KINDS, na = ri(4, total - 4);
+                add(XITEM, na, uint16_t(XI_SEED0 + a)); add(XITEM, total - na, uint16_t(XI_SEED0 + b));
+            }
+        }
         // Stapel zufällig aufteilen (z. B. 1 und 2 Diamanten an verschiedenen Stellen) und auf freie Plätze verteilen
         std::vector<Stack> piles;
         for (const Stack& st : items) {
             int left = st.count;
             while (left > 0) {
                 const int take = (stackMax(st.type, st.dmg) == 1 || left == 1 || frand() < 0.4f) ? left : ri(1, left - 1);
-                piles.push_back(Stack{st.type, uint8_t(take), 0});
+                piles.push_back(Stack{st.type, uint8_t(take), st.dmg});
                 left -= take;
             }
         }
@@ -6083,6 +6133,19 @@ struct Game {
             world.set(gx, gy + 1, gz, WILD_GRASS);
             spawnBreakParticles(gx, gy + 1, gz, GRASS, 4);
             sfx.play(SM_GRASS, SK_PLACE, 0.7f);
+            inv.consume(selected);
+            swingPh = 0.f;
+            needsSave = true;
+            return;
+        }
+        if (vegSeedKind(inv.slots[selected]) >= 0) {  // ab 1.78 Gemüse säen: auf jede Erde und jedes Gras (Gras wird zu Erde)
+            if (by < 1 || by >= CY) return;
+            const uint8_t below = world.get(bx, by - 1, bz);
+            if ((!isGrassB(below) && below != DIRT) || world.get(bx, by, bz) != AIR) return;
+            if (isGrassB(below)) world.set(bx, by - 1, bz, DIRT);
+            world.set(bx, by, bz, VEG_B, vegMeta(vegSeedKind(inv.slots[selected]), 0));
+            saplings.push_back({bx, by, bz, vegStageTime()});
+            sfx.play(SM_DIRT, SK_PLACE, 0.7f);
             inv.consume(selected);
             swingPh = 0.f;
             needsSave = true;
@@ -7382,6 +7445,21 @@ struct Game {
                     drawText(t, ix + is + u.s * 0.10f, iy + (is - 7.f * tp) * 0.5f, tp, 0.86f, 0.70f, 1.f, 1.f);
                     drawText("NACHTSICHT", ix, iy + is + u.s * 0.05f, std::max(2.f, std::floor(tp * 0.6f)), 0.75f, 0.68f, 0.85f, 1.f);
                 }
+        if (screenMode == 0 && soupT > 0.f) {  // ab 1.78: so lange wirkt die Gemüsesuppe noch (oben neben dem Helm, die Nachtsicht bleibt bei der Spinnenkette)
+            float helmY = -1.f;
+            for (const auto& u : uiSlots) if (u.st == &inv.armor[0]) helmY = u.y;
+            for (const auto& u : uiSlots)
+                if (u.st == &inv.spiderJewel) {
+                    const float is = u.s * 0.62f, ix = u.x + u.s * 1.25f, iy = (helmY >= 0.f ? helmY : u.y) + (u.s - is) * 0.5f;
+                    texRect(ix, iy, is, is, TILE_SOUP);
+                    char t[16];
+                    const int sec = int(std::ceil(soupT));
+                    std::snprintf(t, sizeof t, "%d:%02d", sec / 60, sec % 60);
+                    const float tp = std::max(2.f, std::floor(u.s * 0.07f));
+                    drawText(t, ix + is + u.s * 0.10f, iy + (is - 7.f * tp) * 0.5f, tp, 1.f, 0.82f, 0.45f, 1.f);
+                    drawText("STAERKER UND SCHNELLER", ix, iy + is + u.s * 0.05f, std::max(2.f, std::floor(tp * 0.6f)), 0.92f, 0.78f, 0.55f, 1.f);
+                }
+        }
         if (screenMode != 3 && screenMode != 6 && screenMode != 7 && screenMode != 8 && screenMode != 0 && screenMode != 1) {  // Pfeil zwischen Zutaten und Ergebnis (ab 1.71 nur Ofen und Amboss)
         float s = H * 0.088f, th = s * 0.14f, ay = arrowY + s * 0.5f - th * 0.5f;
         float prog = 0.f;
@@ -8350,7 +8428,8 @@ struct Game {
             const skins::Hit h = skins::pick(v, cc, rr);
             if (h.p < 0) return;
             uint8_t* q = skins::px(skinWork(), h.p, h.f, h.tu, h.tv);
-            const uint8_t* src = erase ? skins::px(skins::standard(), h.p, h.f, h.tu, h.tv) : skinCol;
+            static const uint8_t WHITE[3] = {255, 255, 255};  // ab 1.78 radiert der Radierer auf Weiß (auch den Standard-Skin)
+            const uint8_t* src = erase ? WHITE : skinCol;
             q[0] = src[0]; q[1] = src[1]; q[2] = src[2];
         };
         one(view, c, r);
@@ -9915,10 +9994,13 @@ struct Game {
         if (t == BALLOON) return 800200 + d;
         if ((k = idx(t, {BACKPACK, CHITIN_BANDAGE, GLOWSTICK})) >= 0) return 800300 + k;
         if ((k = idx(t, {MEAT, COOKED_MEAT, FISH, COOKED_FISH})) >= 0) return 950000 + k;  // Essen
+        if (t == XITEM && d >= XI_SEED0 && d < XI_SEED0 + VEG_KINDS) return 910000 + int(COTTON_SEED) * 10 + 1 + (d - XI_SEED0);  // ab 1.78 bei den Samen
+        if (t == XITEM && d >= XI_VEG0 && d < XI_VEG0 + VEG_KINDS) return 950005 + (d - XI_VEG0);   // ab 1.78 beim Essen
+        if (t == XITEM && d == XI_SOUP) return 950010;
         if (t == XITEM && d == XI_CRUSHER) return 100008;  // ab 1.76 Zerkleinerer: bei den Arbeitsplätzen, gleich hinter dem Polymerisator
         if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 800004 : (d == XI_MUSHROOM ? 950004 : 905000 + d);  // ab 1.75 Höhlenfunde
         if (!isItem(t)) return 210000 + t;  // übrige Blöcke (Katalog)
-        return 910000 + t;  // Rohstoffe und Sonstiges
+        return 910000 + int(t) * 10;  // Rohstoffe und Sonstiges (ab 1.78 mit Platz für Sorten dazwischen)
     }
     int bookPages() const { return std::max(1, (int(bookList().size()) + BOOK_PER - 1) / BOOK_PER); }
 

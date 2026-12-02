@@ -65,6 +65,7 @@ inline int tileFor(uint8_t b, int face, int meta = 0) {
             default: break;
         }
     }
+    if (b == VEG_B) return TILE_VEG0 + vegCropOf(uint8_t(meta)) * 5 + 2 + vegStageOf(uint8_t(meta));  // ab 1.78 Gemüse
     if (b == CRUSHER_B) {  // ab 1.76 Zerkleinerer: wie der Polymerisator (in Betrieb leuchtet der rote Knopf)
         if (face == 2) return TILE_CRUSH_TOP;
         if (face == 3) return TILE_CRUSH_BOTTOM;
@@ -806,11 +807,12 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         }
                         ptile = (col == 4 ? TILE_VWG0 : TILE_WG0 + col * 12) + int(texHash(wx, y, wz, 7) % 12u);
                     }
+                    if (b == VEG_B) ptile = tileFor(b, 0, c.getMeta(x, y, z));  // ab 1.78 Sorte und Wachstum
                     const float tx = float(ptile % ATLAS_N), ty = float(ptile / ATLAS_N);
                     const float u0 = (tx + 0.02f) * inv, u1 = (tx + 0.98f) * inv, v0 = (ty + 0.02f) * inv, v1 = (ty + 0.98f) * inv;
                     const float shadeS = skyAt(x, y, z);
                     const float tvS = b == BURNT_BUSH ? std::max(0.75f, torchAt(x, y, z)) : torchAt(x, y, z);  // Glühstrauch leuchtet von selbst
-                    const bool full = b == COTTON_LOWER || b == WILD_GRASS || b == VIOLET_VINE_B || b == COBWEB_B;  // ab 1.75 Ranken und Spinnweben ganz hoch
+                    const bool full = b == COTTON_LOWER || b == WILD_GRASS || b == VIOLET_VINE_B || b == COBWEB_B || b == VEG_B;  // ab 1.75 Ranken und Spinnweben ganz hoch
                     const float y0 = float(y), y1 = y0 + (full ? 1.0f : 0.95f), p0 = b == COBWEB_B ? 0.02f : 0.10f, p1 = b == COBWEB_B ? 0.98f : 0.90f;  // Baumwolle: unten bündig mit der oberen Hälfte
                     auto plane = [&](float ax, float az, float bx, float bz) {
                         for (int side = 0; side < 2; ++side) {  // Vorder- und Rückseite (gegenläufige Reihenfolge)

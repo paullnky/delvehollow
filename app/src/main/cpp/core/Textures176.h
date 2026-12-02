@@ -255,3 +255,18 @@ inline void makeAtlas176(std::vector<uint8_t>& px) {
             }
     }
 }
+
+// ab 1.78 Gemüse (Bilder aus VegData.h, nach den Vorlagen)
+#include "VegData.h"
+inline void makeAtlas178(std::vector<uint8_t>& px) {
+    static_assert(sizeof(VEG_TILES) / sizeof(VEG_TILES[0]) == TILE_C178_END - TILE_VEG0, "Gemüsekacheln");
+    for (int t = 0; t < TILE_C178_END - TILE_VEG0; ++t) {
+        const int tile = TILE_VEG0 + t;
+        for (int y = 0; y < TILE_PX; ++y)
+            for (int x = 0; x < TILE_PX; ++x) {
+                uint8_t* d = &px[(size_t((tile / ATLAS_N) * TILE_PX + y) * ATLAS_PX + (tile % ATLAS_N) * TILE_PX + x) * 4];
+                const uint8_t* q = &VEG_TILES[t][(y * 16 + x) * 4];
+                d[0] = q[0]; d[1] = q[1]; d[2] = q[2]; d[3] = q[3];
+            }
+    }
+}

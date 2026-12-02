@@ -918,12 +918,19 @@ public:
             }
             p.depth = 2 + int((h2 >> 16) % 2u);           // 2-3 Blöcke tief
             p.air = 3;
-        } else {   // kleiner Erdölteich, 3-5 Blöcke breit
-            p.rx = 1.6f + float((h2 >> 8) % 3u) * 0.45f;
+        } else {   // Erdölteich, ab 1.78 größer: 6-11 Blöcke breit (vorher 3-5), 2-3 tief, manchmal mit Ausbuchtung
+            p.rx = 3.0f + float((h2 >> 8) % 4u) * 0.8f;
             p.rz = p.rx * (0.6f + 0.4f * f01(24));
-            p.a2 = 0.10f * f01(4);
-            p.depth = 1 + int((h2 >> 16) % 2u);
-            p.air = 2;
+            p.a2 = 0.08f + 0.10f * f01(4);
+            p.a3 = 0.05f * f01(12);
+            p.lobe = ((h2 >> 12) % 3u) == 0u;
+            if (p.lobe) {
+                p.rx *= 0.85f; p.rz *= 0.85f;
+                const float la = f01(20) * 6.2831853f, ld = p.rx * (0.9f + 0.3f * f01(28));
+                p.lx = std::cos(la) * ld; p.lz = std::sin(la) * ld; p.ls = 0.55f + 0.20f * f01(2);
+            }
+            p.depth = 2 + int((h2 >> 16) % 2u);
+            p.air = 3;
         }
         p.ext = p.rx * (1.f + p.a2 + p.a3) + (p.lobe ? std::sqrt(p.lx * p.lx + p.lz * p.lz) + p.rx * p.ls * (1.f + p.a2 + p.a3) - p.rx : 0.f);
         p.ext = std::max(p.ext, p.rx * (1.f + p.a2 + p.a3));
@@ -1573,16 +1580,11 @@ private:
                                 // Auch durch Sand, Sandstein, Asche und Schnee: sonst hätten Wüste und Aschebiom
                                 // kaum Höhleneingänge (Sand fällt hier nicht herunter)
                                 if (b0 == STONE || b0 == DIRT || b0 == GRASS || b0 == SAND || b0 == SANDSTONE || b0 == ASH || b0 == SNOW) {
-                                    // ab 1.77: reicht eine Höhle tief hinab, steht unten ein Lavasee: Lava bis Höhe 6, höchstens
-                                    // vier Blöcke tief (darunter bleibt Gestein); darüber Luft (1.75: alles unter Höhe 10 voll Lava)
-                                    const int by = l4 + 1;  // Höhe der Zelle a[k4] (siehe oben: eins höher als l4)
-                                    if (by < 3) { /* Gestein */ }
-                                    else if (by <= 6) a[k4] = LAVA;
-                                    else {
-                                        a[k4] = AIR;
-                                        if (flag3 && a[k4 - 1] == DIRT) a[k4 - 1] = GRASS;
-                                        else if (flag4 && a[k4 - 1] == DIRT) a[k4 - 1] = ASH;
-                                    }
+                                    // ab 1.78 wieder ohne Lava in den Höhlen (1.77 füllte ihren Grund bis Höhe 6 und ergab lange, gefüllte
+                                    // Gänge): Lava gibt es nur in den Lavaseen (lavafeat)
+                                    a[k4] = AIR;
+                                    if (flag3 && a[k4 - 1] == DIRT) a[k4 - 1] = GRASS;
+                                    else if (flag4 && a[k4 - 1] == DIRT) a[k4 - 1] = ASH;
                                 }
                             }
                             --k4;
@@ -1847,9 +1849,8 @@ public:
             bool nearMush = false;  // nie neben einer Pilzhöhle
             cavefeat::forNear(seed_, int(L.x - ext) - 14, int(L.z - ext) - 14, int(L.x + ext) + 14, int(L.z + ext) + 14, [&](const cavefeat::Feature& f) {
                 if (f.kind != cavefeat::MUSHROOM) return;
-                int bx0, bz0, bx1, bz1;
-                cavefeat::bounds(f, bx0, bz0, bx1, bz1);
-                bx0 -= 14; bz0 -= 14; bx1 += 14; bz1 += 14;
+                // ab 1.78 nur der Raum selbst zählt (vorher die Gänge mit: das sperrte große Gebiete für Lavaseen)
+                const int bx0 = f.x - f.ax - 14, bz0 = f.z - f.az - 14, bx1 = f.x + f.ax + 14, bz1 = f.z + f.az + 14;
                 if (!(L.x + ext < bx0 || L.x - ext > bx1 || L.z + ext < bz0 || L.z - ext > bz1)) nearMush = true;
             });
             if (nearMush) return;

@@ -54,6 +54,12 @@ constexpr uint8_t VIOLET_GRASS_B = 117, MUSH_STEM_B = 120, MUSH_CAP_B = 121, MUS
 inline bool isCaveBlock175(uint8_t b) { return b == 117 || (b >= 120 && b <= 126); }
 // ab 1.76 Zerkleinerer (auf der Gegenstands-ID 119): Richtung in Bit 0-1 des Zustands, Bit 2 = in Betrieb (wie der Polymerisator)
 constexpr uint8_t CRUSHER_B = 119;
+// ab 1.78 Gemüsepflanze (auf der Gegenstands-ID 127): Sorte in Bit 0-2 (Brokkoli, Bohnen, Blumenkohl, Karotte, Tomate),
+// Wachstum in Bit 3-4 (0 Spross, 1 jung, 2 reif)
+constexpr uint8_t VEG_B = 127;
+inline int vegCropOf(uint8_t meta) { return std::min(4, meta & 7); }
+inline int vegStageOf(uint8_t meta) { return std::min(2, (meta >> 3) & 3); }
+inline uint8_t vegMeta(int crop, int stage) { return uint8_t((crop & 7) | ((stage & 3) << 3)); }
 static_assert(CRAFTING_TABLE == 15, "Werkbank-ID");
 inline bool isCraftTable(uint8_t b) { return b == 15 /* CRAFTING_TABLE */; }
 inline bool isRecycler(uint8_t b) { return b == RECYCLER; }
@@ -112,7 +118,7 @@ inline bool isPlanks(uint8_t b) { return b == PLANKS || b == RUBY_PLANKS || b ==
 inline bool isSaplingB(uint8_t b) { return b == SAPLING || b == RUBY_SAPLING || b == COTTON_SPROUT || b == PALM_SAPLING || b == SPRUCE_SAPLING || b == AZURE_SAPLING || b == GOLD_SAPLING; }  // wächst mit der Zeit
 // Pflanzen aus zwei gekreuzten Flächen (durchlässig, nicht fest): Setzlinge, Baumwolle, verbrannter Busch
 inline bool isCrossPlant(uint8_t b) { return isSaplingB(b) || isCotton(b) || b == BURNT_BUSH || b == 255 /* WILD_GRASS */ ||
-                                            b == MUSHROOM_B || b == COBWEB_B || b == VIOLET_VINE_B; }  // ab 1.75 Höhlenpflanzen
+                                            b == MUSHROOM_B || b == COBWEB_B || b == VIOLET_VINE_B || b == VEG_B; }  // ab 1.75 Höhlenpflanzen, ab 1.78 Gemüse
 
 // Holztür: braucht 16 Zustände (unten/oben, offen/zu, 4 Richtungen) und liegt deshalb oberhalb der Items (200..215);
 // im Inventar gibt es nur das Item WOOD_DOOR.
@@ -190,7 +196,7 @@ inline bool gateAlongX(int meta) { return (meta & 1) == 0; }  // geschlossene Pl
 constexpr uint8_t GLOWSTICK_B = 148, VOLTARITE_ORE = 149;
 inline bool isStairs(uint8_t b);
 inline bool isSlab(uint8_t b);
-inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B) ; }
+inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B || b == VEG_B) ; }
 
 inline bool isLava(uint8_t b) { return b >= LAVA && b <= LAVA_FLOW3; }
 inline int lavaLevel(uint8_t b) { return b - LAVA; }  // 0 = Quelle, 1..3 = fließend

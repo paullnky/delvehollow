@@ -183,10 +183,10 @@ inline const std::vector<Entry>& basics() {
          "Giant mushrooms are felled like trees: mine the stem or the cap and the whole mushroom falls and drops a few glowing mushrooms. Eaten, glowing mushrooms give 4 minutes of night vision."},
         {0, 0, -2, "EIGENE SKINS", "YOUR OWN SKINS",
          "Im Hauptmenue unter SKINS gibt es acht Plaetze fuer eigene Skins. Ein freier Platz oder BEARBEITEN oeffnet den Editor: Oben waehlt man die Ansicht: vorn, hinten, links, rechts, oben. Dann malt man mit dem Finger direkt auf die Figur.\n"
-         "Werkzeuge: Stift, Fuellen fuer eine Flaeche gleicher Farbe im selben Koerperteil, Pipette zum Aufnehmen einer Farbe, Radierer zurueck zum Standard, dazu Rueckgaengig. Linke und rechte Seite malt man getrennt und kann sie verschieden gestalten. Wer beide Seiten gleich haben will, schaltet SPIEGELN ein, dann malt der Stift die andere Seite mit. HELLER und DUNKLER veraendern die gewaehlte Farbe. Plus und Minus links zoomen bis vierfach heran, die Hand darunter verschiebt den Ausschnitt mit dem Finger.\n"
+         "Werkzeuge: Stift, Fuellen fuer eine Flaeche gleicher Farbe im selben Koerperteil, Pipette zum Aufnehmen einer Farbe, Radierer macht Pixel weiss, auch die des Standard-Skins, dazu Rueckgaengig. Linke und rechte Seite malt man getrennt und kann sie verschieden gestalten. Wer beide Seiten gleich haben will, schaltet SPIEGELN ein, dann malt der Stift die andere Seite mit. HELLER und DUNKLER veraendern die gewaehlte Farbe. Plus und Minus links zoomen bis vierfach heran, die Hand darunter verschiebt den Ausschnitt mit dem Finger.\n"
          "FERTIG speichert. BENUTZEN legt den Skin im Spiel an. Zu sehen ist er in der Aussenperspektive und am Arm in der Ich-Sicht.",
          "The main menu has eight slots for your own skins under SKINS. An empty slot or EDIT opens the editor: choose the view at the top: front, back, left, right, top. Then paint directly on the figure with your finger.\n"
-         "Tools: pen, fill for an area of one colour on the same body part, picker to take a colour, eraser back to the default, and undo. Left and right are painted separately and can look different. To make both sides the same, switch MIRROR on and the pen paints the other side too. LIGHTER and DARKER change the chosen colour. Plus and minus on the left zoom in up to four times, the hand below moves the view with your finger.\n"
+         "Tools: pen, fill for an area of one colour on the same body part, picker to take a colour, eraser turning pixels white, including those of the default skin, and undo. Left and right are painted separately and can look different. To make both sides the same, switch MIRROR on and the pen paints the other side too. LIGHTER and DARKER change the chosen colour. Plus and minus on the left zoom in up to four times, the hand below moves the view with your finger.\n"
          "DONE saves. USE puts the skin on in the game. It shows in the third-person view and on the arm in first person."},
         {0, 0, -2, "KARTE UND WEGPUNKTE", "MAP AND WAYPOINTS",
          "Die Karte oeffnet sich im Inventar ueber KARTE. Ziehen verschiebt, zwei Finger oder Plus und Minus zoomen.\n"
@@ -206,11 +206,11 @@ inline const std::vector<Entry>& basics() {
          "Wasser und Lava fliessen: sie fallen nach unten und breiten sich auf festem Grund bis zu 3 Bloecke weit aus. Ohne Nachschub weichen sie zurueck.\n"
          "Treffen Wasser und Lava aufeinander, entsteht Stein.\n"
          "Lava verbrennt, Gegenstaende darin sind verloren.\n"
-         "Tief unten liegen sehr viele Lavaseen in allen Groessen und Formen: Die Lava reicht hoechstens bis Hoehe 6 und ist drei bis vier Bloecke tief. Reicht eine Hoehle so weit hinab, steht an ihrem Grund ein Lavasee. Pilzhoehlen beruehren nie Lava.",
+         "Tief unten liegen sehr viele Lavaseen, jeder in einer flachen Hoehle: meist kleine und mittelgrosse, ab und zu ein riesiger See mit ueber 30 Bloecken Durchmesser. Die Lava reicht hoechstens bis Hoehe 6 und ist drei bis vier Bloecke tief. Pilzhoehlen beruehren nie Lava.",
          "Water and lava flow: they fall down and spread up to 3 blocks on solid ground. Without supply they draw back.\n"
          "Where water and lava meet, stone appears.\n"
          "Lava burns, items in it are lost.\n"
-         "Deep down there are a great many lava lakes of all sizes and shapes: the lava reaches at most height 6 and is three to four blocks deep. Where a cave reaches that far down, a lava lake lies at its bottom. Mushroom caves never touch lava."},
+         "Deep down there are a great many lava lakes, each in a flat cave: mostly small and medium ones, now and then a huge lake more than 30 blocks across. The lava reaches at most height 6 and is three to four blocks deep. Mushroom caves never touch lava."},
         {AZURE_GRASS, 0, -1, "BIOME UND SONDERERZE", "BIOMES AND SPECIAL ORES",
          "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Ascheoede, Winterwald und Berge. In neuen Welten haben die Waelder kleine Lichtungen.\n"
          "Tief im Gestein, unter etwa Hoehe 16, liegt je Biom ein Sondererz: Diamant unter Wald und Sonnenheide, Glasit unter der Wueste, Obsidianit unter der Ascheoede, Frostium unter dem Winterwald, Rubin unter dem Rubinwald, Azurit unter dem Azurwald. Dafuer reicht eine Eisenspitzhacke.\n"
@@ -295,6 +295,13 @@ inline const std::vector<Entry>& basics() {
          "You hear rain and sandstorms, snow and ash fall silently. The volume is set by the WEATHER slider in the options under SOUND.\n"
          "The weather is saved with the world: if it rains when you leave, it keeps raining next time.\n"
          "In the world settings: WEATHER normal, always on or always off."},
+        {XITEM, XI_VEG0 + 4, -1, "GEMUESE", "VEGETABLES",
+         "Fuenf Gemuesesorten: Brokkoli, Bohnen, Blumenkohl, Karotten und Tomaten. Ihre Samen findet man in den Truhen der unterirdischen Raeume, jeweils von ein oder zwei Sorten.\n"
+         "Samen saet man auf jede Erde und jedes Gras, aus Gras wird dabei Erde. Die Pflanze waechst in 20 bis 30 Stunden Spielzeit, erst als Spross, dann jung, dann reif. Das geht nur, solange die Gegend geladen ist. Reif geerntet gibt sie 1 Gemuese und 1 bis 2 Samen, vorher nur den Samen zurueck.\n"
+         "Jedes Gemuese heilt gegessen 10 HP. Alle fuenf zusammen ergeben eine Gemuesesuppe: Sie heilt 100 HP und macht dich einen Tag lang 15 Prozent staerker und 15 Prozent schneller.",
+         "Five kinds of vegetable: broccoli, beans, cauliflower, carrots and tomatoes. Their seeds are found in the chests of the underground rooms, one or two kinds at a time.\n"
+         "Sow the seeds on any dirt and any grass, the grass turns into dirt. The plant grows in 20 to 30 hours of game time, first as a sprout, then young, then ripe. It only grows while the area is loaded. Harvested ripe it gives 1 vegetable and 1 to 2 seeds, before that only the seed back.\n"
+         "Each vegetable heals 10 HP when eaten. All five together make a vegetable soup: it heals 100 HP and makes you 15 percent stronger and 15 percent faster for a day."},
         {XITEM, XI_CRUSHER, -1, "ZERKLEINERER", "CRUSHER",
          "Der Zerkleinerer mahlt Gestein klein. Er entsteht an der Werkbank aus 6 Eisenbarren und 8 Bruchstein und zeigt beim Setzen seine Vorderseite mit den Zaehnen zu dir.\n"
          "Oben kommen Stein, Bruchstein oder Kies hinein, unten Brennstoff wie beim Ofen. Stein und Bruchstein werden zu Kies, Kies wird zu Sand. Jedes Stueck dauert 10 Sekunden, eine Kohle reicht fuer 8 Stueck, ein ganzer Stapel von 128 braucht also 16 Kohle.\n"
@@ -480,22 +487,22 @@ inline const MobText& mobText(int m) {
          "Lives on beaches and sometimes digs itself in halfway. Fights back. Drops 1 to 3 chitin."},
         {"AZURLUCHS", "AZURE LYNX", "Lebt nur im Azurwald und verhaelt sich wie der Rubinfuchs. Laesst 1 bis 3 Fleisch und 1 bis 3 Leder fallen.",
          "Lives only in the azure forest and behaves like the ruby fox. Drops 1 to 3 meat and 1 to 3 leather."},
-        {"GEIST", "GHOST", "Erscheint nachts im Dunkeln, schimmert hellblau und schwebt auf dich zu. Ein Treffer kostet 3 Herzen. Laesst zu 50 Prozent Ektoplasma fallen.",
-         "Appears at night in the dark, glows light blue and floats towards you. A hit costs 3 hearts. Drops ectoplasm 50 percent of the time."},
+        {"GEIST", "GHOST", "Erscheint nachts im Dunkeln, schimmert hellblau und schwebt auf dich zu. Ein Treffer kostet 60 HP. Laesst zu 50 Prozent Ektoplasma fallen.",
+         "Appears at night in the dark, glows light blue and floats towards you. A hit costs 60 HP. Drops ectoplasm 50 percent of the time."},
         {"GOLDADLER", "GOLDEN EAGLE", "Lebt auf den fliegenden Inseln, sitzt eine Weile und fliegt dann zur naechsten Insel. Wehrt sich. Laesst zu 50 Prozent eine Feder fallen.",
          "Lives on the floating islands, sits for a while and then flies to the next island. Fights back. Drops a feather 50 percent of the time."},
         {"QUALLE", "JELLYFISH", "Treibt in Seen und Fluessen und leuchtet hellblau. Laesst 1 bis 3 Quallengelee fallen.",
          "Drifts in lakes and rivers and glows light blue. Drops 1 to 3 jelly goo."},
         {"MUMIE", "MUMMY", "Steigt nachts in der Wueste aus dem Sand, streckt die Arme nach vorn und schlurft auf dich zu. Bei Tagesanbruch versinkt sie wieder. So stark wie der Gruftschreiter. Laesst 0 bis 3 Stoff fallen.",
          "Rises from the sand in the desert at night, stretches its arms forward and shuffles towards you. At dawn it sinks back into the sand. As strong as the crypt walker. Drops 0 to 3 cloth."},
-        {"TROLL", "TROLL", "Streift nachts durch Wald, Rubinwald und Azurwald und jagt dich. Gross, zaeh und langsam, schlaegt aber hart zu: dreieinhalb Herzen. Durch Tueren, die nur zwei Bloecke hoch sind, passt er nicht. Bei Tagesanbruch versinkt er im Boden. Laesst 1 bis 3 Leder fallen.",
-         "Roams forest, ruby forest and azure forest at night and hunts you. Big, tough and slow, but hits hard: three and a half hearts. It does not fit through doors only two blocks high. At dawn it sinks into the ground. Drops 1 to 3 leather."},
-        {"YETI", "YETI", "Taucht ab und zu nachts im Winterwald auf und jagt dich. So gross und so stark wie der Troll: dreieinhalb Herzen je Schlag, durch Tueren, die nur zwei Bloecke hoch sind, passt er nicht. Bei Tagesanbruch versinkt er im Schnee. Laesst 1 bis 3 Schneebaelle und 1 bis 2 Leder fallen.",
-         "Now and then appears in the winter forest at night and hunts you. As big and as strong as the troll: three and a half hearts per hit, and it does not fit through doors only two blocks high. At dawn it sinks into the snow. Drops 1 to 3 snowballs and 1 to 2 leather."},
-        {"SPINNE", "SPIDER", "Lebt in der Spinnenhoehle, ein paar davon rund um die Koenigin. Greift dich sofort an und klettert dir die Waende hinterher. Flink, aber schwach: 3 Herzen Leben, ein Biss kostet 1 Herz. Laesst 1 bis 3 Chitin fallen.",
-         "Lives in the spider cave, a few of them around the queen. Attacks you at once and climbs walls to follow you. Quick but weak: 3 hearts of health, a bite costs 1 heart. Drops 1 to 3 chitin."},
-        {"SPINNENKOENIGIN", "SPIDER QUEEN", "Bewacht ihr Nest tief in der Spinnenhoehle. Ein Gegner wie ein Boss: 40 Herzen Leben, ein Biss kostet 4 Herzen, sie klettert und hat ein paar kleine Spinnen bei sich. Oben zeigt eine Leiste ihr Leben. Laesst 3 bis 5 Chitin und das violette Spinnenherz fallen. Jedes Nest hat nur eine Koenigin.",
-         "Guards her nest deep in the spider cave. A boss-like enemy: 40 hearts of health, a bite costs 4 hearts, she climbs and keeps a few small spiders around her. A bar at the top shows her health. Drops 3 to 5 chitin and the violet spider heart. Each nest has only one queen."},
+        {"TROLL", "TROLL", "Streift nachts durch Wald, Rubinwald und Azurwald und jagt dich. Gross, zaeh und langsam, schlaegt aber hart zu: 70 HP Schaden. Durch Tueren, die nur zwei Bloecke hoch sind, passt er nicht. Bei Tagesanbruch versinkt er im Boden. Laesst 1 bis 3 Leder fallen.",
+         "Roams forest, ruby forest and azure forest at night and hunts you. Big, tough and slow, but hits hard: 70 HP of damage. It does not fit through doors only two blocks high. At dawn it sinks into the ground. Drops 1 to 3 leather."},
+        {"YETI", "YETI", "Taucht ab und zu nachts im Winterwald auf und jagt dich. So gross und so stark wie der Troll: 70 HP Schaden je Schlag, durch Tueren, die nur zwei Bloecke hoch sind, passt er nicht. Bei Tagesanbruch versinkt er im Schnee. Laesst 1 bis 3 Schneebaelle und 1 bis 2 Leder fallen.",
+         "Now and then appears in the winter forest at night and hunts you. As big and as strong as the troll: 70 HP of damage per hit, and it does not fit through doors only two blocks high. At dawn it sinks into the snow. Drops 1 to 3 snowballs and 1 to 2 leather."},
+        {"SPINNE", "SPIDER", "Lebt in der Spinnenhoehle, ein paar davon rund um die Koenigin. Greift dich sofort an und klettert dir die Waende hinterher. Flink, aber schwach: 60 HP Leben, ein Biss kostet 20 HP. Laesst 1 bis 3 Chitin fallen.",
+         "Lives in the spider cave, a few of them around the queen. Attacks you at once and climbs walls to follow you. Quick but weak: 60 HP of health, a bite costs 20 HP. Drops 1 to 3 chitin."},
+        {"SPINNENKOENIGIN", "SPIDER QUEEN", "Bewacht ihr Nest tief in der Spinnenhoehle. Ein Gegner wie ein Boss: 800 HP Leben, ein Biss kostet 80 HP, sie klettert und hat ein paar kleine Spinnen bei sich. Oben zeigt eine Leiste ihr Leben. Laesst 3 bis 5 Chitin und das violette Spinnenherz fallen. Jedes Nest hat nur eine Koenigin.",
+         "Guards her nest deep in the spider cave. A boss-like enemy: 800 HP of health, a bite costs 80 HP, she climbs and keeps a few small spiders around her. A bar at the top shows her health. Drops 3 to 5 chitin and the violet spider heart. Each nest has only one queen."},
     };
     return T[std::max(0, std::min(MOB_COUNT - 1, m))];
 }
@@ -505,6 +512,15 @@ inline const MobText& mobText(int m) {
 // ab 1.75 Höhlenfunde (Sorte im dmg)
 inline void xitemDesc(int k, const char*& de, const char*& en) {
     switch (k) {
+        case XI_SEED0: case XI_SEED0 + 1: case XI_SEED0 + 2: case XI_SEED0 + 3: case XI_SEED0 + 4:
+            de = "Liegt in den Truhen der unterirdischen Raeume. Auf jede Erde und jedes Gras saeen, Gras wird dabei zu Erde. Nach 20 bis 30 Stunden Spielzeit ist die Pflanze reif und gibt beim Ernten 1 Gemuese und 1 bis 2 Samen.";
+            en = "Found in the chests of the underground rooms. Sow it on any dirt and any grass, the grass turns into dirt. After 20 to 30 hours of game time the plant is ripe and gives 1 vegetable and 1 to 2 seeds when harvested."; break;
+        case XI_VEG0: case XI_VEG0 + 1: case XI_VEG0 + 2: case XI_VEG0 + 3: case XI_VEG0 + 4:
+            de = "Waechst aus seinem Samen. Gegessen heilt es 10 HP. Alle fuenf Gemuesesorten zusammen ergeben eine Gemuesesuppe.";
+            en = "Grows from its seeds. Eaten, it heals 10 HP. All five kinds of vegetable together make a vegetable soup."; break;
+        case XI_SOUP:
+            de = "Aus Brokkoli, Bohnen, Blumenkohl, Karotte und Tomate, je eines. Heilt 100 HP und macht dich einen ganzen Tag lang 15 Prozent staerker und 15 Prozent schneller. Wie lange es noch wirkt, steht im Inventar oben neben dem Helm.";
+            en = "Made from broccoli, beans, cauliflower, carrot and tomato, one of each. Heals 100 HP and makes you 15 percent stronger and 15 percent faster for a whole day. The inventory shows how long it lasts, top right next to the helmet slot."; break;
         case XI_CRUSHER: de = "Werkstation aus 6 Eisenbarren und 8 Bruchstein. Oben Stein, Bruchstein oder Kies hinein, unten Brennstoff wie im Ofen: Stein und Bruchstein werden zu Kies, Kies wird zu Sand. 10 Sekunden je Stueck, eine Kohle reicht fuer 8 Stueck, ein Stapel von 128 braucht 16 Kohle.";
                          en = "A workstation made from 6 iron ingots and 8 cobblestone. Stone, cobblestone or gravel goes in at the top, fuel at the bottom as in the furnace: stone and cobblestone become gravel, gravel becomes sand. 10 seconds each, one coal is enough for 8, a stack of 128 needs 16 coal."; break;
         case XI_HEART: de = "Laesst nur die Spinnenkoenigin fallen, einmal je Nest. Mit 1 Garn wird daraus die Spinnenkette.";
@@ -513,8 +529,8 @@ inline void xitemDesc(int k, const char*& de, const char*& en) {
                                  en = "Made from the spider heart and 1 yarn. In its own slot in the inventory, above the other necklaces, it lets you climb any wall like a ladder, with your hands free. Replaces the former climbing claws."; break;
         case XI_VIOLET_SEEDS: de = "Fallen beim Abbauen von violettem Gras aus der Pilzhoehle. Auf Erde gesetzt wird daraus violettes Gras, das sich wie Gras auf Erde ausbreitet. Wildgrassamen darauf lassen hohes violettes Gras wachsen.";
                               en = "Drop when mining violet grass from the mushroom cave. Placed on dirt they turn it into violet grass, which spreads over dirt like grass. Wild grass seeds on it grow tall violet grass."; break;
-        default: de = "Waechst in der Pilzhoehle und leuchtet dort violett, Grosspilze lassen beim Faellen ein paar fallen. In der Hand erscheint der Knopf ESSEN: gegessen gibt er 4 Minuten Nachtsicht und ein halbes Herz. Wie lange die Nachtsicht noch haelt, steht im Inventar neben dem Platz der Spinnenkette.";
-                 en = "Grows in the mushroom cave and glows violet there, giant mushrooms drop a few when felled. Holding it shows the EAT button: eaten, it gives 4 minutes of night vision and half a heart. The inventory shows how long the night vision lasts, next to the spider necklace slot."; break;
+        default: de = "Waechst in der Pilzhoehle und leuchtet dort violett, Grosspilze lassen beim Faellen ein paar fallen. In der Hand erscheint der Knopf ESSEN: gegessen gibt er 4 Minuten Nachtsicht und 10 HP. Wie lange die Nachtsicht noch haelt, steht im Inventar neben dem Platz der Spinnenkette.";
+                 en = "Grows in the mushroom cave and glows violet there, giant mushrooms drop a few when felled. Holding it shows the EAT button: eaten, it gives 4 minutes of night vision and 10 HP. The inventory shows how long the night vision lasts, next to the spider necklace slot."; break;
     }
 }
 inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
