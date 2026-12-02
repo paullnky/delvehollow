@@ -16,13 +16,13 @@ struct Mesh {
     std::vector<Vertex> wvertices;  // Wasser (wird separat, halbtransparent gezeichnet)
     std::vector<uint32_t> windices;
     // Höhenabschnitte (je 16 Blöcke): Indizes von sec[s] bis sec[s+1] gehören zu Abschnitt s (fürs Wegschneiden außerhalb des Blickfelds)
-    static constexpr int SECTIONS = CY / 16;  // ab 1.79: 12
+    static constexpr int SECTIONS = 8;
     uint32_t sec[SECTIONS + 1] = {}, wsec[SECTIONS + 1] = {};
     // ab 1.64 Verdeckungsprüfung: welche Seiten jedes Abschnitts (16x16x16) durch nicht-feste Zellen verbunden sind.
     // Bit a*6+b (Flächen wie unten: 0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z). Alle Bits = offen.
     uint64_t vis[SECTIONS] = {};
     // ab 1.65: nur diese Abschnitte wurden gebaut (Bit s); Ecken von Abschnitt s: vsec[s] .. vsec[s+1] (Wasser: wvsec)
-    SecMask mask = SEC_ALL;
+    uint8_t mask = 0xFF;
     uint32_t vsec[SECTIONS + 1] = {}, wvsec[SECTIONS + 1] = {};
     void clear() { vertices.clear(); indices.clear(); wvertices.clear(); windices.clear(); }
 };
@@ -488,9 +488,21 @@ inline uint32_t texHash(int x, int y, int z, int f) {
 // - Laub und Wasser: Fläche nur zu Luft/Wasser; Wasseroberfläche liegt 0,1 unter der Blockkante.
 // - Weiche Ecken-Verdunklung (Ambient Occlusion) an festen Blöcken, Himmelslicht für Höhlen/Überhänge.
 // Alle Nachbarabfragen laufen über eine lokale Kopie (Chunk + 1 Block Rand), daher schnell.
+// ab 1.79: Kacheln, auf denen leuchtende Pixel liegen können (Erze, Leuchtpilz, Hut der Großpilze)
+inline bool tileMayGlow(int t) {
+    static const std::vector<uint8_t> T = [] {
+        std::vector<uint8_t> v(size_t(ATLAS_N) * ATLAS_N, 0);
+        auto mark = [&](uint8_t b) { for (int f = 0; f < 6; ++f) { const int tt = tileFor(b, f); if (tt >= 0 && tt < int(v.size())) v[size_t(tt)] = 1; } };
+        // Lava nicht: sie ist durch ihr eigenes Licht ohnehin hell (spart in Lavahöhlen die meisten Lesezugriffe)
+        for (int b = 0; b < 256; ++b) if (isOreB(uint8_t(b))) mark(uint8_t(b));
+        mark(MUSHROOM_B); mark(MUSH_CAP_B);
+        return v;
+    }();
+    return t >= 0 && t < int(T.size()) && T[size_t(t)] != 0;
+}
 template <class W>
-inline void buildMesh(const W& w, const Chunk& c, Mesh& m, SecMask secMask = SEC_ALL) {  // ab 1.65: secMask = nur diese Abschnitte bauen
-    if (!secMask) secMask = SEC_ALL;
+inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xFF) {  // ab 1.65: secMask = nur diese Abschnitte bauen
+    if (!secMask) secMask = 0xFF;
     int sLo = 0, sHi = Mesh::SECTIONS - 1;
     while (!(secMask >> sLo & 1)) ++sLo;
     while (!(secMask >> sHi & 1)) --sHi;
@@ -1207,4 +1219,10 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, SecMask secMask = SEC
     }
     wdep.resize(m.wvertices.size(), 0);
     for (size_t k = 0; k < m.wvertices.size(); ++k) if (wdep[k]) m.wvertices[k].lampC += 32.f * float(wdep[k]);  // ab 1.79 Wassertiefe
+    // ab 1.79: Flächen, deren Kachel leuchtende Pixel haben kann, bekommen Bit 5 der Lichtfarbe (nur sie lesen die Leuchtmaske)
+    for (size_t k = 0; k + 3 < m.vertices.size(); k += 4) {
+        const float cu = (m.vertices[k].u + m.vertices[k + 2].u) * 0.5f, cv = (m.vertices[k].v + m.vertices[k + 2].v) * 0.5f;
+        const int t = int(cu * ATLAS_N) + int(cv * ATLAS_N) * ATLAS_N;
+        if (tileMayGlow(t)) for (size_t q = k; q < k + 4; ++q) m.vertices[q].lampC += 32.f;
+    }
 }

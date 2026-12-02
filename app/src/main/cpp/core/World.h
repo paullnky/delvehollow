@@ -200,8 +200,8 @@ public:
         const bool skyChange = skyKind(old) != skyKind(b) && y >= surfaceHeight(x, z) - 15;
         // ab 1.65 nur die betroffenen Höhenabschnitte: +-15 Blöcke (Lichtweite); fällt Himmelslicht neu hinein (oder nicht mehr),
         // ändert sich die ganze Säule darunter
-        SecMask mask = Chunk::sectionsNear(y);
-        if (skyChange) mask |= SecMask((2u << (y >> 4)) - 1u);
+        uint8_t mask = Chunk::sectionsNear(y);
+        if (skyChange) mask |= uint8_t((2u << (y >> 4)) - 1u);
         c.dirtyMask |= mask;
         if (skyChange || isLightBlock(b) || isLightBlock(old) || isLava(b) || isLava(old) || torchesNear(cx, cz) || lavaLightNear(cx, cz, y))
             for (int dx = -1; dx <= 1; ++dx)
@@ -221,7 +221,6 @@ public:
     // gedrehten Treppen-IDs beim Laden in Grundform + Zustand umgerechnet.
     static constexpr uint32_t META_FLAG = 0x80000000u, ORIENT_FLAG = 0x40000000u;  // ab 1.60: Werkbank/Recycler-Richtung im Zustand
     static constexpr uint32_t META8_FLAG = 0x20000000u;  // ab 1.73: ein Byte Zustand je Block (vorher 4 Bit)
-    static constexpr uint32_t TALL_FLAG = 0x10000000u;   // ab 1.79: Chunks 192 hoch (vorher 128; beim Laden oben mit Luft ergänzt)
     // ab 1.66: jeder Chunk wird nur neu kodiert, wenn er sich seit dem letzten Speichern geändert hat (modSeq);
     // sonst kommt sein fertiger Block aus dem Zwischenspeicher. Format unverändert.
     struct SaveBlob { uint32_t uid = 0, seq = 0; std::vector<uint8_t> data; };
@@ -265,7 +264,7 @@ public:
             bytes += b.data.size();
         }
         out.reserve(out.size() + bytes + 4);
-        putU32(out, n | META_FLAG | ORIENT_FLAG | META8_FLAG | TALL_FLAG);
+        putU32(out, n | META_FLAG | ORIENT_FLAG | META8_FLAG);
         for (auto& kv : chunks_) {
             if (!kv.second->edited) continue;
             const auto& d = saveCache_[kv.first].data;
@@ -282,14 +281,12 @@ public:
         const bool withMeta = (n & META_FLAG) != 0;  // ab 1.53
         const bool orientMeta = (n & ORIENT_FLAG) != 0;  // ab 1.60
         const bool meta8 = (n & META8_FLAG) != 0;  // ab 1.73
-        const bool tall = (n & TALL_FLAG) != 0;    // ab 1.79
-        const int SZ = tall ? Chunk::SIZE : CX * CY_OLD * CZ;  // Blöcke je gespeichertem Chunk
-        n &= ~(META_FLAG | ORIENT_FLAG | META8_FLAG | TALL_FLAG);
+        n &= ~(META_FLAG | ORIENT_FLAG | META8_FLAG);
         if (n > 100000) return false;
         for (uint32_t k = 0; k < n; ++k) {
             uint32_t ucx, ucz, rc;
             if (!getU32(p, e, ucx) || !getU32(p, e, ucz) || !getU32(p, e, rc)) return false;
-            if (rc > uint32_t(SZ)) return false;
+            if (rc > uint32_t(Chunk::SIZE)) return false;
             Saved s{int(ucx), int(ucz), {}, {}};
             s.data.reserve(Chunk::SIZE);
             for (uint32_t r = 0; r < rc; ++r) {
@@ -299,12 +296,12 @@ public:
                 p += 3;
                 uint8_t lb, ld;
                 const bool ok = withMeta ? (validBlockId(v) || (!orientMeta && legacyOriented(v, lb, ld))) : (validBlockId(v) || legacyStair(v, lb, ld));
-                if (!ok || len == 0 || s.data.size() + len > size_t(SZ)) return false;
+                if (!ok || len == 0 || s.data.size() + len > size_t(Chunk::SIZE)) return false;
                 s.data.insert(s.data.end(), len, v);
             }
-            if (s.data.size() != size_t(SZ)) return false;
+            if (s.data.size() != size_t(Chunk::SIZE)) return false;
             // bis 1.72 4 Bit je Block (zwei Blöcke je Byte); wird erst so gelesen und umgerechnet und am Ende auf ein Byte je Block verteilt
-            const uint32_t metaBytes = meta8 ? uint32_t(SZ) : uint32_t(SZ / 2);
+            const uint32_t metaBytes = meta8 ? uint32_t(Chunk::META_BYTES) : uint32_t(Chunk::META_BYTES_OLD);
             s.meta.assign(metaBytes, 0);
             if (withMeta) {
                 uint32_t nm;
@@ -317,7 +314,7 @@ public:
                     p += 3;
                 }
             } else {  // bis 1.52: gedrehte Treppen hatten eigene IDs -> Grundform + Richtung im Zustand
-                for (int i = 0; i < SZ; ++i) {
+                for (int i = 0; i < Chunk::SIZE; ++i) {
                     uint8_t base, dir;
                     if (legacyStair(s.data[size_t(i)], base, dir)) {
                         s.data[size_t(i)] = base;
@@ -326,7 +323,7 @@ public:
                 }
             }
             if (!orientMeta)  // bis 1.59: Werkbank/Recycler mit Richtung in der ID -> Grundform + Zustand
-                for (int i = 0; i < SZ; ++i) {
+                for (int i = 0; i < Chunk::SIZE; ++i) {
                     uint8_t base, m;
                     if (legacyOriented(s.data[size_t(i)], base, m)) {
                         s.data[size_t(i)] = base;
@@ -335,12 +332,10 @@ public:
                     }
                 }
             if (!meta8) {  // ab 1.73: 4 Bit je Block -> ein Byte je Block
-                std::vector<uint8_t> m8(size_t(SZ), 0);
-                for (int i = 0; i < SZ; ++i) m8[size_t(i)] = uint8_t((s.meta[size_t(i >> 1)] >> ((i & 1) * 4)) & 15);
+                std::vector<uint8_t> m8(size_t(Chunk::META_BYTES), 0);
+                for (int i = 0; i < Chunk::SIZE; ++i) m8[size_t(i)] = uint8_t((s.meta[size_t(i >> 1)] >> ((i & 1) * 4)) & 15);
                 s.meta.swap(m8);
             }
-            s.data.resize(size_t(Chunk::SIZE), AIR);  // ab 1.79: alte Chunks (128 hoch) oben mit Luft ergänzen
-            s.meta.resize(size_t(Chunk::META_BYTES), 0);
             list.push_back(std::move(s));
         }
         for (auto& s : list) {
@@ -720,7 +715,7 @@ private:
             for (int dz = -1; dz <= 1; ++dz)
                 if (dx || dz) markDirty(cx + dx, cz + dz);
     }
-    void markDirty(int cx, int cz, SecMask mask = SEC_ALL) {
+    void markDirty(int cx, int cz, uint8_t mask = 0xFF) {
         auto it = chunks_.find(key(cx, cz));
         if (it != chunks_.end()) { it->second->dirty = true; it->second->dirtyMask |= mask; }
     }

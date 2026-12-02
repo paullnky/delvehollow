@@ -15,7 +15,7 @@ namespace clouds {
 
 constexpr float CELL = 8.f;          // Kantenlänge einer Wolkenzelle (Blöcke)
 constexpr float THICK = 4.f;         // Dicke der Wolkenschicht
-constexpr float BASE_Y = float(CY_OLD);  // Unterkante: bis 1.78 die oberste Baugrenze, ab 1.79 bleibt sie hier (gebaut wird bis 192)
+constexpr float BASE_Y = float(CY);  // Unterkante: oberste Baugrenze
 constexpr float WIND = 0.9f;         // Blöcke pro Sekunde (nach +X)
 constexpr int MARGIN = 4;            // so viele Zellen Vorrat: neu gebaut wird erst, wenn man so weit gezogen ist
 

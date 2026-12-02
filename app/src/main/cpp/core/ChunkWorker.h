@@ -131,7 +131,7 @@ private:
 
 struct GenJob { int cx = 0, cz = 0; uint32_t seed = 0, epoch = 0; int terrain = wgen::Gen::TERRAIN_LATEST; };  // Geländestand ab 1.64 (vorher erzeugte der Thread immer mit Bergen)
 struct GenResult { uint32_t epoch = 0; std::unique_ptr<Chunk> chunk; };
-struct MeshJob { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; std::unique_ptr<MeshSource> src; SecMask mask = SEC_ALL; };  // mask ab 1.65: nur diese Abschnitte
+struct MeshJob { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; std::unique_ptr<MeshSource> src; uint8_t mask = 0xFF; };  // mask ab 1.65: nur diese Abschnitte
 struct MeshResult { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; Mesh mesh; };
 
 // Beide Threads zusammen

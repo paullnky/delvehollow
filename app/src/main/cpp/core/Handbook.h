@@ -295,23 +295,16 @@ inline const std::vector<Entry>& basics() {
          "You hear rain and sandstorms, snow and ash fall silently. The volume is set by the WEATHER slider in the options under SOUND.\n"
          "The weather is saved with the world: if it rains when you leave, it keeps raining next time.\n"
          "In the world settings: WEATHER normal, always on or always off."},
-        {STONE, 0, -1, "BAUHOEHE", "BUILD HEIGHT",
-         "Gebaut werden kann von ganz unten bis Hoehe 191. Die Wolken bleiben auf Hoehe 128, darueber ist noch Platz fuer 64 Bloecke.\n"
-         "Alte Welten behalten alles, was schon gebaut wurde, und bekommen den neuen Platz oben dazu.",
-         "You can build from the very bottom up to height 191. The clouds stay at height 128, leaving room for 64 more blocks above them.\n"
-         "Old worlds keep everything already built and gain the new space on top."},
         {TORCH, 0, -1, "GRAFIK UND LEISTUNG", "GRAPHICS AND PERFORMANCE",
-         "Fackeln, Lava und Ofen flackern leicht, Phantomlicht und Leuchtpilz pulsieren sanft, die Kunststofflampen leuchten ruhig.\n"
          "Lava, Erzadern, der Leuchtpilz, die Punkte der Grosspilze und die Augen der Gegner leuchten im Dunkeln, ohne Licht auszusenden.\n"
          "In Hoehlen geht der Nebel ins Dunkle statt in die Himmelsfarbe. Unter Wasser sieht man nur ein paar Bloecke weit, auf dem Grund tanzen Lichtflecken. Tiefes Wasser ist dunkler und dichter als seichtes.\n"
-         "Jedes Biom hat unter freiem Himmel seine eigene Farbstimmung, etwa grau-rot in der Ascheoede und kuehl im Winterwald. Tiere, Gegner und Gegenstaende werfen einen weichen runden Schatten, besiegte Tiere kippen um und verblassen.\n"
-         "RENDERQUALITAET in den Optionen unter GRAFIK: 100 zeichnet die Welt in voller Aufloesung, kleinere Werte bis 50 zeichnen sie mit so viel Prozent der Aufloesung und vergroessern sie dann. Das spart auf hochaufloesenden Handys viel Leistung, die Bedienelemente bleiben scharf.\n"
+         "Tiere, Gegner und Gegenstaende werfen einen weichen runden Schatten, besiegte Tiere kippen um und verblassen.\n"
+         "RENDERQUALITAET in den Optionen unter GRAFIK: 100 zeichnet die Welt in voller Aufloesung, kleinere Werte bis 50 zeichnen sie mit so viel Prozent der Aufloesung und vergroessern sie dann auf den ganzen Bildschirm. Das spart auf hochaufloesenden Handys viel Leistung, die Bedienelemente bleiben scharf.\n"
          "Der LEISTUNGSMODUS spart zusaetzlich: weniger Partikel und Tiere der Umgebung, keine Wolken und keine Schatten, einfachere Baumkronen.",
-         "Torches, lava and furnaces flicker slightly, phantom light and glowing mushrooms pulse softly, plastic lamps shine steadily.\n"
          "Lava, ore veins, the glowing mushroom, the spots of giant mushrooms and the eyes of enemies glow in the dark without giving off light.\n"
          "In caves the fog fades into darkness instead of the sky colour. Under water you only see a few blocks far, and patches of light dance on the bottom. Deep water is darker and denser than shallow water.\n"
-         "Every biome has its own colour mood under the open sky, such as grey-red in the ash waste and cool in the winter forest. Animals, enemies and items cast a soft round shadow, defeated animals topple over and fade.\n"
-         "RENDER QUALITY in the options under GRAPHICS: 100 draws the world at full resolution, lower values down to 50 draw it at that percentage of the resolution and then enlarge it. This saves a lot of power on high-resolution phones while the controls stay sharp.\n"
+         "Animals, enemies and items cast a soft round shadow, defeated animals topple over and fade.\n"
+         "RENDER QUALITY in the options under GRAPHICS: 100 draws the world at full resolution, lower values down to 50 draw it at that percentage of the resolution and then enlarge it to the whole screen. This saves a lot of power on high-resolution phones while the controls stay sharp.\n"
          "PERFORMANCE MODE saves even more: fewer particles and less wildlife, no clouds and no shadows, simpler tree tops."},
         {GRASS, 0, -1, "TIERE DER UMGEBUNG", "WILDLIFE",
          "Tagsueber flattern Schmetterlinge ueber dem Gras in Wald, Sonnenheide, Rubinwald und Azurwald, bei Regen nicht. Nachts leuchten in den Waeldern Gluehwuermchen dicht ueber dem Boden.\n"
