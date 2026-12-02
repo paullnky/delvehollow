@@ -94,10 +94,11 @@ inline int pick(float n, int count) { return std::min(count - 1, std::max(0, int
 }  // namespace atlas_detail
 
 inline void makeAtlasExtras169(std::vector<uint8_t>& px);
+inline void makeAtlasCave175(std::vector<uint8_t>& px);
 inline void makeAtlas(std::vector<uint8_t>& px) {
     using namespace atlas_detail;
     px.assign(size_t(ATLAS_PX) * ATLAS_PX * 4, 255);
-    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln)
+    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
 
     // Paletten, jeweils dunkel -> hell
     static const Col STONE_P[5] = {{0.38f, 0.39f, 0.42f}, {0.46f, 0.47f, 0.50f}, {0.53f, 0.54f, 0.57f}, {0.60f, 0.61f, 0.64f}, {0.68f, 0.69f, 0.71f}};
@@ -1459,12 +1460,41 @@ constexpr int TILE_POLY_FRONT = TILE_X169 + 190, TILE_POLY_LIT = TILE_X169 + 191
               TILE_POLY_RIGHT = TILE_X169 + 194, TILE_POLY_TOP = TILE_X169 + 195, TILE_POLY_BOTTOM = TILE_X169 + 196;
 constexpr int TILE_PFURN_ICON0 = TILE_X169 + 197;
 static_assert(TILE_PFURN_ICON0 + 6 * PLASTIC_COLORS - 1 < ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.74 Kunststofflampen (14), Kunststoffscheiben (14, halbdurchsichtig) und ihre Symbole (14)
+constexpr int TILE_PLAMP0 = TILE_PFURN_ICON0 + 6 * PLASTIC_COLORS, TILE_PPANE0 = TILE_PLAMP0 + PLASTIC_COLORS, TILE_PPANE_ICON0 = TILE_PPANE0 + PLASTIC_COLORS;
+constexpr int TILE_CAVE0 = TILE_PPANE_ICON0 + PLASTIC_COLORS;  // ab 1.75 Höhlen-Update (14 Kacheln; bis 1.74 Phantomlampen)
+constexpr int TILE_RAFT_SAIL = TILE_CAVE0 + PLASTIC_COLORS, TILE_RAFT_ICON0 = TILE_RAFT_SAIL + 1;  // ab 1.74 Floß: Segel, Symbole je Holzart (6)
+static_assert(TILE_RAFT_ICON0 + 5 < ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.75 Höhlen-Update (Spinnenhöhle, Pilzhöhle): Symbole der Höhlenfunde (Seide, Herz, Spinnenkette, violette Grassamen, Pilz),
+// Spinne und Königin (Körper, Kopf, Bein), Spinnwebe, Eiersack, Ranke, violettes Gras (oben, Seite), hohes violettes Gras (12 Formen),
+// Großpilz (Stiel, Schnittfläche, Hut, leuchtende Unterseite) und der kleine Leuchtpilz
+constexpr int TILE_C175 = TILE_RAFT_ICON0 + 6;
+constexpr int TILE_XI0 = TILE_C175;  // + Sorte - 1
+constexpr int TILE_SPIDER_BODY = TILE_C175 + 5, TILE_SPIDER_HEAD = TILE_C175 + 6, TILE_SPIDER_LEG = TILE_C175 + 7;
+constexpr int TILE_QUEEN_BODY = TILE_C175 + 8, TILE_QUEEN_HEAD = TILE_C175 + 9, TILE_QUEEN_LEG = TILE_C175 + 10;
+constexpr int TILE_COBWEB = TILE_C175 + 11, TILE_EGGSAC = TILE_C175 + 12, TILE_VVINE = TILE_C175 + 13;
+constexpr int TILE_VGRASS_TOP = TILE_C175 + 14, TILE_VGRASS_SIDE = TILE_C175 + 15, TILE_VWG0 = TILE_C175 + 16;
+constexpr int TILE_MSTEM = TILE_C175 + 28, TILE_MSTEM_TOP = TILE_C175 + 29, TILE_MCAP = TILE_C175 + 30, TILE_MCAP_UNDER = TILE_C175 + 31;
+constexpr int TILE_MUSHROOM = TILE_C175 + 32, TILE_C175_END = TILE_C175 + 33;
+static_assert(TILE_C175_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // Farben des Kunststoffs (0 Naturweiß, 1 Schwarz, 2 Rot, 3 Zitronengelb, 4 Grün, 5 Blau, 6 Türkis, 7 Pink, 8 Hellblau, 9 Hellgrün,
 // 10 Mint, 11 Orange, 12 Violett, 13 Magenta)
 inline const uint8_t* plasticRGB(int c) {
     static const uint8_t C[PLASTIC_COLORS][3] = {{242, 239, 230}, {34, 34, 40}, {228, 48, 60}, {255, 217, 58}, {53, 181, 74}, {47, 99, 224}, {31, 196, 196},
                                                  {255, 133, 192}, {140, 205, 255}, {166, 234, 106}, {143, 232, 196}, {255, 138, 30}, {138, 74, 216}, {216, 50, 158}};
     return C[c < 0 || c >= PLASTIC_COLORS ? 0 : c];
+}
+// ab 1.74 Lichtfarbe der Kunststofflampen (heller als der Kunststoff selbst; Schwarz leuchtet als Schwarzlicht violett)
+// i = 0..13 Kunststofflampe, 14..27 Phantomlampe: beide leuchten in der Farbe ihres Kunststoffs (hellste Komponente = 1);
+// die schwarze Lampe als violettes Schwarzlicht (schwarzes Licht wäre keins)
+inline void lampLightRGB(int i, float out[3]) {
+    if (i == 14) { out[0] = 0.78f; out[1] = 0.58f; out[2] = 1.0f; return; }  // ab 1.75 Leuchtpilze und Großpilze: weiches Violett
+    const int c = i >= 14 ? i - 14 : i;
+    if (c == 1) { out[0] = 0.55f; out[1] = 0.30f; out[2] = 1.0f; return; }
+    const uint8_t* p = plasticRGB(c);
+    for (int k = 0; k < 3; ++k) out[k] = 0.08f + 0.92f * p[k] / 255.f;
+    const float mx = std::max(out[0], std::max(out[1], out[2]));
+    for (int k = 0; k < 3; ++k) out[k] /= mx;
 }
 #include "ItemTextures5.h"
 #include "MummyTextures.h"
@@ -1761,6 +1791,93 @@ inline void makeAtlasExtras169(std::vector<uint8_t>& px) {
                         put(dst, x, y, int(col[0] * l) + add, int(col[1] * l) + add, int(col[2] * l) + add);
                     }
         }
+        // ab 1.74 Lampe, Scheibe und Scheiben-Symbol je Farbe
+        for (int c = 0; c < PLASTIC_COLORS; ++c) {
+            const uint8_t* col = plasticRGB(c);
+            const float lum = (0.30f * col[0] + 0.59f * col[1] + 0.11f * col[2]) / 255.f;
+            // Lampen: alle mit derselben Struktur, ein Kreuz aus Kunststoff teilt das Leuchtfeld in vier Felder; nur die Farbe wechselt.
+            // lampMotif: 0 = Leuchtfeld, 2 = Steg aus Kunststoff
+            auto lampMotif = [](int x, int y) -> int { return (x == 7 || x == 8 || y == 7 || y == 8) ? 2 : 0; };
+            int glow[3];
+            if (c == 1) { glow[0] = 150; glow[1] = 90; glow[2] = 255; }  // Schwarzlicht: violett
+            else for (int k = 0; k < 3; ++k) glow[k] = std::min(255, int(col[k] * 0.55f + 255 * 0.45f));
+            for (int y = 0; y < 16; ++y)
+                for (int x = 0; x < 16; ++x) {
+                    const uint32_t hh = uint32_t(x * 73856093) ^ uint32_t(y * 19349663) ^ uint32_t(c * 2654435761u);
+                    const int nz = int(hh % 5u) - 2;
+                    const bool frame = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+                    const int m = frame ? 2 : lampMotif(x, y);
+                    if (m == 2) {  // Rahmen und Stege aus Kunststoff
+                        float k = frame ? 0.80f : 0.72f; int add = nz + (lum < 0.2f ? 26 : 0);
+                        if (x == 0 || y == 0) { k = 0.92f; add += 8; }        // Lichtkante
+                        if (x == 15 || y == 15) k = 0.62f;                    // Schattenkante
+                        put(TILE_PLAMP0 + c, x, y, int(col[0] * k) + add, int(col[1] * k) + add, int(col[2] * k) + add);
+                    } else {
+                        const float d = std::sqrt((x - 7.5f) * (x - 7.5f) + (y - 7.5f) * (y - 7.5f));
+                        const float k = (m == 1 ? 1.18f : 0.96f) - 0.025f * d;
+                        const int hl = m == 1 ? 34 : 0;
+                        put(TILE_PLAMP0 + c, x, y, int(glow[0] * k) + hl + nz, int(glow[1] * k) + hl + nz, int(glow[2] * k) + hl + nz);
+                    }
+                }
+            // Scheibe: halbdurchsichtig in der Farbe (Alpha >= 0,5, sonst schneidet der Shader sie weg), 1 Pixel dichterer Rand,
+            // zwei schräge Lichtstreifen
+            for (int y = 0; y < 16; ++y)
+                for (int x = 0; x < 16; ++x) {
+                    const bool edge = x == 0 || y == 0 || x == 15 || y == 15;
+                    const int dg = x + y;
+                    const bool streak = !edge && (dg == 9 || dg == 10 || dg == 13);
+                    int r = col[0], g = col[1], b = col[2], a = 132;
+                    if (c == 1) { r = 60; g = 60; b = 72; a = 150; }
+                    if (edge) { r = r * 72 / 100; g = g * 72 / 100; b = b * 72 / 100; a = 215; if (lum < 0.2f) { r += 30; g += 30; b += 34; } }
+                    else if (streak) { r = (r + 255 * 2) / 3; g = (g + 255 * 2) / 3; b = (b + 255 * 2) / 3; a = 165; }
+                    put(TILE_PPANE0 + c, x, y, r, g, b, a);
+                    // Symbol: schmal wie das Glasscheiben-Symbol (10 Pixel breit), kräftiger
+                    const int ix = x - 3;
+                    if (ix < 0 || ix > 9) { put(TILE_PPANE_ICON0 + c, x, y, 0, 0, 0, 0); continue; }
+                    const bool iedge = ix == 0 || ix == 9 || y == 0 || y == 15;
+                    const bool istreak = !iedge && (ix + y == 7 || ix + y == 8 || ix + y == 12);
+                    int ir = col[0], ig = col[1], ib = col[2];
+                    if (iedge) { ir = ir * 70 / 100; ig = ig * 70 / 100; ib = ib * 70 / 100; if (lum < 0.2f) { ir += 40; ig += 40; ib += 46; } }
+                    else if (istreak) { ir = (ir + 255) / 2; ig = (ig + 255) / 2; ib = (ib + 255) / 2; }
+                    put(TILE_PPANE_ICON0 + c, x, y, ir, ig, ib, iedge ? 255 : 200);
+                }
+        }
+        {   // ab 1.74 Floß: Segel (helles Segeltuch mit Webstruktur, zwei Nähte, Saum) und Symbole je Holzart aus den Kacheln der Welt
+            for (int y = 0; y < 16; ++y)
+                for (int x = 0; x < 16; ++x) {
+                    const uint32_t hh = uint32_t(x * 374761393u) ^ uint32_t(y * 668265263u);
+                    const int nz = int(hh % 9u) - 4;
+                    int v = 228 + nz - y / 3;                         // nach unten etwas dunkler (Schatten der Rah)
+                    if ((x + y) % 4 == 0) v -= 5;                     // Webstruktur
+                    if (y == 5 || y == 10) v -= 16;                   // Nähte
+                    const bool hem = x == 0 || x == 15 || y == 15;
+                    if (hem) v -= 24;
+                    if (y == 0) v -= 34;                              // an der Rah festgebunden
+                    put(TILE_RAFT_SAIL, x, y, v, v - 4, v - 12);
+                }
+            const int LS[6] = {TILE_WOOD_SIDE, TILE_RUBY_LOG_SIDE, TILE_PALM_SIDE, TILE_SPRUCE_SIDE, TILE_AZURE_LOG_SIDE, TILE_GOLD_LOG_SIDE};
+            const int LT[6] = {TILE_WOOD_TOP, TILE_RUBY_LOG_TOP, TILE_PALM_TOP, TILE_SPRUCE_TOP, TILE_AZURE_LOG_TOP, TILE_GOLD_LOG_TOP};
+            const int PK[6] = {TILE_PLANKS, TILE_RUBY_PLANKS, TILE_PALM_PLANKS, TILE_SPRUCE_PLANKS, TILE_AZURE_PLANKS, TILE_GOLD_PLANKS};
+            static const char* IC[16] = {
+                "........M.......", "...YYYYYYYYYY...", "....SSSSSSSSS...", "....SSSSSSSSS...", "....SSSSSSSSS...", "....SSSSSSSSS...",
+                "....SSSSSSSSS...", "....SSSSSSSSS...", "....SSSSSSSSS...", "........M.......", "........M.......", "..PPPPPPPPPPPP..",
+                ".PPPPPPPPPPPPPP.", "RRRRRRRRRRRRRRRR", "RRRRRRRRRRRRRRRR", ".DDDDDDDDDDDDDD."};
+            for (int w = 0; w < 6; ++w)
+                for (int y = 0; y < 16; ++y)
+                    for (int x = 0; x < 16; ++x) {
+                        const char ch = IC[y][x];
+                        const int dst = TILE_RAFT_ICON0 + w;
+                        if (ch == '.') { put(dst, x, y, 0, 0, 0, 0); continue; }
+                        const uint8_t* q = nullptr;
+                        float k = 1.f;
+                        if (ch == 'M' || ch == 'Y') q = T(LS[w], (x * 3) & 15, (y * 2) & 15);
+                        else if (ch == 'S') { q = T(TILE_RAFT_SAIL, x, y); k = (x == 4 || y == 8) ? 0.86f : 1.f; }
+                        else if (ch == 'P') { q = T(PK[w], x, (y - 11) * 4 + 2); k = y == 11 ? 1.08f : 0.95f; }
+                        else if (ch == 'R') { const int lx = x % 3; q = T(LT[w], 4 + lx * 3, 5 + (y - 13) * 4); k = lx == 2 ? 0.62f : (y == 13 ? 1.05f : 0.9f); }
+                        else { q = T(LS[w], x, 8); k = 0.45f; }
+                        put(dst, x, y, int(q[0] * k), int(q[1] * k), int(q[2] * k));
+                    }
+        }
         // Polymerisator: Seiten aus der Vorlage; in Betrieb leuchten Anzeige und Lämpchen der Vorderseite heller
         const uint8_t* PS[6] = {polytex::FRONT, polytex::BACK, polytex::LEFT, polytex::RIGHT, polytex::TOP, polytex::BOTTOM};
         const int PT[6] = {TILE_POLY_FRONT, TILE_POLY_BACK, TILE_POLY_LEFT, TILE_POLY_RIGHT, TILE_POLY_TOP, TILE_POLY_BOTTOM};
@@ -1809,3 +1926,4 @@ inline void makeAtlasExtras169(std::vector<uint8_t>& px) {
         }
     }
 }
+#include "CaveTextures.h"

@@ -20,13 +20,15 @@ inline bool validStack(const Stack& s) {
     if (!validType(s.type)) return false;
     if (s.type == FURNITURE && !validFurnDmg(s.dmg)) return false;  // ab 1.69
     if (s.type == PLASTIC && !validPlasticDmg(s.dmg)) return false;  // ab 1.73
+    if (s.type == BALLOON && s.dmg != 0 && !isRaftDmg(s.dmg)) return false;  // ab 1.74 Floß
     if (const int md = maxDurability(s.type)) {  // Werkzeuge und Rüstung (Rüstung: oben Amboss-Eigenschaften, unten Abnutzung)
         ArmorInfo ai;
         if (armorInfo(s.type, ai)) return s.count == 1 && armorWear(s.dmg) < md;
         if (isSword(s.type)) return s.count == 1 && swordWear(s.dmg) < md;  // obere Bits: Giftladungen
         return s.count == 1 && s.dmg < md;
     }
-    return s.count <= stackMax(s.type);
+    if (s.type == XITEM && !validXDmg(s.dmg)) return false;  // ab 1.75
+    return s.count <= stackMax(s.type, s.dmg);
 }
 inline void putStack(std::vector<uint8_t>& out, const Stack& s) {
     bool e = s.empty();
@@ -39,6 +41,8 @@ inline void putStack(std::vector<uint8_t>& out, const Stack& s) {
 inline bool getStack(const uint8_t*& p, const uint8_t* e, Stack& s) {
     if (e - p < 4) return false;
     Stack t{p[0], p[1], uint16_t(p[2] | (p[3] << 8))};
+    if (t.type == PLASTIC && (t.dmg >> 4) == PF_PHLAMP) t.dmg = plasticDmg(PF_LAMP, t.dmg & 15);  // ab 1.75: Phantomlampen werden normale Lampen
+    if (t.type == XITEM && t.dmg == 0) t = Stack();  // ab 1.75: die Kletterkrallen gibt es nicht mehr
     // bis 1.68 verschwanden hier Kakteen (ID 18); ab 1.69 trägt die 18 die Möbel
     // ab 1.59 tragen 116 (früher Goldschwert) und 128/129 (Pinguinfleisch aus 1.29) Glasscheibe, Zaun und Zauntor
     if (!validStack(t)) return false;
@@ -50,9 +54,6 @@ inline bool getStack(const uint8_t*& p, const uint8_t* e, Stack& s) {
 struct Inventory {
     Stack slots[INV_SLOTS];  // 0..7 = Hotbar
     Stack held;              // Stapel in der Hand
-    Stack craft[9];          // Crafting-Gitter (3x3, zeilenweise); bei craftSize 2 zählt nur die obere linke 2x2-Ecke
-    Stack result;            // Ergebnis des Rezepts (bei mehreren Sätzen im Gitter entsprechend mehr)
-    int resultSets = 0;      // so oft passt das Rezept gerade ins Gitter (je Zelle so viele Stück)
     Stack armor[4];          // getragene Rüstung: 0 Helm, 1 Brustpanzer, 2 Hose, 3 Stiefel
     Stack offhand;           // Zweithand links neben der Hotbar: nur Fackeln; leuchten dann rund um den Spieler
     // Rucksack (ab 1.35): eigener Platz neben der Rüstung. Liegt dort ein Rucksack, gibt es 32 weitere Plätze (so viele wie das
@@ -64,6 +65,7 @@ struct Inventory {
     Stack jewel2;            // zweiter Kettenplatz (ab 1.44): Bernstein- oder Kreuzkette
     Stack jewel3;            // dritter Kettenplatz (ab 1.61, für die Federkette)
     Stack jewel4;            // vierter Kettenplatz (ab 1.67, für die Blitzkette)
+    Stack spiderJewel;       // ab 1.75 eigener Platz für die Spinnenkette (Wände hochklettern); gespeichert im Zusatzblock Q
     bool hasBag() const { return !backpack.empty() && backpack.type == BACKPACK; }
     bool bagEmpty() const { for (auto& s : bag) if (!s.empty()) return false; return true; }
     // Alles aus dem Inventar (ohne Hotbar) in den Rucksack bzw. zurück; was nicht passt, bleibt liegen
@@ -71,7 +73,7 @@ struct Inventory {
         for (int i = 0; i < nf; ++i) {
             Stack& s = from[i];
             if (s.empty()) continue;
-            const int mx = stackMax(s.type);
+            const int mx = stackMax(s.type, s.dmg);
             if (mx > 1)  // erst auffüllen
                 for (int j = 0; j < nt && s.count > 0; ++j)
                     if (!to[j].empty() && to[j].type == s.type && to[j].dmg == s.dmg && to[j].count < mx) {
@@ -109,7 +111,7 @@ struct Inventory {
         return broke;
     }
     bool anvilStation = false;  // ab 1.71: Herstellungsliste des Ambosses (nur Teile ab Diamant)
-    int craftSize = 2;  // Crafting-Gitter: 2x2 im Inventar, 3x3 an der Werkbank
+    bool atTable = false;  // ab 1.74 an der Werkbank bzw. am Amboss (Rezepte mit table nur dort; vorher das 3x3-Gitter)
     // ab 1.62: Truhenplätze im Umkreis der Werkbank (nur solange sie offen ist). Das Rezeptbuch nimmt fehlende Zutaten von dort.
     std::vector<Stack*> ext;
     int extTotal(uint8_t type) const {
@@ -120,15 +122,13 @@ struct Inventory {
     // ab 1.73 nach Zutat-Schlüssel (Kunststoff nach Form und Farbe, siehe ingKey)
     static bool keyMatch(const Stack& s, int k) { return !s.empty() && ingKey(s.type, s.dmg) == k; }
     int totalK(int k) const { int n = 0; for (auto& s : slots) if (keyMatch(s, k)) n += s.count; return n; }
-    int gridCountK(int k) const { int n = 0; for (auto& s : craft) if (keyMatch(s, k)) n += s.count; return n; }
     int extTotalK(int k) const { int n = 0; for (const Stack* s : ext) if (s && keyMatch(*s, k)) n += s->count; return n; }
-    int haveK(int k) const { return totalK(k) + gridCountK(k) + extTotalK(k); }
-    bool anvilMode = false;  // Amboss-Bildschirm: craft[0..4] (ab 1.52 fünf Felder) sind die Rüstungsteile/Werkzeuge, result das Schattenteil
+    int haveK(int k) const { return totalK(k) + extTotalK(k); }
 
     // Legt n Stück ab (erst auffüllen, dann freie Plätze). Gibt den Rest zurück, der nicht mehr passte.
     int add(uint8_t type, int n = 1, uint16_t dmg = 0) {  // dmg ab 1.67 (zweites Treppenmaterial)
         if (!validType(type)) return n;
-        const int mx = stackMax(type);
+        const int mx = stackMax(type, dmg);
         for (auto& s : slots) {
             if (n <= 0) return 0;
             if (!s.empty() && s.type == type && s.dmg == dmg && s.count < mx) {
@@ -179,8 +179,8 @@ struct Inventory {
         } else if (s.empty()) {
             s = held;
             held = Stack();
-        } else if (s.type == held.type && s.dmg == held.dmg && stackMax(s.type) > 1 && s.count < stackMax(s.type)) {
-            int k = std::min(int(held.count), stackMax(s.type) - int(s.count));
+        } else if (s.type == held.type && s.dmg == held.dmg && stackMax(s.type, s.dmg) > 1 && s.count < stackMax(s.type, s.dmg)) {
+            int k = std::min(int(held.count), stackMax(s.type, s.dmg) - int(s.count));
             s.count = uint8_t(s.count + k);
             held.count = uint8_t(held.count - k);
             if (held.count == 0) held = Stack();
@@ -194,7 +194,7 @@ struct Inventory {
     // Stapel ziehen = aufnehmen und per Loslassen auf einem Platz ablegen (tapStack: ablegen/zusammenführen/tauschen).
     // Doppeltippen auf einen Stapel teilt ihn: die halbe Menge (aufgerundet) kommt in die Hand, der Rest bleibt liegen.
     bool splitHalf(Stack& s) {
-        if (!held.empty() || s.empty() || stackMax(s.type) == 1 || s.count < 2) return false;
+        if (!held.empty() || s.empty() || stackMax(s.type, s.dmg) == 1 || s.count < 2) return false;
         int take = (int(s.count) + 1) / 2;
         held = Stack{s.type, uint8_t(take), s.dmg};  // ab 1.71 mit dmg (Holzart, zweites Material)
         s.count = uint8_t(s.count - take);
@@ -204,15 +204,6 @@ struct Inventory {
     bool canFit(const Stack& st) const {  // würde dieser Stapel noch ins Inventar passen?
         Inventory t = *this;
         return t.addStack(st);
-    }
-
-    // Ergebnis des Crafting-Gitters direkt ins Inventar nehmen (Zutaten werden verbraucht)
-    bool craftTake() {
-        if (result.empty() || !canFit(result)) return false;
-        addStack(result);
-        consumeSets(resultSets);
-        updateResult();
-        return true;
     }
 
     // Inhalt eines Ausgabeplatzes (z.B. Ofen) ins Inventar nehmen
@@ -227,78 +218,12 @@ struct Inventory {
     bool takeFrom(Stack& out) {
         if (out.empty()) return false;
         if (held.empty()) { held = out; out = Stack(); return true; }
-        if (held.type == out.type && held.dmg == out.dmg && stackMax(out.type) > 1 && held.count + out.count <= stackMax(out.type)) {
+        if (held.type == out.type && held.dmg == out.dmg && stackMax(out.type, out.dmg) > 1 && held.count + out.count <= stackMax(out.type, out.dmg)) {
             held.count = uint8_t(held.count + out.count);
             out = Stack();
             return true;
         }
         return false;
-    }
-
-    // Ergebnis: das Rezept so oft, wie jede belegte Zelle Stück hat (z.B. 2 Bretter je Zelle -> 2 Werkbänke).
-    // Begrenzt durch die Stapelgröße des Ergebnisses (Werkzeuge und Rüstung also einzeln).
-    void updateResult() {
-        if (anvilMode) {
-            const Stack* in[ANVIL_IN] = {&craft[0], &craft[1], &craft[2], &craft[3], &craft[4], &craft[5], &craft[6]};  // ab 1.56 sechs, ab 1.67 sieben Felder
-            result = forgeShadow(in);
-            if (result.empty()) result = forgeShadowTool(in);  // ab 1.52 auch Werkzeuge und Schwerter
-            resultSets = result.empty() ? 0 : 1;
-            return;
-        }
-        {   // Schwert + Giftflasche (irgendwo im Gitter, sonst leer): vergiftetes Schwert mit 5 Ladungen
-            const Stack* sword = nullptr;
-            int bottles = 0, others = 0;
-            for (int r = 0; r < craftSize; ++r)
-                for (int c = 0; c < craftSize; ++c) {
-                    const Stack& g = craft[r * 3 + c];
-                    if (g.empty()) continue;
-                    if (isSword(g.type) && !sword) sword = &g;
-                    else if (g.type == POISON_BOTTLE) ++bottles;
-                    else ++others;
-                }
-            if (sword && bottles == 1 && others == 0) {
-                result = Stack{sword->type, 1, withPoison(sword->dmg, POISON_CHARGES)};
-                resultSets = 1;
-                return;
-            }
-        }
-        result = matchRecipe(craft, craftSize);
-        resultSets = 0;
-        if (result.empty()) return;
-        int sets = STACK_MAX;
-        for (int r = 0; r < craftSize; ++r)
-            for (int c = 0; c < craftSize; ++c) {
-                const Stack& s = craft[r * 3 + c];
-                if (!s.empty()) sets = std::min(sets, int(s.count));
-            }
-        sets = std::max(1, std::min(sets, std::max(1, stackMax(result.type) / int(result.count))));
-        resultSets = sets;
-        result.count = uint8_t(result.count * sets);
-    }
-    void consumeSets(int sets) {
-        for (auto& s : craft) {
-            if (s.empty()) continue;
-            s.count = uint8_t(std::max(0, int(s.count) - sets));
-            if (s.count == 0) s = Stack();
-        }
-    }
-
-    // Ergebnis nehmen: je Zutat im Gitter wird ein Stück verbraucht
-    bool takeResult() {
-        if (result.empty()) return false;
-        Stack r = result;
-        if (!takeFrom(r)) return false;
-        consumeSets(resultSets);
-        updateResult();
-        return true;
-    }
-
-    void returnCraft() {  // beim Schließen: Zutaten zurück ins Inventar (ist es voll, bleiben sie im Gitter)
-        for (auto& s : craft) {
-            if (s.empty()) continue;
-            if (addStack(s)) s = Stack();
-        }
-        updateResult();
     }
 
     // Passen alle diese Stapel zusammen noch ins Inventar? (z.B. Inhalt einer Truhe, bevor man sie abbaut)
@@ -309,120 +234,92 @@ struct Inventory {
         return true;
     }
 
-    int gridCount(uint8_t type) const {
-        int n = 0;
-        for (auto& s : craft) if (!s.empty() && s.type == type) n += s.count;
-        return n;
-    }
-
     // Wie viele Sätze dieses Rezepts sind höchstens auf einmal möglich (Zutaten und Stapelgröße des Ergebnisses)?
     int maxSets(const Recipe& rc) const {
-        const int cap = std::max(1, stackMax(rc.out) / int(rc.n));
+        const int cap = std::max(1, stackMax(rc.out, rc.outDmg) / int(rc.n));
         int n = 0;
         while (n < cap && canCraft(rc, n + 1)) ++n;
         return n;
     }
 
-    // Zutaten des Rezepts (sets-mal) mit Inventar + Gitter auflösen. Ab 1.49 gilt jede Holzart: Verlangt das Rezept Bretter
-    // bzw. Holzstämme, wird die erste Holzart genommen, von der genug da ist (normal, Rubin, Palme, Nadelholz). Treppen
-    // behalten ihr eigenes Holz. cells bekommt die tatsächlich benutzten Zutaten; false, wenn etwas fehlt.
-    bool resolveCells(const Recipe& rc, int sets, uint8_t cells[9], uint16_t* cellDmg = nullptr) const {
-        uint16_t cd[9];
-        recipeCells(rc, cells, craftSize, cd);
-        if (cellDmg) for (int i = 0; i < 9; ++i) cellDmg[i] = cd[i];
-        int need[256] = {0};
-        int needP[256] = {0};  // ab 1.73 Kunststoff je dmg
-        for (int i = 0; i < 9; ++i) if (cells[i]) { if (cells[i] == PLASTIC) ++needP[cd[i] & 255]; else ++need[cells[i]]; }
-        for (int d = 0; d < 256; ++d) if (needP[d] > 0 && needP[d] * sets > haveK(256 + d)) return false;
-        auto avail = [&](uint8_t t) { return total(t) + gridCount(t) + extTotal(t); };
-        // ab 1.56: Bretter, Treppen und Stufen behalten ihre Holzart (aus Rubinholz nur Rubinbretter usw., normale Bretter
-        // nur aus normalen Stämmen); alles andere aus Holz darf weiterhin jede Holzart nehmen
-        if (!isStairItem(rc.out) && !isPlanks(rc.out) && !isSlab(rc.out) && rc.out != WOOD_DOOR) {  // ab 1.71 auch Türen
+    // ab 1.74 (ohne Gitter): Zutaten des Rezepts (sets-mal) aus Inventar und Truhen neben der Werkbank auflösen. Verlangt das
+    // Rezept Bretter bzw. Holzstämme, gilt jede Holzart: zuerst eine, von der allein genug da ist (normal, Rubin, Palme, Nadelholz,
+    // Azur, Gold), sonst gemischt. Bretter, Treppen, Stufen und Türen behalten ihre Holzart. use bekommt, was genommen wird.
+    struct Take { uint8_t t; uint16_t d; int n; };
+    int availK(int k) const { return k >= 256 ? haveK(k) : total(uint8_t(k)) + extTotal(uint8_t(k)); }
+    bool resolve(const Recipe& rc, int sets, std::vector<Take>* use = nullptr) const {
+        if (sets < 1) return false;
+        int need[ING_KEYS] = {0};
+        for (const Ing& i : rc.ing) need[ingKey(i.t, i.d)] += int(i.n) * sets;
+        if (!isStairItem(rc.out) && !isPlanks(rc.out) && !isSlab(rc.out) && rc.out != WOOD_DOOR && !(rc.out == BALLOON && rc.outDmg != 0)) {  // ab 1.74 Floß: Holz seiner Art
             static const uint8_t FAM[2][6] = {{PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS}, {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG}};
             for (const auto& fam : FAM) {
-                const uint8_t base = fam[0];
-                if (need[base] == 0) continue;
-                bool one = false;
-                for (uint8_t m : fam) {
-                    if ((need[base] + (m == base ? 0 : need[m])) * sets > avail(m)) continue;
-                    if (m != base) {
-                        for (int i = 0; i < 9; ++i) if (cells[i] == base) cells[i] = m;
-                        need[m] += need[base];
-                        need[base] = 0;
-                    }
-                    one = true;
-                    break;
-                }
-                if (one) continue;
-                // ab 1.69: reicht keine Holzart allein, werden die Holzarten gemischt (Zelle für Zelle)
+                const int want = need[fam[0]];
+                if (want == 0) continue;
+                need[fam[0]] = 0;
                 int left[6];
-                for (int k = 0; k < 6; ++k) left[k] = avail(fam[k]) - (fam[k] == base ? 0 : need[fam[k]] * sets);
-                bool ok = true;
-                for (int i = 0; i < 9 && ok; ++i) {
-                    if (cells[i] != base) continue;
-                    ok = false;
-                    for (int k = 0; k < 6; ++k)
-                        if (left[k] >= sets) { left[k] -= sets; cells[i] = fam[k]; ok = true; break; }
-                }
-                if (!ok) return false;
-                for (int k = 0; k < 6; ++k) need[fam[k]] = 0;  // schon geprüft
-                for (int i = 0; i < 9; ++i) for (int k = 0; k < 6; ++k) if (cells[i] == fam[k]) ++need[fam[k]];
+                for (int k = 0; k < 6; ++k) left[k] = availK(fam[k]) - need[fam[k]];
+                int pick = -1;
+                for (int k = 0; k < 6 && pick < 0; ++k) if (left[k] >= want) pick = k;
+                if (pick >= 0) { need[fam[pick]] += want; continue; }
+                int rest = want;  // keine Holzart reicht allein: mischen
+                for (int k = 0; k < 6 && rest > 0; ++k) { const int t = std::min(rest, std::max(0, left[k])); need[fam[k]] += t; rest -= t; }
+                if (rest > 0) return false;
             }
         }
-        for (int t = 1; t < 256; ++t)
-            if (t != PLASTIC && need[t] > 0 && need[t] * sets > avail(uint8_t(t))) return false;
+        if (rc.out == PLASTIC && plasticForm(rc.outDmg) == PF_LAMP && need[TORCH] > 0) {  // ab 1.75: Lampe mit normaler oder Phantomfackel
+            const int want = need[TORCH];
+            const int fromT = std::min(want, std::max(0, availK(TORCH)));
+            need[TORCH] = fromT; need[PHANTOM_TORCH] += want - fromT;
+        }
+        for (int k = 1; k < ING_KEYS; ++k) {
+            if (need[k] <= 0) continue;
+            if (need[k] > availK(k)) return false;
+            if (use) use->push_back(Take{ingType(k), ingDmg(k), need[k]});
+        }
         return true;
     }
-    // Reichen die Zutaten (Inventar + Gitter) für dieses Rezept (sets-mal)?
+    // Reichen die Zutaten (Inventar + Truhen) für dieses Rezept (sets-mal), und ist man am richtigen Ort?
     bool canCraft(const Recipe& rc, int sets = 1) const {
-        if (!recipeFits(rc, craftSize)) return false;  // z.B. Werkzeuge brauchen die Werkbank (3x3)
+        if (rc.table && !atTable) return false;  // z.B. Werkzeuge brauchen die Werkbank
         if (anvilItem(rc.out) != anvilStation) return false;  // ab 1.71: Diamant, Sondererze und Schatten nur am Amboss, dort nur sie
-        uint8_t cells[9];
-        return resolveCells(rc, sets, cells);
+        if (int(rc.n) * sets > stackMax(rc.out, rc.outDmg) && sets > 1) return false;
+        return resolve(rc, sets);
     }
-
-    // Rezeptbuch: legt die Zutaten des Rezepts automatisch ins Crafting-Gitter (sets Sätze: je Zelle so viele Stück)
-    bool fillRecipe(const Recipe& rc, int sets = 1) {
-        if (sets < 1 || !canCraft(rc, sets)) return false;
-        uint8_t cells[9];
-        uint16_t cdm[9];
-        resolveCells(rc, sets, cells, cdm);  // welche Holzart genommen wird (Gitter zählt mit, darum vor dem Leeren)
-        returnCraft();  // Gitter erst leeren
-        for (auto& s : craft) if (!s.empty()) return false;  // Inventar voll: Zutaten konnten nicht zurück
-        for (int i = 0; i < 9; ++i) {
-            if (!cells[i]) continue;
-            int want = sets;
-            const uint16_t wd = cells[i] == PLASTIC ? cdm[i] : uint16_t(0);  // ab 1.73: Kunststoff nur in Form und Farbe des Rezepts
-            for (auto& s : slots) {
-                if (want == 0) break;
-                if (s.empty() || s.type != cells[i] || (cells[i] == PLASTIC && s.dmg != wd)) continue;
-                const int k = std::min(want, int(s.count));
-                s.count = uint8_t(s.count - k);
-                if (s.count == 0) s = Stack();
-                want -= k;
-            }
-            for (Stack* sp : ext) {  // ab 1.62: Rest aus den Truhen neben der Werkbank
-                if (want == 0) break;
-                if (!sp || sp->empty() || sp->type != cells[i] || (cells[i] == PLASTIC && sp->dmg != wd)) continue;
-                const int k = std::min(want, int(sp->count));
-                sp->count = uint8_t(sp->count - k);
-                if (sp->count == 0) *sp = Stack();
-                want -= k;
-            }
-            craft[i] = Stack{cells[i], uint8_t(sets - want), wd};
-            if (want > 0) { returnCraft(); return false; }  // sollte nach canCraft nicht vorkommen
+    // n Stück der Zutat (Kunststoff nach dmg) nehmen: erst aus dem Inventar, dann (wenn erlaubt) aus den Truhen. Gibt den Rest zurück.
+    int takeK(int k, int n, bool fromExt) {
+        for (auto& s : slots) {
+            if (n == 0) return 0;
+            if (!keyMatch(s, k)) continue;
+            const int t = std::min(n, int(s.count));
+            s.count = uint8_t(s.count - t); n -= t;
+            if (s.count == 0) s = Stack();
         }
-        updateResult();
-        return true;
+        if (fromExt)
+            for (Stack* sp : ext) {
+                if (n == 0) return 0;
+                if (!sp || !keyMatch(*sp, k)) continue;
+                const int t = std::min(n, int(sp->count));
+                sp->count = uint8_t(sp->count - t); n -= t;
+                if (sp->count == 0) *sp = Stack();
+            }
+        return n;
     }
-
-    // Rezeptbuch, grüner Haken: Rezept sets-mal sofort herstellen und das Ergebnis ins Inventar legen.
-    // Die Zutaten kommen aus dem Inventar (das Gitter wird vorher geleert). Passt das Ergebnis nicht hinein, passiert nichts.
+    // Rezeptbuch, grüner Haken: Rezept sets-mal herstellen und das Ergebnis ins Inventar legen. Passt es nicht hinein
+    // (auch nachdem die Zutaten weg sind), passiert nichts.
     bool craftDirect(const Recipe& rc, int sets) {
-        if (!fillRecipe(rc, sets)) return false;
-        if (craftTake()) return true;
-        returnCraft();  // Ergebnis passte nicht ins Inventar: Zutaten zurück
-        return false;
+        std::vector<Take> use;
+        if (!canCraft(rc, sets) || !resolve(rc, sets, &use)) return false;
+        const Stack res{rc.out, uint8_t(int(rc.n) * sets), rc.outDmg};
+        {   // Probe nur mit den eigenen Plätzen (Truhen bleiben unberührt)
+            Inventory t;
+            for (int i = 0; i < INV_SLOTS; ++i) t.slots[i] = slots[i];
+            for (const Take& u : use) t.takeK(ingKey(u.t, u.d), u.n, false);
+            if (!t.addStack(res)) return false;
+        }
+        for (const Take& u : use) takeK(ingKey(u.t, u.d), u.n, true);
+        addStack(res);
+        return true;
     }
 
     void trashHeld() { held = Stack(); }

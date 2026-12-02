@@ -6,7 +6,8 @@
 #include <algorithm>
 #include <vector>
 
-struct Vertex { float x, y, z; float u, v; float shade; float torch; float sky = 1.f; float blue = 0.f; };  // blue (ab 1.54): hellblaues Phantomlicht 0..1
+struct Vertex { float x, y, z; float u, v; float shade; float torch; float sky = 1.f; float blue = 0.f; float lamp = 0.f; float lampC = 0.f; };  // blue (ab 1.54): hellblaues Phantomlicht 0..1
+// lamp/lampC (ab 1.74): Licht der Kunststofflampen 0..1 und Lichtfarbe der stärksten Lampe (0..27, siehe lampLightIndex)
 // shade: Helligkeit (Flächenrichtung, Ecken-Verdunklung, Himmelslicht); torch: Fackel-/Lavalicht 0..1 (warm getönt);
 // sky: nur das Himmelslicht (1 = unter freiem Himmel, klein = tief in einer Höhle). Davon hängt ab, ob Tag/Nacht wirkt.
 struct Mesh {
@@ -50,6 +51,20 @@ inline int tileFor(uint8_t b, int face, int meta = 0) {
     }
     if (isShaped(b)) b = shapeMatM(b, meta);  // ab 1.67 mit zweitem Treppenmaterial
     if (b == PLASTIC_B || isPlasticFurn(b)) return TILE_PLASTIC0 + plasticColorOf(meta);  // ab 1.73 Farbe im Zustand
+    if (b == PLAMP_B) return TILE_PLAMP0 + plasticColorOf(meta);  // ab 1.75 eine Lampe für beide Fackeln
+    if (b == DGLASS_B) return TILE_PPANE0 + plasticColorOf(meta);  // ab 1.75 Buntglas: dieselbe Kachel wie die Buntglasscheibe
+    if (isCaveBlock175(b)) {  // ab 1.75 Pilz- und Spinnenhöhle
+        switch (b) {
+            case VIOLET_GRASS_B: return face == 2 ? TILE_VGRASS_TOP : face == 3 ? TILE_DIRT : TILE_VGRASS_SIDE;
+            case MUSH_STEM_B: return face == 2 || face == 3 ? TILE_MSTEM_TOP : TILE_MSTEM;
+            case MUSH_CAP_B: return face == 3 ? TILE_MCAP_UNDER : TILE_MCAP;
+            case MUSHROOM_B: return TILE_MUSHROOM;
+            case COBWEB_B: return TILE_COBWEB;
+            case EGG_SAC_B: return TILE_EGGSAC;
+            case VIOLET_VINE_B: return TILE_VVINE;
+            default: break;
+        }
+    }
     if (b == POLY_B) {  // ab 1.73 Polymerisator: Vorderseite (in Betrieb heller), Seiten, Rückseite, oben, unten
         if (face == 2) return TILE_POLY_TOP;
         if (face == 3) return TILE_POLY_BOTTOM;
@@ -212,9 +227,9 @@ struct BlockTables {
         for (int i = 0; i < 256; ++i) {
             const uint8_t b = uint8_t(i);
             opaque[i] = b != AIR && b != WATER && !isLava(b) && !isShaped(b) && b != ANVIL && b != RESPAWN_CORE && b != GRAVE && !isDoor(b) &&
-                        !isLadder(b) && !isLeaves(b) && b != GLASS && b != JELLY_BLOCK && !isTorch(b) && !isCrossPlant(b) && !isConnBlock(b) &&
+                        !isLadder(b) && !isLeaves(b) && b != GLASS && b != DGLASS_B && b != JELLY_BLOCK && !isTorch(b) && !isCrossPlant(b) && !isConnBlock(b) &&
                         b != OIL && !isFurniture(b);  // ab 1.69 Erdöl, Möbel
-            see[i] = b == AIR || b == WATER || isLeaves(b) || b == GLASS || b == JELLY_BLOCK || isTorch(b) || isCrossPlant(b) || isShaped(b) || isLadder(b) ||
+            see[i] = b == AIR || b == WATER || isLeaves(b) || b == GLASS || b == DGLASS_B || b == JELLY_BLOCK || isTorch(b) || isCrossPlant(b) || isShaped(b) || isLadder(b) ||
                      b == ANVIL || b == RESPAWN_CORE || b == GRAVE || isDoor(b) || isConnBlock(b) || b == OIL || isFurniture(b);
             thin[i] = b == AIR || isTorch(b) || isCrossPlant(b) || isShaped(b) || isLadder(b) || isConnBlock(b) || isFurniture(b);
         }
@@ -310,10 +325,14 @@ inline void computeSkyLight(const std::vector<uint8_t>& blk, SkyField& L, int wl
 // Fackel- und Lavalicht der Region; false, wenn keine Lichtquelle in Reichweite ist
 // ab 1.54: Phantomfackeln leuchten hellblau in einem eigenen Lichtfeld (blue, nur wenn übergeben; sonst zählen sie als Fackeln).
 // blueLit meldet, ob es blaues Licht gibt. Rückgabe: ob es warmes Licht (Fackeln, Lava) gibt.
+// ab 1.74: Kunststofflampen in einem eigenen Feld (lamp, lampCol: Farbe je Zelle = die der stärksten Lampe), nur wenn übergeben;
+// sonst zählen sie als Fackeln. lampLit meldet, ob es Lampenlicht gibt.
 inline bool computeTorchLight(const Chunk& c, const std::vector<uint8_t>& blk, const Chunk* const nbc[3][3], TorchLight& L,
-                              TorchLight* blue = nullptr, bool* blueLit = nullptr, int wlo = 0, int whi = CY - 1) {
+                              TorchLight* blue = nullptr, bool* blueLit = nullptr, int wlo = 0, int whi = CY - 1,
+                              TorchLight* lamp = nullptr, std::vector<uint8_t>* lampCol = nullptr, bool* lampLit = nullptr) {
     wlo = std::max(0, wlo); whi = std::min(CY - 1, whi);  // ab 1.65: Höhenfenster wie beim Himmelslicht
     if (blueLit) *blueLit = false;
+    if (lampLit) *lampLit = false;
     constexpr int R = LightField::R, RW = LightField::RW;
     thread_local std::vector<std::array<int, 3>> ts;  // ab 1.65: Puffer je Thread wiederverwenden
     ts.clear();
@@ -372,13 +391,24 @@ inline bool computeTorchLight(const Chunk& c, const std::vector<uint8_t>& blk, c
     };
     L.above = 0;
     L.lvl.assign(size_t(RW) * RW * CY, 0);
-    thread_local std::vector<int32_t> qb;
-    qb.clear();
+    thread_local std::vector<int32_t> qb, ql;
+    qb.clear(); ql.clear();
     for (int32_t idx : lavaSrc) { L.lvl[idx] = 14; q.push_back(idx); }
     for (auto& t : ts) {
         int xi = t[0] - ox + R, zi = t[2] - oz + R;
         if (xi < 0 || xi >= RW || zi < 0 || zi >= RW || t[1] < 0 || t[1] >= CY) continue;
         int idx = (xi * RW + zi) * CY + t[1];
+        if (lamp && lampCol && (isPlasticLamp(blk[size_t(idx)]) || blk[size_t(idx)] == MUSHROOM_B)) {  // ab 1.74 Kunststofflampe: Licht in ihrer Farbe; ab 1.75 Leuchtpilz
+            if (ql.empty()) { lamp->above = 0; lamp->lvl.assign(size_t(RW) * RW * CY, 0); lampCol->assign(size_t(RW) * RW * CY, 0); }
+            const int ccx = World::floorDiv(t[0], CX) - c.cx, ccz = World::floorDiv(t[2], CZ) - c.cz;
+            const Chunk* lc = (ccx >= -1 && ccx <= 1 && ccz >= -1 && ccz <= 1) ? nbc[ccx + 1][ccz + 1] : nullptr;
+            const bool mush = blk[size_t(idx)] == MUSHROOM_B;  // schwächer (12 statt 14), weiches Violett (Farbe 14)
+            const int col = mush ? 14 : (lc ? lampLightIndex(lc->getMeta(t[0] - lc->cx * CX, t[1], t[2] - lc->cz * CZ)) : 0);
+            lamp->lvl[size_t(idx)] = uint8_t(mush ? 12 : 14);
+            (*lampCol)[size_t(idx)] = uint8_t(col);
+            ql.push_back(idx);
+            continue;
+        }
         if (blue && isBlueLight(blk[size_t(idx)])) {  // Phantomfackel (ab 1.67 auch Leuchtstab): eigenes, hellblaues Licht
             if (qb.empty()) { blue->above = 0; blue->lvl.assign(size_t(RW) * RW * CY, 0); }
             blue->lvl[size_t(idx)] = 14;
@@ -390,6 +420,24 @@ inline bool computeTorchLight(const Chunk& c, const std::vector<uint8_t>& blk, c
     }
     spread(L, q);
     if (!qb.empty()) { spread(*blue, qb); if (blueLit) *blueLit = true; }
+    if (!ql.empty()) {  // wie spread, die Farbe wandert mit dem stärkeren Licht
+        auto& F = *lamp; auto& C = *lampCol;
+        for (size_t head = 0; head < ql.size(); ++head) {
+            const int idx = ql[head], lv = F.lvl[idx];
+            if (lv <= 1) continue;
+            const int y = idx % CY, t2 = idx / CY, zi = t2 % RW, xi = t2 / RW;
+            const int nx[6] = {xi + 1, xi - 1, xi, xi, xi, xi}, nz[6] = {zi, zi, zi + 1, zi - 1, zi, zi}, ny[6] = {y, y, y, y, y + 1, y - 1};
+            for (int k = 0; k < 6; ++k) {
+                if (nx[k] < 0 || nx[k] >= RW || nz[k] < 0 || nz[k] >= RW || ny[k] < wlo || ny[k] > whi) continue;
+                const int n = (nx[k] * RW + nz[k]) * CY + ny[k];
+                if (blocksLight(blk[n]) || F.lvl[n] >= lv - 1) continue;
+                F.lvl[n] = uint8_t(lv - 1);
+                C[n] = C[idx];
+                ql.push_back(n);
+            }
+        }
+        if (lampLit) *lampLit = true;
+    }
     return !q.empty();
 }
 
@@ -531,12 +579,13 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     // Puffer je Thread wiederverwenden (ab 1.36): spart bei jedem Meshen das Anlegen von gut 600 KB Speicher
     thread_local std::vector<uint8_t> rblk;
     thread_local SkyField sky;
-    thread_local TorchLight tlight, blight;  // warmes Licht (Fackeln, Lava) und ab 1.54 hellblaues (Phantomfackeln)
+    thread_local TorchLight tlight, blight, plight;  // warmes Licht (Fackeln, Lava), ab 1.54 hellblaues (Phantomfackeln), ab 1.74 Lampen
+    thread_local std::vector<uint8_t> pcol;
     const Chunk* rn[3][3];
     regionBlocks(w, c, rblk, rn);
     computeSkyLight(rblk, sky, wlo, whi);
-    bool blueLit = false;
-    const bool lit = computeTorchLight(c, rblk, rn, tlight, &blight, &blueLit, wlo, whi);
+    bool blueLit = false, lampLit = false;
+    const bool lit = computeTorchLight(c, rblk, rn, tlight, &blight, &blueLit, wlo, whi, &plight, &pcol, &lampLit);
     auto skyAt = [&](int x, int y, int z) { return skyBrightness(float(sky.at(x, y, z))); };
     auto torchAt = [&](int x, int y, int z) { return lit ? torchBrightness(float(tlight.at(x, y, z))) : 0.f; };
 
@@ -559,7 +608,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     auto emit = [&](std::vector<Vertex>& V, std::vector<uint32_t>& I, int f, uint8_t b,
                     int wx, int y, int wz, float drop, const float* sl, const int* ao, const float* tl) {
         uint32_t base = (uint32_t)V.size();
-        int t = tileFor(b, f, (isOriented(b) || b == PLASTIC_B || b == POLY_B) ? c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) : 0);  // ab 1.60 Richtung im Zustand, ab 1.73 Farbe
+        int t = tileFor(b, f, (isOriented(b) || b == PLASTIC_B || b == POLY_B || b == PLAMP_B || b == DGLASS_B) ? c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) : 0);  // ab 1.60 Richtung im Zustand, ab 1.73 Farbe
         bool logTurn = false;  // ab 1.56 liegende Stämme: Achse im Blockzustand (0 senkrecht, 1 entlang X, 2 entlang Z)
         if (isLog(b)) {
             const int ax = (c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) & 3) % 3;  // (Bit 4: vom Spieler gesetzt)
@@ -625,6 +674,12 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
         }
     };
 
+    auto metaAny = [&](int lx, int ly, int lz) {  // ab 1.75: Zustand eines Nachbarn (auch im Nachbar-Chunk)
+        if (ly < 0 || ly >= CY) return 0;
+        const int dcx = lx < 0 ? -1 : (lx >= CX ? 1 : 0), dcz = lz < 0 ? -1 : (lz >= CZ ? 1 : 0);
+        const Chunk* nc = (dcx == 0 && dcz == 0) ? &c : w.find(c.cx + dcx, c.cz + dcz);
+        return nc ? int(nc->getMeta(lx - dcx * CX, ly, lz - dcz * CZ)) : 0;
+    };
     m.clear();
     const int ox = c.cx * CX, oz = c.cz * CZ;
     static_assert(CY == Mesh::SECTIONS * 16, "Abschnitte passen nicht zur Welthöhe");
@@ -726,17 +781,19 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         if (g == RUBY_GRASS) col = 1;
                         else if (g == AZURE_GRASS) col = 2;
                         else if (g == YELLOW_GRASS) col = 3;
+                        else if (g == VIOLET_GRASS_B) col = 4;  // ab 1.75 hohes violettes Gras
                         else if (g == GRASS) {
                             const uint8_t bio = c.biome[z * CX + x];
                             col = bio == wgen::RUBY_FOREST ? 1 : (bio == wgen::AZURE_FOREST ? 2 : 0);
                         }
-                        ptile = TILE_WG0 + col * 12 + int(texHash(wx, y, wz, 7) % 12u);
+                        ptile = (col == 4 ? TILE_VWG0 : TILE_WG0 + col * 12) + int(texHash(wx, y, wz, 7) % 12u);
                     }
                     const float tx = float(ptile % ATLAS_N), ty = float(ptile / ATLAS_N);
                     const float u0 = (tx + 0.02f) * inv, u1 = (tx + 0.98f) * inv, v0 = (ty + 0.02f) * inv, v1 = (ty + 0.98f) * inv;
                     const float shadeS = skyAt(x, y, z);
                     const float tvS = b == BURNT_BUSH ? std::max(0.75f, torchAt(x, y, z)) : torchAt(x, y, z);  // Glühstrauch leuchtet von selbst
-                    const float y0 = float(y), y1 = y0 + (b == COTTON_LOWER || b == WILD_GRASS ? 1.0f : 0.95f), p0 = 0.10f, p1 = 0.90f;  // Baumwolle: unten bündig mit der oberen Hälfte
+                    const bool full = b == COTTON_LOWER || b == WILD_GRASS || b == VIOLET_VINE_B || b == COBWEB_B;  // ab 1.75 Ranken und Spinnweben ganz hoch
+                    const float y0 = float(y), y1 = y0 + (full ? 1.0f : 0.95f), p0 = b == COBWEB_B ? 0.02f : 0.10f, p1 = b == COBWEB_B ? 0.98f : 0.90f;  // Baumwolle: unten bündig mit der oberen Hälfte
                     auto plane = [&](float ax, float az, float bx, float bz) {
                         for (int side = 0; side < 2; ++side) {  // Vorder- und Rückseite (gegenläufige Reihenfolge)
                             const float sx = side ? bx : ax, sz = side ? bz : az, ex = side ? ax : bx, ez = side ? az : bz;
@@ -748,8 +805,10 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                             m.indices.insert(m.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
                         }
                     };
+                    const size_t v0i = m.vertices.size();
                     plane(wx + p0, wz + p0, wx + p1, wz + p1);
                     plane(wx + p1, wz + p0, wx + p0, wz + p1);
+                    if (b == MUSHROOM_B) for (size_t k = v0i; k < m.vertices.size(); ++k) { m.vertices[k].lamp = 0.85f; m.vertices[k].lampC = 14.f; }  // ab 1.75 leuchtet von selbst
                     continue;
                 }
                 if (isLadder(b)) {  // Leiter: dünne Platte dicht vor der Wand, von beiden Seiten sichtbar
@@ -843,7 +902,10 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     };
                     const int meta = c.getMeta(x, y, z);
                     const float dark = skyAt(x, y, z), tv = torchAt(x, y, z);
-                    auto box = [&](const Box& q, const int* tiles, unsigned skip, float vOff = 0.f) {  // vOff ab 1.70: Bild senkrecht verschieben (Zauntor)
+                    auto box = [&](const Box& q, const int* tiles, unsigned skip, float vOff = 0.f, bool trans = false) {  // vOff ab 1.70: Bild senkrecht verschieben (Zauntor)
+                        // trans (ab 1.74): halbdurchsichtig im Wasser-Durchgang (Kunststoffscheiben), mit Rückseite
+                        std::vector<Vertex>& OV = trans ? m.wvertices : m.vertices;
+                        std::vector<uint32_t>& OI = trans ? m.windices : m.indices;
                         const float lo[3] = {q.x0, q.y0, q.z0}, hi[3] = {q.x1, q.y1, q.z1};
                         for (int f = 0; f < 6; ++f) {
                             if (skip & (1u << f)) continue;
@@ -852,7 +914,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                             const int axis = f / 2;
                             const bool boundary = (f % 2) == 0 ? hi[axis] >= 1.f : lo[axis] <= 0.f;
                             if (boundary && opaque(P(x + D[f][0], y + D[f][1], z + D[f][2]))) continue;
-                            const uint32_t base = (uint32_t)m.vertices.size();
+                            const uint32_t base = (uint32_t)OV.size();
                             for (int k = 0; k < 4; ++k) {
                                 const float lx = F[f][k][0] > 0.5f ? q.x1 : q.x0, ly = F[f][k][1] > 0.5f ? q.y1 : q.y0, lz = F[f][k][2] > 0.5f ? q.z1 : q.z0;
                                 float cu, cv;
@@ -862,9 +924,10 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                                 const float u = (tx + eps + cu * (1.f - 2 * eps)) * inv, v = (ty + eps + cv * (1.f - 2 * eps)) * inv;
                                 Vertex vx{wx + lx, y + ly, wz + lz, u, v, shade[f] * dark, tv};
                                 vx.sky = dark;
-                                m.vertices.push_back(vx);
+                                OV.push_back(vx);
                             }
-                            m.indices.insert(m.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+                            OI.insert(OI.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+                            if (trans) addBack(OI);
                         }
                     };
                     if (isFence(b)) {
@@ -884,8 +947,11 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         // ab 1.70: 2 Pixel tiefer, damit die Oberkante mit dem Flechtwerk des Zauns (14/16) abschließt
                         for (int i = 0; i < n; ++i) { Box q = bx[i]; q.y0 -= 2.f / 16.f; q.y1 -= 2.f / 16.f; box(q, thinZ ? TX : TZ, 0u, 2.f / 16.f); }
                     } else if (isFreePane(b)) {  // ab 1.69 freie Scheiben: jede Platte verschmilzt mit derselben Platte im Nachbarblock
-                        auto segAt = [&](int ax, int ay, int az, int k) { const uint8_t nb = P(ax, ay, az); return isFreePane(nb) && (paneSegMask(nb, metaL(ax, ay, az)) & (1 << k)); };
+                        auto segAt = [&](int ax, int ay, int az, int k) { const uint8_t nb = P(ax, ay, az); const int nm = metaL(ax, ay, az); return isFreePane(nb) && paneMat(nm) == paneMat(meta) && (paneSegMask(nb, nm) & (1 << k)); };  // ab 1.74 nur gleiches Material
                         const int seg = paneSegMask(b, meta);
+                        const int pm = paneMat(meta);  // ab 1.74: Kunststoffscheibe (halbdurchsichtig, ohne Rahmen)
+                        const int PT = TILE_PPANE0 + std::max(0, std::min(PLASTIC_COLORS - 1, pm - 1));
+                        const int PTS[6] = {PT, PT, PT, PT, PT, PT};
                         for (int k = 0; k < 6; ++k) {
                             if (!(seg & (1 << k))) continue;
                             const PanePart q = paneSeg(k);
@@ -899,7 +965,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                                 if (lo) skip |= 1u << 1;
                                 if (hi) skip |= 1u << 0;
                                 const int T[6] = {TILE_PANE_EDGE, TILE_PANE_EDGE, TILE_PANE_EDGE, TILE_PANE_EDGE, TILE_PANE0 + fl, TILE_PANE0 + fl};
-                                box(q.b, T, skip);
+                                box(q.b, pm ? PTS : T, skip, 0.f, pm != 0);
                             } else {
                                 const bool lo = segAt(x, y, z - 1, k), hi = segAt(x, y, z + 1, k);
                                 if (!lo) fl |= 1;
@@ -907,7 +973,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                                 if (lo) skip |= 1u << 5;
                                 if (hi) skip |= 1u << 4;
                                 const int T[6] = {TILE_PANE0 + fl, TILE_PANE0 + fl, TILE_PANE_EDGE, TILE_PANE_EDGE, TILE_PANE_EDGE, TILE_PANE_EDGE};
-                                box(q.b, T, skip);
+                                box(q.b, pm ? PTS : T, skip, 0.f, pm != 0);
                             }
                         }
                     } else {  // Glasscheibe: Rahmen nur am Außenrand des Fensters, benachbarte Scheiben verschmelzen
@@ -1018,12 +1084,13 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     if (isWaterLike(b))   vis = (nb == AIR || isShaped(nb) || isLadder(nb) || (isWaterLike(nb) && nb != b) || isFurniture(nb) || isFreePane(nb) ||
                                                  (nb == b && f != 2 && f != 3 && waterH(x + D[f][0], y + D[f][1], z + D[f][2]) < waterH(x, y, z) - 0.01f));  // ab 1.68: zu niedrigerem Wasser hin; ab 1.69 Erdöl
                     else if (b == JELLY_BLOCK) vis = nb != JELLY_BLOCK && !opaque(nb);  // ab 1.63: Geleeblöcke verschmelzen
+                    else if (b == DGLASS_B) vis = !opaque(nb) && !(nb == DGLASS_B && plasticColorOf(metaAny(x + D[f][0], y + D[f][1], z + D[f][2])) == plasticColorOf(c.getMeta(x, y, z)));  // ab 1.75 Buntglas gleicher Farbe verschmilzt
                     // Laub zeigt auch Flächen zum Nachbarlaub: Kronen wirken voll, auch von hinten und durch Lücken
                     else if (isLeaves(b)) vis = BT.thin[nb] || (isLeaves(nb) && !g_simpleLeaves.load(std::memory_order_relaxed)) || nb == WATER || nb == GLASS;  // ab 1.67 Leistungsmodus: keine Flächen zwischen Laub
                     else if (b == GLASS)  vis = BT.thin[nb] || nb == WATER || isLeaves(nb);
                     else                  vis = see;
                     if (!vis) continue;
-                    if (b == JELLY_BLOCK) {  // ab 1.63: halbdurchsichtig, im Wasser-Durchgang gezeichnet (Alpha aus der Textur)
+                    if (b == JELLY_BLOCK || b == DGLASS_B) {  // ab 1.63: halbdurchsichtig, im Wasser-Durchgang gezeichnet (Alpha aus der Textur); ab 1.75 Buntglas
                         const float dark = skyAt(x + D[f][0], y + D[f][1], z + D[f][2]);
                         const float tv = torchAt(x + D[f][0], y + D[f][1], z + D[f][2]);
                         emitFlat(m.wvertices, m.windices, f, b, wx, y, wz, 0.f, dark, tv);
@@ -1060,6 +1127,8 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         tl[k] = lit ? torchBrightness(ts / float(n)) : 0.f;
                     }
                     emit(m.vertices, m.indices, f, b, wx, y, wz, 0.f, sl, ao, tl);
+                    if (b == MUSH_CAP_B && f == 3)  // ab 1.75: die Unterseite des Pilzhuts leuchtet violett
+                        for (size_t k = m.vertices.size() - 4; k < m.vertices.size(); ++k) { m.vertices[k].lamp = 0.80f; m.vertices[k].lampC = 14.f; }
                 }
             }
     }
@@ -1067,8 +1136,9 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     m.wsec[Mesh::SECTIONS] = uint32_t(m.windices.size());
     m.vsec[Mesh::SECTIONS] = uint32_t(m.vertices.size());
     m.wvsec[Mesh::SECTIONS] = uint32_t(m.wvertices.size());
-    if (blueLit) {  // ab 1.54: hellblaues Phantomlicht je Ecke nachtragen (nur wenn eine Phantomfackel in Reichweite ist)
-        // Jede Fläche besteht aus 4 Ecken; Licht aus den Zellen vor der Fläche, weich gemittelt wie beim Fackellicht
+    // ab 1.54: hellblaues Phantomlicht und ab 1.74 farbiges Lampenlicht je Ecke nachtragen (nur wenn eine solche Quelle in
+    // Reichweite ist). Jede Fläche besteht aus 4 Ecken; Licht aus den Zellen vor der Fläche, weich gemittelt wie beim Fackellicht.
+    if (blueLit || lampLit) {
         const int ox2 = c.cx * CX, oz2 = c.cz * CZ;
         auto lightQuads = [&](std::vector<Vertex>& V) {
             for (size_t i = 0; i + 3 < V.size(); i += 4) {
@@ -1084,16 +1154,25 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     // Punkt etwas vor der Fläche, leicht zur Mitte gezogen (sonst läge er genau auf einer Zellgrenze)
                     const float px = v.x + (cxm - v.x) * 0.02f + n[0] * 0.5f, py = v.y + (cym - v.y) * 0.02f + n[1] * 0.5f,
                                 pz = v.z + (czm - v.z) * 0.02f + n[2] * 0.5f;
-                    float s = 0.f; int cnt = 0;
+                    float s = 0.f, sp = 0.f; int cnt = 0, best = 0, bestCol = 0;
                     for (int dx = 0; dx < 2; ++dx)
                         for (int dz = 0; dz < 2; ++dz)
                             for (int dy = 0; dy < 2; ++dy) {
                                 const int gx = int(std::floor(px + (dx - 0.5f) * 0.98f)) - ox2, gy = int(std::floor(py + (dy - 0.5f) * 0.98f)),
                                           gz = int(std::floor(pz + (dz - 0.5f) * 0.98f)) - oz2;
-                                const int lv = blight.at(gx, gy, gz);
-                                s += float(lv); ++cnt;
+                                if (blueLit) s += float(blight.at(gx, gy, gz));
+                                if (lampLit) {
+                                    const int lv = plight.at(gx, gy, gz);
+                                    sp += float(lv);
+                                    if (lv > best && gy >= 0 && gy < CY && gx >= -LightField::R && gx < CX + LightField::R && gz >= -LightField::R && gz < CZ + LightField::R) {
+                                        best = lv;
+                                        bestCol = pcol[(size_t(gx + LightField::R) * LightField::RW + (gz + LightField::R)) * CY + gy];
+                                    }
+                                }
+                                ++cnt;
                             }
-                    v.blue = std::max(v.blue, torchBrightness(s / float(cnt) * 1.15f));
+                    if (blueLit) v.blue = std::max(v.blue, torchBrightness(s / float(cnt) * 1.15f));
+                    if (lampLit && best > 0) { const float lv2 = torchBrightness(sp / float(cnt) * 1.15f); if (lv2 > v.lamp) { v.lamp = lv2; v.lampC = float(bestCol); } }  // ab 1.75 Selbstleuchten bleibt
                 }
             }
         };

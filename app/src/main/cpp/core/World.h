@@ -161,7 +161,7 @@ public:
         // Licht reicht bis zu 14 Blöcke weit: Nachbar-Chunks neu meshen, wenn eine Fackel oder Lava im Spiel ist
         // Himmelslicht (ab 1.32) breitet sich ebenfalls bis zu 14 Blöcke seitlich aus: ändert sich, ob die Zelle Licht durchlässt,
         // und liegt sie nicht tief unter der Oberfläche, bekommen auch die Nachbar-Chunks ein neues Mesh
-        auto skyKind = [](uint8_t v) { return (v == AIR || isTorch(v) || isCrossPlant(v) || isLadder(v) || v == GLASS || isShaped(v) || isConnBlock(v) ||
+        auto skyKind = [](uint8_t v) { return (v == AIR || isTorch(v) || isCrossPlant(v) || isLadder(v) || v == GLASS || v == DGLASS_B || isShaped(v) || isConnBlock(v) ||
                                                v == ANVIL || v == RESPAWN_CORE || v == GRAVE || isDoor(v)) ? 0 : (isLeaves(v) ? 1 : (v == WATER ? 2 : (isLava(v) ? 3 : 4))); };
         const bool skyChange = skyKind(old) != skyKind(b) && y >= surfaceHeight(x, z) - 15;
         // ab 1.65 nur die betroffenen Höhenabschnitte: +-15 Blöcke (Lichtweite); fällt Himmelslicht neu hinein (oder nicht mehr),
@@ -511,6 +511,7 @@ public:
     };
     static constexpr int BIOME_STEP = 48, BIOME_RINGS = 110;  // bis etwa 5000 Blöcke weit
     wgen::Biome biomeAt(int x, int z) const { return gen_.biomeAt(x, z); }
+    template <class Fn> void caveFeaturesNear(int x0, int z0, int x1, int z1, Fn fn) const { gen_.caveFeaturesNear(x0, z0, x1, z1, fn); }  // ab 1.75
     bool findBiomeStep(BiomeFind& f, int maxPoints) {
         for (int n = 0; n < maxPoints && !f.done; ++n) {
             const int r = f.ring, side = 2 * r + 1, cnt = r == 0 ? 1 : 4 * (side - 1);

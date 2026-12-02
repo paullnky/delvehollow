@@ -17,6 +17,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "CaveFeatures.h"
+
 namespace wgen {
 
 // ---------- java.util.Random ----------
@@ -632,6 +634,7 @@ public:
         undergroundPools(w, W, clean, cx, cz);  // ab 1.69: unterirdische Seen und kleine Erdölteiche
         std::vector<uint8_t> wm(size_t(16) * 16 * H, 0);  // ab 1.70 Zustand der Blöcke im mittleren Chunk [(x*16+z)*H+y]
         undergroundRoom(w, W, wm, clean, cx, cz);    // ab 1.70: unterirdische Räume mit Möbeln
+        decorateFeatureCaves(w, W, cx, cz);          // ab 1.75: Spinnweben, Nest, violettes Gras, Pilze, Bach
         // ab 1.59: unter Wasser gibt es kein Gras und keine verbrannte Erde, dort liegt Erde
         for (int z = 0; z < 16; ++z)
             for (int x = 0; x < 16; ++x) {
@@ -1816,10 +1819,124 @@ private:
         ashSpires(cx, cz, bc.b.data(), ashV);
         carveCaves(cx, cz, bc.b.data());
         carveEntrances(cx, cz, bc.b.data());
+        carveFeatureCaves(cx, cz, bc.b.data());  // ab 1.75 Spinnen- und Pilzhöhlen
         addIslands(cx, cz, bc.b.data());  // ab 1.60
     }
 
 public:
+    // ---------- ab 1.75: Spinnen- und Pilzhöhlen (siehe CaveFeatures.h) ----------
+    template <class Fn> void caveFeaturesNear(int x0, int z0, int x1, int z1, Fn fn) const { cavefeat::forNear(seed_, x0, z0, x1, z1, fn); }
+    void carveFeatureCaves(int cx, int cz, uint8_t* a) const {
+        const int X0 = cx * 16, Z0 = cz * 16;
+        cavefeat::forNear(seed_, X0, Z0, X0 + 15, Z0 + 15, [&](const cavefeat::Feature& f) {
+            for (int x = 0; x < 16; ++x)
+                for (int z = 0; z < 16; ++z) {
+                    uint8_t* col = &a[(x * 16 + z) * H];
+                    const int wx = X0 + x, wz = Z0 + z;
+                    int surf = H - 1;
+                    while (surf > 0 && (col[surf] == AIR || col[surf] == WATER)) --surf;
+                    int water = H;
+                    for (int y = 1; y < H; ++y) if (col[y] == WATER) { water = y; break; }
+                    const int maxHall = std::min(surf - 5, water - 4);
+                    const int maxEntr = maxHall;  // ab 1.75 kein Gang bis zur Oberfläche
+                    auto clearCell = [&](int y) { if (y >= 2 && col[y] != WATER && !isLava(col[y]) && col[y] != BEDROCK) col[y] = AIR; };
+                    const bool hall = cavefeat::ellipse(f, wx, wz) < 1.f && !cavefeat::pillarAt(f, wx, wz);
+                    if (hall) {
+                        const int F = cavefeat::floorAt(f, wx, wz), C = cavefeat::ceilAt(f, wx, wz);
+                        for (int y = F; y < C && y <= maxHall; ++y) clearCell(y);
+                        if (cavefeat::inWater(f, wx, wz) && F - 2 >= 2 && F <= maxHall) {  // Bach und See
+                            col[F - 1] = WATER; col[F - 2] = WATER;
+                            if (col[F - 3] == AIR || isLava(col[F - 3])) col[F - 3] = STONE;
+                        }
+                    }
+                    const int ylo = std::max(2, f.floorY - 14), yhi = std::min(H - 2, f.floorY + 70);
+                    for (int y = ylo; y <= yhi; ++y) {
+                        if (col[y] == AIR) continue;
+                        int t = -1;
+                        if (!cavefeat::inTunnel(f, wx, y, wz, &t)) continue;
+                        if (y > (t == 0 ? maxEntr : maxHall + 2)) continue;
+                        clearCell(y);
+                    }
+                }
+        });
+    }
+    void decorateFeatureCaves(std::vector<uint8_t>& w, int W, int cx, int cz) const {
+        const int X0 = cx * 16, Z0 = cz * 16, ox = (cx - 1) * 16, oz = (cz - 1) * 16;
+        auto at = [&](int wx, int y, int wz) -> uint8_t& { thread_local uint8_t dummy; dummy = BEDROCK; const int lx = wx - ox, lz = wz - oz;
+            if (lx < 0 || lz < 0 || lx >= W || lz >= W || y < 0 || y >= H) return dummy; return w[(size_t(lx) * W + lz) * H + y]; };
+        auto solid = [&](uint8_t b) { return b != AIR && b != WATER && !isLava(b) && !isCrossPlant(b) && b != MUSH_STEM_B && b != MUSH_CAP_B; };
+        auto mine = [&](int wx, int wz) { return wx >= X0 && wx < X0 + 16 && wz >= Z0 && wz < Z0 + 16; };
+        cavefeat::forNear(seed_, X0, Z0, X0 + 15, Z0 + 15, [&](const cavefeat::Feature& f) {
+            auto rnd = [&](int x, int y, int z, uint32_t salt) { return cavefeat::h01(cavefeat::hash(f.seed ^ salt, uint32_t(x), uint32_t(y), uint32_t(z))); };
+            for (int wx = X0; wx < X0 + 16; ++wx)
+                for (int wz = Z0; wz < Z0 + 16; ++wz) {
+                    const bool hall = cavefeat::ellipse(f, wx, wz) < 1.f && !cavefeat::pillarAt(f, wx, wz);
+                    const int ylo = std::max(2, f.floorY - 4), yhi = std::min(H - 2, f.floorY + f.hy + 4);
+                    for (int y = ylo; y <= yhi; ++y) {
+                        uint8_t& b = at(wx, y, wz);
+                        if (b != AIR) continue;
+                        const bool inside = (hall && cavefeat::inHall(f, wx, y, wz)) || cavefeat::inTunnel(f, wx, y, wz);
+                        if (!inside) continue;
+                        uint8_t& below = at(wx, y - 1, wz);
+                        uint8_t& above = at(wx, y + 1, wz);
+                        if (f.kind == cavefeat::MUSHROOM) {
+                            if (solid(below) && below != BEDROCK) {  // Boden: violettes Gras auf Erde, darauf hohes Gras und Leuchtpilze
+                                below = VIOLET_GRASS_B;
+                                uint8_t& b2 = at(wx, y - 2, wz);
+                                if (solid(b2) && b2 != BEDROCK) b2 = DIRT;
+                                const float r = rnd(wx, y, wz, 0x11u);
+                                if (r < 0.07f) b = MUSHROOM_B;
+                                else if (r < 0.24f) b = WILD_GRASS;
+                            } else if (solid(above) && above != BEDROCK && rnd(wx, y, wz, 0x12u) < 0.07f) {  // Ranken an der Decke
+                                const int len = 1 + int(rnd(wx, y, wz, 0x13u) * 3.f);
+                                for (int k = 0; k < len && at(wx, y - k, wz) == AIR; ++k) at(wx, y - k, wz) = VIOLET_VINE_B;
+                            }
+                        } else {
+                            const float r = rnd(wx, y, wz, 0x21u);
+                            int sides = 0;
+                            for (const int* d : {(const int[2]){1, 0}, (const int[2]){-1, 0}, (const int[2]){0, 1}, (const int[2]){0, -1}}) if (solid(at(wx + d[0], y, wz + d[1]))) ++sides;
+                            const bool floorC = solid(below), ceilC = solid(above);
+                            if (floorC && r < 0.022f) b = EGG_SAC_B;
+                            else if ((ceilC && r < 0.12f) || (sides >= 1 && r < 0.05f) || (floorC && r < 0.045f) || (sides >= 2 && r < 0.12f)) b = COBWEB_B;
+                        }
+                    }
+                }
+            if (f.kind == cavefeat::SPIDER) {  // Nest: Spinnweben am Rand, Eiersäcke in den Ecken
+                const int top = f.floorY + 2;
+                for (int dx = -3; dx <= 3; ++dx)
+                    for (int dz = -3; dz <= 3; ++dz) {
+                        const int wx = f.nx + dx, wz = f.nz + dz;
+                        if (!mine(wx, wz) || at(wx, top, wz) != AIR) continue;
+                        const bool edge = std::max(std::abs(dx), std::abs(dz)) == 3, corner = std::abs(dx) == 3 && std::abs(dz) == 3;
+                        if (corner || (edge && (dx + dz) % 3 == 0)) at(wx, top, wz) = corner ? EGG_SAC_B : COBWEB_B;
+                    }
+            }
+            if (f.kind == cavefeat::MUSHROOM)  // Großpilze: heller Stiel, gewölbter violetter Hut
+                for (int i = 0; i < f.nm; ++i) {
+                    const int g = cavefeat::floorAt(f, f.mx[i], f.mz[i]);
+                    if (cavefeat::inWater(f, f.mx[i], f.mz[i])) continue;
+                    const int top = g + f.mh[i];
+                    if (mine(f.mx[i], f.mz[i])) {
+                        if (!solid(at(f.mx[i], g - 1, f.mz[i]))) at(f.mx[i], g - 1, f.mz[i]) = DIRT;
+                        for (int y = g; y < top; ++y) { uint8_t& b = at(f.mx[i], y, f.mz[i]); if (b == AIR || isCrossPlant(b)) b = MUSH_STEM_B; }
+                    }
+                    // Hut in Stufen wie in der Vorlage: unten eine breite, flache Platte, darüber schmaler werdende Lagen, oben ein paar Buckel
+                    const int r = f.mr[i];
+                    for (int layer = 0; layer <= r - 1; ++layer) {
+                        const int rr = layer == 0 ? r : r - layer, y = top + layer;
+                        for (int dx = -rr; dx <= rr; ++dx)
+                            for (int dz = -rr; dz <= rr; ++dz) {
+                                if (dx * dx + dz * dz > rr * rr + rr) continue;
+                                if (layer == r - 1 && layer > 0 && (cavefeat::hash(f.seed, uint32_t(i), uint32_t(dx + 9), uint32_t(dz + 9)) % 3u) == 0u) continue;  // Buckel oben
+                                const int wx = f.mx[i] + dx, wz = f.mz[i] + dz;
+                                if (!mine(wx, wz)) continue;
+                                uint8_t& b = at(wx, y, wz);
+                                if (b == AIR || isCrossPlant(b)) b = MUSH_CAP_B;
+                            }
+                    }
+                }
+        });
+    }
     // ---------- Flüsse (ab 1.33) ----------
     // Ein eigenes Rauschen bildet ein Netz aus Linien (dort, wo es durch 0 geht). Entlang dieser Linien wird ein Flussbett bis
     // unter den Meeresspiegel gegraben (2-4 Blöcke tief) und mit Wasser gefüllt; zu beiden Seiten steigt das Ufer zum Gelände an

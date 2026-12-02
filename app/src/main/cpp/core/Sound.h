@@ -24,6 +24,9 @@ inline SoundMat soundMat(uint8_t b) {
     if (isFurniture(b) || b == 18 /* Möbel-Gegenstand */) return SM_WOOD;  // ab 1.69 Möbel
     if (isFreePane(b)) return SM_GLASS;
     if (b == OIL) return SM_WATER;
+    if (b == 117 /* violettes Gras */) return SM_GRASS;  // ab 1.75
+    if (b == 120 || b == 121) return SM_WOOD;          // Großpilz
+    if (b == 122 || b == 123 || b == 124 || b == 126) return SM_LEAVES;  // Leuchtpilz, Spinnwebe, Eiersack, Ranke
     switch (b) {
         case GRASS: case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: return SM_GRASS;  // ab 1.46 eigene Schritte auf Gras
         case DIRT: return SM_DIRT;
@@ -33,7 +36,7 @@ inline SoundMat soundMat(uint8_t b) {
         case 208: case 209: case 210: case 211: case 212: case 213: case 214: case 215:
         case LADDER: case LADDER_E: case LADDER_S: case LADDER_W: return SM_WOOD;
         case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case AZURE_SAPLING: case GOLD_LEAVES: case GOLD_SAPLING: case PALM_SAPLING: case SPRUCE_SAPLING: case SAPLING: case RUBY_SAPLING: case BURNT_BUSH: case COTTON_LOWER: case COTTON_UPPER: case COTTON_SPROUT: return SM_LEAVES;
-        case GLASS: case GLASS_PANE: return SM_GLASS;
+        case GLASS: case GLASS_PANE: case DGLASS_B: return SM_GLASS;
         case JELLY_BLOCK: return SM_SNOW;  // ab 1.63: weich
         case FENCE: case FENCE_GATE: return SM_WOOD;
         case SNOW: case SNOW_BRICKS_B: return SM_SNOW;  // ab 1.73 auch Schneeziegel (samt Treppen und Stufen)
@@ -287,6 +290,113 @@ inline std::vector<int16_t> synthWind(uint32_t seed = 11u) {
     }
     return loopFinish(v, n, xf, 0.17f);
 }
+// ab 1.75: weiches Wasser. Ein langsam an- und abschwellender, tief gefilterter Schwall (Schwimmzug, Floß am Bug), ohne Blubbern
+// und ohne harten Anfang; raft: länger und tiefer, mit leisem Glucksen am Holz.
+inline std::vector<int16_t> synthSoftWater(uint32_t seed, bool raft) {
+    Rng r(seed * 2891336453u + 17u);
+    const float len = raft ? 1.05f : 0.75f;
+    const int n = int(len * SND_RATE);
+    std::vector<float> v(size_t(n), 0.f);
+    const float att = (raft ? 0.36f : 0.26f) * SND_RATE, rel = float(n) - att;
+    const float aHp = 1.f - std::exp(-6.2831853f * 70.f / SND_RATE);
+    float l1 = 0.f, l2 = 0.f, l3 = 0.f, hp = 0.f, wob = 0.f;
+    const float base = raft ? 260.f : 340.f, swing = raft ? 300.f : 420.f, wobHz = 5.f + 3.f * r.u();
+    for (int i = 0; i < n; ++i) {
+        const float t = float(i) / float(n);
+        float env = i < att ? std::sin(1.5707963f * float(i) / att) : std::cos(1.5707963f * float(i - att) / rel);
+        env *= env;
+        const float fc = base + swing * std::sin(3.14159265f * t) + 60.f * std::sin(6.2831853f * 1.7f * t + float(seed));
+        const float a = 1.f - std::exp(-6.2831853f * fc / SND_RATE);
+        const float x = r.f();
+        l1 += a * (x - l1); l2 += a * (l1 - l2); l3 += a * (l2 - l3);  // drei Tiefpässe: sehr weich
+        hp += aHp * (l3 - hp);
+        wob = 0.85f + 0.15f * std::sin(6.2831853f * wobHz * float(i) / SND_RATE);
+        v[size_t(i)] = (l3 - hp) * env * wob;
+    }
+    if (raft) {  // leises Glucksen: zwei tiefe, weich gedämpfte Töne
+        for (int k = 0; k < 2; ++k) {
+            const int at = int((0.18f + 0.38f * k + 0.08f * r.u()) * SND_RATE), m = int(0.22f * SND_RATE);
+            const float f0 = 150.f + 60.f * r.u();
+            float ph = 0.f;
+            for (int i = 0; i < m && at + i < n; ++i) {
+                const float e = std::sin(3.14159265f * float(i) / float(m));
+                v[size_t(at + i)] += 0.05f * std::sin(ph) * e * e;
+                ph += 6.2831853f * f0 * (1.f + 0.25f * float(i) / float(m)) / SND_RATE;
+            }
+        }
+    }
+    float m = 1e-6f;
+    for (float x : v) m = std::max(m, std::fabs(x));
+    std::vector<int16_t> o(v.size());
+    for (size_t i = 0; i < v.size(); ++i) o[i] = int16_t(std::tanh(1.2f * v[i] / m) / std::tanh(1.2f) * 0.42f * 32767.f);
+    return o;
+}
+// ab 1.75 Spinnen: leises Klicken der Kieferklauen mit einem Zischen; death = kurzes, abfallendes Fiepen mit Zischen
+inline std::vector<int16_t> synthSpider(uint32_t seed, bool death) {
+    Rng r(seed * 1103515245u + 12345u);
+    const int n = int((death ? 0.55f : 0.42f) * SND_RATE);
+    std::vector<float> v(size_t(n), 0.f);
+    const float aHi = 1.f - std::exp(-6.2831853f * 2600.f / SND_RATE), aLo = 1.f - std::exp(-6.2831853f * 6200.f / SND_RATE);
+    float h1 = 0.f, l1 = 0.f, l2 = 0.f;
+    for (int i = 0; i < n; ++i) {  // Zischen: Band 2,6-6 kHz, an- und abschwellend
+        const float t = float(i) / float(n);
+        const float env = std::sin(3.14159265f * std::min(1.f, t * 1.15f)) * (death ? 0.9f : 0.55f);
+        const float x = r.f();
+        l1 += aLo * (x - l1); l2 += aLo * (l1 - l2); h1 += aHi * (l2 - h1);
+        v[size_t(i)] = (l2 - h1) * env * 0.6f;
+    }
+    const int clicks = death ? 4 : 6 + int(r.u() * 4.f);
+    int at = int(0.02f * SND_RATE);
+    for (int c = 0; c < clicks && at < n - 200; ++c) {  // Klicken
+        const int len = int(0.003f * SND_RATE);
+        for (int k = 0; k < len; ++k) v[size_t(at + k)] += r.f() * (1.f - float(k) / float(len)) * 0.9f;
+        at += int((0.025f + 0.025f * r.u()) * SND_RATE);
+    }
+    if (death) {  // abfallendes Fiepen
+        float ph = 0.f;
+        for (int i = 0; i < n; ++i) {
+            const float t = float(i) / float(n), f = 1100.f - 750.f * t;
+            v[size_t(i)] += 0.25f * std::sin(ph) * std::sin(3.14159265f * t);
+            ph += 6.2831853f * f / SND_RATE;
+        }
+    }
+    float m = 1e-6f;
+    for (float x : v) m = std::max(m, std::fabs(x));
+    std::vector<int16_t> o(v.size());
+    for (size_t i = 0; i < v.size(); ++i) o[i] = int16_t(std::tanh(1.3f * v[i] / m) / std::tanh(1.3f) * 0.38f * 32767.f);
+    return o;
+}
+// ab 1.75: ruhige Dauerschleife zum Schwimmen (sanftes Wellenrauschen, langsam atmend)
+inline std::vector<int16_t> synthSwimLoop(uint32_t seed = 11u) {
+    const int n = 6 * SND_RATE, xf = SND_RATE / 2, m = n + xf;
+    std::vector<float> v(size_t(m), 0.f);
+    Rng r(seed * 747796405u + 3u);
+    const float aHp = 1.f - std::exp(-6.2831853f * 60.f / SND_RATE);
+    float l1 = 0.f, l2 = 0.f, l3 = 0.f, hp = 0.f;
+    for (int i = 0; i < m; ++i) {
+        const float t = float(i) / SND_RATE;
+        const float swell = 0.55f + 0.30f * std::sin(6.2831853f * 0.33f * t) + 0.15f * std::sin(6.2831853f * 0.71f * t + 1.3f);
+        const float fc = 300.f + 260.f * swell;
+        const float a = 1.f - std::exp(-6.2831853f * fc / SND_RATE);
+        l1 += a * (r.f() - l1); l2 += a * (l1 - l2); l3 += a * (l2 - l3);
+        hp += aHp * (l3 - hp);
+        v[size_t(i)] = (l3 - hp) * swell;
+    }
+    return loopFinish(v, n, xf, 0.08f);
+}
+// ab 1.75: Schritte auf Gras weicher: Höhen dämpfen, leiser, weicher Anfang
+inline std::vector<int16_t> softenStep(const std::vector<int16_t>& in, float gain, float lpHz) {
+    std::vector<int16_t> o(in.size());
+    const float a = 1.f - std::exp(-6.2831853f * lpHz / SND_RATE);
+    float s1 = 0.f, s2 = 0.f;
+    const int fadeIn = int(0.006f * SND_RATE);
+    for (size_t i = 0; i < in.size(); ++i) {
+        s1 += a * (in[i] / 32768.f - s1); s2 += a * (s1 - s2);
+        const float g = int(i) < fadeIn ? float(i) / float(fadeIn) : 1.f;
+        o[i] = int16_t(std::max(-1.f, std::min(1.f, s2 * gain * g)) * 32767.f);
+    }
+    return o;
+}
 }  // namespace snd_detail
 
 enum Rec { REC_PICK, REC_SHOVEL, REC_MOBHIT, REC_BREAK, REC_COUNT };
@@ -301,6 +411,9 @@ struct SoundBank {
     std::vector<int16_t> rec[REC_COUNT];
     std::vector<int16_t> animal[AV_COUNT][4];  // 0..2 Rufe, 3 Tod (werden vom Spiel aus den Assets geladen)
     std::vector<int16_t> rain, wind;  // ab 1.72 Wetter (Schleifen)
+    std::vector<int16_t> raftLap[VARIANTS];  // ab 1.75 Floß: weiches Plätschern am Bug
+    std::vector<int16_t> swimLoop;           // ab 1.75 Schwimmen: ruhige Schleife (erzeugt, statt der Aufnahme)
+    std::vector<int16_t> spider[4];          // ab 1.75 Spinnen: drei Rufe, Tod
     std::vector<int16_t> spell[3];  // ab 1.67: Zauber von Feuer-, Frost- und Blitzstab (den Aufnahmen, assets/sounds/spell_*.raw)
     // Aufnahme (22050 Hz) auf die Mischrate (44100 Hz) bringen: linear verdoppeln
     template <size_t N>
@@ -331,7 +444,13 @@ struct SoundBank {
         steps(SM_DIRT, up(STEP_DIRT_0), up(STEP_DIRT_1), up(STEP_DIRT_2), up(STEP_DIRT_3));
         steps(SM_SNOW, up(STEP_SNOW_0), up(STEP_SNOW_1), up(STEP_SNOW_2), up(STEP_SNOW_3));
         steps(SM_GRASS, up(STEP_GRASS_0), up(STEP_GRASS_1), up(STEP_GRASS_2), up(STEP_GRASS_3));
-        steps(SM_WATER, up(SWIM_0), up(SWIM_1), up(SWIM_0), up(SWIM_1));  // Schwimmen
+        for (auto& g : mat[SM_GRASS][SK_STEP]) g = snd_detail::softenStep(g, 0.68f, 2100.f);  // ab 1.75 weicher und leiser
+        for (int v = 0; v < VARIANTS; ++v) {  // ab 1.75 Schwimmen und Floß: eigene weiche Wassergeräusche
+            mat[SM_WATER][SK_STEP][v] = snd_detail::synthSoftWater(uint32_t(v + 1), false);
+            raftLap[v] = snd_detail::synthSoftWater(uint32_t(v + 11), true);
+        }
+        swimLoop = snd_detail::synthSwimLoop();
+        for (int k = 0; k < 4; ++k) spider[k] = snd_detail::synthSpider(uint32_t(k + 3), k == 3);
         rec[REC_PICK] = up(PICK);
         rec[REC_SHOVEL] = up(SHOVEL);
         rec[REC_MOBHIT] = up(MOBHIT);
@@ -382,6 +501,9 @@ public:
     bool hasLoop() const { return hasLoopN(0); }
 
     void setMuted(bool m) { muted_ = m; }
+    // ab 1.75: Hall (0 = keiner, 1 = große Höhle); das Spiel setzt das Ziel, der Audio-Thread blendet weich über
+    void setReverb(float w) { revTarget_.store(std::max(0.f, std::min(1.f, w))); }
+    float reverb() const { return revWet_; }
     void setVolume(float v) { master_ = 1.1f * std::max(0.f, std::min(1.f, v)); }  // 0..1 (Optionen: Lautstärke 0-100)
     bool muted() const { return muted_; }
 
@@ -401,6 +523,7 @@ public:
         drainQueue();
         for (auto& v : voices_) mixVoice(v, frames);
         for (auto& v : tails_) mixVoice(v, frames);
+        applyReverb(frames);  // ab 1.75 Hall in Höhlen (nur die Geräusche, nicht Schleifen und Musik)
         mixLoops(frames);
         mixMusic(frames);
         for (int i = 0; i < frames; ++i) {
@@ -552,6 +675,51 @@ private:
         }
         if (stop && mgain_ <= 0.f) { r = w; mfrac_ = 0.0; mgain_ = 0.f; mlastL_ = mlastR_ = 0.f; mstop_.store(false); }
         mr_.store(r);
+    }
+    // ----- ab 1.75 Hall: sechs gedämpfte Kammfilter parallel, dann drei Allpässe (wie ein Freeverb, mono) -----
+    static constexpr int REV_C = 6, REV_A = 3;
+    std::vector<float> combBuf_[REV_C], apBuf_[REV_A];
+    int combPos_[REV_C] = {}, apPos_[REV_A] = {};
+    float combLp_[REV_C] = {};
+    int revRate_ = 0;
+    std::atomic<float> revTarget_{0.f};
+    float revWet_ = 0.f, revIdle_ = 0.f;
+    void applyReverb(int frames) {
+        const float tgt = muted_ ? 0.f : revTarget_.load();
+        if (tgt == 0.f && revWet_ < 1e-4f && revIdle_ > float(outRate_) * 3.f) { revWet_ = 0.f; return; }  // ganz aus und abgeklungen
+        if (revRate_ != outRate_) {
+            static const int C[REV_C] = {1557, 1617, 1491, 1422, 1277, 1356}, A[REV_A] = {556, 441, 341};
+            const float k = float(outRate_) / 44100.f * 1.18f;  // etwas längere Wege: Höhle statt Zimmer
+            for (int i = 0; i < REV_C; ++i) { combBuf_[i].assign(size_t(std::max(8.f, C[i] * k)), 0.f); combPos_[i] = 0; combLp_[i] = 0.f; }
+            for (int i = 0; i < REV_A; ++i) { apBuf_[i].assign(size_t(std::max(8.f, A[i] * k)), 0.f); apPos_[i] = 0; }
+            revRate_ = outRate_;
+        }
+        const float kw = 1.f - std::exp(-1.f / (0.6f * float(outRate_)));  // Übergang in etwa 0,6 s
+        const float fb = 0.83f, damp = 0.38f;
+        bool loud = false;
+        for (int i = 0; i < frames; ++i) {
+            revWet_ += (tgt - revWet_) * kw;
+            const float x = acc_[i] * 0.045f;
+            if (std::fabs(acc_[i]) > 1e-4f) loud = true;
+            float y = 0.f;
+            for (int c = 0; c < REV_C; ++c) {
+                std::vector<float>& b = combBuf_[c];
+                const float o = b[size_t(combPos_[c])];
+                combLp_[c] = o * (1.f - damp) + combLp_[c] * damp;
+                b[size_t(combPos_[c])] = x + combLp_[c] * fb;
+                if (++combPos_[c] >= int(b.size())) combPos_[c] = 0;
+                y += o;
+            }
+            for (int a = 0; a < REV_A; ++a) {
+                std::vector<float>& b = apBuf_[a];
+                const float o = b[size_t(apPos_[a])];
+                b[size_t(apPos_[a])] = y + o * 0.5f;
+                y = o - y;
+                if (++apPos_[a] >= int(b.size())) apPos_[a] = 0;
+            }
+            acc_[i] += y * revWet_ * 0.9f;
+        }
+        revIdle_ = loud ? 0.f : revIdle_ + float(frames);
     }
     int outRate_ = SND_RATE, ch_ = 1;
     float master_ = 1.1f;

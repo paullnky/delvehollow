@@ -2,6 +2,82 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.75 – 02.12.2026
+
+### Neu
+- **Spinnenhöhle:** Eine seltene, große Halle tief unter der Erde mit Spinnweben, Eiersäcken und einem erhöhten Nest. Drei Gänge führen
+  bis zu 80 Blöcke weit zu den übrigen Höhlen.
+- **Spinnen:** Kleine Spinnen (3 Herzen, Biss 1 Herz) greifen sofort an und klettern Wände hoch, um dem Spieler zu folgen. Sie lassen 1-2
+  Spinnenseide fallen und schlüpfen auch aus zerstörten Eiersäcken.
+- **Spinnenkönigin:** Bewacht das Nest wie ein Boss: 40 Herzen, Biss 4 Herzen, klettert ebenfalls und ruft im Kampf kleine Spinnen zu Hilfe.
+  Oben zeigt eine Leiste ihr Leben. Sie lässt 3-5 Spinnenseide und das violette **Spinnenherz** fallen; jedes Nest hat nur eine Königin.
+- **Spinnenseide:** 2 Seide ergeben 1 Garn. Spinnweben bremsen, gehen mit allem schnell kaputt und geben Seide.
+- **Spinnenkette:** Aus dem Spinnenherz und 1 Garn. Sie hat einen eigenen Platz im Inventar und lässt jede Wand hochklettern, die Hände
+  bleiben dabei frei.
+- **Pilzhöhle:** Eine seltene, tief gelegene und geräumige Halle (etwa 35 bis 40 Blöcke breit), die weich violett leuchtet, mit violettem Gras, hohem violettem Gras, Leuchtpilzen, Großpilzen, Ranken an der
+  Decke und einem Bach mit See, in dem Quallen schwimmen. Ebenfalls mit drei Gängen zu den übrigen Höhlen.
+- **Violettes Gras:** Gibt beim Abbauen Erde und oft violette Grassamen. Gesät breitet es sich an der Oberfläche wie Gras auf Erde aus;
+  Wildgras darauf wächst violett.
+- **Großpilze** werden wie Bäume gefällt und lassen 2-4 Leuchtpilze fallen. **Leuchtpilze** leuchten violett und geben gegessen
+  4 Minuten Nachtsicht; die verbleibende Zeit steht im Inventar.
+- **Buntglas:** 1 Glas und 1 Granulat ergeben einen durchsichtigen Glasblock in 14 Farben; 4 Buntglas ergeben 8 Buntglasscheiben.
+- **Hall in Höhlen:** Unter der Erde hallen Schritte, Abbauen und Tiere nach, je nach Tiefe und Enge der Höhle.
+
+### Geändert
+- **Kunststofflampen:** Beide Fackelarten ergeben dieselbe Lampe; es gibt nur noch 14 Lampen. Phantomlampen aus älteren Spielständen werden
+  zu normalen Lampen.
+- **Buntglasscheiben** entstehen aus Buntglas statt direkt aus Granulat; Kunststoffscheiben heißen jetzt Buntglasscheiben.
+- **Granulat mischen:** Je 1 und 1 Granulat ergeben 2 der Mischfarbe (vorher 2 und 2 = 4).
+- **Rezeptliste nach Typen:** Innerhalb der Rubriken stehen gleiche Dinge zusammen: alle Spitzhacken, dann Äxte, Schaufeln, Schwerter, je
+  vom Holz bis zum Schatten; Rüstung nach Teil; Bretter, Ziegel, Treppen, Stufen; Möbel nach Art in allen Holzarten und Farben. Auch Truhen
+  sortieren in dieser Reihenfolge.
+- **Kletterkrallen entfernt:** Die Spinnenkette ersetzt sie. Kletterkrallen aus älteren Spielständen verschwinden beim Laden.
+- **Floß:** In der Ich-Sicht steht man vorn am Bug, das Segel verdeckt die Sicht nach vorn nicht mehr.
+- **Geräusche:** Schwimmen und Floßfahren klingen weich und ruhig statt nach Schritten mit Blubbern; Schritte auf Gras sind leiser und weicher.
+- **Skin-Editor:** Linke und rechte Seite werden nicht mehr gespiegelt und lassen sich verschieden gestalten. Spiegeln lässt sich bei Bedarf
+  weiterhin einschalten.
+- **README** aufgeräumt: nur noch Beschreibung, Steuerung und Aufbau des Projekts; die Änderungen stehen ausschließlich hier.
+
+### Behoben
+- **Alle Rohstoffe:** Holzmöbel zeigen in der Rezeptliste wieder ihr Rezept, die Kosten am Sägetisch.
+
+## 1.74 – 01.12.2026
+
+### Neu
+- **Skin-Editor:** Neuer Knopf **SKINS** im Hauptmenü mit acht Plätzen für eigene Skins neben dem Standard-Skin. Gemalt wird direkt auf
+  die Figur in fünf Ansichten (vorn, hinten, links, rechts, oben) mit Stift, Füllen, Pipette, Radierer, Spiegeln und Rückgängig; 32 Farben,
+  jede heller und dunkler einstellbar. Mit Plus und Minus lässt sich bis zu vierfach heranzoomen, die Hand verschiebt den
+  Ausschnitt. **Benutzen** legt den Skin im Spiel an (Außenperspektive und Arm in der Ich-Sicht). Seiten, die man
+  im Editor nicht sieht, werden passend ergänzt.
+- **Floß:** schwimmt auf dem Wasser; Auf- und Absteigen wie beim Heißluftballon. Es gleitet träge an, dreht den Bug in die Fahrtrichtung,
+  plätschert und knarrt beim Fahren und hält an Ufern und unter Brücken. Beim Absteigen geht man ans nächste Ufer. In allen sechs
+  Holzarten, an der Werkbank aus 4 Stämmen, 4 Brettern, 2 Stöcken und 1 Stoff. Neue Statistik „Mit dem Floß gefahren“.
+- **Kunststofflampen** in 14 Farben: 4 Granulat und 1 Fackel ergeben eine Lampe, die ihre Umgebung in der Farbe ihres Kunststoffs
+  beleuchtet. Die **Phantomlampe** aus 4 Granulat und 1 Phantomfackel leuchtet genauso, sieht aber anders aus; die schwarze Lampe
+  leuchtet als violettes Schwarzlicht. Alle Lampen haben dieselbe Form, ein Kreuz teilt das Leuchtfeld in vier Felder; nur die
+  Farbe wechselt.
+- **Kunststoffscheiben** in 14 Farben: durchsichtige, farbige Scheiben (6 Granulat ergeben 8 Scheiben), gesetzt wie Glasscheiben;
+  Scheiben derselben Farbe verschmelzen zu einem Fenster.
+- **Lieblingsrezepte:** Der Stern über dem Ergebnis markiert ein Rezept. Lieblinge stehen in jeder Rubrik ganz oben und tragen einen
+  kleinen Stern; die Auswahl bleibt gespeichert.
+
+### Geändert
+- **Herstellen nur nach Menge:** Rezepte bestehen nur noch aus Zutaten und ihrer Anzahl, das frühere Raster ist vollständig entfallen.
+  Inventar und Werkbank unterscheiden weiterhin einfache Rezepte und Werkbank-Rezepte.
+- **Kunststoffmöbel nur aus Granulat** in der Farbe des Möbels: Hocker 4, Stuhl 6, Tisch 8, Bank 8, Kommode 12, Couch 8 und 3 Stoff.
+- **Kunststoffblock:** 4 Granulat ergeben jetzt 1 Kunststoffblock statt 2.
+- **Alle Rohstoffe:** Die Rezeptliste zeigt beim gewählten Eintrag weiterhin das echte Rezept mit Zutaten, Menge und Arbeitsplatz;
+  bei Barren, Glas und gebratenem Essen den Ofen. Hergestellt wird in diesem Modus weiterhin kostenlos.
+- **Polymerisator** aus 8 Eisenbarren.
+- **Yeti** so groß und stark wie der Troll: 15 Herzen, dreieinhalb Herzen je Schlag, passt nicht durch zwei Blöcke hohe Türen.
+- **Erdöl im Ofen:** Ein Eimer reicht jetzt immer für 128 Stück. Er brennt nur, solange geschmolzen oder gebraten wird, und wartet sonst
+  ohne Flamme; der leere Eimer bleibt im Brennstoffplatz und lässt sich herausnehmen.
+
+### Behoben
+- **Rezeptliste:** Der Name des gewählten Rezepts steht wieder über dem Fenster und verdeckt die Rubriken nicht mehr.
+- **Statistik „Hergestellt“** zählt wieder alles, was über die Rezeptliste entsteht.
+- Bei Türen zeigte die Zutatenanzeige Bretter aller Holzarten als vorhanden an, obwohl nur Bretter derselben Art zählen.
+
 ## 1.73 – 01.12.2026
 
 ### Neu

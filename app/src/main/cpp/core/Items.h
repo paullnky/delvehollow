@@ -69,7 +69,11 @@ constexpr uint8_t ECTOPLASM = 231, ASH_ITEM = 232, YELLOW_GRASS_SEED = 233;  // 
 constexpr uint8_t FEATHER = 234, FEATHER_NECKLACE = 235, SLINGSHOT = 236, PEBBLE = 237, CLOTH = 238, BALLOON = 239;
 constexpr uint8_t JELLY_GOO = 241;  // ab 1.63: Quallengelee (lässt die Qualle fallen)
 constexpr uint8_t WILD_GRASS_SEED = 240;  // ab 1.62: Wildgrassamen (auf jedem Grasblock säen)
-constexpr uint8_t CLIMB_CLAWS = 242;  // ab 1.66: Kletterkrallen (in der Hand: Wände hochklettern wie an einer Leiter)
+// ab 1.75 Höhlenfunde auf der früheren ID der Kletterkrallen (1.66-1.74): die Sorte steht im dmg (wie beim Kunststoff).
+// dmg 0 sind die alten Kletterkrallen; sie gibt es nicht mehr und sie verschwinden beim Laden (siehe getStack).
+constexpr uint8_t XITEM = 242;
+enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET_SEEDS, XI_MUSHROOM, XI_END };
+inline bool validXDmg(uint16_t d) { return d >= XI_SILK && d < XI_END; }
 // ab 1.67: Voltarit (Edelstein aus dem Voltariterz), Feuer-, Frost- und Blitzkern, Voltaritrüstung. 247..250 sind gedrehte Truhen,
 // die es nur in der Welt gibt (wie die Türzustände 231..246): als Gegenstand frei.
 constexpr uint8_t VOLTARITE = 243, FIRE_CORE = 244, FROST_CORE = 245, BOLT_CORE = 246;
@@ -97,16 +101,25 @@ constexpr uint8_t SNOW_BRICKS_ITEM = 221, SNOWBALL = 222;
 static_assert(SNOW_BRICKS_ITEM == COTTON_UPPER && SNOWBALL == COTTON_SPROUT, "IDs der Schneesachen");
 inline bool isFullBucket(uint8_t t) { return isBucket(t) && t != EMPTY_BUCKET; }
 // ab 1.73 Kunststoff: der Polymerisator im Inventar auf der ID von Wasser (7, nie im Inventar), alles aus Kunststoff auf der ID des
-// Wildgrases (255, ebenso). Kunststoff-Stapel: dmg = Form * 16 + Farbe (Form 0 Granulat, 1 Block, 2 Stufe, 3 Treppe).
+// Wildgrases (255, ebenso). Kunststoff-Stapel: dmg = Form * 16 + Farbe (Form 0 Granulat, 1 Block, 2 Stufe, 3 Treppe, ab 1.74 4 Lampe, 5 Scheibe, 6 Phantomlampe).
 // Möbel aus Kunststoff sind Möbel-Stapel (FURNITURE) mit dmg = 0x100 + Art * 16 + Farbe.
 constexpr uint8_t POLYMERIZER_ITEM = 7, PLASTIC = 255;
 static_assert(POLYMERIZER_ITEM == WATER && PLASTIC == WILD_GRASS, "IDs des Kunststoffs");
-enum PlasticForm : int { PF_GRANULATE = 0, PF_BLOCK, PF_SLAB, PF_STAIRS, PF_FORMS };
+enum PlasticForm : int { PF_GRANULATE = 0, PF_BLOCK, PF_SLAB, PF_STAIRS, PF_LAMP, PF_PANE, PF_PHLAMP, PF_GLASS, PF_FORMS };  // ab 1.74 Lampe, Scheibe, Phantomlampe;
+// ab 1.75 gibt es nur noch eine Lampe (PF_PHLAMP wird beim Laden zur Lampe, siehe getStack), dazu Buntglas (PF_GLASS) und Buntglasscheiben (PF_PANE)
+inline int plasticNameRow(int form) { return form == PF_LAMP ? 10 : (form == PF_PANE ? 11 : ((form == PF_GLASS || form == PF_PHLAMP) ? 12 : form)); }  // ab 1.75 Zeile 12 Buntglas
 inline uint16_t plasticDmg(int form, int color) { return uint16_t(form * 16 + color); }
 inline int plasticForm(uint16_t d) { return std::min(int(PF_FORMS) - 1, int(d >> 4)); }
 inline int plasticColor(uint16_t d) { return std::min(PLASTIC_COLORS - 1, int(d & 15)); }
-inline bool validPlasticDmg(uint16_t d) { return (d >> 4) < PF_FORMS && (d & 15) < PLASTIC_COLORS; }
+inline bool validPlasticDmg(uint16_t d) { return (d >> 4) < PF_FORMS && (d >> 4) != PF_PHLAMP && (d & 15) < PLASTIC_COLORS; }
+// ab 1.74 Floß: im Inventar ein Ballon-Stapel mit dmg = 0x100 + Holzart (es gibt keine freie Gegenstands-ID mehr)
+constexpr uint16_t RAFT_DMG = 0x100;
+inline bool isRaftDmg(uint16_t d) { return (d & 0xFF00) == RAFT_DMG && (d & 0xFF) < WOOD_TYPES; }
+inline uint16_t raftDmg(int wood) { return uint16_t(RAFT_DMG | (wood < 0 || wood >= WOOD_TYPES ? 0 : wood)); }
+inline int raftWood(uint16_t d) { return isRaftDmg(d) ? int(d & 0xFF) : 0; }
 inline bool isPlasticStack(uint8_t t) { return t == PLASTIC; }
+// ab 1.74: Kunststoff, der als Würfel gesetzt, gehalten und gezeigt wird (Block, Stufe, Treppe, Lampe; nicht Granulat und Scheibe)
+inline bool plasticIsBlock(uint16_t d) { const int f = plasticForm(d); return f == PF_BLOCK || f == PF_SLAB || f == PF_STAIRS || f == PF_LAMP || f == PF_GLASS; }
 // Möbel-Stapel: dmg = Art * 8 + Holz (Art 6 = Sägetisch); ab 1.73 Kunststoff: 0x100 + Art * 16 + Farbe
 constexpr uint16_t FURN_PLASTIC = 0x100;
 inline uint16_t furnDmg(int kind, int wood) { return uint16_t(kind * 8 + (kind == FK_SAWTABLE ? 0 : wood)); }
@@ -132,6 +145,7 @@ inline uint16_t furnDmgOfBlock(uint8_t b, int meta = 0) {
 inline bool isExtraItem(uint8_t t) { return (t >= FIRE_WAND && t <= GLOWSTICK) || t == BOLT_NECKLACE || isVoltariteTool(t) || t == FURNITURE || isBucket(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM || t == SNOWBALL || t == POLYMERIZER_ITEM || t == PLASTIC; }
 inline bool isWand(uint8_t t) { return t >= FIRE_WAND && t <= BOLT_WAND; }
 constexpr int ITEM_ICONS_1 = ITEM_END - ITEM_BASE;  // Symbole 0..88 für 64..152, danach die neuen
+static_assert(ITEM_ICONS_1 == 89, "Symbol der Grassamen (CaveTextures.h)");
 
 struct Stack {
     uint8_t type = AIR;
@@ -139,6 +153,7 @@ struct Stack {
     uint16_t dmg = 0;  // Abnutzung bei Werkzeugen
     bool empty() const { return count == 0 || type == AIR; }
 };
+inline bool isX(const Stack& s, int k) { return !s.empty() && s.type == XITEM && s.dmg == k; }  // ab 1.75 Höhlenfund dieser Sorte
 
 inline bool isItem(uint8_t t) {
     return (t >= ITEM_BASE && t < ITEM_END && t != GOLD_SWORD_REMOVED && t != OLD_PENGUIN_MEAT && t != OLD_COOKED_PENGUIN) || (t >= ITEM2_FIRST && t <= ITEM2_LAST) || (t >= ITEM3_FIRST && t <= ITEM3_LAST) || isExtraItem(t);
@@ -149,13 +164,22 @@ inline bool isBlockType(uint8_t t) {
 inline bool validType(uint8_t t) { return isBlockType(t) || isItem(t); }
 inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == POLYMERIZER_ITEM) return TILE_POLY_FRONT;  // ab 1.73
-    if (t == PLASTIC) return plasticForm(dmg) == PF_GRANULATE ? TILE_GRANULATE0 + plasticColor(dmg) : TILE_PLASTIC0 + plasticColor(dmg);
+    if (t == PLASTIC) {
+        const int f = plasticForm(dmg), c = plasticColor(dmg);
+        if (f == PF_GRANULATE) return TILE_GRANULATE0 + c;
+        if (f == PF_LAMP) return TILE_PLAMP0 + c;          // ab 1.74
+        if (f == PF_PANE) return TILE_PPANE_ICON0 + c;
+        if (f == PF_GLASS) return TILE_PPANE0 + c;          // ab 1.75 Buntglas
+        return TILE_PLASTIC0 + c;
+    }
     if (t == FURNITURE && furnDmgIsPlastic(dmg)) return TILE_PFURN_ICON0 + furnDmgKind(dmg) * PLASTIC_COLORS + furnDmgColor(dmg);
     if (t == FURNITURE) return furnDmgKind(dmg) == FK_SAWTABLE ? TILE_SAW_ICON : TILE_FURN_ICON0 + furnDmgKind(dmg) * 6 + furnDmgWood(dmg);  // ab 1.69
     if (t == STONE_BRICKS_ITEM) return TILE_STONE_BRICKS;  // ab 1.70
     if (t == SNOW_BRICKS_ITEM) return TILE_SNOW_BRICKS;    // ab 1.72
     if (t == SNOWBALL) return TILE_SNOWBALL;
     if (t == WOOD_DOOR && dmg >= 1 && dmg < WOOD_TYPES) return TILE_DOOR_ICON0 + dmg - 1;  // ab 1.71 Türen je Holzart
+    if (t == BALLOON && isRaftDmg(dmg)) return TILE_RAFT_ICON0 + raftWood(dmg);  // ab 1.74 Floß je Holzart
+    if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_END) - 2, int(dmg) - 1));  // ab 1.75 Höhlenfunde
     if (isBucket(t)) return TILE_ITEM0 + 144 + (t == EMPTY_BUCKET ? 0 : t == WATER_BUCKET ? 1 : t == LAVA_BUCKET ? 2 : 3);  // 144-147 Eimer
     if (isVoltariteTool(t)) return TILE_ITEM0 + (t == VOLTARITE_PICK ? 140 : t == VOLTARITE_AXE ? 141 : t == VOLTARITE_SHOVEL ? 142 : 143);  // 140-143 Voltaritwerkzeuge
     if (isExtraItem(t)) return TILE_ITEM0 + (t == BOLT_NECKLACE ? 129 : 125 + (t - FIRE_WAND));  // ab 1.67: 125-127 Stäbe, 128 Leuchtstab, 129 Blitzkette
@@ -223,7 +247,7 @@ inline const char* itemName(uint8_t t) {
         case LIMONITE: return "LIMONIT"; case LIMONITE_BRICKS: return "LIMONITZIEGEL"; case LIMONITE_STAIRS: return "LIMONITZIEGELTREPPE";
         case MARBLE: return "WEISSER MARMOR"; case MARBLE_BRICKS: return "MARMORZIEGEL"; case MARBLE_STAIRS: return "MARMORZIEGELTREPPE";
         case BLUESCHIST: return "BLAUSCHIEFER"; case BLUESCHIST_BRICKS: return "BLAUSCHIEFERZIEGEL"; case BLUESCHIST_STAIRS: return "BLAUSCHIEFERZIEGELTREPPE";          case GLASS: return "GLAS";
-        case CHEST: return "TRUHE";              case TORCH: return "FACKEL";          case PHANTOM_TORCH: return "PHANTOMFACKEL"; case PHANTOM_CHEST: return "PHANTOMTRUHE"; case ECTOPLASM: return "EKTOPLASMA"; case FEATHER: return "FEDER"; case FEATHER_NECKLACE: return "FEDERKETTE"; case SLINGSHOT: return "STEINSCHLEUDER"; case PEBBLE: return "KLEINER STEIN"; case CLOTH: return "STOFF"; case WILD_GRASS_SEED: return "WILDGRASSAMEN"; case JELLY_GOO: return "QUALLENGELEE"; case CLIMB_CLAWS: return "KLETTERKRALLEN";
+        case CHEST: return "TRUHE";              case TORCH: return "FACKEL";          case PHANTOM_TORCH: return "PHANTOMFACKEL"; case PHANTOM_CHEST: return "PHANTOMTRUHE"; case ECTOPLASM: return "EKTOPLASMA"; case FEATHER: return "FEDER"; case FEATHER_NECKLACE: return "FEDERKETTE"; case SLINGSHOT: return "STEINSCHLEUDER"; case PEBBLE: return "KLEINER STEIN"; case CLOTH: return "STOFF"; case WILD_GRASS_SEED: return "WILDGRASSAMEN"; case JELLY_GOO: return "QUALLENGELEE"; case XITEM: return "SPINNENSEIDE";
         case STONE_BRICKS_ITEM: return "STEINZIEGEL";  // ab 1.70 (vor der Baumwolle: gleiche ID)
         case SNOW_BRICKS_ITEM: return "SCHNEEZIEGEL";  // ab 1.72 (IDs der oberen Baumwollhälfte und des Sprosses)
         case SNOWBALL: return "SCHNEEBALL";
@@ -329,13 +353,23 @@ inline const char* doorName(int wood) {
     return N[wood < 0 || wood >= WOOD_TYPES ? 0 : wood];
 }
 inline int doorWoodOf(int meta) { return meta >= 0 && meta < WOOD_TYPES ? meta : 0; }
+inline bool isRaftStack(const Stack& s) { return !s.empty() && s.type == BALLOON && isRaftDmg(s.dmg); }
+inline const char* raftName(int wood) {
+    static const char* N[WOOD_TYPES] = {"FLOSS", "RUBINHOLZFLOSS", "PALMENHOLZFLOSS", "NADELHOLZFLOSS", "AZURHOLZFLOSS", "GOLDHOLZFLOSS"};
+    return N[wood < 0 || wood >= WOOD_TYPES ? 0 : wood];
+}
 static_assert(WOOD_DOOR - ITEM_BASE == 61, "Türsymbol (TILE_DOOR_ICON_OAK)");
 inline const char* stackName(const Stack& s) {
     if (isVoltOreStack(s)) return "VOLTARITERZ";
-    if (s.type == PLASTIC) return plasticnames::NAME[plasticForm(s.dmg)][plasticColor(s.dmg)];  // ab 1.73
-    if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[PF_FORMS + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
+    if (s.type == PLASTIC) return plasticnames::NAME[plasticNameRow(plasticForm(s.dmg))][plasticColor(s.dmg)];  // ab 1.73
+    if (s.type == XITEM) {  // ab 1.75
+        static const char* N[XI_END] = {"SPINNENSEIDE", "SPINNENSEIDE", "SPINNENHERZ", "SPINNENKETTE", "VIOLETTE GRASSAMEN", "VIOLETTER PILZ"};
+        return N[s.dmg < XI_END ? s.dmg : 0];
+    }
+    if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
     if (s.type == FURNITURE) return furnName(furnDmgKind(s.dmg), furnDmgWood(s.dmg));  // ab 1.69
     if (s.type == WOOD_DOOR) return doorName(s.dmg);  // ab 1.71
+    if (s.type == BALLOON && isRaftDmg(s.dmg)) return raftName(raftWood(s.dmg));  // ab 1.74
     if (isStairs(s.type) && s.dmg == 1) {
         switch (s.type) {
             case SERP_STAIRS: return "SERPENTINITTREPPE"; case GNEISS_STAIRS: return "GNEISTREPPE"; case FLUORITE_STAIRS: return "FLUORITTREPPE";
@@ -352,6 +386,7 @@ inline const char* stackName(const Stack& s) {
 }
 // Material, das ein Stapel als Block zeigt (Symbol, Hand): Formblöcke nach ihrem Material
 inline uint8_t stackShapeMat(const Stack& s) {
+    if (s.type == PLASTIC && plasticForm(s.dmg) == PF_LAMP) return PLAMP_B;  // ab 1.74
     if (s.type == PLASTIC && plasticForm(s.dmg) != PF_GRANULATE) return PLASTIC_B;  // ab 1.73
     if (isShaped(s.type) && s.dmg == 1 && shapeAltMat(s.type) != AIR) return shapeAltMat(s.type);  // ab 1.70 auch Stufen
     if (s.type == STONE_BRICKS_ITEM) return STONE_BRICKS_B;
@@ -419,54 +454,6 @@ inline bool anvilItem(uint8_t t) {
     if (armorInfo(t, ai)) return ai.tier != 0;  // 0 = Eisen
     return false;
 }
-// Amboss (ab 1.33 vier Felder, ab 1.52 fünf): je ein Obsidianit-, Glasit-, Frostium-, Rubin- und Azurit-Teil derselben Art
-// (z.B. fünf Helme, Reihenfolge egal) ergeben ein Schattenteil, das alle Wirkungen hat. Sonst leer.
-// ab 1.56 sechs Felder: dazu ein Diamantteil (Bit 32)
-// ab 1.67 sieben Felder: dazu ein Voltaritteil (Bit 64); Werkzeuge brauchen weiter sechs (das siebte Feld bleibt leer)
-constexpr int ANVIL_IN = 7, ANVIL_ALL = 127, ANVIL_TOOLS = 63;
-inline int anvilBit(int tier) { return tier == 1 ? 32 : tierBit(tier); }  // tier 1 = Diamant
-inline Stack forgeShadow(const Stack* const in[ANVIL_IN]) {
-    int seen = 0, slot = -1;
-    for (int i = 0; i < ANVIL_IN; ++i) {
-        const Stack* s = in[i];
-        ArmorInfo ai;
-        if (s->empty() || !armorInfo(s->type, ai) || !anvilBit(ai.tier)) return Stack();
-        if (slot >= 0 && ai.slot != slot) return Stack();
-        slot = ai.slot;
-        if (seen & anvilBit(ai.tier)) return Stack();
-        seen |= anvilBit(ai.tier);
-    }
-    if (seen != ANVIL_ALL) return Stack();  // jedes der sechs Materialien genau einmal
-    return Stack{uint8_t(SHADOW_HELMET + slot), 1, 0};
-}
-// ab 1.52 ebenso für Werkzeuge und Schwerter: je eine Obsidianit-, Glasit-, Frostium-, Rubin- und Azurit-Spitzhacke (bzw. Axt,
-// Schaufel, Schwert) ergeben die Schatten-Version. Bits wie tierBit; kind 0-2 Werkzeug, 3 Schwert.
-inline bool specialToolBit(uint8_t t, int& bit, int& kind) {
-    const uint8_t first[5] = {OBSIDIANITE_PICK, GLASIT_PICK, FROSTIUM_PICK, RUBY_PICK, AZURITE_PICK};
-    for (int m = 0; m < 5; ++m)
-        if (t >= first[m] && t < first[m] + 3) { bit = 1 << m; kind = t - first[m]; return true; }
-    const uint8_t swords[5] = {OBSIDIANITE_SWORD, GLASIT_SWORD, FROSTIUM_SWORD, RUBY_SWORD, AZURITE_SWORD};
-    for (int m = 0; m < 5; ++m)
-        if (t == swords[m]) { bit = 1 << m; kind = 3; return true; }
-    if (t == DIAMOND_SWORD) { bit = 32; kind = 3; return true; }  // ab 1.56 auch Diamant
-    ToolInfo ti;
-    if (t >= WOOD_PICK && t <= DIAMOND_SHOVEL && toolInfo(t, ti) && ti.tier == 3) { bit = 32; kind = ti.cls; return true; }
-    return false;
-}
-inline Stack forgeShadowTool(const Stack* const in[ANVIL_IN]) {
-    int seen = 0, kind = -1;
-    for (int i = 0; i < ANVIL_IN; ++i) {
-        int bit, k;
-        if (in[i]->empty()) continue;  // ab 1.67: ein Feld bleibt frei (Werkzeuge haben sechs Materialien)
-        if (!specialToolBit(in[i]->type, bit, k)) return Stack();
-        if (kind >= 0 && k != kind) return Stack();
-        kind = k;
-        if (seen & bit) return Stack();
-        seen |= bit;
-    }
-    if (seen != ANVIL_TOOLS) return Stack();  // ab 1.67: sechs Materialien (Voltarit hat keine Werkzeuge)
-    return Stack{uint8_t(kind == 3 ? SHADOW_SWORD : SHADOW_PICK + kind), 1, 0};
-}
 // unzerstörbar (ab 1.52): Schattenrüstung und Schattenwerkzeuge nutzen sich nie ab
 inline bool isIndestructible(uint8_t t) { return (t >= SHADOW_HELMET && t <= SHADOW_BOOTS) || (t >= SHADOW_PICK && t <= SHADOW_SWORD); }
 constexpr int FISHING_ROD_USES = 64;  // so oft kann man mit einer Angel etwas fangen
@@ -480,7 +467,10 @@ inline int maxDurability(uint8_t t) {
 }
 inline bool isNecklace(uint8_t t) { return t == AMBER_NECKLACE || t == CROSS_NECKLACE || t == FEATHER_NECKLACE || t == BOLT_NECKLACE; }
 constexpr int STACK_MAX = 128;  // ab 1.61 (vorher 64)
-inline int stackMax(uint8_t t) { return t == EMPTY_BUCKET ? 16 : (maxDurability(t) > 0 || t == BACKPACK || isNecklace(t) || t == SLINGSHOT || t == BALLOON || t == CLIMB_CLAWS || isWand(t) || isFullBucket(t)) ? 1 : STACK_MAX; }  // ab 1.69 Eimer: leer 16, voll einzeln
+inline int stackMax(uint8_t t, uint16_t d = 0) {  // ab 1.75 mit dmg: die Spinnenkette einzeln
+    if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 1 : STACK_MAX;
+    return t == EMPTY_BUCKET ? 16 : (maxDurability(t) > 0 || t == BACKPACK || isNecklace(t) || t == SLINGSHOT || t == BALLOON || isWand(t) || isFullBucket(t)) ? 1 : STACK_MAX;
+}  // ab 1.69 Eimer: leer 16, voll einzeln
 
 // Eigenschaften eines Blocks: Härte, bestes Werkzeug, ob zum Einsammeln ein Werkzeug nötig ist (+ Mindeststufe)
 struct BlockProps { float hardness; int bestTool; bool needsTool; int minTier; };
@@ -493,7 +483,14 @@ inline BlockProps blockProps(uint8_t b) {
     if (isFurnB(b)) return {2.0f, TC_AXE, false, 0};  // ab 1.69 Möbel wie Bretter
     if (b == STONE_BRICKS_B) return {2.0f, TC_PICK, true, 0};  // ab 1.70 Steinziegel wie die anderen Ziegel
     if (b == SNOW_BRICKS_B) return {0.9f, TC_PICK, false, 0};  // ab 1.72 Schneeziegel: weich, jedes Werkzeug
-    if (b == PLASTIC_B) return {1.2f, TC_PICK, false, 0};      // ab 1.73 Kunststoff: geht mit allem, mit der Spitzhacke am schnellsten
+    if (b == PLASTIC_B || b == PLAMP_B) return {1.2f, TC_PICK, false, 0};      // ab 1.73 Kunststoff: geht mit allem, mit der Spitzhacke am schnellsten
+    // ab 1.75 Höhlenblöcke: violettes Gras wie Gras, Großpilze weich (am besten mit der Axt), Spinnweben gehen mit allem schnell kaputt
+    if (b == VIOLET_GRASS_B) return {0.6f, TC_SHOVEL, false, 0};
+    if (b == MUSH_STEM_B) return {1.0f, TC_AXE, false, 0};
+    if (b == MUSH_CAP_B) return {0.5f, TC_AXE, false, 0};
+    if (b == MUSHROOM_B || b == VIOLET_VINE_B) return {0.0f, TC_NONE, false, 0};
+    if (b == COBWEB_B) return {0.2f, TC_NONE, false, 0};
+    if (b == EGG_SAC_B) return {0.3f, TC_NONE, false, 0};
     if (b == POLY_B) return {3.5f, TC_PICK, true, 0};          // ab 1.73 Polymerisator wie der Ofen
     if (b == SAWTABLE_B) return {2.5f, TC_AXE, false, 0};  // Sägetisch wie die Werkbank
     if (isFreePane(b)) return {0.3f, TC_NONE, false, 0};  // freie Glasscheiben
@@ -514,7 +511,7 @@ inline BlockProps blockProps(uint8_t b) {
         case SAPLING: case RUBY_SAPLING: case PALM_SAPLING: case SPRUCE_SAPLING: case AZURE_SAPLING: case GOLD_SAPLING: case COTTON_SPROUT: case COTTON_LOWER: case COTTON_UPPER: return {0.0f, TC_NONE, false, 0};    // bricht sofort
         case LADDER: case LADDER_E: case LADDER_S: case LADDER_W: return {0.4f, TC_AXE, false, 0};
         case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case GOLD_LEAVES: return {0.2f, TC_NONE, false, 0};
-        case GLASS:             return {0.3f, TC_NONE, false, 0};
+        case GLASS: case DGLASS_B: return {0.3f, TC_NONE, false, 0};  // ab 1.75 auch Buntglas
         case JELLY_BLOCK:       return {0.4f, TC_NONE, false, 0};  // ab 1.63
         case GLASS_PANE:        return {0.3f, TC_NONE, false, 0};  // ab 1.59 (fällt als Scheibe heraus)
         case FENCE: case FENCE_GATE: return {2.0f, TC_AXE, false, 0};
@@ -571,14 +568,15 @@ inline uint8_t dropFor(uint8_t b, bool harvest) {
     if (b == STONE_BRICKS_B) return STONE_BRICKS_ITEM;  // ab 1.70
     if (b == SNOW_BRICKS_B) return SNOW_BRICKS_ITEM;    // ab 1.72
     if (b == SNOW) return DIRT;                         // ab 1.72: Erde (den Schneeball legt das Spiel dazu)
-    if (b == PLASTIC_B) return PLASTIC;                 // ab 1.73: Form und Farbe setzt das Spiel als dmg dazu
+    if (b == PLASTIC_B || b == PLAMP_B) return PLASTIC;                 // ab 1.73: Form und Farbe setzt das Spiel als dmg dazu
+    if (isCaveBlock175(b)) return b == VIOLET_GRASS_B ? DIRT : AIR;    // ab 1.75: Seide, Pilze und Samen legt das Spiel dazu
     if (b == POLY_B) return POLYMERIZER_ITEM;
     if (isFurnB(b) || b == SAWTABLE_B) return FURNITURE;  // ab 1.69: Art und Holz setzt das Spiel als dmg dazu
     if (isFreePane(b)) return GLASS_PANE;  // so viele Scheiben, wie im Block stehen (zählt das Spiel)
     if (isRecycler(b)) return RECYCLER;  // Tür: das Spiel lässt einmal WOOD_DOOR fallen; Grabstein: nur sein Inhalt
     if (const reg::BlockDef* d = reg::def(b)) return d->drop < 0 ? b : uint8_t(d->drop);  // ab 1.55 aus blocks.json
     switch (b) {
-        case AIR: case WATER: case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case GOLD_LEAVES: case GLASS: case CACTUS: return AIR;
+        case AIR: case WATER: case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case GOLD_LEAVES: case GLASS: case DGLASS_B: case CACTUS: return AIR;
         case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: return DIRT;
         case ASH: return DIRT;  // ab 1.58 verbrannte Erde: Erde (dazu 20 % Asche)
         case COTTON_LOWER: case COTTON_UPPER: return AIR;  // Baumwolle: Garn und Samen verteilt das Spiel selbst
@@ -603,363 +601,183 @@ inline uint8_t dropFor(uint8_t b, bool harvest) {
 }
 
 // ---------- Rezepte ----------
+// ab 1.74 ohne Crafting-Gitter: ein Rezept ist nur noch eine Liste von Zutaten mit Anzahl. Hergestellt wird über die
+// Herstellungsliste (Werkbank, Inventar, Amboss); table = nur an der Werkbank bzw. am Amboss, nicht im Inventar.
+struct Ing { uint8_t t = AIR; uint8_t n = 1; uint16_t d = 0; };  // d: nur bei Kunststoff (Form und Farbe), sonst 0
 struct Recipe {
-    int w = 0, h = 0;
-    uint8_t cell[9] = {0};
-    bool shapeless = false;
-    std::vector<uint8_t> list;
+    std::vector<Ing> ing;
     uint8_t out = AIR, n = 1;
-    uint16_t outDmg = 0;  // ab 1.67: zweites Material einer Treppe (Stack::dmg)
-    // ab 1.73: Zutaten mit dmg (nur Kunststoff: Form und Farbe zählen), je Zelle bzw. je Listeneintrag
-    uint16_t cellDmg[9] = {0};
-    std::vector<uint16_t> listDmg;
+    uint16_t outDmg = 0;  // Holzart, zweites Material, Kunststoff-Form und -Farbe, Möbelart
     int8_t pcolor = -1;   // Kunststoff-Rezept: Farbe (das Buch zeigt fremde Farben nur, wenn man davon etwas hat)
+    bool table = false;   // braucht die Werkbank (im Inventar nicht herstellbar)
+    int units() const { int u = 0; for (const Ing& i : ing) u += i.n; return u; }
 };
-// ab 1.73: Zutat als Schlüssel (Kunststoff nach Form und Farbe getrennt, alles andere nach dem Typ)
-constexpr int ING_KEYS = 256 + 256;
-inline int ingKey(uint8_t t, uint16_t dmg) { return t == PLASTIC ? 256 + (dmg & 255) : t; }
-inline uint8_t ingType(int k) { return k >= 256 ? uint8_t(PLASTIC) : uint8_t(k); }
-inline uint16_t ingDmg(int k) { return k >= 256 ? uint16_t(k - 256) : uint16_t(0); }
-inline bool recipeUsesDmg(const Recipe& r) {
-    if (r.shapeless) { for (uint8_t t : r.list) if (t == PLASTIC) return true; return false; }
-    for (int i = 0; i < r.w * r.h; ++i) if (r.cell[i] == PLASTIC) return true;
-    return false;
-}
+// Zutat als Schlüssel (Kunststoff nach Form und Farbe getrennt, alles andere nach dem Typ)
+// ab 1.75 auch die Höhlenfunde (XITEM) nach ihrer Sorte
+constexpr int ING_KEYS = 256 + 256 + 64;
+inline bool dmgKeyed(uint8_t t) { return t == PLASTIC || t == XITEM; }
+inline int ingKey(uint8_t t, uint16_t dmg) { return t == PLASTIC ? 256 + (dmg & 255) : (t == XITEM ? 512 + (dmg & 63) : t); }
+inline uint8_t ingType(int k) { return k >= 512 ? uint8_t(XITEM) : (k >= 256 ? uint8_t(PLASTIC) : uint8_t(k)); }
+inline uint16_t ingDmg(int k) { return k >= 512 ? uint16_t(k - 512) : (k >= 256 ? uint16_t(k - 256) : uint16_t(0)); }
+inline bool recipeUsesDmg(const Recipe& r) { for (const Ing& i : r.ing) if (dmgKeyed(i.t)) return true; return false; }
+
+// ab 1.74 Mengen der Kunststoffmöbel (nur Granulat der Möbelfarbe, die Couch dazu Stoff)
+constexpr int PFURN_GRANULATE[FURN_KINDS] = {6, 8, 12, 4, 8, 8};  // Stuhl, Tisch, Kommode, Hocker, Bank, Couch
+constexpr int PFURN_COUCH_CLOTH = 3;
+// ab 1.74 Kunststofflampe: 4 Granulat und 1 Fackel -> 1 Lampe (warmes Licht in ihrer Farbe); Phantomlampe ebenso mit einer
+// Phantomfackel (kühles, kräftiges Licht in ihrer Farbe); Kunststoffscheiben: 6 Granulat -> 8 Scheiben
+constexpr int PLAMP_GRANULATE = 4, PLAMP_OUT = 1;  // ab 1.75 Buntglasscheiben aus Buntglas (4 -> 8) wie aus Glas
 
 inline const std::vector<Recipe>& recipes() {
     static const std::vector<Recipe> R = [] {
         std::vector<Recipe> v;
-        uint16_t nextOutDmg = 0;  // ab 1.67: für die Treppen aus dem zweiten Material
-        auto shaped = [&](const char* rows, std::initializer_list<std::pair<char, uint8_t>> key, uint8_t out, uint8_t n) {
-            Recipe r;
-            r.out = out; r.n = n; r.outDmg = nextOutDmg;
-            int w = 0, h = 0, x = 0;
-            for (const char* p = rows;; ++p) {
-                if (*p == '/' || *p == 0) { w = std::max(w, x); x = 0; ++h; if (*p == 0) break; }
-                else ++x;
-            }
-            r.w = w; r.h = h;
-            int row = 0, col = 0;
-            for (const char* p = rows;; ++p) {
-                if (*p == '/' || *p == 0) { ++row; col = 0; if (*p == 0) break; continue; }
-                uint8_t t = AIR;
-                if (*p != ' ') for (auto& kv : key) if (kv.first == *p) t = kv.second;
-                r.cell[row * w + col] = t;
-                ++col;
-            }
+        // out, Anzahl, Zutaten, nur an der Werkbank, dmg des Ergebnisses, Kunststofffarbe
+        auto add = [&](uint8_t out, uint8_t n, std::initializer_list<Ing> ing, bool table = false, uint16_t outDmg = 0, int pcol = -1) {
+            Recipe r; r.out = out; r.n = n; r.ing = ing; r.table = table; r.outDmg = outDmg; r.pcolor = int8_t(pcol);
             v.push_back(r);
         };
-        // ab 1.73: Muster mit Kunststoff-Zutaten (dmg je Zeichen) und formlose Rezepte mit dmg
-        struct KD { char c; uint8_t t; uint16_t d; };
-        auto shapedD = [&](const char* rows, std::initializer_list<KD> key, uint8_t out, uint8_t n, uint16_t outDmg, int pcol) {
-            std::vector<std::pair<char, uint8_t>> k2;
-            for (const KD& k : key) k2.push_back({k.c, k.t});
-            Recipe r;
-            r.out = out; r.n = n; r.outDmg = outDmg; r.pcolor = int8_t(pcol);
-            int w = 0, h = 0, x = 0;
-            for (const char* p = rows;; ++p) {
-                if (*p == '/' || *p == 0) { w = std::max(w, x); x = 0; ++h; if (*p == 0) break; }
-                else ++x;
-            }
-            r.w = w; r.h = h;
-            int row = 0, col = 0;
-            for (const char* p = rows;; ++p) {
-                if (*p == '/' || *p == 0) { ++row; col = 0; if (*p == 0) break; continue; }
-                uint8_t t = AIR; uint16_t d = 0;
-                if (*p != ' ') for (const KD& k : key) if (k.c == *p) { t = k.t; d = k.d; }
-                r.cell[row * w + col] = t; r.cellDmg[row * w + col] = d;
-                ++col;
-            }
-            v.push_back(r);
+        const bool T = true;  // Werkbank nötig
+        // Stämme -> 4 Bretter (je Holzart)
+        add(PLANKS, 4, {{WOOD, 1}}); add(RUBY_PLANKS, 4, {{RUBY_WOOD, 1}}); add(PALM_PLANKS, 4, {{PALM_LOG, 1}});
+        add(SPRUCE_PLANKS, 4, {{SPRUCE_LOG, 1}}); add(AZURE_PLANKS, 4, {{AZURE_LOG, 1}}); add(GOLD_PLANKS, 4, {{GOLD_LOG, 1}});
+        add(STICK, 4, {{PLANKS, 2}});
+        add(CRAFTING_TABLE, 1, {{PLANKS, 4}});
+        add(JELLY_BLOCK, 1, {{JELLY_GOO, 9}}, T);                      // Geleeblock aus 9 Quallengelee
+        add(RECYCLER, 1, {{IRON_INGOT, 8}, {DIAMOND, 1}}, T);
+        add(SANDSTONE, 1, {{SAND, 4}});
+        add(FURNACE, 1, {{COBBLE, 8}}, T);
+        add(CHEST, 1, {{PLANKS, 8}}, T);
+        add(TORCH, 4, {{COAL, 1}, {STICK, 1}});
+        add(PHANTOM_TORCH, 4, {{ECTOPLASM, 1}, {STICK, 1}});
+        add(PHANTOM_CHEST, 1, {{ECTOPLASM, 8}, {CHEST, 1}}, T);
+        // Werkzeuge: Spitzhacke 3 + 2 Stöcke, Axt 3 + 2, Schaufel 1 + 2, Schwert 2 + 1
+        auto tools = [&](uint8_t m, uint8_t pick, uint8_t axe, uint8_t shovel) {
+            add(pick, 1, {{m, 3}, {STICK, 2}}, T); add(axe, 1, {{m, 3}, {STICK, 2}}, T); add(shovel, 1, {{m, 1}, {STICK, 2}}, T);
         };
-        auto shapelessD = [&](std::initializer_list<std::pair<uint8_t, uint16_t>> items, uint8_t out, uint8_t n, uint16_t outDmg, int pcol) {
-            Recipe r; r.shapeless = true; r.out = out; r.n = n; r.outDmg = outDmg; r.pcolor = int8_t(pcol);
-            for (auto& it : items) { r.list.push_back(it.first); r.listDmg.push_back(it.second); }
-            v.push_back(r);
-        };
-        { Recipe r; r.shapeless = true; r.list = {WOOD}; r.out = PLANKS; r.n = 4; v.push_back(r); }  // Holz -> 4 Bretter
-        { Recipe r; r.shapeless = true; r.list = {RUBY_WOOD}; r.out = RUBY_PLANKS; r.n = 4; v.push_back(r); }  // Rubinholz -> 4 Rubinbretter
-        { Recipe r; r.shapeless = true; r.list = {PALM_LOG}; r.out = PALM_PLANKS; r.n = 4; v.push_back(r); }      // ab 1.49: Palmenstamm -> 4 Palmenbretter
-        { Recipe r; r.shapeless = true; r.list = {SPRUCE_LOG}; r.out = SPRUCE_PLANKS; r.n = 4; v.push_back(r); }
-        { Recipe r; r.shapeless = true; r.list = {AZURE_LOG}; r.out = AZURE_PLANKS; r.n = 4; v.push_back(r); }
-        { Recipe r; r.shapeless = true; r.list = {GOLD_LOG}; r.out = GOLD_PLANKS; r.n = 4; v.push_back(r); }  // ab 1.60 Goldholz  // ab 1.52  // ab 1.49: Nadelholzstamm -> 4 Nadelholzbretter
-        shaped("P/P", {{'P', PLANKS}}, STICK, 4);
-        shaped("PP/PP", {{'P', PLANKS}}, CRAFTING_TABLE, 1);
-        shaped("GGG/GGG/GGG", {{'G', JELLY_GOO}}, JELLY_BLOCK, 1);  // ab 1.63: Geleeblock aus 9 Quallengelee
-        shaped("III/IDI/III", {{'I', IRON_INGOT}, {'D', DIAMOND}}, RECYCLER, 1);  // Recycler (ab 1.38): 8 Eisenbarren im Kreis, Diamant in der Mitte
-        shaped("SS/SS", {{'S', SAND}}, SANDSTONE, 1);
-        shaped("CCC/C C/CCC", {{'C', COBBLE}}, FURNACE, 1);
-        shaped("PPP/P P/PPP", {{'P', PLANKS}}, CHEST, 1);        // Truhe: 8 Bretter als Ring
-        shaped("C/S", {{'C', COAL}, {'S', STICK}}, TORCH, 4);     // Fackeln: Kohle über Stock
-        shaped("E/S", {{'E', ECTOPLASM}, {'S', STICK}}, PHANTOM_TORCH, 4);  // ab 1.54 Phantomfackeln: Ektoplasma über Stock
-        shaped("EEE/ECE/EEE", {{'E', ECTOPLASM}, {'C', CHEST}}, PHANTOM_CHEST, 1);  // ab 1.54 Phantomtruhe: Truhe, ringsum Ektoplasma
         const uint8_t mats[4] = {PLANKS, COBBLE, IRON_INGOT, DIAMOND};
-        for (int t = 0; t < 4; ++t) {
-            shaped("MMM/ S / S ", {{'M', mats[t]}, {'S', STICK}}, uint8_t(WOOD_PICK + t), 1);
-            shaped("MM/MS/ S", {{'M', mats[t]}, {'S', STICK}}, uint8_t(WOOD_AXE + t), 1);   // auch gespiegelt gültig
-            shaped("M/S/S", {{'M', mats[t]}, {'S', STICK}}, uint8_t(WOOD_SHOVEL + t), 1);
-        }
-        // Schwerter: zwei Material übereinander, darunter ein Stock
+        for (int t = 0; t < 4; ++t) tools(mats[t], uint8_t(WOOD_PICK + t), uint8_t(WOOD_AXE + t), uint8_t(WOOD_SHOVEL + t));
         const uint8_t smats[8] = {PLANKS, COBBLE, IRON_INGOT, AIR, DIAMOND, OBSIDIANITE, GLASIT, FROSTIUM};  // kein Goldschwert
         for (int t = 0; t < 8; ++t)
-            if (smats[t] != AIR) shaped("M/M/S", {{'M', smats[t]}, {'S', STICK}}, uint8_t(WOOD_SWORD + t), 1);
-        // Amboss aus 9 Eisenbarren
-        shaped("III/III/III", {{'I', IRON_INGOT}}, ANVIL, 1);
-        // Respawnkern: 8 Eisenbarren im Kreis, ein Diamant in der Mitte
-        shaped("III/IDI/III", {{'I', IRON_INGOT}, {'D', DIAMOND}}, RESPAWN_CORE, 1);
-        // Holztür: ab 1.73 3 Bretter übereinander (vorher 3 Holzstämme); ab 1.71 in jeder Holzart (dmg = Holzart wie bei den Möbeln,
-        // normale Bretter zuletzt, sonst nähme das Gitter jede Holzart für die Eichentür)
-        {
-            const uint8_t logs[6] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS};
-            for (int w = 5; w >= 0; --w) { nextOutDmg = uint16_t(w); shaped("W/W/W", {{'W', logs[w]}}, WOOD_DOOR, 1); }
-            nextOutDmg = 0;
+            if (smats[t] != AIR) add(uint8_t(WOOD_SWORD + t), 1, {{smats[t], 2}, {STICK, 1}}, T);
+        add(ANVIL, 1, {{IRON_INGOT, 9}}, T);
+        add(RESPAWN_CORE, 1, {{IRON_INGOT, 8}, {DIAMOND, 1}}, T);
+        {   // Holztür aus 3 Brettern in jeder Holzart (dmg = Holzart wie bei den Möbeln)
+            const uint8_t planks[6] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS};
+            for (int w = 5; w >= 0; --w) add(WOOD_DOOR, 1, {{planks[w], 3}}, T, uint16_t(w));
         }
-        // Rüstung: Helm, Brustpanzer, Hose, Stiefel
+        // Rüstung: Helm 5, Brustpanzer 8, Hose 7, Stiefel 4
+        auto armor = [&](uint8_t m, uint8_t helmet) {
+            add(helmet, 1, {{m, 5}}, T); add(uint8_t(helmet + 1), 1, {{m, 8}}, T);
+            add(uint8_t(helmet + 2), 1, {{m, 7}}, T); add(uint8_t(helmet + 3), 1, {{m, 4}}, T);
+        };
         const uint8_t amats[5] = {IRON_INGOT, DIAMOND, OBSIDIANITE, GLASIT, FROSTIUM};
-        for (int t = 0; t < 5; ++t) {
-            const uint8_t base = t < 4 ? uint8_t(IRON_HELMET + 4 * t) : uint8_t(FROSTIUM_HELMET);
-            shaped("MMM/M M", {{'M', amats[t]}}, base, 1);
-            shaped("M M/MMM/MMM", {{'M', amats[t]}}, uint8_t(base + 1), 1);
-            shaped("MMM/M M/M M", {{'M', amats[t]}}, uint8_t(base + 2), 1);
-            shaped("M M/M M", {{'M', amats[t]}}, uint8_t(base + 3), 1);
-        }
-        // Treppen: 6 Blöcke als Stufe ergeben 4 Treppen (auch gespiegelt)
-        shaped("M  /MM /MMM", {{'M', RUBY_PLANKS}}, RUBY_STAIRS, 4);  // vor der Holztreppe: Rubinbretter ergeben Rubinholztreppen
-        shaped("M  /MM /MMM", {{'M', PALM_PLANKS}}, PALM_STAIRS, 4);    // ab 1.49 ebenso Palmen- und Nadelholztreppen
-        shaped("M  /MM /MMM", {{'M', SPRUCE_PLANKS}}, SPRUCE_STAIRS, 4);
-        shaped("M  /MM /MMM", {{'M', AZURE_PLANKS}}, AZURE_STAIRS, 4);  // ab 1.52
-        shaped("M  /MM /MMM", {{'M', GOLD_PLANKS}}, GOLD_STAIRS, 4);    // ab 1.60
-        // ab 1.50: 4 Serpentinit/Gneis im 2x2-Quadrat -> 2 Ziegel; aus den Ziegeln Treppen
-        shaped("MM/MM", {{'M', SERPENTINITE}}, SERP_BRICKS, 2);
-        shaped("MM/MM", {{'M', GNEISS}}, GNEISS_BRICKS, 2);
-        shaped("M  /MM /MMM", {{'M', SERP_BRICKS}}, SERP_STAIRS, 4);
-        shaped("M  /MM /MMM", {{'M', GNEISS_BRICKS}}, GNEISS_STAIRS, 4);
-        {   // ab 1.51 ebenso: Fluorit, Rhyolith, Limonit, weißer Marmor, Blauschiefer
+        for (int t = 0; t < 5; ++t) armor(amats[t], t < 4 ? uint8_t(IRON_HELMET + 4 * t) : uint8_t(FROSTIUM_HELMET));
+        // Treppen: 6 Blöcke -> 4 Treppen; Ziegel: 4 Gestein -> 2 Ziegel; Stufen: 3 Blöcke -> 6 Stufen
+        auto stairs = [&](uint8_t m, uint8_t out, uint16_t od = 0) { add(out, 4, {{m, 6}}, T, od); };
+        stairs(RUBY_PLANKS, RUBY_STAIRS); stairs(PALM_PLANKS, PALM_STAIRS); stairs(SPRUCE_PLANKS, SPRUCE_STAIRS);
+        stairs(AZURE_PLANKS, AZURE_STAIRS); stairs(GOLD_PLANKS, GOLD_STAIRS);
+        add(SERP_BRICKS, 2, {{SERPENTINITE, 4}}); add(GNEISS_BRICKS, 2, {{GNEISS, 4}});
+        stairs(SERP_BRICKS, SERP_STAIRS); stairs(GNEISS_BRICKS, GNEISS_STAIRS);
+        {
             const uint8_t rk[5] = {FLUORITE, RHYOLITE, LIMONITE, MARBLE, BLUESCHIST};
             const uint8_t br[5] = {FLUORITE_BRICKS, RHYOLITE_BRICKS, LIMONITE_BRICKS, MARBLE_BRICKS, BLUESCHIST_BRICKS};
             const uint8_t st[5] = {FLUORITE_STAIRS, RHYOLITE_STAIRS, LIMONITE_STAIRS, MARBLE_STAIRS, BLUESCHIST_STAIRS};
-            for (int i = 0; i < 5; ++i) {
-                shaped("MM/MM", {{'M', rk[i]}}, br[i], 2);
-                shaped("M  /MM /MMM", {{'M', br[i]}}, st[i], 4);
-            }
-            // ab 1.67: Treppen auch aus dem rohen Gestein und aus Sandstein (zweites Material der Ziegel- bzw. Steintreppe)
-            nextOutDmg = 1;
-            for (int i = 0; i < 5; ++i) shaped("M  /MM /MMM", {{'M', rk[i]}}, st[i], 4);
-            shaped("M  /MM /MMM", {{'M', SERPENTINITE}}, SERP_STAIRS, 4);
-            shaped("M  /MM /MMM", {{'M', GNEISS}}, GNEISS_STAIRS, 4);
-            shaped("M  /MM /MMM", {{'M', SANDSTONE}}, STONE_STAIRS, 4);
-            nextOutDmg = 0;
+            for (int i = 0; i < 5; ++i) { add(br[i], 2, {{rk[i], 4}}); stairs(br[i], st[i]); }
+            // Treppen auch aus dem rohen Gestein und aus Sandstein (zweites Material der Ziegel- bzw. Steintreppe)
+            for (int i = 0; i < 5; ++i) stairs(rk[i], st[i], 1);
+            stairs(SERPENTINITE, SERP_STAIRS, 1); stairs(GNEISS, GNEISS_STAIRS, 1); stairs(SANDSTONE, STONE_STAIRS, 1);
         }
-        {   // ab 1.53 Stufen: 3 Blöcke nebeneinander ergeben 6 Stufen (normale Bretter zuletzt, sonst nähmen sie jede Holzart)
+        {
             int n; const ShapeFam* F = slabFams(n);
-            for (int f = 0; f < n; ++f) if (F[f].mat != PLANKS) shaped("MMM", {{'M', F[f].mat}}, F[f].id, 6);
-            shaped("MMM", {{'M', PLANKS}}, PLANK_SLAB, 6);
+            for (int f = 0; f < n; ++f) if (F[f].mat != PLANKS) add(F[f].id, 6, {{F[f].mat, 3}}, T);
+            add(PLANK_SLAB, 6, {{PLANKS, 3}}, T);
         }
-        shaped("M  /MM /MMM", {{'M', PLANKS}}, PLANK_STAIRS, 4);
-        shaped("M  /MM /MMM", {{'M', STONE}}, STONE_STAIRS, 4);
-        shaped("M  /MM /MMM", {{'M', COBBLE}}, COBBLE_STAIRS, 4);
-        // ab 1.70 Steinziegel: 4 Stein im 2x2-Quadrat -> 4 Steinziegel; daraus Treppen und Stufen (zweites Material der Bruchsteintreppe/-stufe)
-        shaped("MM/MM", {{'M', STONE}}, STONE_BRICKS_ITEM, 4);
-        nextOutDmg = 1;
-        shaped("M  /MM /MMM", {{'M', STONE_BRICKS_ITEM}}, COBBLE_STAIRS, 4);
-        shaped("MMM", {{'M', STONE_BRICKS_ITEM}}, COBBLE_SLAB, 6);
-        nextOutDmg = 0;
-        // ab 1.72 Schneeziegel: 4 Schneebälle im Quadrat -> 2 Schneeziegel (wie bei den Gesteinen); daraus Treppen und Stufen
-        shaped("MM/MM", {{'M', SNOWBALL}}, SNOW_BRICKS_ITEM, 2);
-        nextOutDmg = 1;
-        shaped("M  /MM /MMM", {{'M', SNOW_BRICKS_ITEM}}, PLANK_STAIRS, 4);
-        shaped("MMM", {{'M', SNOW_BRICKS_ITEM}}, STONE_SLAB, 6);
-        nextOutDmg = 0;
-        // Leiter: 6 Stöcke, 2 breit und 3 hoch
-        shaped("SS/SS/SS", {{'S', STICK}}, LADDER, 1);
-        // ab 1.59: Zaun aus 9 Stöcken (3 Stück), Zauntor aus Stöcken und Brettern, Glasscheiben: Eisen in den Ecken, sonst Glas
-        shaped("SSS/SSS/SSS", {{'S', STICK}}, FENCE, 3);
-        shaped("SPS/SPS", {{'S', STICK}, {'P', PLANKS}}, FENCE_GATE, 1);
-        shaped("GG/GG", {{'G', GLASS}}, GLASS_PANE, 8);  // ab 1.60: 4 Glas im Quadrat (vorher Eisen in den Ecken)
-        // Obsidianit-Werkzeuge: gleiche Muster wie bei den anderen Stufen
-        shaped("MMM/ S / S ", {{'M', OBSIDIANITE}, {'S', STICK}}, OBSIDIANITE_PICK, 1);
-        shaped("MM/MS/ S", {{'M', OBSIDIANITE}, {'S', STICK}}, OBSIDIANITE_AXE, 1);
-        shaped("M/S/S", {{'M', OBSIDIANITE}, {'S', STICK}}, OBSIDIANITE_SHOVEL, 1);
-        // Glasit-Werkzeuge (Glasit kommt direkt aus dem Erz, ohne Schmelzen)
-        shaped("MMM/ S / S ", {{'M', GLASIT}, {'S', STICK}}, GLASIT_PICK, 1);
-        shaped("MM/MS/ S", {{'M', GLASIT}, {'S', STICK}}, GLASIT_AXE, 1);
-        shaped("M/S/S", {{'M', GLASIT}, {'S', STICK}}, GLASIT_SHOVEL, 1);
-        // Frostium-Werkzeuge (Frostium kommt direkt aus dem Erz, ohne Schmelzen)
-        shaped("MMM/ S / S ", {{'M', FROSTIUM}, {'S', STICK}}, FROSTIUM_PICK, 1);
-        shaped("MM/MS/ S", {{'M', FROSTIUM}, {'S', STICK}}, FROSTIUM_AXE, 1);
-        shaped("M/S/S", {{'M', FROSTIUM}, {'S', STICK}}, FROSTIUM_SHOVEL, 1);
-        // Rubin: Werkzeuge, Schwert und Rüstung mit denselben Mustern (Rubin kommt direkt aus dem Erz)
-        shaped("MMM/ S / S ", {{'M', RUBY}, {'S', STICK}}, RUBY_PICK, 1);
-        shaped("MM/MS/ S", {{'M', RUBY}, {'S', STICK}}, RUBY_AXE, 1);
-        shaped("M/S/S", {{'M', RUBY}, {'S', STICK}}, RUBY_SHOVEL, 1);
-        shaped("M/M/S", {{'M', RUBY}, {'S', STICK}}, RUBY_SWORD, 1);
-        shaped("MMM/M M", {{'M', RUBY}}, RUBY_HELMET, 1);
-        shaped("M M/MMM/MMM", {{'M', RUBY}}, RUBY_CHESTPLATE, 1);
-        shaped("MMM/M M/M M", {{'M', RUBY}}, RUBY_LEGGINGS, 1);
-        shaped("M M/M M", {{'M', RUBY}}, RUBY_BOOTS, 1);
-        shaped("MMM/ S / S ", {{'M', AZURITE}, {'S', STICK}}, AZURITE_PICK, 1);  // ab 1.52 Azurit wie Rubin
-        shaped("MM/MS/ S", {{'M', AZURITE}, {'S', STICK}}, AZURITE_AXE, 1);
-        shaped("M/S/S", {{'M', AZURITE}, {'S', STICK}}, AZURITE_SHOVEL, 1);
-        shaped("M/M/S", {{'M', AZURITE}, {'S', STICK}}, AZURITE_SWORD, 1);
-        shaped("MMM/M M", {{'M', AZURITE}}, AZURITE_HELMET, 1);
-        shaped("M M/MMM/MMM", {{'M', AZURITE}}, AZURITE_CHESTPLATE, 1);
-        shaped("MMM/M M/M M", {{'M', AZURITE}}, AZURITE_LEGGINGS, 1);
-        shaped("M M/M M", {{'M', AZURITE}}, AZURITE_BOOTS, 1);
-        shaped("CC/CC", {{'C', CHITIN}}, CHITIN_BANDAGE, 1);  // 4 Chitin -> Chitinverband
-        shaped("LLL/LGL/LLL", {{'L', LEATHER}, {'G', YARN}}, BACKPACK, 1);  // Rucksack: Leder im Kreis, Garn in der Mitte
-        shaped("  S/ SG/S I", {{'S', STICK}, {'G', YARN}, {'I', IRON_INGOT}}, FISHING_ROD, 1);  // Angel: drei Stöcke schräg, Garn rechts in der Mitte, Eisenbarren unten rechts
-        shaped("G/A", {{'G', YARN}, {'A', AMBER}}, AMBER_NECKLACE, 1);     // Bernsteinkette: Garn über Bernstein
-        shaped("G/C", {{'G', YARN}, {'C', GOLD_CROSS}}, CROSS_NECKLACE, 1);  // Kreuzkette: Garn über goldenem Kreuz (ab 1.44)
-        // ab 1.67: Voltaritrüstung, Kerne (je 9 Stück), Zauberstäbe (Kern über zwei Stöcken), Blitzkette, Leuchtstäbe
-        shaped("MMM/ S / S ", {{'M', VOLTARITE}, {'S', STICK}}, VOLTARITE_PICK, 1);  // Voltaritwerkzeuge wie Azurit
-        shaped("MM/MS/ S", {{'M', VOLTARITE}, {'S', STICK}}, VOLTARITE_AXE, 1);
-        shaped("M/S/S", {{'M', VOLTARITE}, {'S', STICK}}, VOLTARITE_SHOVEL, 1);
-        shaped("M/M/S", {{'M', VOLTARITE}, {'S', STICK}}, VOLTARITE_SWORD, 1);
-        shaped("MMM/M M", {{'M', VOLTARITE}}, VOLTARITE_HELMET, 1);
-        shaped("M M/MMM/MMM", {{'M', VOLTARITE}}, VOLTARITE_CHESTPLATE, 1);
-        shaped("MMM/M M/M M", {{'M', VOLTARITE}}, VOLTARITE_LEGGINGS, 1);
-        shaped("M M/M M", {{'M', VOLTARITE}}, VOLTARITE_BOOTS, 1);
-        shaped("MMM/MMM/MMM", {{'M', VOLTARITE}}, BOLT_CORE, 1);
-        shaped("MMM/MMM/MMM", {{'M', OBSIDIANITE}}, FIRE_CORE, 1);
-        shaped("MMM/MMM/MMM", {{'M', FROSTIUM}}, FROST_CORE, 1);
-        shaped("C/S/S", {{'C', FIRE_CORE}, {'S', STICK}}, FIRE_WAND, 1);
-        shaped("C/S/S", {{'C', FROST_CORE}, {'S', STICK}}, FROST_WAND, 1);
-        shaped("C/S/S", {{'C', BOLT_CORE}, {'S', STICK}}, BOLT_WAND, 1);
-        shaped("G/C", {{'G', YARN}, {'C', BOLT_CORE}}, BOLT_NECKLACE, 1);  // Garn über dem Blitzkern (wie die anderen Ketten)
-        for (uint8_t e : {ECTOPLASM, JELLY_GOO})  // drei in einer Reihe (waagerecht, senkrecht oder schräg) -> 16 Leuchtstäbe
-            for (const char* pat : {"EEE", "E/E/E", "E  / E /  E", "  E/ E /E  "}) shaped(pat, {{'E', e}}, GLOWSTICK, 16);
-        // ab 1.61: Federkette (Garn und 3 Federn, beliebig angeordnet), Stoff, kleine Steine, Steinschleuder, Heißluftballon
-        { Recipe r; r.shapeless = true; r.list = {YARN, FEATHER, FEATHER, FEATHER}; r.out = FEATHER_NECKLACE; r.n = 1; v.push_back(r); }
-        { Recipe r; r.shapeless = true; r.list = {COBBLE}; r.out = PEBBLE; r.n = 9; v.push_back(r); }      // 1 Bruchstein -> 9 kleine Steine
-        shaped("GG/GG", {{'G', YARN}}, CLOTH, 1);                                                          // 4 Garn -> Stoff
-        shaped("GLG/S S/ S ", {{'G', YARN}, {'L', LEATHER}, {'S', STICK}}, SLINGSHOT, 1);              // oben Garn, Leder, Garn; Gabel aus 3 Stöcken
-        shaped("CCC/CTC/PPP", {{'C', CLOTH}, {'T', TORCH}, {'P', PLANKS}}, BALLOON, 1);                   // unten 3 Bretter (jede Holzsorte), Fackel in der Mitte, Rest Stoff
-        shaped("III/LLL", {{'I', IRON_INGOT}, {'L', LEATHER}}, CLIMB_CLAWS, 1);                           // ab 1.66: oben 3 Eisenbarren, darunter 3 Leder
-        shaped("I I/III", {{'I', IRON_INGOT}}, EMPTY_BUCKET, 1);                                         // ab 1.69: Eimer aus 5 Eisenbarren (U-Form)
-        nextOutDmg = furnDmg(FK_SAWTABLE, 0);
-        shaped("III/PPP/PPP", {{'I', IRON_INGOT}, {'P', PLANKS}}, FURNITURE, 1);                          // Sägetisch: oben 3 Eisenbarren, darunter Bretter (jede Holzart, gemischt)
-        nextOutDmg = 0;
-        // ab 1.73 Kunststoff: Polymerisator (Amboss = 9 Eisenbarren, darauf ein Diamant); Granulat färben (4 weiße + Farbstoff) und
-        // mischen (2 + 2); aus 4 Granulat 2 Kunststoffblöcke, daraus Stufen, Treppen und Möbel (wie die Holzmöbel)
-        shaped("D/A", {{'D', DIAMOND}, {'A', ANVIL}}, POLYMERIZER_ITEM, 1);
+        stairs(PLANKS, PLANK_STAIRS); stairs(STONE, STONE_STAIRS); stairs(COBBLE, COBBLE_STAIRS);
+        add(STONE_BRICKS_ITEM, 4, {{STONE, 4}});                       // Steinziegel; Treppen und Stufen daraus (zweites Material)
+        stairs(STONE_BRICKS_ITEM, COBBLE_STAIRS, 1);
+        add(COBBLE_SLAB, 6, {{STONE_BRICKS_ITEM, 3}}, T, 1);
+        add(SNOW_BRICKS_ITEM, 2, {{SNOWBALL, 4}});                     // Schneeziegel; Treppen und Stufen daraus
+        stairs(SNOW_BRICKS_ITEM, PLANK_STAIRS, 1);
+        add(STONE_SLAB, 6, {{SNOW_BRICKS_ITEM, 3}}, T, 1);
+        add(LADDER, 1, {{STICK, 6}}, T);
+        add(FENCE, 3, {{STICK, 9}}, T);
+        add(FENCE_GATE, 1, {{STICK, 4}, {PLANKS, 2}}, T);
+        add(GLASS_PANE, 8, {{GLASS, 4}});
+        tools(OBSIDIANITE, OBSIDIANITE_PICK, OBSIDIANITE_AXE, OBSIDIANITE_SHOVEL);
+        tools(GLASIT, GLASIT_PICK, GLASIT_AXE, GLASIT_SHOVEL);
+        tools(FROSTIUM, FROSTIUM_PICK, FROSTIUM_AXE, FROSTIUM_SHOVEL);
+        tools(RUBY, RUBY_PICK, RUBY_AXE, RUBY_SHOVEL); add(RUBY_SWORD, 1, {{RUBY, 2}, {STICK, 1}}, T); armor(RUBY, RUBY_HELMET);
+        tools(AZURITE, AZURITE_PICK, AZURITE_AXE, AZURITE_SHOVEL); add(AZURITE_SWORD, 1, {{AZURITE, 2}, {STICK, 1}}, T); armor(AZURITE, AZURITE_HELMET);
+        add(CHITIN_BANDAGE, 1, {{CHITIN, 4}});
+        add(BACKPACK, 1, {{LEATHER, 8}, {YARN, 1}}, T);
+        add(FISHING_ROD, 1, {{STICK, 3}, {YARN, 1}, {IRON_INGOT, 1}}, T);
+        add(AMBER_NECKLACE, 1, {{YARN, 1}, {AMBER, 1}});
+        add(CROSS_NECKLACE, 1, {{YARN, 1}, {GOLD_CROSS, 1}});
+        tools(VOLTARITE, VOLTARITE_PICK, VOLTARITE_AXE, VOLTARITE_SHOVEL); add(VOLTARITE_SWORD, 1, {{VOLTARITE, 2}, {STICK, 1}}, T); armor(VOLTARITE, VOLTARITE_HELMET);
+        add(BOLT_CORE, 1, {{VOLTARITE, 9}}, T); add(FIRE_CORE, 1, {{OBSIDIANITE, 9}}, T); add(FROST_CORE, 1, {{FROSTIUM, 9}}, T);
+        add(FIRE_WAND, 1, {{FIRE_CORE, 1}, {STICK, 2}}, T); add(FROST_WAND, 1, {{FROST_CORE, 1}, {STICK, 2}}, T); add(BOLT_WAND, 1, {{BOLT_CORE, 1}, {STICK, 2}}, T);
+        add(BOLT_NECKLACE, 1, {{YARN, 1}, {BOLT_CORE, 1}});
+        add(GLOWSTICK, 16, {{ECTOPLASM, 3}}, T); add(GLOWSTICK, 16, {{JELLY_GOO, 3}}, T);
+        add(FEATHER_NECKLACE, 1, {{YARN, 1}, {FEATHER, 3}});
+        add(PEBBLE, 9, {{COBBLE, 1}});
+        add(CLOTH, 1, {{YARN, 4}});
+        add(SLINGSHOT, 1, {{YARN, 2}, {LEATHER, 1}, {STICK, 3}}, T);
+        add(BALLOON, 1, {{CLOTH, 5}, {TORCH, 1}, {PLANKS, 3}}, T);
+        {   // ab 1.74 Floß: 4 Stämme, 4 Bretter (derselben Holzart wie das Floß), 2 Stöcke und 1 Stoff fürs Segel
+            const uint8_t logs[6] = {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG};
+            const uint8_t planks[6] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS};
+            for (int w = 0; w < 6; ++w) add(BALLOON, 1, {{logs[w], 4}, {planks[w], 4}, {STICK, 2}, {CLOTH, 1}}, T, raftDmg(w));
+        }
+        // ab 1.75 (die Kletterkrallen gibt es nicht mehr): Garn aus Spinnenseide, die Spinnenkette aus dem Spinnenherz und Garn
+        add(YARN, 1, {{XITEM, 2, XI_SILK}});
+        add(XITEM, 1, {{XITEM, 1, XI_HEART}, {YARN, 1}}, false, XI_SPIDER_NECKLACE);
+        add(EMPTY_BUCKET, 1, {{IRON_INGOT, 5}}, T);
+        add(FURNITURE, 1, {{IRON_INGOT, 3}, {PLANKS, 6}}, T, furnDmg(FK_SAWTABLE, 0));  // Sägetisch (Bretter jeder Holzart, gemischt)
+        // Kunststoff: Polymerisator aus 8 Eisenbarren (ab 1.74); Granulat färben (4 weiße + Farbstoff) und mischen (2 + 2);
+        // aus 4 Granulat 1 Kunststoffblock (ab 1.74, vorher 2), daraus Stufen und Treppen; Möbel, Lampen und Scheiben aus Granulat
+        add(POLYMERIZER_ITEM, 1, {{IRON_INGOT, 8}}, T);
         {
             const uint16_t W = plasticDmg(PF_GRANULATE, 0);
             struct Dye { uint8_t t; int c; };
             const Dye dyes[6] = {{COAL, 1}, {RUBY_GRASS_SEED, 2}, {YELLOW_GRASS_SEED, 3}, {GRASS_SEED, 4}, {AZURE_GRASS_SEED, 5}, {ECTOPLASM, 6}};
-            for (const Dye& d : dyes)
-                shapelessD({{d.t, 0}, {PLASTIC, W}, {PLASTIC, W}, {PLASTIC, W}, {PLASTIC, W}}, PLASTIC, 4, plasticDmg(PF_GRANULATE, d.c), d.c);
+            for (const Dye& d : dyes) add(PLASTIC, 4, {{d.t, 1}, {PLASTIC, 4, W}}, T, plasticDmg(PF_GRANULATE, d.c), d.c);
             struct Mix { int a, b, c; };
             const Mix mix[7] = {{2, 0, 7}, {5, 0, 8}, {4, 0, 9}, {6, 0, 10}, {2, 3, 11}, {2, 5, 12}, {12, 7, 13}};  // Pink, Hellblau, Hellgrün, Mint, Orange, Violett, Magenta
-            for (const Mix& m : mix) {
-                const uint16_t A = plasticDmg(PF_GRANULATE, m.a), B = plasticDmg(PF_GRANULATE, m.b);
-                shapelessD({{PLASTIC, A}, {PLASTIC, A}, {PLASTIC, B}, {PLASTIC, B}}, PLASTIC, 4, plasticDmg(PF_GRANULATE, m.c), m.c);
-            }
+            for (const Mix& m : mix)  // ab 1.75 je 1 und 1 ergeben 2 (vorher 2 und 2 = 4)
+                add(PLASTIC, 2, {{PLASTIC, 1, plasticDmg(PF_GRANULATE, m.a)}, {PLASTIC, 1, plasticDmg(PF_GRANULATE, m.b)}}, false, plasticDmg(PF_GRANULATE, m.c), m.c);
             for (int c = 0; c < PLASTIC_COLORS; ++c) {
                 const uint16_t G = plasticDmg(PF_GRANULATE, c), P = plasticDmg(PF_BLOCK, c);
-                shapedD("GG/GG", {{'G', PLASTIC, G}}, PLASTIC, 2, P, c);
-                shapedD("MMM", {{'M', PLASTIC, P}}, PLASTIC, 6, plasticDmg(PF_SLAB, c), c);
-                shapedD("M  /MM /MMM", {{'M', PLASTIC, P}}, PLASTIC, 4, plasticDmg(PF_STAIRS, c), c);
-                // Möbel: gleiche Mengen wie im Sägetisch (Kunststoffblöcke statt Bretter)
-                shapedD("P /PP/SS", {{'P', PLASTIC, P}, {'S', STICK, 0}}, FURNITURE, 1, furnDmgPlastic(FK_CHAIR, c), c);        // 3 + 2 Stöcke
-                shapedD("PP/SS", {{'P', PLASTIC, P}, {'S', STICK, 0}}, FURNITURE, 1, furnDmgPlastic(FK_STOOL, c), c);           // 2 + 2 Stöcke
-                shapedD("PPP/S S/S S", {{'P', PLASTIC, P}, {'S', STICK, 0}}, FURNITURE, 1, furnDmgPlastic(FK_TABLE, c), c);     // 3 + 4 Stöcke
-                shapedD("PPP/PPP", {{'P', PLASTIC, P}}, FURNITURE, 1, furnDmgPlastic(FK_DRESSER, c), c);                         // 6
-                shapedD(" P /PPP/S S", {{'P', PLASTIC, P}, {'S', STICK, 0}}, FURNITURE, 1, furnDmgPlastic(FK_BENCH, c), c);     // 4 + 2 Stöcke
-                shapedD("CCC/PPP/ P ", {{'P', PLASTIC, P}, {'C', CLOTH, 0}}, FURNITURE, 1, furnDmgPlastic(FK_COUCH, c), c);     // 4 + 3 Stoff
+                add(PLASTIC, 1, {{PLASTIC, 4, G}}, false, P, c);
+                add(PLASTIC, 6, {{PLASTIC, 3, P}}, T, plasticDmg(PF_SLAB, c), c);
+                add(PLASTIC, 4, {{PLASTIC, 6, P}}, T, plasticDmg(PF_STAIRS, c), c);
+                add(PLASTIC, uint8_t(PLAMP_OUT), {{PLASTIC, uint8_t(PLAMP_GRANULATE), G}, {TORCH, 1}}, T, plasticDmg(PF_LAMP, c), c);
+                // ab 1.75 Buntglas: 1 Glas und 1 Granulat ergeben 1 Buntglas; daraus wie aus Glas 4 -> 8 Buntglasscheiben
+                add(PLASTIC, 1, {{GLASS, 1}, {PLASTIC, 1, G}}, false, plasticDmg(PF_GLASS, c), c);
+                add(PLASTIC, 8, {{PLASTIC, 4, plasticDmg(PF_GLASS, c)}}, false, plasticDmg(PF_PANE, c), c);
+                for (int k = 0; k < FURN_KINDS; ++k) {
+                    if (k == FK_COUCH) add(FURNITURE, 1, {{PLASTIC, uint8_t(PFURN_GRANULATE[k]), G}, {CLOTH, uint8_t(PFURN_COUCH_CLOTH)}}, T, furnDmgPlastic(k, c), c);
+                    else add(FURNITURE, 1, {{PLASTIC, uint8_t(PFURN_GRANULATE[k]), G}}, T, furnDmgPlastic(k, c), c);
+                }
             }
         }
-        // ab 1.71 Schattenteile als gewöhnliche Rezepte am Amboss: je ein Teil derselben Art aus Diamant, Obsidianit, Glasit,
-        // Frostium, Rubin, Azurit (Rüstung dazu Voltarit), wie vorher in den Amboss-Feldern
-        {
+        {   // Schattenteile am Amboss: je ein Teil derselben Art aus Diamant, Obsidianit, Glasit, Frostium, Rubin, Azurit (Rüstung dazu Voltarit)
             const uint8_t helm[7] = {DIAMOND_HELMET, OBSIDIANITE_HELMET, GLASIT_HELMET, FROSTIUM_HELMET, RUBY_HELMET, AZURITE_HELMET, VOLTARITE_HELMET};
             for (int sl = 0; sl < 4; ++sl) {
-                Recipe r; r.shapeless = true; r.out = uint8_t(SHADOW_HELMET + sl); r.n = 1;
-                for (uint8_t h : helm) r.list.push_back(uint8_t(h + sl));
+                Recipe r; r.out = uint8_t(SHADOW_HELMET + sl); r.n = 1; r.table = true;
+                for (uint8_t h : helm) r.ing.push_back(Ing{uint8_t(h + sl), 1, 0});
                 v.push_back(r);
             }
             const uint8_t pick[6] = {DIAMOND_PICK, OBSIDIANITE_PICK, GLASIT_PICK, FROSTIUM_PICK, RUBY_PICK, AZURITE_PICK};
             for (int k = 0; k < 3; ++k) {
-                Recipe r; r.shapeless = true; r.out = uint8_t(SHADOW_PICK + k); r.n = 1;
-                for (int m = 0; m < 6; ++m) r.list.push_back(m == 0 ? uint8_t(WOOD_PICK + 4 * k + 3) : uint8_t(pick[m] + k));  // Diamant: WOOD_PICK + 4*Art + 3
+                Recipe r; r.out = uint8_t(SHADOW_PICK + k); r.n = 1; r.table = true;
+                for (int m = 0; m < 6; ++m) r.ing.push_back(Ing{m == 0 ? uint8_t(WOOD_PICK + 4 * k + 3) : uint8_t(pick[m] + k), 1, 0});  // Diamant: WOOD_PICK + 4*Art + 3
                 v.push_back(r);
             }
-            Recipe r; r.shapeless = true; r.out = SHADOW_SWORD; r.n = 1;
-            r.list = {DIAMOND_SWORD, OBSIDIANITE_SWORD, GLASIT_SWORD, FROSTIUM_SWORD, RUBY_SWORD, AZURITE_SWORD};
-            v.push_back(r);
+            add(SHADOW_SWORD, 1, {{DIAMOND_SWORD, 1}, {OBSIDIANITE_SWORD, 1}, {GLASIT_SWORD, 1}, {FROSTIUM_SWORD, 1}, {RUBY_SWORD, 1}, {AZURITE_SWORD, 1}}, T);
         }
         return v;
     }();
     return R;
-}
-
-// Passt das Rezept in ein size x size großes Crafting-Gitter? (2x2 im Inventar, 3x3 an der Werkbank)
-inline bool recipeFits(const Recipe& rc, int size) {
-    if (rc.shapeless) return int(rc.list.size()) <= size * size;
-    return rc.w <= size && rc.h <= size;
-}
-
-// Welche Zutat in welche Zelle des 3x3-Gitters gehört (AIR = leer); formlose Rezepte füllen die Zellen des size x size-Bereichs der Reihe nach
-// dmgOut (ab 1.73, optional): dmg der Zutat je Zelle (Kunststoff)
-inline void recipeCells(const Recipe& rc, uint8_t out[9], int size = 3, uint16_t* dmgOut = nullptr) {
-    for (int i = 0; i < 9; ++i) { out[i] = AIR; if (dmgOut) dmgOut[i] = 0; }
-    if (rc.shapeless) {
-        size_t n = 0;
-        for (int r = 0; r < size && n < rc.list.size(); ++r)
-            for (int c = 0; c < size && n < rc.list.size(); ++c) {
-                if (dmgOut && n < rc.listDmg.size()) dmgOut[r * 3 + c] = rc.listDmg[n];
-                out[r * 3 + c] = rc.list[n++];
-            }
-    } else {
-        for (int r = 0; r < rc.h; ++r)
-            for (int c = 0; c < rc.w; ++c) { out[r * 3 + c] = rc.cell[r * rc.w + c]; if (dmgOut) dmgOut[r * 3 + c] = rc.cellDmg[r * rc.w + c]; }
-    }
-}
-
-// grid: 3x3 zeilenweise; size = 2 (Inventar) oder 3 (Werkbank). Das Muster darf irgendwo im Gitter liegen.
-inline Stack matchRecipe(const Stack* grid, int size) {
-    int minR = 9, maxR = -1, minC = 9, maxC = -1;
-    std::vector<int> all;
-    for (int r = 0; r < size; ++r)
-        for (int c = 0; c < size; ++c) {
-            const Stack& s = grid[r * 3 + c];
-            if (s.empty()) continue;
-            minR = std::min(minR, r); maxR = std::max(maxR, r);
-            minC = std::min(minC, c); maxC = std::max(maxC, c);
-            all.push_back(ingKey(s.type, s.dmg));  // ab 1.73 Kunststoff nach Form und Farbe
-        }
-    if (all.empty()) return Stack();
-    int gw = maxC - minC + 1, gh = maxR - minR + 1;
-    std::vector<int> sortedAll = all;
-    std::sort(sortedAll.begin(), sortedAll.end());
-    for (const Recipe& rc : recipes()) {
-        bool ok = false;
-        if (rc.shapeless) {
-            std::vector<int> l;
-            for (size_t i = 0; i < rc.list.size(); ++i) l.push_back(ingKey(rc.list[i], i < rc.listDmg.size() ? rc.listDmg[i] : 0));
-            std::sort(l.begin(), l.end());
-            ok = (l == sortedAll);
-        } else if (rc.w == gw && rc.h == gh) {
-            for (int mirror = 0; mirror < 2 && !ok; ++mirror) {
-                bool m = true;
-                for (int r = 0; r < gh && m; ++r)
-                    for (int c = 0; c < gw && m; ++c) {
-                        const int ci = r * rc.w + (mirror ? rc.w - 1 - c : c);
-                        uint8_t want = rc.cell[ci];
-                        const Stack& s = grid[(minR + r) * 3 + (minC + c)];
-                        uint8_t have = s.empty() ? uint8_t(AIR) : s.type;
-                        if (want == PLASTIC && have == PLASTIC && s.dmg != rc.cellDmg[ci]) { m = false; continue; }  // ab 1.73
-                        // Rubinbretter und Rubinholz gehen überall, wo Bretter bzw. Holzstämme verlangt sind
-                        // ab 1.49: alle Holzarten (normal, Rubin, Palme, Nadelholz) gehen für alles aus Holz
-                        if (isPlanks(have) && want == PLANKS) have = PLANKS;
-                        if (isLog(have) && want == WOOD) have = WOOD;
-                        if (want != have) m = false;
-                    }
-                ok = m;
-            }
-        }
-        if (ok) return Stack{rc.out, rc.n, rc.outDmg};
-    }
-    return Stack();
 }
 
 // ---------- Essen ----------
@@ -988,7 +806,7 @@ inline float fuelTime(uint8_t t) {  // Sekunden Brenndauer
         case COAL: return 80.f;
         case WOOD: case PLANKS: case RUBY_WOOD: case RUBY_PLANKS: case PALM_LOG: case PALM_PLANKS: case SPRUCE_LOG: case SPRUCE_PLANKS: case AZURE_LOG: case AZURE_PLANKS: case GOLD_LOG: case GOLD_PLANKS: return 15.f;
         case STICK: return 5.f;
-        case OIL_BUCKET: return 1280.f;  // ab 1.69: 128 Stück (je 10 s), danach bleibt der leere Eimer liegen
+        case OIL_BUCKET: return 1280.5f;  // ab 1.69: 128 Stück (je 10 s, ab 1.74 mit kleiner Reserve gegen Rundung), danach bleibt der leere Eimer liegen
         default: return 0.f;
     }
 }
@@ -1007,6 +825,8 @@ inline uint8_t smeltResult(uint8_t t) {
 struct Furnace {
     Stack in, fuel, out;
     float burn = 0.f, burnMax = 1.f, cook = 0.f;  // Rest der Brenndauer / Gesamt / Fortschritt (10 s je Stück)
+    bool idle = false;  // ab 1.74: Erdöl brennt, aber es gibt nichts zu schmelzen (die Flamme ruht, das Erdöl bleibt)
+    bool oilFuel() const { return burnMax >= fuelTime(OIL_BUCKET) - 0.5f; }
 
     void update(float dt) {
         uint8_t res = in.empty() ? uint8_t(AIR) : smeltResult(in.type);
@@ -1016,8 +836,10 @@ struct Furnace {
             if (fuel.type == OIL_BUCKET) fuel = Stack{EMPTY_BUCKET, 1, 0};  // ab 1.69: der Eimer bleibt leer im Brennstoffplatz
             else if (--fuel.count == 0) fuel = Stack();
         }
+        // ab 1.74: Erdöl verbraucht sich nur, während etwas geschmolzen oder gebraten wird: ein Eimer reicht so immer für 128 Stück
+        idle = burn > 0.f && !can && oilFuel();
         if (burn > 0.f) {
-            burn = std::max(0.f, burn - dt);
+            if (!idle) burn = std::max(0.f, burn - dt);
             if (can) {
                 cook += dt;
                 if (cook >= 10.f) {
@@ -1076,15 +898,14 @@ inline bool recycleInfo(const Stack& st, RecycleOut& out) {
     if (st.empty()) return false;
     for (const Recipe& r : recipes()) {
         if (r.out != st.type) continue;
-        if ((st.type == FURNITURE || st.type == WOOD_DOOR) && st.dmg != r.outDmg) continue;  // ab 1.69: nur der Sägetisch (Möbel kommen aus dem Sägetisch); ab 1.71 Türen je Holzart
+        if ((st.type == FURNITURE || st.type == WOOD_DOOR || st.type == BALLOON) && st.dmg != r.outDmg) continue;  // ab 1.74 auch Ballon/Floß  // ab 1.69: nur der Sägetisch (Möbel kommen aus dem Sägetisch); ab 1.71 Türen je Holzart
         if (isIndestructible(r.out)) continue;  // ab 1.71: Schattenteile zerlegt der Recycler weiterhin nicht
         if (st.type == PLASTIC && st.dmg != r.outDmg) continue;  // ab 1.73 Kunststoff je Form und Farbe
         if (recipeUsesDmg(r)) continue;                       // ab 1.73: Kunststoff zerlegt der Recycler nicht (Granulat lässt sich nicht trennen)
         out = RecycleOut();
         out.need = r.n;
         int cnt[256] = {0};
-        if (r.shapeless) { for (uint8_t t : r.list) ++cnt[t]; }
-        else for (int i = 0; i < r.w * r.h; ++i) if (r.cell[i] != AIR) ++cnt[r.cell[i]];
+        for (const Ing& i : r.ing) cnt[i.t] += i.n;
         const int md = maxDurability(st.type);
         const float keep = md > 0 ? std::max(0.f, 1.f - float(stackWear(st)) / float(md)) : 1.f;
         for (int t = 1; t < 256; ++t) {
@@ -1156,7 +977,6 @@ inline const std::vector<Recipe>& creativeRecipes() {
         for (int t = 1; t < 256; ++t) {
             if (!validType(uint8_t(t)) || t == BEDROCK) continue;
             Recipe r;
-            r.shapeless = true;  // leere Zutatenliste
             r.out = uint8_t(t);
             r.n = 1;
             if (t == FURNITURE) {  // ab 1.69: alle Möbel in allen Holzarten und der Sägetisch
@@ -1168,17 +988,24 @@ inline const std::vector<Recipe>& creativeRecipes() {
                 continue;
             }
             if (t == PLASTIC) {  // ab 1.73: Kunststoff in allen Formen und Farben
-                for (int f = 0; f < PF_FORMS; ++f) for (int c = 0; c < PLASTIC_COLORS; ++c) { r.outDmg = plasticDmg(f, c); v.push_back(r); }
+                for (int f = 0; f < PF_FORMS; ++f) for (int c = 0; c < PLASTIC_COLORS; ++c) { if (f == PF_PHLAMP) continue; r.outDmg = plasticDmg(f, c); v.push_back(r); }
                 continue;
             }
             if (t == WOOD_DOOR) {  // ab 1.71: Türen in allen Holzarten
                 for (int w = 0; w < WOOD_TYPES; ++w) { r.outDmg = uint16_t(w); v.push_back(r); }
                 continue;
             }
+            if (t == BALLOON) {  // ab 1.74: dazu die Flöße in allen Holzarten
+                v.push_back(r);
+                for (int w = 0; w < WOOD_TYPES; ++w) { r.outDmg = raftDmg(w); v.push_back(r); }
+                continue;
+            }
             v.push_back(r);
             if (isShaped(uint8_t(t)) && shapeAltMat(uint8_t(t)) != AIR && shapeAltMat(uint8_t(t)) != PLASTIC_B) { r.outDmg = 1; v.push_back(r); }  // (Kunststoff: eigener Stapel)  // ab 1.67 zweites Material (ab 1.70 auch Stufen)
             if (t == AZURITE_ORE) { r.outDmg = 1; v.push_back(r); }  // ab 1.68: Voltariterz (siehe isVoltOreStack)
         }
+        for (Recipe& r : v) if (r.out == XITEM && r.outDmg == 0) r.outDmg = XI_SILK;  // ab 1.75 Höhlenfunde: alle Sorten
+        for (int k = XI_HEART; k < XI_END; ++k) { Recipe r; r.out = XITEM; r.n = 1; r.outDmg = uint16_t(k); v.push_back(r); }
         return v;
     }();
     return R;

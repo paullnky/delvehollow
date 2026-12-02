@@ -11,6 +11,10 @@ struct Balloon {
     float x = 0, y = 0, z = 0;
     float px = 0, py = 0, pz = 0;  // Lage vor dem letzten Welttakt (weich zeichnen)
     bool hasPrev = false;
+    // ab 1.74 dieselbe Liste trägt auch Flöße: kind 1, Holzart, Ausrichtung (Bug zeigt nach -Z bei yaw 0) und Fahrt
+    uint8_t kind = 0, wood = 0;
+    float yaw = 0.f, speed = 0.f, splashT = 0.f, vx = 0.f, vz = 0.f;
+    bool isRaft() const { return kind == 1; }
 };
 
 constexpr float BAL_BASKET = 0.75f;   // halbe Breite des Korbs
@@ -142,4 +146,93 @@ inline void balloonMesh(const Balloon& b, float time, float light, std::vector<V
             const float B[3] = {b.x + sx * 1.30f, b.y + 2.98f, b.z + sz * 1.30f};
             addBeam(V, A, B, 0.07f, TILE_BL_ROPE, light);
         }
+}
+
+// ===================== ab 1.74 Floß =====================
+// Ursprung (x, y, z) = Mitte der Unterseite der Stämme; schwimmt mit RAFT_SINK unter der Wasseroberfläche. Fünf Stämme längs (Rinde
+// und Jahresringe wie die Stämme der Welt), darauf ein Deck aus Brettern, zwei Querbalken, Mast mit Rah und einem Segel aus Stoff.
+// Alles im eigenen Koordinatensystem: Länge entlang Z (vorn = -Z), Breite entlang X, gedreht um yaw.
+constexpr float RAFT_HL = 1.0f;     // halbe Länge
+constexpr float RAFT_HW = 0.75f;    // halbe Breite (5 Stämme zu 0,3)
+constexpr float RAFT_LOG = 0.30f;   // Stammdicke
+constexpr float RAFT_DECK = 0.36f;  // Oberkante des Decks (hier steht der Spieler)
+constexpr float RAFT_SINK = 0.16f;  // so tief liegt das Floß im Wasser
+constexpr float RAFT_MAST = 2.25f;  // Oberkante des Masts
+constexpr float RAFT_SPEED = 3.6f;  // Blöcke/s mit vollem Joystick
+
+// Strahl gegen den gedrehten Rumpf (Stämme und Deck); Entfernung oder -1
+inline float raftRayHit(const Balloon& b, float ox, float oy, float oz, float dx, float dy, float dz, float maxD, bool withMast = true) {
+    const float c = std::cos(b.yaw), sn = std::sin(b.yaw);
+    // in das Floß drehen (yaw wie bei den Tieren, mobAddPart: Welt = (x cos - z sin, x sin + z cos); Bug -Z zeigt bei yaw wie der Blick)
+    auto toLocal = [&](float wx, float wz, float& lx, float& lz) { lx = wx * c + wz * sn; lz = -wx * sn + wz * c; };
+    float lox, loz, ldx, ldz;
+    toLocal(ox - b.x, oz - b.z, lox, loz);
+    toLocal(dx, dz, ldx, ldz);
+    const float loy = oy - b.y;
+    auto boxHit = [&](float x0, float y0, float z0, float x1, float y1, float z1) {
+        const float lo[3] = {x0, y0, z0}, hi[3] = {x1, y1, z1}, o[3] = {lox, loy, loz}, d[3] = {ldx, dy, ldz};
+        float t0 = 0.f, t1 = maxD;
+        for (int a = 0; a < 3; ++a) {
+            if (std::fabs(d[a]) < 1e-6f) { if (o[a] < lo[a] || o[a] > hi[a]) return -1.f; continue; }
+            float ta = (lo[a] - o[a]) / d[a], tb = (hi[a] - o[a]) / d[a];
+            if (ta > tb) std::swap(ta, tb);
+            t0 = std::max(t0, ta); t1 = std::min(t1, tb);
+            if (t0 > t1) return -1.f;
+        }
+        return t0;
+    };
+    float best = boxHit(-RAFT_HW, 0.f, -RAFT_HL, RAFT_HW, RAFT_DECK + 0.14f, RAFT_HL);
+    if (withMast) {
+        const float m = boxHit(-0.7f, RAFT_DECK, 0.0f, 0.7f, RAFT_MAST, 0.35f);  // Mast, Rah und Segel
+        if (m >= 0.f && (best < 0.f || m < best)) best = m;
+    }
+    return best;
+}
+
+// Ecke bzw. Punkt des Floßes in Weltkoordinaten (lokal lx, lz)
+inline void raftPoint(const Balloon& b, float lx, float lz, float& wx, float& wz) {
+    const float c = std::cos(b.yaw), sn = std::sin(b.yaw);
+    wx = b.x + lx * c - lz * sn;
+    wz = b.z + lx * sn + lz * c;
+}
+
+// Modell. logSide/logTop/plank: Kacheln der Holzart (wie die Blöcke der Welt), sail: Segel. bob: Schaukeln (Höhe), roll: Neigung
+inline void raftMesh(const Balloon& b, float bob, float roll, int logSide, int logTop, int plank, int sail, float light, std::vector<Vertex>& V) {
+    Mob m;
+    m.type = MOB_BOAR;
+    m.x = b.x; m.y = b.y + bob; m.z = b.z; m.yaw = b.yaw;
+    auto part = [&](Box bx, const int t[6], float texel, int anchor = 0) {
+        MobPart p{bx, {t[0], t[1], t[2], t[3], t[4], t[5]}, 0.f, 0.f, 0.f, -1, 0.f};
+        p.texel = texel;
+        p.anchor = anchor;
+        mobAddPart(V, p, m, 1.f, roll, light, 0.f);
+    };
+    auto same = [](int t, int out[6]) { for (int k = 0; k < 6; ++k) out[k] = t; };
+    int BARK[6], RING[6], PLK[6], SAIL[6];
+    same(logSide, BARK); same(logTop, RING); same(plank, PLK); same(sail, SAIL);
+    const float L = RAFT_LOG, e = 0.004f;
+    // fünf Stämme, je zwei Stücke zu einem Block Länge (Rinde in der Pixeldichte der Welt), Stirnseiten mit Jahresringen
+    for (int i = 0; i < 5; ++i) {
+        const float x0 = -RAFT_HW + i * L, x1 = x0 + L;
+        part({x0, 0.f, -RAFT_HL, x1, L, 0.f}, BARK, 16.f);
+        part({x0, 0.f, 0.f, x1, L, RAFT_HL}, BARK, 16.f);
+        part({x0 + e, e, -RAFT_HL - e, x1 - e, L - e, -RAFT_HL}, RING, 0.f);  // ganze Ringkachel auf der kleinen Stirnseite
+        part({x0 + e, e, RAFT_HL, x1 - e, L - e, RAFT_HL + e}, RING, 0.f);
+    }
+    // Deck: Bretter quer über den Stämmen (vier Stücke, damit die Bretter ihre Größe behalten)
+    const float dz = 0.88f;
+    for (int sx = 0; sx < 2; ++sx)
+        for (int sz = 0; sz < 2; ++sz)
+            part({sx ? 0.f : -RAFT_HW + 0.02f, L, sz ? 0.f : -dz, sx ? RAFT_HW - 0.02f : 0.f, RAFT_DECK, sz ? dz : 0.f}, PLK, 16.f);
+    // zwei Querbalken vorn und hinten
+    for (float cz : {-0.74f, 0.74f})
+        for (int sx = 0; sx < 2; ++sx)
+            part({sx ? 0.f : -RAFT_HW - 0.03f, RAFT_DECK, cz - 0.09f, sx ? RAFT_HW + 0.03f : 0.f, RAFT_DECK + 0.13f, cz + 0.09f}, PLK, 16.f);
+    // Mast (Stamm), oben die Rah, dazwischen das Segel
+    const float mz = 0.20f, mw = 0.075f;
+    part({-mw, RAFT_DECK, mz - mw, mw, 1.30f, mz + mw}, BARK, 16.f);
+    part({-mw, 1.30f, mz - mw, mw, RAFT_MAST, mz + mw}, BARK, 16.f);
+    part({-mw - e, RAFT_MAST, mz - mw - e, mw + e, RAFT_MAST + e, mz + mw + e}, RING, 0.f);
+    for (int sx = 0; sx < 2; ++sx) part({sx ? 0.f : -0.72f, 2.02f, mz - mw - 0.05f, sx ? 0.72f : 0.f, 2.11f, mz - mw + 0.04f}, BARK, 16.f);
+    part({-0.62f, 1.02f, mz - mw - 0.035f, 0.62f, 2.02f, mz - mw - 0.005f}, SAIL, 0.f);
 }

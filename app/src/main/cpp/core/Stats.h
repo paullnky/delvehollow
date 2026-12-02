@@ -11,6 +11,7 @@ struct GameStats {
     double playTime = 0;                       // Sekunden im Spiel (ohne Menü und Todesbildschirm)
     double walked = 0, swum = 0;               // Blöcke
     double ballooned = 0, climbed = 0;         // ab 1.66: mit dem Ballon geflogen (waagerecht), geklettert (Höhe, Leiter und Krallen)
+    double rafted = 0;                         // ab 1.74: mit dem Floß gefahren
     double dmgTaken = 0, dmgDealt = 0;         // Lebenspunkte (ab 1.69 in den zehnfachen Einheiten)
     uint32_t mined = 0, placed = 0, crafted = 0, deaths = 0, jumps = 0, fish = 0, meals = 0;
     uint32_t kills[MOBS] = {0};
@@ -33,6 +34,7 @@ struct GameStats {
         for (uint32_t k : placedBy) u32(k);
         f64(ballooned); f64(climbed);  // ab 1.66 (ältere Dateien enden davor)
         f64(10.0);  // ab 1.69: Schadenswerte zehnfach (ältere Dateien enden davor und werden umgerechnet)
+        f64(rafted);  // ab 1.74 (ältere Dateien enden davor)
     }
     bool deserialize(const std::vector<uint8_t>& d) {
         size_t p = 0;
@@ -49,6 +51,7 @@ struct GameStats {
         if (p + 16 <= d.size()) { f64(s.ballooned); f64(s.climbed); }
         double scale = 1.0;
         if (p + 8 <= d.size()) f64(scale);
+        if (p + 8 <= d.size()) f64(s.rafted);  // ab 1.74
         if (scale < 5.0) { s.dmgTaken *= 10.0; s.dmgDealt *= 10.0; }  // ab 1.69 zehnfache Einheiten
         *this = s;
         return true;

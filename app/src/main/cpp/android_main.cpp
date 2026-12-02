@@ -28,6 +28,7 @@
 #include <queue>
 #include <random>
 #include <string>
+#include <set>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -42,6 +43,7 @@
 #include "ChunkWorker.h"
 #include "Mobs.h"
 #include "Balloon.h"
+#include "Skins.h"  // ab 1.74 Skin-Editor
 #include "Player.h"
 #include "WorldMap.h"
 #include "Stats.h"
@@ -159,6 +161,8 @@ layout(location = 2) in float a_shade;
 layout(location = 3) in float a_torch;
 layout(location = 4) in float a_sky;
 layout(location = 5) in float a_blue;  // ab 1.54 hellblaues Phantomlicht (ohne Attribut: 0)
+layout(location = 6) in vec2 a_lamp;   // ab 1.74 Kunststofflampen: x = Stärke 0..255, y = Lichtfarbe 0..27 (ohne Attribut: 0)
+uniform vec3 u_lampCol[28];
 uniform mat4 u_mvp;
 uniform float u_posScale;  // ab 1.65: Chunk-Ecken kommen kompakt (16 Bit je Achse, 1/256 Block, relativ zum Chunk); sonst 1
 uniform vec3 u_posOff;     // ab 1.65: Verschiebung dazu (Chunk-Ursprung); sonst 0
@@ -168,6 +172,7 @@ uniform float u_fogEnd;
 uniform vec4 u_hand;  // Licht in der Zweithand: xyz = Lichtquelle (beim Spieler), w = 1 Fackel / 2 Phantomfackel (ab 1.55) / 0 aus
 uniform vec3 u_amb;     // Tag/Nacht-Anteil des Himmelslichts
 uniform float u_gamma;  // ab 1.55 Helligkeitsregler: Licht hoch u_gamma (1 = normal, kleiner = heller)
+uniform float u_nv;     // ab 1.75 Nachtsicht (violetter Pilz): 0 = aus, 1 = alles mindestens hell
 out vec2 v_uv;
 out vec3 v_light;  // ab 1.66: fertiges Licht je Ecke (die Rechnung samt pow lief bis 1.65 für jedes Pixel)
 out float v_fog;
@@ -189,8 +194,10 @@ void main() {
     float ratio = a_shade / max(a_sky, 0.05);
     vec3 l = ratio * (vec3(BASE) + max(a_sky - BASE, 0.0) * u_amb);
     // Himmels- und Fackellicht weich überlagern ("Screen"): kein harter Rand, wo das Fackellicht schwächer als das Tageslicht wird
-    vec3 tw = min(vec3(1.0), torch * vec3(1.0, 0.70, 0.42) + blue * vec3(0.45, 0.78, 1.0));  // Fackellicht warm, Phantomlicht hellblau
+    vec3 tw = min(vec3(1.0), torch * vec3(1.0, 0.70, 0.42) + blue * vec3(0.45, 0.78, 1.0) +  // Fackellicht warm, Phantomlicht hellblau,
+                  (a_lamp.x / 255.0) * u_lampCol[int(clamp(a_lamp.y, 0.0, 27.0) + 0.5)]);       // Lampenlicht in seiner Farbe
     v_light = pow(clamp(l + tw * (1.0 - l), 0.0, 1.0), vec3(u_gamma));
+    v_light = max(v_light, vec3(0.80, 0.78, 0.84) * u_nv * min(1.0, a_shade / max(a_sky, 0.05)));  // Nachtsicht: hell, die Flächen behalten ihre Schattierung
     v_fog = clamp(distance(p, u_cam) / u_fogEnd, 0.0, 1.0);
 })";
 
@@ -440,7 +447,7 @@ struct Game {
 
     GLuint progWorld = 0, progUi = 0, progLine = 0, progSky = 0;
     GLint uSkFwd = -1, uSkRight = -1, uSkUp = -1, uSkSun = -1, uSkHor = -1, uSkZen = -1, uSkGlow = -1, uSkGlowAmt = -1;
-    GLint uHand = -1, uTexAlpha = -1, uTexTint = -1, uTint = -1, uGhost = -1, uGamma = -1, uFade = -1;
+    GLint uHand = -1, uTexAlpha = -1, uTexTint = -1, uTint = -1, uGhost = -1, uGamma = -1, uFade = -1, uNv = -1;
     GLint uPosScale = -1, uPosOff = -1;  // ab 1.65
     GLint uMvp = -1, uCam = -1, uFog = -1, uSky = -1, uAmb = -1, uRes = -1, uColor = -1;
     GLint uTexW = -1, uTexU = -1, uUseTex = -1, uAlpha = -1, uLMvp = -1, uLColor = -1;
@@ -505,7 +512,7 @@ struct Game {
     // gleiche Stapel zusammenlegen
     void sortChest() { if (screenMode == 3) sortRange(openChest().slots, CHEST_SLOTS); }
     // ab 1.67 ebenso das Inventar (ohne Schnellleiste) und den Rucksack
-    void sortInventory() { sortRange(inv.slots + HOTBAR_N, INV_SLOTS - HOTBAR_N); inv.updateResult(); }
+    void sortInventory() { sortRange(inv.slots + HOTBAR_N, INV_SLOTS - HOTBAR_N); }
     void sortBag() { sortRange(inv.bag, Inventory::BAG_SLOTS); }
     void sortRange(Stack* sl, int n) {
         std::vector<Stack> items;
@@ -513,17 +520,19 @@ struct Game {
         std::vector<Stack> merged;
         for (const Stack& st : items) {
             int left = st.count;
-            if (stackMax(st.type) > 1)
+            if (stackMax(st.type, st.dmg) > 1)
                 for (Stack& m : merged) {
                     if (left == 0) break;
-                    if (m.type != st.type || m.dmg != st.dmg || m.count >= stackMax(m.type)) continue;
-                    const int k = std::min(left, stackMax(m.type) - int(m.count));
+                    if (m.type != st.type || m.dmg != st.dmg || m.count >= stackMax(m.type, m.dmg)) continue;
+                    const int k = std::min(left, stackMax(m.type, m.dmg) - int(m.count));
                     m.count = uint8_t(m.count + k); left -= k;
                 }
             if (left > 0) { Stack r = st; r.count = uint8_t(left); merged.push_back(r); }
         }
         std::stable_sort(merged.begin(), merged.end(), [](const Stack& a, const Stack& b) {
-            const int ka = bookSortKey(a.type), kb = bookSortKey(b.type);
+            const bool va = a.type == PLASTIC || a.type == FURNITURE || a.type == WOOD_DOOR || a.type == BALLOON;  // ab 1.75 Sorten nach dmg
+            const bool vb = b.type == PLASTIC || b.type == FURNITURE || b.type == WOOD_DOOR || b.type == BALLOON;
+            const int ka = bookSortKey(a.type, va ? a.dmg : 0), kb = bookSortKey(b.type, vb ? b.dmg : 0);
             if (ka != kb) return ka < kb;
             if (a.type != b.type) return a.type < b.type;
             return a.count > b.count;
@@ -536,6 +545,15 @@ struct Game {
     int bookReturn = 0, bookPage = 0, bookSel = -1;  // Rezeptbuch: Rücksprung-Bildschirm, Seite, gewähltes Rezept
     int bookQty = 1;                                  // so oft soll das gewählte Rezept hergestellt werden (jedes weitere Antippen +1)
     bool bookOnlyCraftable = true;                    // Rezeptbuch zeigt zunächst nur, was mit dem aktuellen Inventar baubar ist
+    // ab 1.74 Lieblingsrezepte (Stern): stehen in jeder Liste oben; gespeichert in options.cfg (Ergebnis << 16 | dmg)
+    std::vector<uint32_t> bookFavs;
+    static uint32_t favKey(const Recipe& r) { return (uint32_t(r.out) << 16) | r.outDmg; }
+    bool isFav(const Recipe& r) const { return std::find(bookFavs.begin(), bookFavs.end(), favKey(r)) != bookFavs.end(); }
+    void toggleFav(const Recipe& r) {
+        auto it = std::find(bookFavs.begin(), bookFavs.end(), favKey(r));
+        if (it != bookFavs.end()) bookFavs.erase(it); else bookFavs.push_back(favKey(r));
+        saveOptions();
+    }
     std::vector<UiSlot> uiSlots;
     double lastTapT = 0;                     // Doppeltipp im Inventar (Einsammeln)
     int lastTapSlot = -1;
@@ -551,7 +569,7 @@ struct Game {
 
     // Startmenü, Weltplätze (bis zu 3, jede mit eigenem zufälligem Seed)
     // ab 1.68: MENU ist das Hauptmenü (Welten, Optionen, Statistiken, Handbuch, Spiel verlassen); WORLDS die Weltenauswahl
-    enum class Mode { MENU, LOADING, PLAY, OPTIONS, CREATE, STATS, WORLDS, HANDBOOK };  // STATS ab 1.60  // CREATE: neue Welt bzw. Einstellungen einer Welt
+    enum class Mode { MENU, LOADING, PLAY, OPTIONS, CREATE, STATS, WORLDS, HANDBOOK, SKINS };  // SKINS ab 1.74  // STATS ab 1.60  // CREATE: neue Welt bzw. Einstellungen einer Welt
     Mode mode = Mode::MENU;
     static constexpr int NUM_WORLDS = 3;      // ab 1.69 wieder drei Welten (1.68: fünf)
     int curSlot = -1;                         // aktuell gespielte Welt (0..NUM_WORLDS-1)
@@ -574,6 +592,7 @@ struct Game {
     std::vector<Mob> mobs;
     // ab 1.61: Heißluftballons (gespeichert), der Ballon, in dem der Spieler sitzt (-1 = keiner), Höhensteuerung (+1 hoch, -1 runter)
     std::vector<Balloon> balloons;
+    bool ridingRaft() const { return riding >= 0 && riding < int(balloons.size()) && balloons[size_t(riding)].isRaft(); }  // ab 1.74
     int camMode = 0;  // ab 1.61 Außenperspektive (Knopf neben dem Inventar-Knopf); ab 1.62: 0 Ich-Sicht, 1 von hinten, 2 von vorn
     bool thirdPersonOn() const { return camMode != 0; }
     int riding = -1;
@@ -609,6 +628,7 @@ struct Game {
     static constexpr float GLIDE_SINK = 2.0f, GLIDE_SPEED = 6.0f;  // Sinken und Vorwärtsfahrt beim Gleiten (Blöcke/s)
     // ab 1.67: Mana (für die Zauberstäbe), 20 Punkte, 1 Punkt je Sekunde zurück
     static constexpr float MANA_MAX = 20.f * HP_SCALE, MANA_REGEN = 1.f * HP_SCALE, WAND_MANA = 5.f * HP_SCALE, WAND_CD = 1.f, WAND_RANGE = 16.f, WAND_DMG = 7.f;  // ab 1.69 Mana zehnfach (200, 10/s, 50 je Zauber); WAND_DMG in alten Einheiten (hitMob rechnet um)
+    static constexpr float NIGHT_VISION_S = 240.f;  // ab 1.75: ein violetter Pilz gibt 4 Minuten Nachtsicht
     float mana = MANA_MAX;
     float wandCd[3] = {0.f, 0.f, 0.f};  // Abklingzeit je Stab (Feuer, Frost, Blitz)
     // ab 1.60: Statistiken über alle Welten
@@ -672,7 +692,7 @@ struct Game {
     bool padPressed(int b) const { return pad.down[b] && !pad.prev[b]; }
     bool padReleased(int b) const { return !pad.down[b] && pad.prev[b]; }
     bool padRecent() const { return now() - pad.lastInput < 20.0; }
-    bool padCursorMode() const { return mode == Mode::MENU || mode == Mode::OPTIONS || mode == Mode::STATS || mode == Mode::CREATE || mode == Mode::WORLDS || mode == Mode::HANDBOOK || (mode == Mode::PLAY && invOpen); }
+    bool padCursorMode() const { return mode == Mode::MENU || mode == Mode::OPTIONS || mode == Mode::STATS || mode == Mode::SKINS || mode == Mode::CREATE || mode == Mode::WORLDS || mode == Mode::HANDBOOK || (mode == Mode::PLAY && invOpen); }
     static float padDead(float v, float dz = 0.18f) {  // Totzone, danach wieder auf 0..1 gestreckt
         const float a = std::fabs(v);
         if (a < dz) return 0.f;
@@ -800,6 +820,9 @@ struct Game {
             }
         } else if (mode == Mode::STATS) {
             add(ax, ay, as, as);
+        } else if (mode == Mode::SKINS) {  // ab 1.74
+            add(ax, ay, as, as);
+            skinPadTargets([&](float x, float y, float w, float h) { add(x, y, w, h); });
         } else if (mode == Mode::HANDBOOK) {
             add(ax, ay, as, as);
             const HbGeo g = hbGeo();
@@ -884,6 +907,7 @@ struct Game {
             else if (mode == Mode::HANDBOOK) handbookTap(t.tx, t.ty);
             else if (mode == Mode::OPTIONS) optionsTap(t.tx, t.ty);
             else if (mode == Mode::STATS) statsTap(t.tx, t.ty);
+            else if (mode == Mode::SKINS) { skinTouch(t.tx, t.ty, true); skinStroke = false; }  // ab 1.74
             else if (mode == Mode::CREATE) createTap(t.tx, t.ty);
             else if (mode == Mode::PLAY && invOpen && screenMode == 4) bookTap(t.tx, t.ty);
             else if (mode == Mode::PLAY && invOpen && screenMode == 9) sawTap(t.tx, t.ty);  // ab 1.69
@@ -989,6 +1013,7 @@ struct Game {
         ArmorInfo ai;
         if (armorInfo(st.type, ai)) return &inv.armor[ai.slot];
         if (st.type == BACKPACK) return &inv.backpack;
+        if (isX(st, XI_SPIDER_NECKLACE)) return &inv.spiderJewel;  // ab 1.75
         if (isNecklace(st.type)) {  // freier Kettenplatz zuerst, sonst der erste
             if (inv.jewel.empty()) return &inv.jewel;
             if (inv.jewel2.empty()) return &inv.jewel2;
@@ -1008,7 +1033,6 @@ struct Game {
         if (!eq) return false;
         std::swap(*eq, *st);
         sfx.playFx(FX_CLICK, 0.6f);
-        inv.updateResult();
         needsSave = true;
         return true;
     }
@@ -1017,7 +1041,7 @@ struct Game {
     int transferTo(Stack& src, const std::vector<Stack*>& dst) {
         if (src.empty()) return 0;
         const int before = src.count;
-        const int mx = maxDurability(src.type) > 0 ? 1 : stackMax(src.type);
+        const int mx = maxDurability(src.type) > 0 ? 1 : stackMax(src.type, src.dmg);
         for (Stack* d : dst) {
             if (src.empty()) break;
             if (d == &src || d->empty() || d->type != src.type || mx <= 1 || d->count >= mx) continue;
@@ -1066,7 +1090,7 @@ struct Game {
         if (!u.st || u.st->empty() || (u.kind != 0 && u.kind != 7)) return false;
         Stack& st = *u.st;
         const bool inInv = u.st >= &inv.slots[0] && u.st < &inv.slots[INV_SLOTS];
-        const bool worn = (u.st >= inv.armor && u.st < inv.armor + 4) || u.st == &inv.backpack || u.st == &inv.jewel || u.st == &inv.jewel2 || u.st == &inv.jewel3 || u.st == &inv.jewel4 || u.st == &inv.offhand;
+        const bool worn = (u.st >= inv.armor && u.st < inv.armor + 4) || u.st == &inv.backpack || u.st == &inv.jewel || u.st == &inv.jewel2 || u.st == &inv.jewel3 || u.st == &inv.jewel4 || u.st == &inv.spiderJewel || u.st == &inv.offhand;
         bool done = false;
         if (containerScreen() && inInv) {  // ab 1.39: aus Inventar oder Hotbar in den Behälter (Ofen/Recycler nur, was passt)
             done = transferTo(st, containerTargets(st)) > 0;
@@ -1086,7 +1110,7 @@ struct Game {
             const int i = int(u.st - &inv.slots[0]);
             done = transferTo(st, i < HOTBAR_N ? invRange(HOTBAR_N, INV_SLOTS) : invRange(0, HOTBAR_N)) > 0;
         }
-        if (done) { sfx.playFx(FX_CLICK, 0.5f); inv.updateResult(); needsSave = true; }
+        if (done) { sfx.playFx(FX_CLICK, 0.5f); needsSave = true; }
         else sfx.playFx(FX_CLICK, 0.15f);  // passt nirgends hin: es passiert nichts
         return true;
     }
@@ -1106,7 +1130,7 @@ struct Game {
                     sfx.playFx(FX_CLICK, 0.2f);  // passt nicht in diesen Rüstungsplatz
                     return;
                 } else if (alt) {  // X: ein einzelnes Stück ablegen
-                    const int mx = stackMax(inv.held.type);
+                    const int mx = stackMax(inv.held.type, inv.held.dmg);
                     if (st.empty()) st = Stack{inv.held.type, 1, inv.held.dmg};
                     else if (st.type == inv.held.type && st.dmg == inv.held.dmg && mx > 1 && st.count < mx) st.count = uint8_t(st.count + 1);
                     else return;
@@ -1114,7 +1138,7 @@ struct Game {
                 } else {
                     // ab 1.38: liegt hier ein anderer Gegenstand und ist der Herkunftsplatz frei, tauschen die beiden die Plätze
                     Stack* o = pad.origin;
-                    const bool merge = !st.empty() && st.type == inv.held.type && st.dmg == inv.held.dmg && stackMax(st.type) > 1;
+                    const bool merge = !st.empty() && st.type == inv.held.type && st.dmg == inv.held.dmg && stackMax(st.type, st.dmg) > 1;
                     bool originOk = false;
                     const bool poison = inv.held.type == POISON_BOTTLE && isSword(st.type);  // ab 1.71: Gift aufs Schwert (tapStack)
                     if (o && o != &st && !st.empty() && !merge && !poison)  // Herkunft nur benutzen, wenn sie in diesem Bildschirm noch existiert
@@ -1125,7 +1149,6 @@ struct Game {
                 if (inv.held.empty()) pad.origin = nullptr;
                 break;
             }
-            case 2: { const Stack r0 = inv.result; if (inv.takeResult() || inv.craftTake()) stats.crafted += r0.count; } break;  // herstellen
             case 3: if (!inv.takeFrom(*u.st)) inv.takeToInventory(*u.st); break;  // Ofen-Ausgabe
             case 4: inv.trashHeld(); break;                                   // Mülleimer
             case 6: openBook(); break;  // Rezeptbuch
@@ -1139,7 +1162,6 @@ struct Game {
             case 15: sortInventory(); break;
             default: return;
         }
-        inv.updateResult();
         sfx.playFx(FX_CLICK, 0.5f);
         needsSave = true;
     }
@@ -1341,6 +1363,8 @@ struct Game {
                 int c;
                 if (std::sscanf(line, "snd%d=%d", &c, &v) == 2 && c >= 0 && c < SND_CATS) sndPct[c] = std::max(0, std::min(100, v));
                 if (std::sscanf(line, "lang=%d", &v) == 1) lang::current() = (v == lang::EN) ? lang::EN : lang::DE;
+                unsigned fk;
+                if (std::sscanf(line, "fav=%u", &fk) == 1 && bookFavs.size() < 512 && std::find(bookFavs.begin(), bookFavs.end(), uint32_t(fk)) == bookFavs.end()) bookFavs.push_back(uint32_t(fk));  // ab 1.74
             }
             fclose(f);
             // ab 1.61 sind die Koordinaten standardmäßig aus: eine ältere Einstellung (ohne optver) zählt nicht mehr
@@ -1355,6 +1379,7 @@ struct Game {
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, lowPerf ? 1 : 0, texRotate ? 1 : 0, invertLook ? 1 : 0);
         for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
+        for (uint32_t fk : bookFavs) std::fprintf(f, "fav=%u\n", unsigned(fk));  // ab 1.74 Lieblingsrezepte
         std::fprintf(f, "view=%d\nvolume=%d\nkeepinv=%d\ncoords=%d\nfps=%d\nautojump=%d\nlang=%d\nmusic=%d\nbright=%d\n", viewR, volumePct, legacyKeepInv ? 1 : 0,
                      showCoords ? 1 : 0, fpsLimit, autoJump ? 1 : 0, lang::current(), musicPct, brightPct);
         fclose(f);
@@ -1454,6 +1479,12 @@ struct Game {
         uHand = glGetUniformLocation(progWorld, "u_hand");
         uGhost = glGetUniformLocation(progWorld, "u_ghost");
         uGamma = glGetUniformLocation(progWorld, "u_gamma");
+        uNv = glGetUniformLocation(progWorld, "u_nv");  // ab 1.75
+        {   // ab 1.74 Lichtfarben der Kunststofflampen (fest)
+            float lc[LAMP_LIGHTS * 3];
+            for (int c = 0; c < LAMP_LIGHTS; ++c) lampLightRGB(c, lc + 3 * c);
+            glUniform3fv(glGetUniformLocation(progWorld, "u_lampCol"), LAMP_LIGHTS, lc);
+        }
         uFade = glGetUniformLocation(progWorld, "u_fade");
         uTint = glGetUniformLocation(progWorld, "u_tint");
         uFog = glGetUniformLocation(progWorld, "u_fogEnd");
@@ -1484,6 +1515,7 @@ struct Game {
         // Atlas zur Laufzeit erzeugen und hochladen (nach Kontextverlust neu nötig)
         std::vector<uint8_t> atlas;
         makeAtlas(atlas);
+        writeSkinTiles(atlas);  // ab 1.74 gewählter Skin statt des Standard-Spielers
         atlasPx = atlas;  // Kopie für die räumlichen Gegenstände in der Hand
         mapColors.build(atlas);  // ab 1.56: Farben der Karte aus den Kacheln
         mapTex = 0; mapTexVer = ~0u;  // neuer Kontext: Kartentextur neu anlegen
@@ -1553,7 +1585,6 @@ struct Game {
         buf.push_back((uint8_t)selected);
         Inventory snap = inv;
         snap.closeHeld();    // Stapel in der Hand zurück ins Inventar
-        snap.returnCraft();  // ebenso die Zutaten im Crafting-Gitter
         snap.serialize(buf);
         serializeFurnaces(buf, furnaces);
         serializeChests(buf, chests);
@@ -1580,8 +1611,9 @@ struct Game {
         buf.insert(buf.end(), {'F', 'C', 'X', '7'});  // Zusatzblock ab 1.27: Grabsteine
         serializeGraves(buf, graves);
         buf.insert(buf.end(), {'F', 'C', 'X', '8'});  // Zusatzblock ab 1.29: Tiere und schon bevölkerte Chunks
-        putU32(buf, uint32_t(mobs.size()));
+        putU32(buf, uint32_t(std::count_if(mobs.begin(), mobs.end(), [](const Mob& m) { return m.type != MOB_QUEEN; })));
         for (const Mob& m : mobs) {
+            if (m.type == MOB_QUEEN) continue;  // ab 1.75: die Königin erscheint beim nächsten Besuch wieder an ihrem Nest
             putU32(buf, m.type);
             putF32(buf, m.x); putF32(buf, m.y); putF32(buf, m.z); putF32(buf, m.yaw); putF32(buf, m.hp);
         }
@@ -1867,6 +1899,8 @@ struct Game {
         d.clear(); d.push_back(uint8_t(HP_SCALE)); block('S', d);  // ab 1.69: Leben/Mana in zehnfachen Einheiten
         d.clear(); wx.save([&](float v) { putF32(d, v); }, [&](uint32_t v) { putU32(d, v); }); block('W', d);  // ab 1.73: Wetter
         d.clear(); serializeFurnaces(d, polymers); block('P', d);  // ab 1.73: Polymerisatoren
+        d.clear(); serializeRafts(d); block('R', d);  // ab 1.74: Flöße
+        d.clear(); serializeCave175(d); block('Q', d);  // ab 1.75: Spinnenkette, Nachtsicht, besiegte Spinnenköniginnen
     }
     bool loadExtraBlock(char tag, const uint8_t*& q, const uint8_t* e) {
         uint32_t n;
@@ -1879,12 +1913,16 @@ struct Game {
         else if (tag == 'M') deserializeWaypoints(p, pe);
         else if (tag == 'S') loadedScaled = p < pe && *p >= 5;  // ab 1.69
         else if (tag == 'P') { FurnaceMap pm; if (deserializeFurnaces(p, pe, pm)) polymers = pm; }  // ab 1.73
+        else if (tag == 'R') deserializeRafts(p, pe);  // ab 1.74
+        else if (tag == 'Q') deserializeCave175(p, pe);  // ab 1.75
         else if (tag == 'W') wx.load([&](float& v) { return getF32(p, pe, v); }, [&](uint32_t& v) { return getU32(p, pe, v); });  // ab 1.73: Wetter
         return true;  // unbekannte Blöcke werden übersprungen
     }
     bool loadedScaled = false;  // ab 1.69: Spielstand hat schon zehnfache Leben/Mana (Block 'S'); sonst wird umgerechnet
     bool loadGame() {
         loadedScaled = false;
+        loadedRafts.clear(); loadedRaftRide = -1;  // ab 1.74
+        loadedSpiderJewel = Stack(); nightVisionT = 0.f; queensDone.clear();  // ab 1.75
         saver.wait();  // ab 1.66: ein noch laufender Hintergrund-Speichervorgang muss fertig sein
         FILE* f = fopen(slotPath(curSlot).c_str(), "rb");
         if (!f) return false;
@@ -2080,6 +2118,7 @@ struct Game {
         spawnX = lsx; spawnY = lsy; spawnZ = lsz;
 
         inv = loaded;
+        inv.spiderJewel = loadedSpiderJewel; loadedSpiderJewel = Stack();  // ab 1.75
         (void)lgod;
         respawnCores = lcores;
         graves = lgraves;
@@ -2092,6 +2131,9 @@ struct Game {
         phantomChest = loadedPh;
         balloons = loadedBalloons;
         riding = (loadedRide >= 0 && loadedRide < int(balloons.size())) ? loadedRide : -1;
+        if (loadedRaftRide >= 0 && loadedRaftRide < int(loadedRafts.size())) riding = int(balloons.size()) + loadedRaftRide;  // ab 1.74
+        balloons.insert(balloons.end(), loadedRafts.begin(), loadedRafts.end());
+        loadedRafts.clear(); loadedRaftRide = -1;
         recyclers = loadedR;
         ashSkyInit = false;
         pos = {x, y, z};
@@ -2100,14 +2142,73 @@ struct Game {
         selected = sel < SLOTS ? sel : 0;
         vy = 0;
         fallPeak = pos.y;
-        if (riding >= 0) { const Balloon& b = balloons[size_t(riding)]; pos = {b.x, b.y + BAL_FLOOR, b.z}; fallPeak = pos.y; }  // ab 1.61: wieder im Korb
+        if (riding >= 0) { const Balloon& b = balloons[size_t(riding)]; pos = b.isRaft() ? raftDeckPos(b) : V3{b.x, b.y + BAL_FLOOR, b.z}; fallPeak = pos.y; }  // ab 1.61: wieder im Korb (ab 1.74 auf dem Floß)
         return true;
     }
     // ----- Heißluftballons speichern (ab 1.61) -----
-    void serializeBalloons(std::vector<uint8_t>& buf) const {
-        putU32(buf, uint32_t(balloons.size()));
-        for (const Balloon& b : balloons) { putF32(buf, b.x); putF32(buf, b.y); putF32(buf, b.z); }
-        putU32(buf, uint32_t(riding + 1));
+    void serializeBalloons(std::vector<uint8_t>& buf) const {  // ab 1.74 nur die Ballons (Flöße im Zusatzblock 'R')
+        uint32_t n = 0; int ride = -1;
+        for (size_t i = 0; i < balloons.size(); ++i) if (!balloons[i].isRaft()) { if (int(i) == riding) ride = int(n); ++n; }
+        putU32(buf, n);
+        for (const Balloon& b : balloons) if (!b.isRaft()) { putF32(buf, b.x); putF32(buf, b.y); putF32(buf, b.z); }
+        putU32(buf, uint32_t(ride + 1));
+    }
+    // ab 1.74 Flöße: Anzahl, je Floß Lage, Ausrichtung und Holzart, dann das Floß, auf dem man steht (+1, 0 = keins)
+    void serializeRafts(std::vector<uint8_t>& d) const {
+        uint32_t n = 0; int ride = -1;
+        for (size_t i = 0; i < balloons.size(); ++i) if (balloons[i].isRaft()) { if (int(i) == riding) ride = int(n); ++n; }
+        putU32(d, n);
+        for (const Balloon& b : balloons)
+            if (b.isRaft()) { putF32(d, b.x); putF32(d, b.y); putF32(d, b.z); putF32(d, b.yaw); d.push_back(b.wood); }
+        putU32(d, uint32_t(ride + 1));
+    }
+    std::vector<Balloon> loadedRafts;
+    int loadedRaftRide = -1;
+    // ----- ab 1.75: Zusatzblock Q (Spinnenkette, Nachtsicht in Sekunden, besiegte Spinnenköniginnen je Nest) -----
+    Stack loadedSpiderJewel;
+    void eatMushroom() {
+        nightVisionT = NIGHT_VISION_S;
+        hp = std::min(MAX_HP, hp + 1.f * HP_SCALE);
+        ++stats.meals;
+        inv.consume(selected);
+        sfx.playFx(FX_POP, 0.6f);
+        swingPh = 0.f;
+        needsSave = true;
+    }
+    // Nachtsicht 0..1 (in den letzten 10 s blendet sie aus)
+    float nightVision() const { return nightVisionT <= 0.f ? 0.f : std::min(1.f, nightVisionT / 10.f); }
+    float nightVisionT = 0.f;
+    std::set<int64_t> queensDone;
+    void serializeCave175(std::vector<uint8_t>& d) const {
+        putStack(d, inv.spiderJewel);
+        putF32(d, nightVisionT);
+        putU32(d, uint32_t(queensDone.size()));
+        for (int64_t k : queensDone) { putU32(d, uint32_t(uint64_t(k) & 0xFFFFFFFFu)); putU32(d, uint32_t(uint64_t(k) >> 32)); }
+    }
+    void deserializeCave175(const uint8_t* p, const uint8_t* e) {
+        Stack s;
+        if (!getStack(p, e, s)) return;
+        if (s.empty() || isX(s, XI_SPIDER_NECKLACE)) loadedSpiderJewel = s;
+        float nv;
+        if (getF32(p, e, nv) && std::isfinite(nv)) nightVisionT = std::max(0.f, std::min(NIGHT_VISION_S, nv));
+        uint32_t n;
+        if (!getU32(p, e, n) || n > 100000u) return;
+        for (uint32_t i = 0; i < n; ++i) { uint32_t lo, hi; if (!getU32(p, e, lo) || !getU32(p, e, hi)) return; queensDone.insert(int64_t(uint64_t(lo) | (uint64_t(hi) << 32))); }
+    }
+    bool deserializeRafts(const uint8_t*& p, const uint8_t* e) {
+        uint32_t n = 0, r = 0;
+        if (!getU32(p, e, n) || n > 10000) return false;
+        std::vector<Balloon> v;
+        for (uint32_t k = 0; k < n; ++k) {
+            Balloon b; b.kind = 1;
+            if (!getF32(p, e, b.x) || !getF32(p, e, b.y) || !getF32(p, e, b.z) || !getF32(p, e, b.yaw) || p >= e) return false;
+            b.wood = uint8_t(std::min(5, int(*p++)));
+            if (std::isfinite(b.x) && std::isfinite(b.y) && std::isfinite(b.z) && std::isfinite(b.yaw)) v.push_back(b);
+        }
+        if (!getU32(p, e, r)) return false;
+        loadedRafts = v;
+        loadedRaftRide = int(r) - 1;
+        return true;
     }
     static bool deserializeBalloons(const uint8_t*& q, const uint8_t* e, std::vector<Balloon>& out, int& ride) {
         uint32_t n = 0, r = 0;
@@ -2544,6 +2645,7 @@ struct Game {
         if (mode == Mode::LOADING) { curSlot = -1; worldInit = false; mode = Mode::WORLDS; refreshSlots(); return; }
         if (mode == Mode::OPTIONS) { leaveOptions(); return; }
         if (mode == Mode::STATS || mode == Mode::WORLDS) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; mode = Mode::MENU; return; }
+        if (mode == Mode::SKINS) { skinBack(); return; }  // ab 1.74
         if (mode == Mode::HANDBOOK) { handbookBack(); return; }
         if (mode == Mode::CREATE) { if (seedPad) { closeSeedPad(); return; } if (kbOpen) { kbOpen = false; kbFor = 0; return; } mode = Mode::WORLDS; createSlot = -1; return; }
         if (mode != Mode::PLAY) return;
@@ -2655,6 +2757,8 @@ struct Game {
         else worldTime = daynight::wrapTime(worldTime + dt);
         updateAshSky(dt);
         updateWeather(dt);  // ab 1.72
+        updateCaveReverb(dt);  // ab 1.75
+        if (nightVisionT > 0.f) nightVisionT = std::max(0.f, nightVisionT - dt);  // ab 1.75 Nachtsicht läuft ab
         updateAurora(dt);  // ab 1.69 Polarlichter im Winterwald
         updateFishing();
         tickAcc += dt;
@@ -2716,12 +2820,12 @@ struct Game {
         }
         for (auto& kv : furnaces) {  // Öfen arbeiten weiter, auch wenn man weit weg ist
             kv.second.update(dt);
-            if (kv.second.burn > 0.f) needsSave = true;
+            if (kv.second.burn > 0.f && !kv.second.idle) needsSave = true;
             // brennt er, zeigt der Block Feuer und leuchtet (FURNACE_LIT), sonst wieder der normale Ofen
             const auto& k = kv.first;
             if (!world.loaded(k[0], k[2])) continue;
             const uint8_t cur = world.get(k[0], k[1], k[2]);
-            const uint8_t want = kv.second.burn > 0.f ? uint8_t(FURNACE_LIT) : uint8_t(FURNACE);
+            const uint8_t want = (kv.second.burn > 0.f && !kv.second.idle) ? uint8_t(FURNACE_LIT) : uint8_t(FURNACE);  // ab 1.74: ruhendes Erdöl ohne Flamme
             if ((cur == FURNACE || cur == FURNACE_LIT) && cur != want) world.set(k[0], k[1], k[2], want);
         }
     }
@@ -2861,7 +2965,8 @@ struct Game {
         // volle Glasit-Rüstung: 30 % schneller (ab 1.31); Bernsteinkette im Schmuckplatz: weitere 20 % (ab 1.61, vorher 10 %; beides zusammen 56 %)
         const bool amber = wearsJewel(AMBER_NECKLACE);
         const float landSpeed = 4.5f * (fullArmorSet(inv.armor, 3) ? 1.3f : 1.f) * (amber ? 1.2f : 1.f)  /* ab 1.61: 20 % (vorher 10 %) */;
-        const float speed = inLava ? 1.3f : (inOil ? 1.8f : (inWater ? 2.7f : landSpeed));  // Lava ist zäh, Erdöl etwas
+        const bool webbed = bodyB == COBWEB_B || world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 1.4f), (int)std::floor(pos.z)) == COBWEB_B;  // ab 1.75 Spinnwebe bremst
+        const float speed = (inLava ? 1.3f : (inOil ? 1.8f : (inWater ? 2.7f : landSpeed))) * (webbed ? 0.3f : 1.f);  // Lava ist zäh, Erdöl etwas
         float fwd = -moveY, str = moveX;
         float vx = (std::sin(yaw) * fwd + std::cos(yaw) * str) * speed;
         float vz = (-std::cos(yaw) * fwd + std::sin(yaw) * str) * speed;
@@ -2886,7 +2991,7 @@ struct Game {
             if (jumpHeld && onGround) { vy = 9.f; onGround = false; ++stats.jumps; }
         }
         // Leiter: Springen halten oder den Joystick nach vorn drücken = hochklettern, sonst langsam hinunterrutschen
-        // ab 1.66: mit Kletterkrallen in der Hand genauso an jeder festen Wand
+        // ab 1.66: mit Kletterkrallen in der Hand (ab 1.75: mit der Spinnenkette) genauso an jeder festen Wand
         const bool ladder = !inLava && (onLadder() || clawsOnWall());
         if (ladder) {
             if (jumpHeld || moveY < -0.3f) vy = 2.4f;
@@ -3122,14 +3227,9 @@ struct Game {
     bool voicesLoaded = false;
     bool swimLoaded = false;
     void setSwimLoop(float v) {
-        if (!swimLoaded && v > 0.f) {  // Schleife beim ersten Schwimmen laden (assets/sounds/swim_loop.raw)
+        if (!swimLoaded && v > 0.f) {  // ab 1.75: ruhige, erzeugte Schleife statt der Aufnahme
             swimLoaded = true;
-            if (app && app->activity && app->activity->assetManager)
-                if (AAsset* a = AAssetManager_open(app->activity->assetManager, "sounds/swim_loop.raw", AASSET_MODE_BUFFER)) {
-                    std::vector<int16_t> buf(size_t(AAsset_getLength(a)) / 2);
-                    if (AAsset_read(a, buf.data(), buf.size() * 2) == int(buf.size() * 2)) sfx.mixer.setLoop(std::move(buf));
-                    AAsset_close(a);
-                }
+            sfx.mixer.setLoop(sfx.bank.swimLoop);
         }
         sfx.mixer.setLoopTarget(v * sfx.cat[SoundSystem::SC_AMBIENT]);  // ab 1.68 Regler "Wasser und Umgebung"
     }
@@ -3177,6 +3277,13 @@ struct Game {
     double lastCallT = -10.0;
     static constexpr float MOB_SOUND_R = 14.f;  // ab 1.64 (vorher 28): nur in der Nähe hörbar
     void mobSound(const Mob& m, int kind) {  // kind 0 Ruf, 1 Tod; leiser mit der Entfernung; Höhenunterschied zählt doppelt (Gruftschreiter tief unten)
+        if (mobClimbs(m.type)) {  // ab 1.75 Spinnen: erzeugte Geräusche, die Königin tiefer
+            const float dy2 = (m.y - pos.y) * 2.f;
+            const float d2 = std::sqrt((m.x - pos.x) * (m.x - pos.x) + dy2 * dy2 + (m.z - pos.z) * (m.z - pos.z));
+            const float vol2 = std::max(0.f, 1.f - d2 / MOB_SOUND_R) * (kind ? 0.8f : 0.55f) * sfx.cat[SoundSystem::SC_ANIMALS];
+            if (vol2 > 0.02f) sfx.mixer.play(sfx.bank.spider[kind ? 3 : int(frand() * 2.99f)], vol2, (m.type == MOB_QUEEN ? 0.62f : 1.05f) * (0.95f + 0.1f * frand()));
+            return;
+        }
         const int v = mobVoice(m.type);
         if (v < 0) return;
         if (!voicesLoaded) loadVoices();
@@ -3268,8 +3375,8 @@ struct Game {
 
     static constexpr float MAGNET_R = 4.5f;  // ab 1.67
     bool canTake(uint8_t type, uint16_t dmg) const {  // passt der Gegenstand noch ins Inventar (Hauptplätze oder Rucksack)?
-        const bool single = maxDurability(type) > 0 || stackMax(type) == 1;
-        auto ok = [&](const Stack& s) { return s.empty() || (!single && s.type == type && s.dmg == dmg && s.count < stackMax(type)); };
+        const bool single = maxDurability(type) > 0 || stackMax(type, dmg) == 1;
+        auto ok = [&](const Stack& s) { return s.empty() || (!single && s.type == type && s.dmg == dmg && s.count < stackMax(type, dmg)); };
         for (const Stack& s : inv.slots) if (ok(s)) return true;
         if (inv.hasBag()) for (const Stack& s : inv.bag) if (ok(s)) return true;
         return false;
@@ -3358,7 +3465,7 @@ struct Game {
                 it = world.find(cx, cz) ? std::next(it) : chunkAct.erase(it);
             }
         auto lets = [](uint8_t b) {  // lässt Licht durch
-            return b == AIR || isLeaves(b) || b == GLASS || isTorch(b) || isCrossPlant(b) || isLadder(b) || b == WATER || isConnBlock(b);
+            return b == AIR || isLeaves(b) || b == GLASS || b == DGLASS_B || isTorch(b) || isCrossPlant(b) || isLadder(b) || b == WATER || isConnBlock(b);
         };
         for (int dcx = -R; dcx <= R; ++dcx)
             for (int dcz = -R; dcz <= R; ++dcz) {
@@ -3555,6 +3662,32 @@ struct Game {
             }
             if (n > 0) sfx.playRec(REC_BREAK, 0.8f);
         }
+        if (b == MUSH_STEM_B || b == MUSH_CAP_B) fellMushroom(x, y, z);  // ab 1.75 Großpilz: fällt ganz wie ein Baum
+    }
+    // ab 1.75: ein Großpilz fällt als Ganzes, wenn man Stiel oder Hut abbaut: alle zusammenhängenden Stiel- und Hutblöcke in der
+    // Nähe (höchstens 160) verschwinden mit Splittern, es fallen 2-4 kleine Leuchtpilze heraus
+    void fellMushroom(int x, int y, int z) {
+        std::vector<std::array<int, 3>> st{{x, y, z}}, found;
+        std::set<int64_t> seen;
+        auto key = [](int a, int b2, int c2) { return (int64_t(a + (1 << 20)) << 40) ^ (int64_t(b2) << 24) ^ int64_t(c2 + (1 << 20)); };
+        seen.insert(key(x, y, z));
+        while (!st.empty() && found.size() < 160) {
+            const auto p = st.back(); st.pop_back();
+            static const int N[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+            for (const auto& d : N) {
+                const int ax = p[0] + d[0], ay = p[1] + d[1], az = p[2] + d[2];
+                if (std::abs(ax - x) > 5 || std::abs(az - z) > 5 || ay < y - 12 || ay > y + 12 || ay <= 0 || ay >= CY) continue;
+                const uint8_t nb = world.get(ax, ay, az);
+                if (nb != MUSH_STEM_B && nb != MUSH_CAP_B) continue;
+                if (!seen.insert(key(ax, ay, az)).second) continue;
+                found.push_back({ax, ay, az});
+                st.push_back({ax, ay, az});
+            }
+        }
+        for (const auto& p : found) { const uint8_t nb = world.get(p[0], p[1], p[2]); world.set(p[0], p[1], p[2], AIR); if ((p[0] + p[1] + p[2]) % 3 == 0) spawnBreakParticles(p[0], p[1], p[2], nb, 4); }
+        const int n = 2 + int(frand() * 3.f) % 3;
+        for (int k = 0; k < n; ++k) spawnDropStack(Stack{XITEM, 1, XI_MUSHROOM}, x + 0.5f + (frand() - 0.5f), y + 0.6f, z + 0.5f + (frand() - 0.5f));
+        if (!found.empty()) { sfx.playRec(REC_BREAK, 0.7f); needsSave = true; }
     }
 
     // Berührt der Spieler Wasser? Füße, Körpermitte oder Kopf
@@ -3596,7 +3729,15 @@ struct Game {
         if (drop != AIR && !plasticShape && isShaped(b) && (brokenMeta & shapeAltBit(b)) && shapeAltMat(b) != AIR) drops.back().dmg = 1;  // ab 1.67 (ab 1.70 auch Stufen)
         if (drop == FURNITURE) drops.back().dmg = furnDmgOfBlock(b, brokenMeta);  // ab 1.69: Möbel behält Art und Holz (ab 1.73 Kunststoff: Farbe)
         if (drop == PLASTIC && b == PLASTIC_B) drops.back().dmg = plasticDmg(PF_BLOCK, plasticColorOf(brokenMeta));  // ab 1.73
-        if (isFreePane(b) && drop != AIR) for (int k = 1; k < paneCount(b, brokenMeta); ++k) spawnDrop(GLASS_PANE, cx, cy, cz);  // jede Scheibe einzeln
+        if (drop == PLASTIC && b == PLAMP_B) drops.back().dmg = plasticDmg(PF_LAMP, plasticColorOf(brokenMeta));  // ab 1.74
+        if (isFreePane(b) && drop != AIR) {  // jede Scheibe einzeln; ab 1.74 Kunststoffscheiben in ihrer Farbe
+            const int pm = paneMat(brokenMeta);
+            if (pm > 0) { drops.back().type = PLASTIC; drops.back().dmg = plasticDmg(PF_PANE, pm - 1); }
+            for (int k = 1; k < paneCount(b, brokenMeta); ++k) {
+                if (pm > 0) spawnDropStack(Stack{PLASTIC, 1, plasticDmg(PF_PANE, pm - 1)}, cx, cy, cz);
+                else spawnDrop(GLASS_PANE, cx, cy, cz);
+            }
+        }
         if (isWideFurn(b)) {  // Bank und Couch: die andere Hälfte verschwindet mit (es fällt nur ein Möbelstück heraus)
             static const int DX[4] = {0, 1, 0, -1}, DZ[4] = {-1, 0, 1, 0};
             const int rd = (furnFacing(brokenMeta) + 1) & 3, sg = furnRight(brokenMeta) ? -1 : 1;
@@ -3608,7 +3749,15 @@ struct Game {
                 if (ab == TORCH || ab == PHANTOM_TORCH) { world.set(ox, y + 1, oz, AIR); spawnDrop(ab, ox + 0.5f, y + 1.3f, oz + 0.5f); }
             }
         }
-        if (isGrassB(b) && frand() < 0.20f) spawnDrop(grassSeedFor(b, x, z), cx, cy, cz);  // ab 1.52: 20 % Grassamen derselben Sorte
+        if (b == VIOLET_GRASS_B) { if (harvest && frand() < 0.5f) spawnDropStack(Stack{XITEM, 1, XI_VIOLET_SEEDS}, cx, cy, cz); }  // ab 1.75: 50 % violette Grassamen
+        else if (isGrassB(b) && frand() < 0.20f) spawnDrop(grassSeedFor(b, x, z), cx, cy, cz);  // ab 1.52: 20 % Grassamen derselben Sorte
+        if (b == COBWEB_B) spawnDropStack(Stack{XITEM, 1, XI_SILK}, cx, cy, cz);  // ab 1.75 Spinnwebe: Seide
+        if (b == MUSHROOM_B) spawnDropStack(Stack{XITEM, 1, XI_MUSHROOM}, cx, y + 0.3f, cz);  // ab 1.75 Leuchtpilz
+        if (b == EGG_SAC_B) {  // ab 1.75 Eiersack: 1-2 Seide, oft schlüpfen kleine Spinnen
+            const int n = 1 + int(frand() * 2.f) % 2;
+            for (int k = 0; k < n; ++k) spawnDropStack(Stack{XITEM, 1, XI_SILK}, cx, cy, cz);
+            if (frand() < 0.6f) { const int sp = 1 + int(frand() * 2.f) % 2; for (int k = 0; k < sp; ++k) spawnSpiderAt(cx + (frand() - 0.5f) * 0.6f, float(y), cz + (frand() - 0.5f) * 0.6f, false); }
+        }
         if (b == WILD_GRASS && harvest && frand() < 0.5f) spawnDrop(WILD_GRASS_SEED, cx, y + 0.3f, cz);  // ab 1.62: 50 % Wildgrassamen
         if (b == ASH && harvest && frand() < 0.20f) spawnDrop(ASH_ITEM, cx, cy, cz);  // ab 1.58: verbrannte Erde -> 20 % Asche
         if (isLeaves(b) && frand() < 0.05f) spawnDrop(saplingFor(b), cx, cy, cz);  // ab 1.49 auch Palmen-Setzlinge  // Palmblätter (ab 1.48): kein Setzling  // Laub: 5 % Setzling (bis 1.37: 25 %; Rubinlaub: Rubin-Setzling)
@@ -3636,9 +3785,10 @@ struct Game {
             spawnDropStack(Stack{WOOD_DOOR, 1, uint16_t(dw)}, cx, y + 1.3f, cz);
         } else if (above == BURNT_BUSH) {
             world.set(x, y + 1, z, AIR);  // ein Busch darauf zerfällt (lässt nichts fallen)
-        } else if (above == WILD_GRASS) {
-            removeBlockWithDrops(x, y + 1, z, above, true, false);  // ab 1.62: Wildgras darauf bricht mit ab
+        } else if (above == WILD_GRASS || above == MUSHROOM_B || above == EGG_SAC_B) {
+            removeBlockWithDrops(x, y + 1, z, above, true, false);  // ab 1.62: Wildgras darauf bricht mit ab (ab 1.75 auch Pilz und Eiersack)
         }
+        for (int yy = y - 1, n = 0; yy > 0 && n < 16 && world.get(x, yy, z) == VIOLET_VINE_B; --yy, ++n) world.set(x, yy, z, AIR);  // ab 1.75: Ranken darunter fallen mit
         for (int k = 0; k < 4; ++k) {  // Fackeln, die an diesem Block hingen, fallen ab
             static const int D4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
             const int tx = x + D4[k][0], tz = z + D4[k][1];
@@ -3692,9 +3842,8 @@ struct Game {
         burnT = 0.f;
         mbValid = false;
         releaseAll();
-        if (keepInv) {  // Hand und Crafting-Gitter wurden beim Schließen schon ins Inventar zurückgelegt
+        if (keepInv) {  // die Hand wurde beim Schließen schon ins Inventar zurückgelegt
             inv.closeHeld();
-            inv.returnCraft();
             needsSave = true;
             return;
         }
@@ -3711,9 +3860,8 @@ struct Game {
         take(inv.jewel2);
         take(inv.jewel3);
         take(inv.jewel4);
+        take(inv.spiderJewel);  // ab 1.75
         take(inv.held);
-        for (auto& st : inv.craft) take(st);
-        inv.updateResult();
         const int gx = (int)std::floor(pos.x), gz = (int)std::floor(pos.z);
         int gy = -1;
         for (int y = std::max(1, (int)std::floor(pos.y)); y < std::min(CY, (int)std::floor(pos.y) + 10); ++y) {
@@ -3795,10 +3943,10 @@ struct Game {
         return false;
     }
 
-    // ab 1.66: Kletterkrallen ausgewählt und eine feste Wand direkt neben dem Körper (Füße oder Körperhöhe)?
+    // ab 1.66: eine feste Wand direkt neben dem Körper (Füße oder Körperhöhe) und man kann klettern? Bis 1.74 mit den Kletterkrallen
+    // in der Hand, ab 1.75 mit der Spinnenkette im eigenen Platz (die Hände bleiben frei)
     bool clawsOnWall() const {
-        const Stack& s = inv.slots[selected];
-        if (s.empty() || s.type != CLIMB_CLAWS || riding >= 0) return false;
+        if (!isX(inv.spiderJewel, XI_SPIDER_NECKLACE) || riding >= 0) return false;
         const float r = BODY_R + 0.12f;
         const int x0 = (int)std::floor(pos.x - r), x1 = (int)std::floor(pos.x + r);
         const int z0 = (int)std::floor(pos.z - r), z1 = (int)std::floor(pos.z + r);
@@ -4062,7 +4210,7 @@ struct Game {
                 (mobColH(type) > 2.f && world.get(wx, y + 2, wz) != AIR)) continue;  // der Troll braucht drei Blöcke Platz
             Mob m;
             m.type = type;
-            m.hp = type == MOB_TROLL ? MOB_MAX_HP * 1.5f : MOB_MAX_HP * 1.25f;  // Troll 15 Herzen, Yeti 12,5
+            m.hp = MOB_MAX_HP * 1.5f;  // Troll und (ab 1.74) Yeti: 15 Herzen
             m.x = wx + 0.5f; m.y = float(y); m.z = wz + 0.5f;
             m.yaw = mrnd() * 6.2831853f; m.targetYaw = m.yaw;
             m.idleT = 1.f + 2.f * mrnd();
@@ -4108,6 +4256,7 @@ struct Game {
         spawnTrollsYetis(dt);  // ab 1.73
         spawnEagles(dt);
         spawnJellies(dt);
+        updateFeatureCaves(dt);  // ab 1.75 Spinnen, Königin, Quallen der Pilzhöhle
         const bool ghostDay = daynight::daylightAt(worldTime) > 0.f;
         auto solidF = [&](int x, int y, int z) { return mobSolid(x, y, z); };
         auto liquidF = [&](int x, int y, int z) { return isLiquid(world.get(x, y, z)); };
@@ -4120,7 +4269,7 @@ struct Game {
             Mob& m = mobs[i];
             const float effMul = m.slowT > 0.f ? 0.35f : 1.f;  // ab 1.67: Frost verlangsamt
             const bool stunned = m.stunT > 0.f;                // ab 1.67: Blitz lähmt (keine Bewegung, kein Angriff)
-            if ((m.type == MOB_CRYPT || m.type == MOB_GHOST || m.type == MOB_MUMMY || m.type == MOB_TROLL || m.type == MOB_YETI) && (std::fabs(m.x - pos.x) > 80.f || std::fabs(m.z - pos.z) > 80.f)) {  // weit weg: verschwindet
+            if ((m.type == MOB_CRYPT || m.type == MOB_GHOST || m.type == MOB_MUMMY || m.type == MOB_TROLL || m.type == MOB_YETI || mobClimbs(m.type)) && (std::fabs(m.x - pos.x) > 80.f || std::fabs(m.z - pos.z) > 80.f)) {  // weit weg: verschwindet
                 mobs[i] = mobs.back(); mobs.pop_back(); continue;
             }
             if (skinHumanoid(m.type) && (m.vanish >= 0.f || (ghostDay && m.hp > 0.f))) {  // ab 1.72: bei Tagesanbruch versinkt die Mumie im Sand (ab 1.73 Troll und Yeti ebenso)
@@ -4189,19 +4338,20 @@ struct Game {
                     m.attackCD = std::max(0.f, m.attackCD - dtS);
                     const float dx = pos.x - m.x, dz = pos.z - m.z, dy = pos.y - m.y, hd = std::sqrt(dx * dx + dz * dz);
                     m.rage = nightHunter(m.type) ? nightK : 0.f;  // ab 1.73: nachts schneller und aufmerksamer
-                    const float range = (mobHunts(m.type) || m.type == MOB_GHOST) ? 14.f + 8.f * m.rage : 24.f;
+                    const float range = mobClimbs(m.type) ? 20.f : (mobHunts(m.type) || m.type == MOB_GHOST) ? 14.f + 8.f * m.rage : 24.f;  // ab 1.75 Spinnen: 20 Blöcke
                     if (dead || hd > 32.f) m.aggroT = 0.f;  // Spieler weg: der Ärger ist vorbei
-                    if (!dead && hd < range && std::fabs(dy) < 5.f) {
+                    if (!dead && hd < range && std::fabs(dy) < (mobClimbs(m.type) ? 14.f : 5.f)) {  // Spinnen klettern hinterher
                         m.burrowT = 0.f;  // eine eingegrabene Krabbe kommt heraus
                         m.chaseT = 0.25f;
                         m.targetYaw = std::atan2(dx, -dz);
                         if (hd < mobInfo(m.type).radius * mobInfo(m.type).scale + BODY_R + 0.35f && dy > -1.2f && dy < 1.0f) {
                             m.speed = std::min(m.speed, 0.3f);  // nicht in den Spieler hineinlaufen
                             if (m.attackCD <= 0.f) {
-                                m.attackCD = 1.f;
+                                m.attackCD = m.type == MOB_QUEEN ? 1.3f : 1.f;
                                 // Gruftschreiter: wie ein Eisenschwert (3 Herzen), sonst 2 Herzen; ab 1.72 Mumie so stark wie der Gruftschreiter,
                                 // ab 1.73 auch Yeti und Geist (der Geist nachts), Troll 3,5 Herzen
-                                const float dmg = m.type == MOB_TROLL ? 7.f : ((mobHunts(m.type) || m.type == MOB_GHOST) ? 6.f : 4.f);
+                                const float dmg = m.type == MOB_SPIDER ? 2.f : m.type == MOB_QUEEN ? 8.f :  /* ab 1.75 Spinne 1 Herz, Königin 4 Herzen */
+                                                  (m.type == MOB_TROLL || m.type == MOB_YETI) ? 7.f :  /* ab 1.74 Yeti so stark wie der Troll */ ((mobHunts(m.type) || m.type == MOB_GHOST) ? 6.f : 4.f);
                                 if (!ratProof) hurt(dmg);
                                 else sfx.play(SM_STONE, SK_HIT, 0.4f);
                             }
@@ -4223,6 +4373,17 @@ struct Game {
                             if (!collides(pos.x + bx, pos.y, pos.z)) pos.x += bx;
                             if (!collides(pos.x, pos.y, pos.z + bz)) pos.z += bz;
                         }
+                    }
+                }
+                if (m.type == MOB_QUEEN && m.chaseT > 0.f && !stunned) {  // ab 1.75 die Königin ruft im Kampf kleine Spinnen zu Hilfe
+                    m.modeT += dtS;
+                    if (m.modeT >= 12.f) {
+                        m.modeT = 0.f;
+                        int near = 0;
+                        for (const Mob& o : mobs) if (o.type == MOB_SPIDER && std::fabs(o.x - m.x) < 24.f && std::fabs(o.z - m.z) < 24.f) ++near;
+                        const float qx = m.x, qy = m.y, qz = m.z;
+                        for (int k = 0; k < 2 && near < 8; ++k, ++near) spawnSpiderAt(qx + (mrnd() - 0.5f) * 1.5f, qy + 0.1f, qz + (mrnd() - 0.5f) * 1.5f, false);
+                        continue;  // mobs kann sich verschoben haben: dieses Tier im nächsten Durchlauf weiter
                     }
                 }
                 if (stunned) { m.speed = 0.f; m.chaseT = 0.f; }  // gelähmt: steht still
@@ -4264,6 +4425,12 @@ struct Game {
             const int l = 1 + int(mrnd() * 2.f) % 2; for (int k = 0; k < l; ++k) spawnDrop(LEATHER, m.x, y + 0.4f, m.z);
         }
         else if (m.type == MOB_JELLY) { const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(JELLY_GOO, m.x, y, m.z); }  // ab 1.63: 1-3 Quallengelee
+        else if (m.type == MOB_SPIDER) { const int n = 1 + int(mrnd() * 2.f) % 2; for (int k = 0; k < n; ++k) spawnDropStack(Stack{XITEM, 1, XI_SILK}, m.x, y, m.z); }  // ab 1.75: 1-2 Seide
+        else if (m.type == MOB_QUEEN) {  // ab 1.75: 3-5 Seide und das Spinnenherz; das Nest bleibt danach leer
+            const int n = 3 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDropStack(Stack{XITEM, 1, XI_SILK}, m.x, y + 0.5f, m.z);
+            spawnDropStack(Stack{XITEM, 1, XI_HEART}, m.x, y + 0.8f, m.z);
+            queensDone.insert(nestKey(int(m.tx), int(m.tz)));
+        }
         else if (m.type == MOB_EAGLE) { if (mrnd() < 0.5f) spawnDrop(FEATHER, m.x, y + 0.3f, m.z); }  // ab 1.61: 0 oder 1 Feder  // Gruftschreiter: ab 1.50 nur zu 25 % sein Eisenschwert
         else { const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(MEAT, m.x, y, m.z); }  // 1-3 Fleisch
         if (m.type == MOB_BOAR || m.type == MOB_FOX || m.type == MOB_LYNX) {  // Wildschwein, Fuchs und Luchs: zusätzlich 1-3 Leder
@@ -4524,6 +4691,79 @@ struct Game {
         return shore >= 5;
     }
     float jellySpawnT = 0.f;
+    // ===== ab 1.75 Spinnenhöhle und Pilzhöhle =====
+    static constexpr float SPIDER_HP = 3.f * 2.f * HP_SCALE;   // 3 Herzen: schnell besiegt
+    static constexpr float QUEEN_HP = 40.f * 2.f * HP_SCALE;   // 40 Herzen: ein Boss
+    static int64_t nestKey(int x, int z) { return (int64_t(x) << 32) ^ int64_t(uint32_t(z)); }
+    void spawnSpiderAt(float x, float y, float z, bool queen) {
+        if (mobs.size() >= 300) return;
+        Mob m;
+        m.type = queen ? MOB_QUEEN : MOB_SPIDER;
+        m.hp = queen ? QUEEN_HP : SPIDER_HP;
+        m.x = x; m.y = y; m.z = z;
+        m.yaw = mrnd() * 6.2831853f; m.targetYaw = m.yaw;
+        m.idleT = 0.5f + mrnd();
+        m.callT = 2.f + 4.f * mrnd();
+        m.rng = uint32_t(mrnd() * 4e9f) | 1u;
+        mobs.push_back(m);
+    }
+    float caveFeatT = 0.f, spiderSpawnT = 0.f;
+    int bossIdx = -1;  // Spinnenkönigin, deren Lebensleiste oben steht (-1 = keine)
+    void updateFeatureCaves(float dt) {
+        caveFeatT += dt;
+        if (caveFeatT < 1.f || dead) return;
+        caveFeatT = 0.f;
+        spiderSpawnT += 1.f;
+        const int px = (int)std::floor(pos.x), pz = (int)std::floor(pos.z);
+        world.caveFeaturesNear(px - 40, pz - 40, px + 40, pz + 40, [&](const cavefeat::Feature& f) {
+            const bool nearHall = cavefeat::ellipse(f, px, pz) < 2.2f && pos.y > f.floorY - 8 && pos.y < f.floorY + f.hy + 6;
+            if (!nearHall) return;
+            if (f.kind == cavefeat::SPIDER) {
+                // Königin: eine je Nest, bis sie besiegt ist
+                const int64_t key = nestKey(f.nx, f.nz);
+                const float dn = std::hypot(pos.x - (f.nx + 0.5f), pos.z - (f.nz + 0.5f));
+                bool alive = false;
+                for (const Mob& m : mobs) if (m.type == MOB_QUEEN && int(m.tx) == f.nx && int(m.tz) == f.nz) alive = true;
+                if (!alive && dn < 30.f && !queensDone.count(key) && world.loaded(f.nx, f.nz) && !peaceful) {
+                    spawnSpiderAt(f.nx + 0.5f, float(f.floorY + 2), f.nz + 0.5f, true);
+                    mobs.back().tx = float(f.nx); mobs.back().tz = float(f.nz); mobs.back().ty = float(f.floorY + 2);
+                }
+                // kleine Spinnen: alle 5 s eine, höchstens 6 in der Nähe
+                if (spiderSpawnT >= 5.f && !peaceful) {
+                    spiderSpawnT = 0.f;
+                    int near = 0;
+                    for (const Mob& m : mobs) if (m.type == MOB_SPIDER && std::fabs(m.x - pos.x) < 40.f && std::fabs(m.z - pos.z) < 40.f) ++near;
+                    for (int tries = 0; tries < 16 && near < 6; ++tries) {
+                        const float a = mrnd() * 6.2831853f, d = std::sqrt(mrnd()) * 0.85f;
+                        const int x = f.x + int(std::cos(a) * f.ax * d), z = f.z + int(std::sin(a) * f.az * d);
+                        if (!world.loaded(x, z) || std::hypot(x + 0.5f - pos.x, z + 0.5f - pos.z) < 7.f) continue;
+                        const int y = cavefeat::floorAt(f, x, z);
+                        const uint8_t b0 = world.get(x, y, z), b1 = world.get(x, y + 1, z);
+                        if ((b0 != AIR && b0 != COBWEB_B) || (b1 != AIR && b1 != COBWEB_B) || !mobSolid(x, y - 1, z)) continue;
+                        spawnSpiderAt(x + 0.5f, float(y), z + 0.5f, false);
+                        break;
+                    }
+                }
+            } else if (f.kind == cavefeat::MUSHROOM) {  // Quallen im See der Pilzhöhle
+                int near = 0;
+                for (const Mob& m : mobs) if (m.type == MOB_JELLY && std::fabs(m.x - f.wx[2]) < 12.f && std::fabs(m.z - f.wz[2]) < 12.f) ++near;
+                if (near >= 3 || mrnd() > 0.3f) return;
+                const int x = (int)std::floor(f.wx[2] + (mrnd() - 0.5f) * 3.f), z = (int)std::floor(f.wz[2] + (mrnd() - 0.5f) * 3.f);
+                const int top = f.floorY - 1;
+                if (!world.loaded(x, z) || !jellyWater(x, top, z) || !jellyWater(x, top - 1, z)) return;
+                Mob m;
+                m.type = MOB_JELLY;
+                m.x = x + 0.2f + 0.6f * mrnd(); m.z = z + 0.2f + 0.6f * mrnd();
+                m.y = float(top - 1) + 0.03f;
+                if (!jellyFits(m.x, m.y, m.z)) return;
+                m.yaw = mrnd() * 6.2831853f; m.targetYaw = m.yaw;
+                m.pulse = mrnd();
+                m.idleT = 2.f + 4.f * mrnd();
+                m.rng = uint32_t(mrnd() * 4e9f) | 1u;
+                mobs.push_back(m);
+            }
+        });
+    }
     void spawnJellies(float dt) {
         jellySpawnT += dt;
         if (jellySpawnT < 5.f) return;
@@ -4930,6 +5170,7 @@ struct Game {
     // ab 1.65: Wasser (und Lava) ist für den Ballon wie fester Boden: er setzt auf der Wasseroberfläche auf und taucht nicht ein
     bool balloonSolid(int x, int y, int z) const { return solid(x, y, z) || isLiquid(world.get(x, y, z)); }
     void moveBalloon(float dt) {
+        if (balloons[size_t(riding)].isRaft()) { moveRaft(dt); return; }  // ab 1.74
         Balloon& b = balloons[size_t(riding)];
         auto solidF = [&](int x, int y, int z) { return balloonSolid(x, y, z); };
         auto liquidF = [&](int x, int y, int z) { return isLiquid(world.get(x, y, z)); };
@@ -4959,7 +5200,8 @@ struct Game {
         int best = -1;
         t = maxD;
         for (size_t i = 0; i < balloons.size(); ++i) {
-            const float h = int(i) == riding ? basketRayHit(balloons[i], e.x, e.y, e.z, d.x, d.y, d.z, maxD)
+            const float h = balloons[i].isRaft() ? raftRayHit(balloons[i], e.x, e.y, e.z, d.x, d.y, d.z, maxD, int(i) != riding)  // ab 1.74 Floß (darauf: nur das Deck)
+                          : int(i) == riding ? basketRayHit(balloons[i], e.x, e.y, e.z, d.x, d.y, d.z, maxD)
                                              : balloonRayHit(balloons[i], e.x, e.y, e.z, d.x, d.y, d.z, maxD);
             if (h >= 0.f && h < t) { t = h; best = int(i); }
         }
@@ -5010,15 +5252,17 @@ struct Game {
         if (seated) standUp();
         riding = i;
         const Balloon& b = balloons[size_t(i)];
-        pos = {b.x, b.y + BAL_FLOOR, b.z};
+        pos = b.isRaft() ? raftDeckPos(b) : V3{b.x, b.y + BAL_FLOOR, b.z};
         vy = 0.f; fallPeak = pos.y;
         sfx.play(SM_WOOD, SK_PLACE, 0.7f);
+        if (b.isRaft()) sfx.play(SM_WATER, SK_LAND, 0.35f);
         needsSave = true;
     }
     void dismountBalloon() {
         if (riding < 0) return;
         const Balloon& b = balloons[size_t(riding)];
         riding = -1;
+        if (b.isRaft()) { dismountRaft(b); return; }  // ab 1.74
         // neben den Korb stellen (die Seite, in die man schaut, zuerst); kein Platz: oben auf den Rand
         const V3 f = forward();
         const float a0 = std::atan2(f.z, f.x);
@@ -5055,10 +5299,140 @@ struct Game {
         const Balloon b = balloons[size_t(i)];
         balloons.erase(balloons.begin() + i);
         if (riding == i) riding = -1; else if (riding > i) --riding;
-        if (inv.add(BALLOON, 1) > 0) spawnDrop(BALLOON, b.x, b.y + 0.5f, b.z);
+        const Stack item{BALLOON, 1, b.isRaft() ? raftDmg(b.wood) : uint16_t(0)};  // ab 1.74 Floß mit Holzart
+        if (!inv.addStack(item)) spawnDropStack(item, b.x, b.y + 0.5f, b.z);
         ++stats.mined;
         sfx.play(SM_WOOD, SK_BREAK, 0.9f);
         needsSave = true;
+    }
+    // ===== ab 1.74 Floß =====
+    // Schaukeln: leichtes Auf und Ab, beim Fahren etwas mehr
+    float raftBob(const Balloon& b) const { return 0.025f * std::sin(float(clockT) * 1.7f + b.x * 0.7f + b.z * 0.4f) * (1.f + std::min(1.f, b.speed / RAFT_SPEED)); }
+    float raftRoll(const Balloon& b) const { return 0.035f * std::sin(float(clockT) * 1.3f + b.z * 0.5f); }
+    V3 raftDeckPos(const Balloon& b) const {  // Platz des Spielers: ab 1.75 vorn am Bug, vor dem Mast (das Segel verdeckte sonst die Sicht nach vorn)
+        float wx, wz;
+        raftPoint(b, 0.f, -0.52f, wx, wz);
+        return {wx, b.y + RAFT_DECK + raftBob(b), wz};
+    }
+    // Wasseroberfläche (Quelle 0,9 hoch) in der Spalte bei (x, z) nahe der Höhe y; -1 = kein Wasser
+    float waterTopAt(float x, float y, float z) const {
+        const int ix = (int)std::floor(x), iz = (int)std::floor(z), iy = (int)std::floor(y);
+        for (int yy = iy + 1; yy >= iy - 2; --yy) {
+            if (yy < 0 || yy + 1 >= CY) continue;
+            if (world.get(ix, yy, iz) == WATER && world.get(ix, yy + 1, iz) != WATER) return float(yy) + 0.9f;
+        }
+        return -1.f;
+    }
+    // Passt das Floß (lokale Ecken und Mitte) mit Ausrichtung yaw bei (x, z) auf das Wasser der Ebene wy (Zelle mit der Oberfläche)?
+    bool raftWaterOk(float x, float z, float yaw, int wy) const {
+        Balloon t; t.x = x; t.z = z; t.yaw = yaw;
+        static const float P[9][2] = {{0, 0}, {-0.62f, -0.88f}, {0.62f, -0.88f}, {-0.62f, 0.88f}, {0.62f, 0.88f}, {0, -0.92f}, {0, 0.92f}, {-0.68f, 0}, {0.68f, 0}};
+        for (const auto& p : P) {
+            float wx, wz;
+            raftPoint(t, p[0], p[1], wx, wz);
+            const int ix = (int)std::floor(wx), iz = (int)std::floor(wz);
+            if (world.get(ix, wy, iz) != WATER) return false;                  // Land oder Ufer
+            if (solid(ix, wy + 1, iz) || solid(ix, wy + 2, iz)) return false;   // Brücke, Steg, Felsen über dem Wasser
+        }
+        return true;
+    }
+    void moveRaft(float dt) {
+        Balloon& b = balloons[size_t(riding)];
+        const float fwd = -moveY, str = moveX;
+        const float tvx = (std::sin(yaw) * fwd + std::cos(yaw) * str) * RAFT_SPEED;
+        const float tvz = (-std::cos(yaw) * fwd + std::sin(yaw) * str) * RAFT_SPEED;
+        // träge: beschleunigt und gleitet aus wie ein Floß
+        const float k = std::min(1.f, dt * ((tvx != 0.f || tvz != 0.f) ? 1.8f : 0.9f));
+        float vx = b.vx + (tvx - b.vx) * k, vz = b.vz + (tvz - b.vz) * k;
+        const int wy = (int)std::floor(b.y + RAFT_SINK - 0.05f);
+        const float x0 = b.x, z0 = b.z;
+        const int steps = std::max(1, int(std::ceil(dt / 0.02f)));
+        const float h = dt / float(steps);
+        for (int s2 = 0; s2 < steps; ++s2) {
+            if (vx != 0.f) { if (raftWaterOk(b.x + vx * h, b.z, b.yaw, wy)) b.x += vx * h; else vx = 0.f; }
+            if (vz != 0.f) { if (raftWaterOk(b.x, b.z + vz * h, b.yaw, wy)) b.z += vz * h; else vz = 0.f; }
+        }
+        b.vx = vx; b.vz = vz;
+        b.speed = std::hypot(vx, vz);
+        if (b.speed > 0.4f) {  // Bug dreht sich langsam in die Fahrtrichtung (wenn es dabei passt)
+            const float want = std::atan2(vx, -vz);
+            float dyaw = want - b.yaw;
+            while (dyaw > 3.14159265f) dyaw -= 6.2831853f;
+            while (dyaw < -3.14159265f) dyaw += 6.2831853f;
+            const float turn = std::max(-dt * 1.6f, std::min(dt * 1.6f, dyaw));
+            if (std::fabs(turn) > 1e-4f && raftWaterOk(b.x, b.z, b.yaw + turn, wy)) b.yaw += turn;
+        }
+        const float top = waterTopAt(b.x, b.y + RAFT_SINK, b.z);
+        if (top > 0.f) b.y += (top - RAFT_SINK - b.y) * std::min(1.f, dt * 5.f);
+        const float moved = std::hypot(b.x - x0, b.z - z0);
+        stats.rafted += moved;
+        // Geräusche: Plätschern am Bug, je schneller desto öfter; ab und zu knarrt das Holz
+        b.splashT -= dt;
+        if (b.speed > 0.35f && b.splashT <= 0.f) {
+            const float f = std::min(1.f, b.speed / RAFT_SPEED);
+            sfx.mixer.play(sfx.bank.raftLap[int(frand() * 3.99f)], (0.22f + 0.22f * f) * sfx.cat[SoundSystem::SC_AMBIENT], 0.94f + 0.12f * frand());  // ab 1.75 weiches Plätschern
+            if (frand() < 0.18f) sfx.play(SM_WOOD, SK_STEP, 0.18f);
+            b.splashT = 0.62f - 0.30f * f;
+            if (frand() < 0.5f) { float sx, sz; raftPoint(b, (frand() - 0.5f) * 1.2f, -RAFT_HL - 0.05f, sx, sz); splash(sx, b.y + RAFT_SINK, sz, 2); }
+        }
+        pos = raftDeckPos(b);
+        vy = 0.f; onGround = true; fallPeak = pos.y;
+        bobAmp += (0.f - bobAmp) * std::min(1.f, dt * 8.f);
+        if (moved > 0.f) needsSave = true;
+    }
+    void dismountRaft(const Balloon& b) {
+        // erst ans Ufer (fester Boden unter den Füßen, die Seite in Blickrichtung zuerst), sonst neben das Floß ins Wasser
+        const V3 f = forward();
+        const float a0 = std::atan2(f.z, f.x);
+        for (int pass = 0; pass < 2; ++pass)
+            for (int k = 0; k < 16; ++k) {
+                const float a = a0 + float(k) * 0.3926991f;
+                for (float r : {RAFT_HL + BODY_R + 0.25f, RAFT_HL + BODY_R + 1.1f}) {
+                    const float x = b.x + std::cos(a) * r, z = b.z + std::sin(a) * r;
+                    for (float dy : {0.f, 1.f, -1.f}) {
+                        const float y = std::floor(b.y + RAFT_DECK + 0.5f) + dy;
+                        if (collides(x, y, z)) continue;
+                        const bool ground = solid((int)std::floor(x), (int)std::floor(y) - 1, (int)std::floor(z));
+                        if (pass == 0 && !ground) continue;
+                        pos = {x, y, z}; vy = 0.f; fallPeak = pos.y;
+                        sfx.play(pass == 0 ? SM_WOOD : SM_WATER, pass == 0 ? SK_PLACE : SK_LAND, 0.6f);
+                        needsSave = true;
+                        return;
+                    }
+                }
+            }
+        pos = raftDeckPos(b); pos.y += 0.05f;  // nirgends Platz: auf dem Deck bleiben (ausgestiegen)
+        vy = 0.f; fallPeak = pos.y;
+        needsSave = true;
+    }
+    // Floß setzen: auf die erste Wasseroberfläche im Blick (bis 6 Blöcke), quer zum Blick ausgerichtet wie der Spieler
+    bool placeRaft(const V3& e, const V3& d) {
+        int wx = 0, wy = -1, wz = 0;
+        for (float t = 0.f; t < 6.f; t += 0.05f) {
+            const int x = (int)std::floor(e.x + d.x * t), y = (int)std::floor(e.y + d.y * t), z = (int)std::floor(e.z + d.z * t);
+            if (y < 0 || y + 1 >= CY) break;
+            const uint8_t bl = world.get(x, y, z);
+            if (bl == WATER) { int top = y; while (top + 1 < CY && world.get(x, top + 1, z) == WATER) ++top; wx = x; wy = top; wz = z; break; }
+            if (solid(x, y, z)) break;
+        }
+        if (wy < 0) { sfx.playFx(FX_CLICK, 0.25f); return false; }
+        Balloon b;
+        b.kind = 1; b.wood = uint8_t(raftWood(inv.slots[selected].dmg));
+        b.x = wx + 0.5f; b.z = wz + 0.5f; b.y = float(wy) + 0.9f - RAFT_SINK;
+        b.yaw = std::round(yaw / 1.5707963f) * 1.5707963f;  // gerade zum Blick (in Vierteldrehungen)
+        bool ok = raftWaterOk(b.x, b.z, b.yaw, wy);
+        if (!ok) { b.yaw += 1.5707963f; ok = raftWaterOk(b.x, b.z, b.yaw, wy); }  // quer passt es vielleicht
+        for (const Balloon& o : balloons) if (o.isRaft() && std::hypot(o.x - b.x, o.z - b.z) < 2.0f && std::fabs(o.y - b.y) < 1.f) ok = false;
+        if (!ok) { sfx.playFx(FX_CLICK, 0.25f); return true; }  // zu eng oder kein offenes Wasser
+        balloons.push_back(b);
+        inv.consume(selected);
+        ++stats.placed; ++stats.placedBy[BALLOON];
+        sfx.play(SM_WATER, SK_LAND, 0.7f);
+        sfx.play(SM_WOOD, SK_PLACE, 0.6f);
+        splash(b.x, b.y + RAFT_SINK, b.z, 8);
+        swingPh = 0.f;
+        needsSave = true;
+        return true;
     }
     // ab 1.61 Außenperspektive: bis 4 Blöcke hinter den Kopf, aber nie in einen Block hinein
     V3 thirdPersonCam(V3 eye, V3 fwd, bool front = false) const {  // front (ab 1.62): vor dem Gesicht, Blick zurück auf den Spieler
@@ -5150,7 +5524,7 @@ struct Game {
                 const uint8_t t = held.type;
                 ToolInfo ti; SwordInfo si;
                 const bool tool = toolInfo(t, ti) || swordInfo(t, si) || t == FISHING_ROD || isWand(t) || t == GLOWSTICK;  // ab 1.67 auch Zauberstäbe/Leuchtstab
-                const bool block = ((t == PLASTIC && plasticForm(held.dmg) != PF_GRANULATE) || t == POLYMERIZER_ITEM) ||
+                const bool block = ((t == PLASTIC && plasticIsBlock(held.dmg)) || t == POLYMERIZER_ITEM) ||
                                    ((isBlockType(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t)));
                 playerHeldItem(handMesh(t, held.dmg), t == SLINGSHOT ? 3 : (tool ? 0 : (block ? 1 : 2)), pos.x, pos.y, pos.z, yaw, bobPhase, bobAmp, swingPh, light, tl, V);
             }
@@ -5163,7 +5537,12 @@ struct Game {
             float light, torchL, blueL;
             approxLight(b.x, b.y + 2.5f, b.z, light, torchL, blueL);
             const size_t v0 = V.size();
-            balloonMesh(b, float(clockT), light, V);
+            if (b.isRaft()) {  // ab 1.74 Floß in den Texturen seiner Holzart
+                static const uint8_t LOGS[6] = {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG};
+                static const uint8_t PLK[6] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS};
+                const int w = std::min(5, int(b.wood));
+                raftMesh(b, raftBob(b), raftRoll(b), tileFor(LOGS[w], 0), tileFor(LOGS[w], 2), tileFor(PLK[w], 0), TILE_RAFT_SAIL, light, V);
+            } else balloonMesh(b, float(clockT), light, V);
             for (size_t k = v0; k < V.size(); ++k) { V[k].sky = light; V[k].torch = std::max(V[k].torch, torchL); }
             if (int(i) == balBreak && balProg > 0.f) for (size_t k = v0; k < V.size(); ++k) V[k].shade *= 1.f - 0.35f * balProg;  // wird abgebaut: dunkler
         }
@@ -5276,7 +5655,7 @@ struct Game {
         for (const Stack& st : items) {
             int left = st.count;
             while (left > 0) {
-                const int take = (stackMax(st.type) == 1 || left == 1 || frand() < 0.4f) ? left : ri(1, left - 1);
+                const int take = (stackMax(st.type, st.dmg) == 1 || left == 1 || frand() < 0.4f) ? left : ri(1, left - 1);
                 piles.push_back(Stack{st.type, uint8_t(take), 0});
                 left -= take;
             }
@@ -5344,11 +5723,14 @@ struct Game {
         const int k = alongX ? (fr < 0.34f ? 0 : fr > 0.66f ? 2 : 4) : (fr < 0.34f ? 3 : fr > 0.66f ? 1 : 5);
         return 1 << k;
     }
-    bool addPaneAt(const V3& e, const V3& d, int cx, int cy, int cz) {
+    bool addPaneAt(const V3& e, const V3& d, int cx, int cy, int cz, int mat = 0) {  // mat ab 1.74: 0 Glas, sonst Kunststofffarbe + 1
         if (cy < 0 || cy >= CY) return false;
         const uint8_t cur = world.get(cx, cy, cz);
         int mask = 0;
-        if (isFreePane(cur)) mask = paneSegMask(cur, world.getMeta(cx, cy, cz));
+        if (isFreePane(cur)) {
+            if (paneMat(world.getMeta(cx, cy, cz)) != mat) return false;  // Glas und Kunststoff (oder zwei Farben) teilen sich keinen Block
+            mask = paneSegMask(cur, world.getMeta(cx, cy, cz));
+        }
         else if (!(cur == AIR || isLiquid(cur) || cur == WILD_GRASS)) return false;
         const int seg = paneSegAt(e, d, cx, cy, cz);
         if (mask & seg) return false;
@@ -5358,13 +5740,15 @@ struct Game {
         if (cx + pb.x0 < pos.x + BODY_R && cx + pb.x1 > pos.x - BODY_R && cy + pb.y0 < pos.y + BODY_H && cy + pb.y1 > pos.y &&
             cz + pb.z0 < pos.z + BODY_R && cz + pb.z1 > pos.z - BODY_R) return false;
         mask |= seg;
-        world.set(cx, cy, cz, paneBlockFor(mask), uint8_t(mask & 15));
+        world.set(cx, cy, cz, paneBlockFor(mask), uint8_t((mask & 15) | (mat << 4)));
         return true;
     }
     void placePane(const RayHit& h, const V3& e, const V3& d, int bx, int by, int bz) {
+        const Stack& st = inv.slots[selected];
+        const int mat = st.type == PLASTIC ? plasticColor(st.dmg) + 1 : 0;
         bool ok = false;
-        if (h.hit && isFreePane(world.get(h.x, h.y, h.z))) ok = addPaneAt(e, d, h.x, h.y, h.z);
-        if (!ok) ok = addPaneAt(e, d, bx, by, bz);
+        if (h.hit && isFreePane(world.get(h.x, h.y, h.z))) ok = addPaneAt(e, d, h.x, h.y, h.z, mat);
+        if (!ok) ok = addPaneAt(e, d, bx, by, bz, mat);
         if (!ok) return;
         ++stats.placed; ++stats.placedBy[GLASS_PANE];
         sfx.play(soundMat(GLASS_PANE), SK_PLACE, 0.9f);
@@ -5441,6 +5825,13 @@ struct Game {
                 // kein Wasser im Blick: normal weiter (z. B. Werkbank öffnen)
             }
         }
+        if (isX(inv.slots[selected], XI_MUSHROOM)) {  // ab 1.75 violetter Pilz: 4 Minuten Nachtsicht (und ein halbes Herz), auch bei vollem Leben
+            const V3 e0{pos.x, pos.y + EYE_H, pos.z}, d0 = forward();
+            const RayHit h0 = world.raycast(e0.x, e0.y, e0.z, d0.x, d0.y, d0.z, 6.f);
+            const uint8_t t0 = h0.hit ? world.get(h0.x, h0.y, h0.z) : uint8_t(AIR);
+            const bool ui = isCraftTable(t0) || isRecycler(t0) || t0 == FURNACE || t0 == FURNACE_LIT || t0 == POLY_B || isChest(t0) || t0 == ANVIL || t0 == GRAVE || isDoor(t0) || t0 == SAWTABLE_B || isSeat(t0);
+            if (!ui) { eatMushroom(); return; }
+        }
         {   // Essen: mit Fleisch in der Hand (außer beim Öffnen von Werkbank, Ofen, Truhe ...) heilt Antippen
             const Stack& sel = inv.slots[selected];
             const int heal = sel.empty() ? 0 : foodHeal(sel.type);
@@ -5468,6 +5859,11 @@ struct Game {
             const uint8_t t0 = h.hit ? world.get(h.x, h.y, h.z) : uint8_t(AIR);
             const bool ui = isCraftTable(t0) || isRecycler(t0) || t0 == FURNACE || t0 == FURNACE_LIT || t0 == POLY_B || isChest(t0) || t0 == PHANTOM_CHEST || t0 == ANVIL || t0 == GRAVE || t0 == SAWTABLE_B;
             if (!ui && useBucket(h)) return;
+        }
+        if (isRaftStack(inv.slots[selected])) {  // ab 1.74 Floß: aufs Wasser im Blick (auch wenn der Grund zu tief ist); Werkbank & Co. öffnen sich weiter
+            const uint8_t t0 = h.hit ? world.get(h.x, h.y, h.z) : uint8_t(AIR);
+            const bool ui = isCraftTable(t0) || isRecycler(t0) || t0 == FURNACE || t0 == FURNACE_LIT || t0 == POLY_B || isChest(t0) || t0 == PHANTOM_CHEST || t0 == ANVIL || t0 == GRAVE || t0 == SAWTABLE_B || isDoor(t0) || isSeat(t0);
+            if (!ui && placeRaft(e, d)) return;
         }
         int bx, by, bz;
         if (!placeTarget(h, bx, by, bz)) return;
@@ -5553,7 +5949,11 @@ struct Game {
             return;
         }
         if (!inv.slots[selected].empty() && inv.slots[selected].type == FURNITURE) { placeFurniture(bx, by, bz); return; }  // ab 1.69
-        if (!inv.slots[selected].empty() && inv.slots[selected].type == GLASS_PANE) { placePane(h, e, d, bx, by, bz); return; }  // ab 1.69 freie Scheiben
+        if (!inv.slots[selected].empty() && (inv.slots[selected].type == GLASS_PANE ||
+                                              (inv.slots[selected].type == PLASTIC && plasticForm(inv.slots[selected].dmg) == PF_PANE))) {  // ab 1.69 freie Scheiben, ab 1.74 aus Kunststoff
+            placePane(h, e, d, bx, by, bz);
+            return;
+        }
         if (inv.slots[selected].type == WOOD_DOOR && !inv.slots[selected].empty()) {  // Tür: zwei freie Zellen übereinander, fester Boden
             if (by < 1 || by + 1 >= CY) return;
             const uint8_t here = world.get(bx, by, bz), up = world.get(bx, by + 1, bz);
@@ -5580,13 +5980,13 @@ struct Game {
             return;
         }
         if ((inv.slots[selected].type == GRASS_SEED || inv.slots[selected].type == RUBY_GRASS_SEED || inv.slots[selected].type == AZURE_GRASS_SEED ||
-             inv.slots[selected].type == YELLOW_GRASS_SEED)
+             inv.slots[selected].type == YELLOW_GRASS_SEED || isX(inv.slots[selected], XI_VIOLET_SEEDS))  // ab 1.75 violette Grassamen
             && !inv.slots[selected].empty()) {  // ab 1.52 Grassamen: der angetippte Erdblock wird sofort zum Grasblock dieser Sorte
             if (!h.hit || target != DIRT || h.y + 1 >= CY) return;
             const uint8_t above = world.get(h.x, h.y + 1, h.z);
             if (above != AIR && !isCrossPlant(above) && !isTorch(above) && !isSaplingB(above) && !isCotton(above)) return;  // bedeckte Erde nicht
             const uint8_t st = inv.slots[selected].type;
-            world.set(h.x, h.y, h.z, st == RUBY_GRASS_SEED ? RUBY_GRASS : st == AZURE_GRASS_SEED ? AZURE_GRASS : st == YELLOW_GRASS_SEED ? YELLOW_GRASS : uint8_t(GRASS));
+            world.set(h.x, h.y, h.z, st == XITEM ? VIOLET_GRASS_B : st == RUBY_GRASS_SEED ? RUBY_GRASS : st == AZURE_GRASS_SEED ? AZURE_GRASS : st == YELLOW_GRASS_SEED ? YELLOW_GRASS : uint8_t(GRASS));
             spawnBreakParticles(h.x, h.y + 1, h.z, GRASS, 6);
             sfx.play(SM_GRASS, SK_PLACE, 0.8f);
             inv.consume(selected);
@@ -5635,7 +6035,7 @@ struct Game {
         // Hält die Hand keinen Block (leer, Werkzeug, Item), wird eine Fackel aus der Zweithand gesetzt
         // ab 1.70 Steinziegel, ab 1.72 Schneeziegel, ab 1.73 Polymerisator und Kunststoff (außer Granulat)
         auto blockStack = [](const Stack& q) { return isBlockType(q.type) || q.type == STONE_BRICKS_ITEM || q.type == SNOW_BRICKS_ITEM || q.type == POLYMERIZER_ITEM ||
-                                                      (q.type == PLASTIC && plasticForm(q.dmg) != PF_GRANULATE); };
+                                                      (q.type == PLASTIC && plasticIsBlock(q.dmg)); };
         const bool fromOff = (inv.slots[selected].empty() || !blockStack(inv.slots[selected])) && inv.handLight();
         Stack& st = fromOff ? inv.offhand : inv.slots[selected];
         if (st.empty() || !blockStack(st)) return;  // leer oder kein Block (z.B. Werkzeug)
@@ -5649,9 +6049,9 @@ struct Game {
         if (st.type == PLASTIC) {
             const int f = plasticForm(st.dmg);
             colorBits = plasticColor(st.dmg) << 4;
-            place = f == PF_BLOCK ? PLASTIC_B : (f == PF_SLAB ? uint8_t(GOLD_PLANK_SLAB) : uint8_t(GOLD_STAIRS));
-            plAlt = f != PF_BLOCK;
-            if (f == PF_BLOCK) meta = uint8_t(colorBits);
+            place = f == PF_BLOCK ? PLASTIC_B : (f == PF_LAMP ? PLAMP_B : (f == PF_GLASS ? DGLASS_B : (f == PF_SLAB ? uint8_t(GOLD_PLANK_SLAB) : uint8_t(GOLD_STAIRS))));
+            plAlt = f == PF_SLAB || f == PF_STAIRS;
+            if (f == PF_BLOCK || f == PF_LAMP || f == PF_GLASS) meta = uint8_t(colorBits);  // ab 1.74 auch die Lampen, ab 1.75 Buntglas
         }
         if (st.type == POLYMERIZER_ITEM) { place = POLY_B; meta = uint8_t((stairFacing() + 2) % 4); }  // Vorderseite zum Spieler
         if (isStairs(place)) {
@@ -5742,7 +6142,7 @@ struct Game {
     // Datenmenge, die die Grafikkarte pro Bild lesen muss.
     // ab 1.65 kompakte Ecken (16 statt 20 Byte): Lage relativ zum Chunk in 1/256 Block (mit 32 Blöcken Rand, damit nichts negativ wird)
     // Felder auf 4 Byte ausgerichtet (Texturkoordinaten ab Byte 8): viele Handy-Grafikchips lesen nicht ausgerichtete Attribute falsch
-    struct PackedVertex { uint16_t x, y, z, pad; uint16_t u, v; uint8_t shade, torch, sky, blue; };
+    struct PackedVertex { uint16_t x, y, z; uint8_t lamp, lampC; uint16_t u, v; uint8_t shade, torch, sky, blue; };  // lamp/lampC ab 1.74 (vorher frei)
     static_assert(sizeof(PackedVertex) == 16, "PackedVertex muss 16 Byte groß sein");
     static_assert(offsetof(PackedVertex, u) == 8 && offsetof(PackedVertex, shade) == 12, "Attribute ausgerichtet");
     static constexpr float PV_OFF = 32.f, PV_SCALE = 256.f;
@@ -5756,6 +6156,8 @@ struct Game {
         glVertexAttribPointer(3, 1, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)13);
         glVertexAttribPointer(4, 1, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)14);
         glVertexAttribPointer(5, 1, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)15);
+        glEnableVertexAttribArray(6);
+        glVertexAttribPointer(6, 2, GL_UNSIGNED_BYTE, GL_FALSE, st, (void*)6);  // ab 1.74 Lampenlicht
     }
     // Einen Abschnitt hochladen: Ecken v[v0..v1), Indizes idx[i0..i1) (die Indizes zählen ab v0)
     static void uploadSec(GpuSec& g, const std::vector<Vertex>& v, const std::vector<uint32_t>& idx,
@@ -5769,7 +6171,8 @@ struct Game {
         auto qp = [](float f) { return uint16_t(std::lround(std::min(255.99f, std::max(0.f, f + PV_OFF)) * PV_SCALE)); };
         for (uint32_t i = v0; i < v1; ++i) {
             const Vertex& a = v[i];
-            pv[i - v0] = PackedVertex{qp(a.x - ox), qp(a.y), qp(a.z - oz), 0, q16(a.u), q16(a.v), q8(a.shade), q8(a.torch), q8(a.sky), q8(a.blue)};
+            pv[i - v0] = PackedVertex{qp(a.x - ox), qp(a.y), qp(a.z - oz), q8(a.lamp), uint8_t(std::lround(std::min(27.f, std::max(0.f, a.lampC)))),
+                                      q16(a.u), q16(a.v), q8(a.shade), q8(a.torch), q8(a.sky), q8(a.blue)};
         }
         const bool fresh = !g.vao;
         if (fresh) { glGenVertexArrays(1, &g.vao); glGenBuffers(1, &g.vbo); glGenBuffers(1, &g.ibo); }
@@ -6039,12 +6442,16 @@ struct Game {
             const Vertex C{c[0], c[1], c[2], u1, v1, sh, 0.f, 1.f}, D{d[0], d[1], d[2], u0, v1, sh, 0.f, 1.f};
             V.insert(V.end(), {A, B, C, A, C, D});
         };
-        const bool plasticBlock = (t == PLASTIC && plasticForm(variant) != PF_GRANULATE) || t == POLYMERIZER_ITEM;  // ab 1.73
+        const bool plasticBlock = (t == PLASTIC && plasticIsBlock(variant)) || t == POLYMERIZER_ITEM;  // ab 1.73 (ab 1.74 ohne Scheiben)
         const bool block = plasticBlock || (isBlockType(t) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t)));
         if (block) {  // Würfel 0..1
             uint8_t m = volt ? uint8_t(VOLTARITE_ORE) : (alt ? shapeAltMat(t) : (t == STONE_BRICKS_ITEM ? STONE_BRICKS_B : (t == SNOW_BRICKS_ITEM ? SNOW_BRICKS_B : (isShaped(t) ? shapeMat(t) : t))));
             int mmeta = 0;
-            if (t == PLASTIC) { m = PLASTIC_B; mmeta = plasticColor(variant) << 4; }
+            if (t == PLASTIC) {
+                const int pf = plasticForm(variant);
+                m = pf == PF_LAMP ? PLAMP_B : (pf == PF_GLASS ? DGLASS_B : PLASTIC_B);
+                mmeta = plasticColor(variant) << 4;
+            }
             if (t == POLYMERIZER_ITEM) { m = POLY_B; mmeta = 2; }  // Vorderseite nach Süden (zum Betrachter)
             const bool slabLike = isSlab(t) || (t == PLASTIC && plasticForm(variant) == PF_SLAB);
             static const float F[6][4][3] = {
@@ -6117,7 +6524,7 @@ struct Game {
         ToolInfo ti; SwordInfo si;
         // ab 1.50 wieder in der Hand: Werkzeuge, Schwerter und die Angel, mit eigener Schlag-/Abbau-Bewegung (nach der Vorlage)
         const bool tool = has && (toolInfo(t, ti) || swordInfo(t, si) || t == FISHING_ROD || t == SLINGSHOT || isWand(t) || t == GLOWSTICK);  // ab 1.67 auch Zauberstäbe und Leuchtstab  // ab 1.61 auch die Steinschleuder
-        const bool block = has && (((t == PLASTIC && plasticForm(st.dmg) != PF_GRANULATE) || t == POLYMERIZER_ITEM) ||
+        const bool block = has && (((t == PLASTIC && plasticIsBlock(st.dmg)) || t == POLYMERIZER_ITEM) ||
                                    (isBlockType(t) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t))));
         const float k = std::sin(3.14159265f * std::min(1.f, swingPh));  // 0 -> 1 -> 0 während eines Schlags
         const float bob = std::sin(bobPhase) * bobAmp * 0.03f;
@@ -6135,7 +6542,7 @@ struct Game {
             glDisable(GL_CULL_FACE);
             glDisable(GL_BLEND);
             glUseProgram(progWorld);
-            glUniform1f(uGamma, brightGamma());
+            glUniform1f(uGamma, brightGamma()); glUniform1f(uNv, nightVision());
             glUniform1f(uFade, 1.f);
             glUniformMatrix4fv(uMvp, 1, GL_FALSE, proj);
             glUniform3f(uCam, 0.f, 0.f, 0.f);
@@ -6234,7 +6641,7 @@ struct Game {
             glDisable(GL_CULL_FACE);
             glDisable(GL_BLEND);
             glUseProgram(progWorld);
-            glUniform1f(uGamma, brightGamma());
+            glUniform1f(uGamma, brightGamma()); glUniform1f(uNv, nightVision());
             glUniform1f(uFade, 1.f);
             glUniformMatrix4fv(uMvp, 1, GL_FALSE, proj);
             glUniform3f(uCam, 0.f, 0.f, 0.f);
@@ -6257,7 +6664,7 @@ struct Game {
         glDisable(GL_CULL_FACE);
         glDisable(GL_BLEND);
         glUseProgram(progWorld);
-        glUniform1f(uGamma, brightGamma());
+        glUniform1f(uGamma, brightGamma()); glUniform1f(uNv, nightVision());
         glUniform1f(uFade, 1.f);
         glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp);
         glUniform3f(uCam, 0.5f, 0.5f, 0.f);                         // kein Nebel auf dem Gegenstand
@@ -6500,14 +6907,7 @@ struct Game {
         arrowX = x1 + craftW + arrW * 0.08f;
         arrowY = top + step;
         arrowW = arrW * 0.84f;
-        if (screenMode == 5) {  // Amboss: Diamant + Obsidianit + Glasit + Frostium + Rubin + Azurit (je ein Teil derselben Art) -> Schattenteil
-            // ab 1.56 sechs Felder (dazu Diamant): zwei Reihen zu drei (craft[0..5])
-            for (int c = 0; c < 3; ++c) L.push_back({x1 + c * step, top + step, s, &inv.craft[c], 1});
-            for (int c = 0; c < 3; ++c) L.push_back({x1 + c * step, top + 2 * step, s, &inv.craft[3 + c], 1});
-            L.push_back({x1 + step, top + 3 * step, s, &inv.craft[6], 1});  // ab 1.67 siebtes Feld (Voltarit) mittig darunter
-            L.push_back({xr, top + step * 1.5f, s, &inv.result, 2});
-            arrowY = top + step * 1.5f;
-        } else if (screenMode == 2) {
+        if (screenMode == 2) {
             Furnace& f = curFurnace();  // ab 1.73 auch der Polymerisator
             L.push_back({x1 + step, top, s, &f.in, 0});
             L.push_back({x1 + step, top + 2 * step, s, &f.fuel, 0});
@@ -6524,6 +6924,7 @@ struct Game {
                 L.push_back({x1 + 2 * step, top + 3 * step, s, &inv.jewel2, 7});
                 L.push_back({x1 + 3 * step, top + 3 * step, s, &inv.jewel3, 7});            // ab 1.61 dritter Kettenplatz
                 L.push_back({x1 + 4 * step, top + 3 * step, s, &inv.jewel4, 7});            // ab 1.67 vierter Kettenplatz (Blitzkette)
+                L.push_back({x1 + step, top + 2 * step, s, &inv.spiderJewel, 7});           // ab 1.75 Platz der Spinnenkette (über den Ketten)
                 L.push_back({x1 + 5 * step, top + 3 * step, s, &inv.backpack, 7});          // Rucksack-Platz
                 if (inv.hasBag()) L.push_back({x1 + 6 * step, top + 3 * step, s, nullptr, 9});  // Rucksack öffnen (ab 1.46 rechts daneben)
             }
@@ -6667,6 +7068,29 @@ struct Game {
                 rect(x0 + x * px, y0 + y * px, px, px, r, g, b, a);
             }
     }
+    // ab 1.75: Lebensleiste der Spinnenkönigin oben in der Mitte, solange sie in der Nähe ist und kämpft (oder verletzt ist)
+    const Mob* bossNear() const {
+        const Mob* best = nullptr;
+        float bd = 1e9f;
+        for (const Mob& m : mobs) {
+            if (m.type != MOB_QUEEN || m.hp <= 0.f) continue;
+            const float d = std::hypot(m.x - pos.x, m.z - pos.z);
+            if (d < 28.f && std::fabs(m.y - pos.y) < 16.f && (m.chaseT > 0.f || m.hp < QUEEN_HP) && d < bd) { bd = d; best = &m; }
+        }
+        return best;
+    }
+    void drawBossBar() {
+        const Mob* q = bossNear();
+        if (!q) return;
+        const float w = W * 0.34f, h = H * 0.022f, x = W * 0.5f - w * 0.5f, y = H * 0.085f;
+        const float k = std::max(0.f, std::min(1.f, q->hp / QUEEN_HP));
+        rect(x - 3 * uiPx(), y - 3 * uiPx(), w + 6 * uiPx(), h + 6 * uiPx(), 0.05f, 0.03f, 0.07f, 0.85f);
+        rect(x, y, w, h, 0.22f, 0.10f, 0.26f, 0.9f);
+        rect(x, y, w * k, h, 0.62f, 0.22f, 0.86f, 1.f);
+        rect(x, y, w * k, h * 0.35f, 0.80f, 0.52f, 1.f, 0.6f);
+        const float tp = std::max(2.f, std::floor(H * 0.0045f));
+        drawTextShadowC("SPINNENKOENIGIN", W * 0.5f, y - 9.f * tp, tp, 0.92f, 0.80f, 1.f);
+    }
     void drawHearts(bool manaOnly = false) {  // ab 1.67 manaOnly: unsterblich (nur der Manabalken)
         static const char* HEART[6] = {".##.##.", "#######", "#######", ".#####.", "..###..", "...#..."};
         static const char* ARMOR[6] = {"##...##", "#######", ".#####.", ".#####.", ".#####.", ".#####."};
@@ -6777,7 +7201,7 @@ struct Game {
         if (screenMode == 4) {  // Rezeptbuch; ab 1.48 steht der Name des gewählten Rezepts darüber
             drawBook();
             const auto& R = bookRecipes();
-            if (bookSel >= 0 && bookSel < int(R.size())) drawItemLabel(lang::tr(stackName(Stack{R[bookSel].out, 1, R[bookSel].outDmg})), bookGeo().top - H * 0.02f);
+            if (bookSel >= 0 && bookSel < int(R.size())) drawItemLabel(lang::tr(stackName(Stack{R[bookSel].out, 1, R[bookSel].outDmg})), bookGeo().tabY - H * 0.02f);  // ab 1.74 über dem Rahmen (mit den Rubriken), nicht mehr darin
             return;
         }
         rect(0, 0, (float)W, (float)H, 0, 0, 0, 0.55f);
@@ -6857,7 +7281,7 @@ struct Game {
             slotBox(u.x, u.y, u.s, hot && int(u.st - &inv.slots[0]) == selected);
             if (u.kind == 7 && u.st->empty()) {  // leerer Rüstungs-/Zweithandplatz: blasses Symbol zeigt, was hineingehört
                 texRect(u.x + u.s * 0.14f, u.y + u.s * 0.14f, u.s * 0.72f, u.s * 0.72f,
-                        u.st == &inv.offhand ? int(TILE_TORCH) : (u.st == &inv.backpack ? itemTile(BACKPACK) : (u.st == &inv.jewel ? itemTile(AMBER_NECKLACE) : u.st == &inv.jewel2 ? itemTile(CROSS_NECKLACE) : u.st == &inv.jewel3 ? itemTile(FEATHER_NECKLACE) : u.st == &inv.jewel4 ? itemTile(BOLT_NECKLACE) : itemTile(uint8_t(IRON_HELMET + int(u.st - inv.armor))))));
+                        u.st == &inv.offhand ? int(TILE_TORCH) : (u.st == &inv.backpack ? itemTile(BACKPACK) : (u.st == &inv.jewel ? itemTile(AMBER_NECKLACE) : u.st == &inv.jewel2 ? itemTile(CROSS_NECKLACE) : u.st == &inv.jewel3 ? itemTile(FEATHER_NECKLACE) : u.st == &inv.jewel4 ? itemTile(BOLT_NECKLACE) : u.st == &inv.spiderJewel ? itemTile(XITEM, XI_SPIDER_NECKLACE) : itemTile(uint8_t(IRON_HELMET + int(u.st - inv.armor))))));
                 rect(u.x, u.y, u.s, u.s, 0.11f, 0.11f, 0.14f, 0.55f);  // blass, wie in der Vorlage
             }
             drawStack(*u.st, u.x, u.y, u.s);
@@ -6865,6 +7289,18 @@ struct Game {
                 invX >= u.x && invX <= u.x + u.s && invY >= u.y && invY <= u.y + u.s)
                 rect(u.x, u.y, u.s, u.s, 1.f, 0.9f, 0.2f, 0.35f);
         }
+        if (screenMode == 0 && nightVisionT > 0.f)  // ab 1.75: so lange hält die Nachtsicht noch (rechts neben dem Platz der Spinnenkette)
+            for (const auto& u : uiSlots)
+                if (u.st == &inv.spiderJewel) {
+                    const float is = u.s * 0.62f, ix = u.x + u.s * 1.25f, iy = u.y + (u.s - is) * 0.5f;
+                    texRect(ix, iy, is, is, itemTile(XITEM, XI_MUSHROOM));
+                    char t[16];
+                    const int sec = int(std::ceil(nightVisionT));
+                    std::snprintf(t, sizeof t, "%d:%02d", sec / 60, sec % 60);
+                    const float tp = std::max(2.f, std::floor(u.s * 0.07f));
+                    drawText(t, ix + is + u.s * 0.10f, iy + (is - 7.f * tp) * 0.5f, tp, 0.86f, 0.70f, 1.f, 1.f);
+                    drawText("NACHTSICHT", ix, iy + is + u.s * 0.05f, std::max(2.f, std::floor(tp * 0.6f)), 0.75f, 0.68f, 0.85f, 1.f);
+                }
         if (screenMode != 3 && screenMode != 6 && screenMode != 7 && screenMode != 8 && screenMode != 0 && screenMode != 1) {  // Pfeil zwischen Zutaten und Ergebnis (ab 1.71 nur Ofen und Amboss)
         float s = H * 0.088f, th = s * 0.14f, ay = arrowY + s * 0.5f - th * 0.5f;
         float prog = 0.f;
@@ -6891,16 +7327,6 @@ struct Game {
             const float p1 = fitPx(h1, wdt, std::floor(H * 0.0058f)), p2 = fitPx(h2, wdt, std::floor(H * 0.0042f));
             drawTextShadowC(h1, cx, ay - s * 0.95f, p1, 0.90f, 0.90f, 0.92f);
             drawTextShadowC(h2, cx, ay - s * 0.95f + 7 * p1 + p1 * 3, p2, 0.75f, 0.75f, 0.78f);
-        }
-        if (screenMode == 5) {  // Amboss: Hinweis über den fünf Feldern
-            float ax = 0, ay = 0, s = H * 0.088f;
-            for (auto& u : uiSlots) if (u.st == &inv.craft[0]) { ax = u.x; ay = u.y; s = u.s; }
-            const char* h1 = "DIAMANT + OBSIDIANIT + GLASIT + FROSTIUM + RUBIN + AZURIT + VOLTARIT";
-            const char* h2 = "JE EIN TEIL GLEICHER ART = SCHATTENTEIL";
-            const float wdt = s * 5.2f;
-            const float p1 = fitPx(h1, wdt, std::floor(H * 0.0052f)), p2 = fitPx(h2, wdt, std::floor(H * 0.0042f));
-            drawTextShadowC(h1, ax + wdt * 0.5f, ay - s * 0.95f, p1, 0.90f, 0.90f, 0.92f);
-            drawTextShadowC(h2, ax + wdt * 0.5f, ay - s * 0.95f + 7 * p1 + p1 * 3, p2, 0.75f, 0.75f, 0.78f);
         }
         if (clockT < bagHintUntil && screenMode == 0) {  // Rucksack mit Inhalt lässt sich nicht abnehmen
             const char* h = "RUCKSACK ERST LEEREN";
@@ -7296,15 +7722,15 @@ struct Game {
     }
 
     // ----- ab 1.68: Hauptmenü: Knöpfe untereinander -----
-    static constexpr int MAIN_BTNS = 5;
+    static constexpr int MAIN_BTNS = 6;  // ab 1.74 mit SKINS
     static const char* mainBtnLabel(int i) {
-        static const char* L[MAIN_BTNS] = {"WELTEN", "OPTIONEN", "STATISTIKEN", "HANDBUCH", "SPIEL VERLASSEN"};
+        static const char* L[MAIN_BTNS] = {"WELTEN", "OPTIONEN", "STATISTIKEN", "HANDBUCH", "SKINS", "SPIEL VERLASSEN"};
         return L[i];
     }
     void mainBtnRect(int i, float& x, float& y, float& w, float& h) const {
-        w = std::min(W * 0.6f, H * 0.70f); h = H * 0.088f;
+        w = std::min(W * 0.6f, H * 0.70f); h = H * 0.080f;
         x = (W - w) * 0.5f;
-        y = H * 0.315f + float(i) * H * 0.118f;
+        y = H * 0.285f + float(i) * H * 0.104f;
     }
     void drawMenu() {
         const MenuGeo m = menuGeo();
@@ -7338,6 +7764,7 @@ struct Game {
             else if (i == 1) openOptions();
             else if (i == 2) mode = Mode::STATS;
             else if (i == 3) openHandbook();
+            else if (i == 4) openSkins();  // ab 1.74
             else quitApp();
             return;
         }
@@ -7461,7 +7888,7 @@ struct Game {
         drawTitle(H * 0.035f, std::max(2.f, std::floor(m.titlePx * 0.55f)));
         const float hp0 = std::floor(H * 0.0085f);
         drawTextShadowC("STATISTIKEN", W * 0.5f, H * 0.125f, fitPx("STATISTIKEN", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);
-        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI"};
+        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN"};
         struct Row { std::string k, v; };
         std::vector<Row> L, R;
         char b[48];
@@ -7475,6 +7902,7 @@ struct Game {
         L.push_back({lang::tr("GELAUFEN"), std::to_string(long(stats.walked)) + " M"});
         L.push_back({lang::tr("GESCHWOMMEN"), std::to_string(long(stats.swum)) + " M"});
         L.push_back({lang::tr("MIT DEM BALLON GEFLOGEN"), std::to_string(long(stats.ballooned)) + " M"});  // ab 1.66
+        L.push_back({lang::tr("MIT DEM FLOSS GEFAHREN"), std::to_string(long(stats.rafted)) + " M"});  // ab 1.74
         L.push_back({lang::tr("GEKLETTERT"), std::to_string(long(stats.climbed)) + " M"});                 // ab 1.66
         L.push_back({lang::tr("SPRUENGE"), std::to_string(stats.jumps)});
         L.push_back({lang::tr("HERGESTELLT"), std::to_string(stats.crafted)});
@@ -7513,6 +7941,490 @@ struct Game {
         if (backArrowHit(x, y)) { sfx.playFx(FX_CLICK, 0.6f); mode = Mode::MENU; }
     }
 
+
+    // ===== ab 1.74 Skins: Übersicht (Standard + 8 eigene) und Editor =====
+    skins::Store skinStore;
+    int skinSel = -1;              // gewählter Platz in der Übersicht (-1 = Standard)
+    bool skinEditing = false;      // Editor offen
+    int skinEditSlot = 0;
+    std::vector<skins::Skin> skinWorkV = std::vector<skins::Skin>(1);
+    skins::Skin& skinWork() { return skinWorkV[0]; }
+    int skinView = skins::V_FRONT;
+    enum SkinTool : int { ST_PEN = 0, ST_FILL, ST_PICK, ST_ERASE, ST_MIRROR, ST_UNDO, ST_TOOLS };
+    int skinTool = ST_PEN;
+    bool skinMirror = false;  // ab 1.75 aus: linke und rechte Seite lassen sich getrennt gestalten (Spiegeln nur auf Wunsch)
+    uint8_t skinCol[3] = {40, 80, 200};
+    std::vector<skins::Skin> skinUndo;
+    bool skinDelArmed = false, skinStroke = false;
+    int skinLastC = -1, skinLastR = -1;
+    // Zoom (Plus/Minus links neben der Malfläche): 1..4-fach; beim Zoomen zeigt die Fläche einen Ausschnitt, den man mit der Hand
+    // (Verschieben) mit dem Finger bewegt. skinPanX/Y: Bildmitte in Pixeln der Ansicht
+    static constexpr int SKIN_ZOOM_MAX = 4;
+    int skinZoom = 1;
+    float skinPanX = 7.f, skinPanY = 16.f;
+    bool skinPanMode = false;
+    float skinPanSX = 0.f, skinPanSY = 0.f, skinPanTX = 0.f, skinPanTY = 0.f;
+    double skinHintUntil = 0.0;
+    std::string skinsPath() const { return dataDir() + "/skins.dat"; }
+    void loadSkins() { skinStore.load(skinsPath()); }
+    void saveSkins() { skinStore.save(skinsPath()); }
+    void writeSkinTiles(std::vector<uint8_t>& atlas) const {  // die 36 Kacheln des Spielermodells im Atlas (RGBA)
+        if (atlas.size() < size_t(ATLAS_PX) * ATLAS_PX * 4) return;
+        const skins::Skin& sk = skinStore.activeSkin();
+        for (int k = 0; k < skins::FACES; ++k) {
+            const int t = TILE_PL0 + k;
+            for (int y = 0; y < TILE_PX; ++y)
+                for (int x = 0; x < TILE_PX; ++x) {
+                    const uint8_t* q = &sk[(size_t(k) * 256 + size_t((y * 16 / TILE_PX) * 16 + x * 16 / TILE_PX)) * 3];
+                    uint8_t* d = &atlas[(size_t((t / ATLAS_N) * TILE_PX + y) * ATLAS_PX + size_t((t % ATLAS_N) * TILE_PX + x)) * 4];
+                    d[0] = q[0]; d[1] = q[1]; d[2] = q[2]; d[3] = 255;
+                }
+        }
+    }
+    void applySkinGpu() {  // gewählten Skin sofort in die Textur schreiben
+        writeSkinTiles(atlasPx);
+        if (!tex || atlasPx.empty()) return;
+        glBindTexture(GL_TEXTURE_2D, tex);
+        std::vector<uint8_t> tile(size_t(TILE_PX) * TILE_PX * 4);
+        for (int k = 0; k < skins::FACES; ++k) {
+            const int t = TILE_PL0 + k, tx = (t % ATLAS_N) * TILE_PX, ty = (t / ATLAS_N) * TILE_PX;
+            for (int y = 0; y < TILE_PX; ++y)
+                std::memcpy(&tile[size_t(y) * TILE_PX * 4], &atlasPx[(size_t(ty + y) * ATLAS_PX + size_t(tx)) * 4], size_t(TILE_PX) * 4);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, tx, ty, TILE_PX, TILE_PX, GL_RGBA, GL_UNSIGNED_BYTE, tile.data());
+        }
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
+    void openSkins() { mode = Mode::SKINS; skinEditing = false; skinDelArmed = false; skinSel = skinStore.active; }
+    void skinBack() {
+        sfx.playFx(FX_CLICK, 0.6f);
+        if (skinEditing) { skinSaveEdit(); return; }
+        mode = Mode::MENU;
+    }
+    const skins::Skin& skinOf(int slot) const { return slot >= 0 && slot < skins::SLOTS && skinStore.used[slot] ? skinStore.slot[size_t(slot)] : skins::standard(); }
+    void skinStartEdit(int slot, const skins::Skin& from) {
+        skinEditing = true; skinEditSlot = slot;
+        skinWork() = from;
+        skinUndo.clear();
+        skinView = skins::V_FRONT; skinTool = ST_PEN; skinStroke = false; skinMirror = false;  // ab 1.75 ohne Spiegeln
+        skinZoom = 1; skinPanMode = false; skinPanX = 7.f; skinPanY = 16.f;
+    }
+    void skinSaveEdit() {
+        skins::Skin& w = skinWork();
+        skins::derive(w);
+        skinStore.slot[size_t(skinEditSlot)] = w;
+        skinStore.used[skinEditSlot] = true;
+        skinSel = skinEditSlot;
+        skinEditing = false;
+        saveSkins();
+        if (skinStore.active == skinEditSlot) applySkinGpu();
+    }
+    // ----- Geometrie -----
+    struct SkinOvGeo { float pvX, pvY, pvP, gx, gy, cs, gap, btnY, btnW, btnH, bx = 0.f; };
+    float skinBtnY(const SkinOvGeo& g, int k) const { return g.btnY + float(k) * (g.btnH + H * 0.018f); }
+    SkinOvGeo skinOvGeo() const {
+        SkinOvGeo g;
+        g.pvP = std::floor(H * 0.0135f);
+        g.pvY = H * 0.17f;
+        g.cs = H * 0.165f; g.gap = H * 0.018f;
+        const float gridW = 3 * g.cs + 2 * g.gap;
+        g.gx = W * 0.5f + std::max(H * 0.04f, (W * 0.5f - gridW) * 0.5f - H * 0.02f);
+        g.gy = H * 0.15f;
+        const float pvW = 2 * 14 * g.pvP + 4 * g.pvP;
+        g.pvX = std::max(H * 0.20f, (W * 0.5f - pvW) * 0.5f);
+        // Knöpfe untereinander unter der Vorschau (breit genug für gut lesbare Schrift)
+        g.btnW = H * 0.42f; g.btnH = H * 0.075f;
+        g.btnY = g.pvY + 37.5f * g.pvP;
+        g.bx = g.pvX + 16 * g.pvP - g.btnW * 0.5f;
+        return g;
+    }
+    void skinCardRect(const SkinOvGeo& g, int i, float& x, float& y) const { x = g.gx + float(i % 3) * (g.cs + g.gap); y = g.gy + float(i / 3) * (g.cs + g.gap); }
+    struct SkinEdGeo { float zX, zY, zS, zGap, tabX, tabY, tabW, tabH, boxX, boxY, boxW, boxH, cP, cX, cY, prX, prY, prP, toolX, toolY, toolW, toolH, palX, palY, palS, curX, curY, curS, shW, shH, doneX, doneY, doneW, doneH; };
+    SkinEdGeo skinEdGeo() const {
+        SkinEdGeo g;
+        g.tabX = H * 0.18f; g.tabY = H * 0.04f; g.tabH = H * 0.07f; g.tabW = H * 0.15f;
+        g.boxX = H * 0.18f; g.boxY = H * 0.15f; g.boxW = H * 0.62f; g.boxH = H * 0.80f;
+        int vw, vh;
+        skins::viewSize(skinView, vw, vh);
+        g.cP = std::floor(std::min(g.boxW / float(vw), g.boxH / float(vh))) * float(std::max(1, std::min(SKIN_ZOOM_MAX, skinZoom)));
+        auto place = [&](float box0, float boxL, int n, float pan) {  // passt das Bild hinein: mittig, sonst Ausschnitt um pan
+            const float len = g.cP * float(n);
+            if (len <= boxL) return box0 + (boxL - len) * 0.5f;
+            return std::max(box0 + boxL - len, std::min(box0, box0 + boxL * 0.5f - pan * g.cP));
+        };
+        g.cX = place(g.boxX, g.boxW, vw, skinPanX);
+        g.cY = place(g.boxY, g.boxH, vh, skinPanY);
+        g.zS = H * 0.10f; g.zGap = H * 0.025f; g.zX = H * 0.035f; g.zY = H * 0.20f;  // Plus, Minus, Verschieben untereinander
+        const float rx = g.boxX + g.boxW + H * 0.06f;
+        g.prX = rx; g.prY = H * 0.15f; g.prP = std::floor(H * 0.0062f);
+        g.toolX = rx; g.toolY = H * 0.385f; g.toolW = H * 0.45f; g.toolH = H * 0.066f;
+        g.palX = rx; g.palY = H * 0.64f; g.palS = H * 0.066f;
+        g.curX = rx + 8 * (g.palS + H * 0.012f) + H * 0.03f; g.curY = g.palY; g.curS = H * 0.14f;
+        g.shW = H * 0.20f; g.shH = H * 0.07f;
+        g.doneW = H * 0.30f; g.doneH = H * 0.08f; g.doneX = W - g.doneW - H * 0.04f; g.doneY = H * 0.035f;
+        return g;
+    }
+    static const char* skinViewName(int v) { static const char* N[skins::VIEWS] = {"VORNE", "HINTEN", "LINKS", "RECHTS", "OBEN"}; return N[v]; }
+    static const char* skinToolName(int t) { static const char* N[ST_TOOLS] = {"STIFT", "FUELLEN", "PIPETTE", "RADIERER", "SPIEGELN", "RUECKGAENGIG"}; return N[t]; }
+    // ----- Zeichnen -----
+    // clip (ab 1.74 Zoom): nur innerhalb dieses Rechtecks zeichnen (x0, y0, x1, y1)
+    void drawSkinView(const skins::Skin& sk, int view, float x, float y, float p, bool grid, const float* clip = nullptr) {
+        int vw, vh;
+        skins::viewSize(view, vw, vh);
+        auto crect = [&](float rx, float ry, float rw, float rh, float r, float g2, float b, float a) {
+            if (clip) {
+                const float x0 = std::max(rx, clip[0]), y0 = std::max(ry, clip[1]), x1 = std::min(rx + rw, clip[2]), y1 = std::min(ry + rh, clip[3]);
+                if (x1 <= x0 || y1 <= y0) return;
+                rx = x0; ry = y0; rw = x1 - x0; rh = y1 - y0;
+            }
+            rect(rx, ry, rw, rh, r, g2, b, a);
+        };
+        for (int r = 0; r < vh; ++r)
+            for (int c = 0; c < vw; ++c) {
+                const float px0 = x + c * p, py0 = y + r * p;
+                if (clip && (px0 >= clip[2] || py0 >= clip[3] || px0 + p <= clip[0] || py0 + p <= clip[1])) continue;
+                const skins::Hit h = skins::pick(view, c, r);
+                if (h.p < 0) continue;
+                const uint8_t* q = skins::px(sk, h.p, h.f, h.tu, h.tv);
+                crect(px0, py0, p, p, q[0] / 255.f, q[1] / 255.f, q[2] / 255.f, 1.f);
+                if (grid && p >= 8.f) {  // feines Raster (dunkler bei Teilegrenzen)
+                    crect(px0, py0, p, 1.f, 0.f, 0.f, 0.f, 0.18f);
+                    crect(px0, py0, 1.f, p, 0.f, 0.f, 0.f, 0.18f);
+                    const float t = std::max(2.f, std::floor(p / 12.f));
+                    const skins::Hit hr = skins::pick(view, c + 1, r), hd = skins::pick(view, c, r + 1);
+                    if (hr.p != h.p) crect(px0 + p - t, py0, t, p, 0.f, 0.f, 0.f, 0.55f);
+                    if (hd.p != h.p) crect(px0, py0 + p - t, p, t, 0.f, 0.f, 0.f, 0.55f);
+                }
+            }
+    }
+    void skinClampPan() {  // Ausschnitt bleibt im Bild
+        int vw, vh;
+        skins::viewSize(skinView, vw, vh);
+        const SkinEdGeo g = skinEdGeo();
+        const float hx = g.boxW * 0.5f / g.cP, hy = g.boxH * 0.5f / g.cP;
+        skinPanX = float(vw) * g.cP <= g.boxW ? vw * 0.5f : std::max(hx, std::min(float(vw) - hx, skinPanX));
+        skinPanY = float(vh) * g.cP <= g.boxH ? vh * 0.5f : std::max(hy, std::min(float(vh) - hy, skinPanY));
+    }
+    void drawZoomButtons(const SkinEdGeo& g) {
+        const float s = g.zS;
+        for (int k = 0; k < 3; ++k) {
+            const float x = g.zX, y = g.zY + k * (s + g.zGap);
+            const bool on = k == 2 && skinPanMode, en = k == 0 ? skinZoom < SKIN_ZOOM_MAX : (k == 1 ? skinZoom > 1 : skinZoom > 1);
+            slotBox(x, y, s, on, en);
+            if (on) rect(x + 2 * uiPx(), y + 2 * uiPx(), s - 4 * uiPx(), s - 4 * uiPx(), 0.25f, 0.45f, 0.70f, 0.85f);
+            const float cx = x + s * 0.5f, cy = y + s * 0.5f, a = s * 0.26f, t = s * 0.09f;
+            const float c = en ? 0.95f : 0.45f;
+            if (k < 2) {
+                rect(cx - a, cy - t * 0.5f, 2 * a, t, c, c, c + 0.02f, 1.f);
+                if (k == 0) rect(cx - t * 0.5f, cy - a, t, 2 * a, c, c, c + 0.02f, 1.f);
+            } else {  // Verschieben: Kreuz mit vier Pfeilspitzen
+                rect(cx - a, cy - t * 0.5f, 2 * a, t, c, c, c + 0.02f, 1.f);
+                rect(cx - t * 0.5f, cy - a, t, 2 * a, c, c, c + 0.02f, 1.f);
+                const float h = s * 0.10f;
+                line(cx - a, cy, cx - a + h, cy - h, t * 0.8f, c, c, c, 1.f); line(cx - a, cy, cx - a + h, cy + h, t * 0.8f, c, c, c, 1.f);
+                line(cx + a, cy, cx + a - h, cy - h, t * 0.8f, c, c, c, 1.f); line(cx + a, cy, cx + a - h, cy + h, t * 0.8f, c, c, c, 1.f);
+                line(cx, cy - a, cx - h, cy - a + h, t * 0.8f, c, c, c, 1.f); line(cx, cy - a, cx + h, cy - a + h, t * 0.8f, c, c, c, 1.f);
+                line(cx, cy + a, cx - h, cy + a - h, t * 0.8f, c, c, c, 1.f); line(cx, cy + a, cx + h, cy + a - h, t * 0.8f, c, c, c, 1.f);
+            }
+        }
+        char z[8];
+        std::snprintf(z, sizeof z, "%dX", skinZoom);
+        const float zp = std::floor(H * 0.0060f);
+        drawTextShadowC(z, g.zX + s * 0.5f, g.zY + 3 * (s + g.zGap), zp, 0.95f, 0.85f, 0.45f);
+    }
+    void skinButton(float x, float y, float w, float h, const char* label, bool on, bool enabled = true, int color = 0, float px = 0.f) {
+        if (!enabled) bevel(x, y, w, h, 0.26f, 0.26f, 0.28f, 1.f);
+        else if (color == 1) bevel(x, y, w, h, 0.20f, 0.50f, 0.24f, 1.f);            // grün
+        else if (color == 2) bevel(x, y, w, h, 0.55f, 0.24f, 0.22f, 1.f);            // rot
+        else if (on) bevel(x, y, w, h, 0.25f, 0.45f, 0.70f, 1.f);                   // gewählt: blau
+        else bevel(x, y, w, h, 0.42f, 0.42f, 0.45f, 1.f);
+        const float tp = px > 0.f ? px : fitPx(label, w * 0.86f, std::floor(H * 0.0062f));  // px: gemeinsame Schriftgröße einer Knopfgruppe
+        drawTextShadowC(label, x + w * 0.5f, y + (h - 7 * tp) * 0.5f, tp, enabled ? 1.f : 0.6f, enabled ? 1.f : 0.6f, enabled ? 1.f : 0.62f);
+    }
+    void drawSkins() {
+        drawBackArrow();
+        if (skinEditing) { drawSkinEditor(); return; }
+        const SkinOvGeo g = skinOvGeo();
+        const float tp = std::floor(H * 0.011f);
+        drawTextShadowC("SKINS", W * 0.5f, H * 0.04f, tp, 1.f, 0.85f, 0.45f);
+        // große Vorschau des gewählten Skins von vorn und hinten
+        const skins::Skin& sel = skinOf(skinSel);
+        drawSkinView(sel, skins::V_FRONT, g.pvX, g.pvY, g.pvP, false);
+        drawSkinView(sel, skins::V_BACK, g.pvX + 18 * g.pvP, g.pvY, g.pvP, false);
+        const float lp = std::floor(H * 0.0050f);
+        drawTextShadowC("VORNE", g.pvX + 7 * g.pvP, g.pvY + 33 * g.pvP, lp, 0.85f, 0.85f, 0.9f);
+        drawTextShadowC("HINTEN", g.pvX + 25 * g.pvP, g.pvY + 33 * g.pvP, lp, 0.85f, 0.85f, 0.9f);
+        // Plätze: Standard und 8 eigene
+        for (int i = 0; i < 9; ++i) {
+            float x, y;
+            skinCardRect(g, i, x, y);
+            const int slot = i - 1;
+            const bool used = slot < 0 || skinStore.used[slot];
+            const bool chosen = slot == skinSel, active = slot == skinStore.active;
+            if (chosen) rect(x - 4 * uiPx(), y - 4 * uiPx(), g.cs + 8 * uiPx(), g.cs + 8 * uiPx(), 0.95f, 0.80f, 0.30f, 1.f);
+            panelBox(x, y, g.cs, g.cs, 0.95f);
+            const float p = std::floor(g.cs * 0.72f / 32.f);
+            if (used) drawSkinView(skinOf(slot), skins::V_FRONT, x + (g.cs - 14 * p) * 0.5f, y + g.cs * 0.06f, p, false);
+            else {  // freier Platz: ein Plus
+                const float a = g.cs * 0.20f, t = g.cs * 0.055f, cx = x + g.cs * 0.5f, cy = y + g.cs * 0.40f;
+                rect(cx - a, cy - t * 0.5f, 2 * a, t, 0.55f, 0.55f, 0.60f, 1.f);
+                rect(cx - t * 0.5f, cy - a, t, 2 * a, 0.55f, 0.55f, 0.60f, 1.f);
+            }
+            char nm[24];
+            if (slot < 0) std::snprintf(nm, sizeof nm, "%s", lang::tr("STANDARD"));
+            else if (used) std::snprintf(nm, sizeof nm, lang::tr("SKIN %d"), slot + 1);
+            else std::snprintf(nm, sizeof nm, "%s", lang::tr("FREI"));
+            const float np = fitPx(nm, g.cs * 0.9f, std::floor(H * 0.0042f));
+            drawTextShadowC(nm, x + g.cs * 0.5f, y + g.cs - 7 * np - g.cs * 0.05f, np, active ? 0.55f : 0.9f, active ? 0.95f : 0.9f, active ? 0.55f : 0.92f);
+            if (active) {  // im Spiel benutzt: grüner Haken oben rechts
+                const float d = g.cs * 0.16f, cx = x + g.cs - d * 0.8f, cy = y + d * 0.8f, th = d * 0.22f;
+                line(cx - d * 0.45f, cy, cx - d * 0.1f, cy + d * 0.35f, th, 0.35f, 0.95f, 0.40f, 1.f);
+                line(cx - d * 0.1f, cy + d * 0.35f, cx + d * 0.5f, cy - d * 0.35f, th, 0.35f, 0.95f, 0.40f, 1.f);
+            }
+        }
+        const bool selUsed = skinSel < 0 || skinStore.used[skinSel];
+        const char* L[3] = {skinSel == skinStore.active ? "IM SPIEL" : "BENUTZEN", (skinSel >= 0 && selUsed) ? "BEARBEITEN" : "NEU", skinDelArmed ? "WIRKLICH?" : "LOESCHEN"};
+        float bp = std::floor(H * 0.0062f);
+        for (const char* l : {"BENUTZEN", "BEARBEITEN", "WIRKLICH?", "LOESCHEN", "IM SPIEL"}) bp = std::min(bp, fitPx(l, g.btnW * 0.86f, bp));
+        skinButton(g.bx, skinBtnY(g, 0), g.btnW, g.btnH, L[0], false, selUsed && skinSel != skinStore.active, 1, bp);
+        skinButton(g.bx, skinBtnY(g, 1), g.btnW, g.btnH, L[1], false, true, 0, bp);
+        skinButton(g.bx, skinBtnY(g, 2), g.btnW, g.btnH, L[2], false, skinSel >= 0 && selUsed, 2, bp);
+        if (clockT < skinHintUntil) {
+            const char* h = "ALLE PLAETZE BELEGT";
+            const float hp = fitPx(h, W * 0.4f, std::floor(H * 0.006f));
+            drawTextShadowC(h, g.gx + (3 * g.cs + 2 * g.gap) * 0.5f, g.gy + 3 * g.cs + 2 * g.gap + H * 0.04f, hp, 1.f, 0.85f, 0.4f);
+        }
+    }
+    void drawSkinEditor() {
+        const SkinEdGeo g = skinEdGeo();
+        float vp = std::floor(H * 0.0062f), tp2 = vp;  // gleiche Schriftgröße je Knopfgruppe
+        for (int v = 0; v < skins::VIEWS; ++v) vp = std::min(vp, fitPx(skinViewName(v), g.tabW * 0.86f, vp));
+        for (int t = 0; t < ST_TOOLS; ++t) tp2 = std::min(tp2, fitPx(skinToolName(t), g.toolW * 0.86f, tp2));
+        for (int v = 0; v < skins::VIEWS; ++v) skinButton(g.tabX + v * (g.tabW + H * 0.012f), g.tabY, g.tabW, g.tabH, skinViewName(v), v == skinView, true, 0, vp);
+        skinButton(g.doneX, g.doneY, g.doneW, g.doneH, "FERTIG", false, true, 1);
+        // Malfläche: Schachbrett als Hintergrund, darauf die Figur in der gewählten Ansicht
+        panelBox(g.boxX - H * 0.01f, g.boxY - H * 0.01f, g.boxW + H * 0.02f, g.boxH + H * 0.02f, 0.9f);
+        {
+            const float clip[4] = {g.boxX, g.boxY, g.boxX + g.boxW, g.boxY + g.boxH};
+            drawSkinView(skinWork(), skinView, g.cX, g.cY, g.cP, true, clip);
+        }
+        drawZoomButtons(g);
+        // Vorschau: alle Seiten klein
+        const float pp = g.prP;
+        float x = g.prX;
+        const int order[5] = {skins::V_FRONT, skins::V_RIGHT, skins::V_BACK, skins::V_LEFT, skins::V_TOP};
+        for (int k = 0; k < 4; ++k) {
+            int vw, vh;
+            skins::viewSize(order[k], vw, vh);
+            drawSkinView(skinWork(), order[k], x, g.prY, pp, false);
+            x += (vw + 4) * pp;
+        }
+        drawSkinView(skinWork(), skins::V_TOP, x, g.prY, pp, false);
+        // Werkzeuge
+        for (int t = 0; t < ST_TOOLS; ++t) {
+            const float tx = g.toolX + float(t % 2) * (g.toolW + H * 0.015f), ty = g.toolY + float(t / 2) * (g.toolH + H * 0.012f);
+            const bool on = t == ST_MIRROR ? skinMirror : t == skinTool;
+            skinButton(tx, ty, g.toolW, g.toolH, skinToolName(t), on, t != ST_UNDO || !skinUndo.empty(), 0, tp2);
+        }
+        // Farben
+        for (int i = 0; i < 32; ++i) {
+            const float px0 = g.palX + float(i % 8) * (g.palS + H * 0.012f), py0 = g.palY + float(i / 8) * (g.palS + H * 0.012f);
+            const uint8_t* c = skins::paletteColor(i);
+            const bool sel = c[0] == skinCol[0] && c[1] == skinCol[1] && c[2] == skinCol[2];
+            rect(px0 - 2 * uiPx(), py0 - 2 * uiPx(), g.palS + 4 * uiPx(), g.palS + 4 * uiPx(), sel ? 1.f : 0.08f, sel ? 0.9f : 0.08f, sel ? 0.4f : 0.1f, 1.f);
+            rect(px0, py0, g.palS, g.palS, c[0] / 255.f, c[1] / 255.f, c[2] / 255.f, 1.f);
+        }
+        rect(g.curX - 3 * uiPx(), g.curY - 3 * uiPx(), g.curS + 6 * uiPx(), g.curS + 6 * uiPx(), 0.9f, 0.9f, 0.92f, 1.f);
+        rect(g.curX, g.curY, g.curS, g.curS, skinCol[0] / 255.f, skinCol[1] / 255.f, skinCol[2] / 255.f, 1.f);
+        skinButton(g.curX, g.curY + g.curS + H * 0.02f, g.shW, g.shH, "HELLER", false);
+        skinButton(g.curX, g.curY + g.curS + H * 0.02f + g.shH + H * 0.012f, g.shW, g.shH, "DUNKLER", false);
+    }
+    // ----- Bedienung -----
+    void skinPaintAt(int view, int c, int r, bool erase) {
+        auto one = [&](int v, int cc, int rr) {
+            const skins::Hit h = skins::pick(v, cc, rr);
+            if (h.p < 0) return;
+            uint8_t* q = skins::px(skinWork(), h.p, h.f, h.tu, h.tv);
+            const uint8_t* src = erase ? skins::px(skins::standard(), h.p, h.f, h.tu, h.tv) : skinCol;
+            q[0] = src[0]; q[1] = src[1]; q[2] = src[2];
+        };
+        one(view, c, r);
+        if (skinMirror) { int v2, c2, r2; skins::mirrorOf(view, c, r, v2, c2, r2); one(v2, c2, r2); }
+    }
+    void skinFill(int view, int c, int r) {
+        const skins::Hit h0 = skins::pick(view, c, r);
+        if (h0.p < 0) return;
+        const uint8_t* s0 = skins::px(skinWork(), h0.p, h0.f, h0.tu, h0.tv);
+        const uint8_t old[3] = {s0[0], s0[1], s0[2]};
+        int vw, vh;
+        skins::viewSize(view, vw, vh);
+        std::vector<uint8_t> seen(size_t(vw * vh), 0);
+        std::vector<std::pair<int, int>> st{{c, r}}, area;
+        while (!st.empty()) {  // gleiche Farbe, gleiches Körperteil, zusammenhängend
+            const auto [x, y] = st.back(); st.pop_back();
+            if (x < 0 || y < 0 || x >= vw || y >= vh || seen[size_t(y * vw + x)]) continue;
+            seen[size_t(y * vw + x)] = 1;
+            const skins::Hit h = skins::pick(view, x, y);
+            if (h.p != h0.p) continue;
+            const uint8_t* q = skins::px(skinWork(), h.p, h.f, h.tu, h.tv);
+            if (q[0] != old[0] || q[1] != old[1] || q[2] != old[2]) continue;
+            area.push_back({x, y});
+            st.push_back({x + 1, y}); st.push_back({x - 1, y}); st.push_back({x, y + 1}); st.push_back({x, y - 1});
+        }
+        for (const auto& a : area) skinPaintAt(view, a.first, a.second, false);
+    }
+    void skinPushUndo() { skinUndo.push_back(skinWork()); if (skinUndo.size() > 30) skinUndo.erase(skinUndo.begin()); }
+    void skinTouch(float x, float y, bool down) {
+        auto in = [&](float rx, float ry, float rw, float rh) { return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh; };
+        if (!skinEditing) {
+            if (!down) return;
+            if (backArrowHit(x, y)) { skinBack(); return; }
+            const SkinOvGeo g = skinOvGeo();
+            for (int i = 0; i < 9; ++i) {
+                float cx, cy;
+                skinCardRect(g, i, cx, cy);
+                if (in(cx, cy, g.cs, g.cs)) {
+                    const int slot = i - 1;
+                    if (slot != skinSel) skinDelArmed = false;
+                    // freier Platz: gleich einen neuen Skin anfangen (aus dem Standard)
+                    if (slot >= 0 && !skinStore.used[slot] && skinSel == slot) { sfx.playFx(FX_CLICK, 0.6f); skinStartEdit(slot, skins::standard()); return; }
+                    skinSel = slot;
+                    sfx.playFx(FX_CLICK, 0.5f);
+                    return;
+                }
+            }
+            const bool selUsed = skinSel < 0 || skinStore.used[skinSel];
+            if (in(g.bx, skinBtnY(g, 0), g.btnW, g.btnH)) {  // benutzen
+                if (selUsed && skinSel != skinStore.active) { skinStore.active = skinSel; saveSkins(); applySkinGpu(); sfx.playFx(FX_POP, 0.7f); }
+                else sfx.playFx(FX_CLICK, 0.2f);
+                skinDelArmed = false;
+                return;
+            }
+            if (in(g.bx, skinBtnY(g, 1), g.btnW, g.btnH)) {  // bearbeiten bzw. neu
+                skinDelArmed = false;
+                sfx.playFx(FX_CLICK, 0.6f);
+                if (skinSel >= 0) { skinStartEdit(skinSel, skinOf(skinSel)); return; }
+                for (int k = 0; k < skins::SLOTS; ++k)  // vom Standard aus: in den ersten freien Platz
+                    if (!skinStore.used[k]) { skinStartEdit(k, skins::standard()); return; }
+                skinHintUntil = clockT + 2.5;
+                return;
+            }
+            if (in(g.bx, skinBtnY(g, 2), g.btnW, g.btnH) && skinSel >= 0 && selUsed) {  // löschen (zweimal tippen)
+                if (!skinDelArmed) { skinDelArmed = true; sfx.playFx(FX_CLICK, 0.5f); return; }
+                skinStore.used[skinSel] = false;
+                skinStore.slot[size_t(skinSel)] = skins::standard();
+                if (skinStore.active == skinSel) { skinStore.active = -1; applySkinGpu(); }
+                skinDelArmed = false;
+                saveSkins();
+                sfx.playFx(FX_CLICK, 0.6f);
+            }
+            return;
+        }
+        const SkinEdGeo g = skinEdGeo();
+        // Malen (auch beim Ziehen): zwischen dem letzten und dem neuen Pixel eine Linie, damit schnelle Striche keine Lücken haben
+        int vw, vh;
+        skins::viewSize(skinView, vw, vh);
+        const int c = int(std::floor((x - g.cX) / g.cP)), r = int(std::floor((y - g.cY) / g.cP));
+        const bool inBox = x >= g.boxX && x <= g.boxX + g.boxW && y >= g.boxY && y <= g.boxY + g.boxH;
+        const bool onCanvas = inBox && c >= 0 && r >= 0 && c < vw && r < vh;
+        if (skinPanMode && skinZoom > 1) {  // Verschieben: Ausschnitt mit dem Finger ziehen
+            if (down && inBox) { skinPanSX = x; skinPanSY = y; skinPanTX = skinPanX; skinPanTY = skinPanY; skinStroke = true; return; }
+            if (!down) {
+                if (!skinStroke) return;
+                skinPanX = skinPanTX - (x - skinPanSX) / g.cP;
+                skinPanY = skinPanTY - (y - skinPanSY) / g.cP;
+                skinClampPan();
+                return;
+            }
+        }
+        if (!down) {
+            if (!skinStroke || !onCanvas || (skinTool != ST_PEN && skinTool != ST_ERASE)) return;
+            const int n = std::max(std::abs(c - skinLastC), std::abs(r - skinLastR));
+            for (int k = 1; k <= n; ++k) {
+                const int cc = skinLastC + (c - skinLastC) * k / n, rr = skinLastR + (r - skinLastR) * k / n;
+                skinPaintAt(skinView, cc, rr, skinTool == ST_ERASE);
+            }
+            skinLastC = c; skinLastR = r;
+            return;
+        }
+        if (backArrowHit(x, y) || in(g.doneX, g.doneY, g.doneW, g.doneH)) { skinBack(); return; }
+        for (int k = 0; k < 3; ++k)  // Zoom: Plus, Minus, Verschieben
+            if (in(g.zX, g.zY + k * (g.zS + g.zGap), g.zS, g.zS)) {
+                if (k == 0 && skinZoom < SKIN_ZOOM_MAX) ++skinZoom;
+                else if (k == 1 && skinZoom > 1) { --skinZoom; if (skinZoom == 1) skinPanMode = false; }
+                else if (k == 2 && skinZoom > 1) skinPanMode = !skinPanMode;
+                else { sfx.playFx(FX_CLICK, 0.2f); return; }
+                skinClampPan();
+                sfx.playFx(FX_CLICK, 0.5f);
+                return;
+            }
+        if (onCanvas) {
+            if (skinTool == ST_PICK) {
+                const skins::Hit h = skins::pick(skinView, c, r);
+                if (h.p >= 0) { const uint8_t* q = skins::px(skinWork(), h.p, h.f, h.tu, h.tv); skinCol[0] = q[0]; skinCol[1] = q[1]; skinCol[2] = q[2]; skinTool = ST_PEN; sfx.playFx(FX_CLICK, 0.5f); }
+                return;
+            }
+            if (skins::pick(skinView, c, r).p < 0) return;
+            skinPushUndo();
+            if (skinTool == ST_FILL) { skinFill(skinView, c, r); sfx.playFx(FX_POP, 0.4f); return; }
+            skinPaintAt(skinView, c, r, skinTool == ST_ERASE);
+            skinStroke = true; skinLastC = c; skinLastR = r;
+            return;
+        }
+        for (int v = 0; v < skins::VIEWS; ++v)
+            if (in(g.tabX + v * (g.tabW + H * 0.012f), g.tabY, g.tabW, g.tabH)) {
+                skinView = v;
+                int nw, nh; skins::viewSize(v, nw, nh);
+                skinPanX = nw * 0.5f; skinPanY = nh * 0.5f; skinClampPan();  // andere Ansicht: Ausschnitt in der Mitte
+                sfx.playFx(FX_CLICK, 0.5f);
+                return;
+            }
+        for (int t = 0; t < ST_TOOLS; ++t) {
+            const float tx = g.toolX + float(t % 2) * (g.toolW + H * 0.015f), ty = g.toolY + float(t / 2) * (g.toolH + H * 0.012f);
+            if (!in(tx, ty, g.toolW, g.toolH)) continue;
+            if (t == ST_MIRROR) skinMirror = !skinMirror;
+            else if (t == ST_UNDO) { if (!skinUndo.empty()) { skinWork() = skinUndo.back(); skinUndo.pop_back(); } }
+            else { skinTool = t; skinPanMode = false; }  // ein Malwerkzeug beendet das Verschieben
+            sfx.playFx(FX_CLICK, 0.5f);
+            return;
+        }
+        for (int i = 0; i < 32; ++i) {
+            const float px0 = g.palX + float(i % 8) * (g.palS + H * 0.012f), py0 = g.palY + float(i / 8) * (g.palS + H * 0.012f);
+            if (!in(px0, py0, g.palS, g.palS)) continue;
+            const uint8_t* cc = skins::paletteColor(i);
+            skinCol[0] = cc[0]; skinCol[1] = cc[1]; skinCol[2] = cc[2];
+            if (skinTool == ST_PICK || skinTool == ST_ERASE) skinTool = ST_PEN;
+            sfx.playFx(FX_CLICK, 0.5f);
+            return;
+        }
+        const float sy0 = g.curY + g.curS + H * 0.02f;
+        for (int k = 0; k < 2; ++k)
+            if (in(g.curX, sy0 + k * (g.shH + H * 0.012f), g.shW, g.shH)) {  // heller / dunkler
+                for (uint8_t& ch : skinCol) ch = uint8_t(k == 0 ? std::min(255, int(ch) + 1 + (255 - ch) / 7) : std::max(0, int(ch) - 1 - ch / 7));
+                sfx.playFx(FX_CLICK, 0.5f);
+                return;
+            }
+    }
+    template <class F> void skinPadTargets(const F& add) {  // Controller: die Knöpfe der Skin-Seiten
+        if (!skinEditing) {
+            const SkinOvGeo g = skinOvGeo();
+            for (int i = 0; i < 9; ++i) { float cx, cy; skinCardRect(g, i, cx, cy); add(cx, cy, g.cs, g.cs); }
+            for (int k = 0; k < 3; ++k) add(g.bx, skinBtnY(g, k), g.btnW, g.btnH);
+            return;
+        }
+        const SkinEdGeo g = skinEdGeo();
+        add(g.doneX, g.doneY, g.doneW, g.doneH);
+        for (int k = 0; k < 3; ++k) add(g.zX, g.zY + k * (g.zS + g.zGap), g.zS, g.zS);
+        for (int v = 0; v < skins::VIEWS; ++v) add(g.tabX + v * (g.tabW + H * 0.012f), g.tabY, g.tabW, g.tabH);
+        for (int t = 0; t < ST_TOOLS; ++t) add(g.toolX + float(t % 2) * (g.toolW + H * 0.015f), g.toolY + float(t / 2) * (g.toolH + H * 0.012f), g.toolW, g.toolH);
+        for (int i = 0; i < 32; ++i) add(g.palX + float(i % 8) * (g.palS + H * 0.012f), g.palY + float(i / 8) * (g.palS + H * 0.012f), g.palS, g.palS);
+        int vw, vh;
+        skins::viewSize(skinView, vw, vh);
+        for (int r = 0; r < vh; ++r) for (int c = 0; c < vw; ++c) {
+            const float px0 = g.cX + c * g.cP, py0 = g.cY + r * g.cP;
+            if (px0 + g.cP * 0.5f < g.boxX || px0 + g.cP * 0.5f > g.boxX + g.boxW || py0 + g.cP * 0.5f < g.boxY || py0 + g.cP * 0.5f > g.boxY + g.boxH) continue;  // außerhalb des Ausschnitts
+            if (skins::pick(skinView, c, r).p >= 0) add(px0, py0, g.cP, g.cP);
+        }
+    }
     // ----- ab 1.68: Handbuch (Hauptmenü): Grundlagen, Gegenstände, Blöcke, Tiere. Links die Liste (seitenweise), rechts der Text -----
     static constexpr int HB_CATS = 4, HB_ROWS = 8;
     static const char* hbCatName(int c) { static const char* N[HB_CATS] = {"GRUNDLAGEN", "GEGENSTAENDE", "BLOECKE", "TIERE"}; return N[c]; }
@@ -7577,6 +8489,19 @@ struct Game {
             for (int t = 1; t < 256; ++t) if (isItem(uint8_t(t))) T.push_back(uint8_t(t));
             std::stable_sort(T.begin(), T.end(), [](uint8_t a, uint8_t b) { return bookSortKey(a) < bookSortKey(b); });
             for (uint8_t t : T) {
+                if (t == XITEM) {  // ab 1.75 Höhlenfunde: je Sorte ein Eintrag
+                    for (int k = XI_SILK; k < XI_END; ++k) {
+                        HbItem h;
+                        h.item = t; h.dmg = uint16_t(k);
+                        h.title = title(t, h.dmg, nullptr, nullptr);
+                        const char *de = nullptr, *e2 = nullptr;
+                        hb::xitemDesc(k, de, e2);
+                        h.body = en ? e2 : de;
+                        h.recipe = hbRecipe(t, h.dmg) != nullptr;
+                        L.push_back(h);
+                    }
+                    continue;
+                }
                 if (t == FURNITURE) {  // ab 1.69: Sägetisch und je Möbelart ein Eintrag (Symbol in Eiche)
                     for (int k : {int(FK_SAWTABLE), int(FK_CHAIR), int(FK_STOOL), int(FK_TABLE), int(FK_DRESSER), int(FK_BENCH), int(FK_COUCH)}) {
                         HbItem h;
@@ -7592,8 +8517,8 @@ struct Game {
                         HbItem h;
                         h.item = t; h.dmg = furnDmgPlastic(FK_CHAIR, 0);
                         h.title = en ? "PLASTIC FURNITURE" : "KUNSTSTOFFMOEBEL";
-                        h.body = en ? "Chair, stool, table, dresser, bench and couch like the wooden furniture, in all 14 plastic colours. Made at the crafting table from plastic blocks of one colour, plus sticks or cloth like the wooden ones."
-                                    : "Stuhl, Hocker, Tisch, Kommode, Bank und Couch wie die Holzmoebel, in allen 14 Kunststofffarben. Entstehen an der Werkbank aus Kunststoffbloecken einer Farbe, dazu Stoecke oder Stoff wie bei den Holzmoebeln.";
+                        h.body = en ? "Chair, stool, table, dresser, bench and couch like the wooden furniture, in all 14 plastic colours. Made at the crafting table only from granulate in the colour of the furniture: stool 4, chair 6, table 8, bench 8, dresser 12, couch 8 plus 3 cloth."
+                                    : "Stuhl, Hocker, Tisch, Kommode, Bank und Couch wie die Holzmoebel, in allen 14 Kunststofffarben. Entstehen an der Werkbank nur aus Granulat in der Farbe des Moebels: Hocker 4, Stuhl 6, Tisch 8, Bank 8, Kommode 12, Couch 8 und 3 Stoff.";
                         h.recipe = hbRecipe(t, h.dmg) != nullptr;
                         L.push_back(h);
                     }
@@ -7609,6 +8534,15 @@ struct Game {
                 if (!f.empty()) h.body += (h.body.empty() ? "" : "\n") + f;
                 h.recipe = hbRecipe(t, 0) != nullptr;
                 L.push_back(h);
+                if (t == BALLOON) {  // ab 1.74 das Floß (ein Eintrag für alle Holzarten)
+                    HbItem r;
+                    r.item = t; r.dmg = raftDmg(0);
+                    r.title = title(t, r.dmg, nullptr, nullptr);
+                    r.body = en ? "Floats on water: tap open water to put it down, tap it to get on, steer like walking. Made at the crafting table from 4 logs, 4 planks, 2 sticks and 1 cloth, in all six wood types."
+                                : "Schwimmt auf dem Wasser: auf offenes Wasser tippen setzt es ab, Antippen zum Aufsteigen, gesteuert wird wie beim Gehen. Entsteht an der Werkbank aus 4 Holzstaemmen, 4 Brettern, 2 Stoecken und 1 Stoff, in allen sechs Holzarten.";
+                    r.recipe = hbRecipe(t, r.dmg) != nullptr;
+                    L.push_back(r);
+                }
             }
         } else {
             for (int m = 0; m < MOB_COUNT; ++m) {
@@ -7617,7 +8551,7 @@ struct Game {
                 h.tile = hb::mobIconTile(m);
                 h.title = en ? mt.nameEn : mt.nameDe;
                 char b[64];
-                const float mhp = m == MOB_TROLL ? MOB_MAX_HP * 1.5f : (m == MOB_YETI ? MOB_MAX_HP * 1.25f : MOB_MAX_HP);  // ab 1.73
+                const float mhp = m == MOB_SPIDER ? SPIDER_HP : m == MOB_QUEEN ? QUEEN_HP : (m == MOB_TROLL || m == MOB_YETI) ? MOB_MAX_HP * 1.5f : MOB_MAX_HP;  // ab 1.73 (ab 1.74 Yeti wie Troll, ab 1.75 Spinnen)
                 std::snprintf(b, sizeof b, en ? "\nHEALTH: %d HP." : "\nLEBEN: %d HP.", int(mhp));
                 h.body = std::string(en ? mt.en : mt.de) + b;
                 L.push_back(h);
@@ -8089,7 +9023,7 @@ struct Game {
 
     void renderMenuContent() {
         if (mode == Mode::LOADING) drawLoading(); else if (mode == Mode::OPTIONS) drawOptions(); else if (mode == Mode::STATS) drawStats(); else if (mode == Mode::CREATE) drawCreate();
-        else if (mode == Mode::WORLDS) drawWorlds(); else if (mode == Mode::HANDBOOK) drawHandbook(); else drawMenu();
+        else if (mode == Mode::WORLDS) drawWorlds(); else if (mode == Mode::HANDBOOK) drawHandbook(); else if (mode == Mode::SKINS) drawSkins(); else drawMenu();
     }
     void renderMenu() {
         glViewport(insL, insB, W, H);  // ab 1.73 sicherer Bereich
@@ -8719,7 +9653,7 @@ struct Game {
     static int recipeCat(const Recipe& rc) {
         const uint8_t t = rc.out;
         ToolInfo ti; SwordInfo si; ArmorInfo ai;
-        if (toolInfo(t, ti) || swordInfo(t, si) || armorInfo(t, ai) || t == FISHING_ROD || t == SLINGSHOT || isWand(t) || t == CLIMB_CLAWS) return 1;
+        if (toolInfo(t, ti) || swordInfo(t, si) || armorInfo(t, ai) || t == FISHING_ROD || t == SLINGSHOT || isWand(t)) return 1;
         if (t == FURNITURE) return 3;
         if (t == PLASTIC) return plasticForm(rc.outDmg) == PF_GRANULATE ? 4 : 2;
         if (isBlockType(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM || t == POLYMERIZER_ITEM || t == WOOD_DOOR) return 2;
@@ -8764,9 +9698,9 @@ struct Game {
     // Rezeptbuch: im Gottmodus "alle Rohstoffe" ein Katalog aller Blöcke und Items (ohne Zutaten), sonst die echten Rezepte
     const std::vector<Recipe>& bookRecipes() const { return godCraft ? creativeRecipes() : recipes(); }
     bool bookCan(const Recipe& rc, int sets = 1) const { return godCraft ? true : inv.canCraft(rc, sets); }
-    int bookMax(const Recipe& rc) const { return godCraft ? std::max(1, stackMax(rc.out) / int(rc.n)) : inv.maxSets(rc); }
+    int bookMax(const Recipe& rc) const { return godCraft ? std::max(1, stackMax(rc.out, rc.outDmg) / int(rc.n)) : inv.maxSets(rc); }
     bool bookCraft(const Recipe& rc, int sets) {
-        if (!godCraft) return inv.craftDirect(rc, sets);
+        if (!godCraft) { const bool ok = inv.craftDirect(rc, sets); if (ok) stats.crafted += int(rc.n) * sets; return ok; }  // ab 1.74 zählt die Statistik wieder
         const Stack st{rc.out, uint8_t(rc.n * sets), rc.outDmg};
         if (!inv.canFit(st)) return false;  // Inventar voll
         inv.addStack(st);
@@ -8802,50 +9736,82 @@ struct Game {
             v.swap(u);
         }
         std::stable_sort(v.begin(), v.end(), [&](int a, int b) {
-            const int ka = bookSortKey(R[a].out), kb = bookSortKey(R[b].out);
-            return ka != kb ? ka < kb : (R[a].out == R[b].out && R[a].outDmg < R[b].outDmg);  // ab 1.71: Türen nach Holzart (Eiche zuerst)
+            const bool fa = isFav(R[a]), fb = isFav(R[b]);  // ab 1.74 Lieblingsrezepte zuerst
+            if (fa != fb) return fa;
+            const int ka = bookSortKey(R[a].out, R[a].outDmg), kb = bookSortKey(R[b].out, R[b].outDmg);  // ab 1.75 nach Typen
+            return ka != kb ? ka < kb : (R[a].out == R[b].out && R[a].outDmg < R[b].outDmg);
         });
         return v;  // ab 1.54: alle Gruppen dicht hintereinander (sortiert, aber ohne Lücken: weniger Seiten)
     }
-    static int bookSortKey(uint8_t t) {
+    // ab 1.75: Reihenfolge nach Typen. Erst die Art (z. B. alle Spitzhacken, alle Treppen, alle Stühle), darin das Material
+    // (Holz, Stein, Eisen, Diamant, Obsidianit, Glasit, Frostium, Rubin, Azurit, Voltarit, Schatten) bzw. Holzart und Farbe.
+    static int toolMat(uint8_t t) {
+        static const uint8_t SW[11] = {WOOD_SWORD, STONE_SWORD, IRON_SWORD, DIAMOND_SWORD, OBSIDIANITE_SWORD, GLASIT_SWORD, FROSTIUM_SWORD, RUBY_SWORD, AZURITE_SWORD, VOLTARITE_SWORD, SHADOW_SWORD};
+        for (int i = 0; i < 11; ++i) if (SW[i] == t) return i;
+        if (isVoltariteTool(t)) return 9;
+        if (t >= GLASIT_PICK && t <= GLASIT_SHOVEL) return 5;
+        if (t >= FROSTIUM_PICK && t <= FROSTIUM_SHOVEL) return 6;
+        if (t >= RUBY_PICK && t <= RUBY_SHOVEL) return 7;
+        if (t >= AZURITE_PICK && t <= AZURITE_SHOVEL) return 8;
+        if (t >= SHADOW_PICK && t <= SHADOW_SHOVEL) return 10;
+        ToolInfo ti; if (toolInfo(t, ti)) return ti.tier;
+        ArmorInfo ai;
+        if (armorInfo(t, ai)) { static const int M[9] = {2, 3, 4, 5, 6, 10, 7, 8, 9}; return M[ai.tier]; }
+        return 0;
+    }
+    static int bookSortKey(uint8_t t, uint16_t d = 0) {
         auto idx = [](uint8_t v, std::initializer_list<uint8_t> l) { int i = 0; for (uint8_t x : l) { if (x == v) return i; ++i; } return -1; };
         int k;
-        if ((k = idx(t, {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, STICK, TORCH, PHANTOM_TORCH, CRAFTING_TABLE, FURNACE, CHEST, PHANTOM_CHEST, RECYCLER, FURNITURE, EMPTY_BUCKET, WATER_BUCKET, LAVA_BUCKET, OIL_BUCKET})) >= 0) return 1000 + k;  // Grundlagen
-        if ((k = idx(t, {SANDSTONE, GLASS, GLASS_PANE, LADDER, WOOD_DOOR, FENCE, FENCE_GATE, PLANK_STAIRS, RUBY_STAIRS, PALM_STAIRS, SPRUCE_STAIRS, AZURE_STAIRS, GOLD_STAIRS,
-                         PLANK_SLAB, RUBY_PLANK_SLAB, PALM_PLANK_SLAB, SPRUCE_PLANK_SLAB, AZURE_PLANK_SLAB, GOLD_PLANK_SLAB, STONE_STAIRS, COBBLE_STAIRS,
-                         STONE_SLAB, COBBLE_SLAB, SANDSTONE_SLAB, STONE_BRICKS_ITEM, SNOW_BRICKS_ITEM})) >= 0) return 2000 + k;  // Bauen (ab 1.53 mit Stufen)
-        // ab 1.50/1.51: Gesteine als eigene Gruppe, ab 1.53 je Gestein: Gesteinsstufe, Ziegel, Ziegeltreppe, Ziegelstufe
-        if ((k = idx(t, {SERPENTINITE_SLAB, SERP_BRICKS, SERP_STAIRS, SERP_BRICK_SLAB, GNEISS_SLAB, GNEISS_BRICKS, GNEISS_STAIRS, GNEISS_BRICK_SLAB,
-                         FLUORITE_SLAB, FLUORITE_BRICKS, FLUORITE_STAIRS, FLUORITE_BRICK_SLAB, RHYOLITE_SLAB, RHYOLITE_BRICKS, RHYOLITE_STAIRS, RHYOLITE_BRICK_SLAB,
-                         LIMONITE_SLAB, LIMONITE_BRICKS, LIMONITE_STAIRS, LIMONITE_BRICK_SLAB, MARBLE_SLAB, MARBLE_BRICKS, MARBLE_STAIRS, MARBLE_BRICK_SLAB,
-                         BLUESCHIST_SLAB, BLUESCHIST_BRICKS, BLUESCHIST_STAIRS, BLUESCHIST_BRICK_SLAB})) >= 0) return 2500 + k;
-        // ab 1.58 nach Material statt nach Art: alles aus Holz, dann Stein, Eisen, Diamant, Obsidianit, Glasit, Frostium, Rubin,
-        // Azurit, Schatten; je Material Spitzhacke, Axt, Schaufel, Schwert, Helm, Brustpanzer, Hose, Stiefel
+        // Kunststoff und Buntglas: nach Form (Granulat, Block, Treppe, Stufe, Lampe, Buntglas, Scheibe), darin nach Farbe
+        if (t == PLASTIC) {
+            static const int FORM[PF_FORMS] = {0, 1, 3, 2, 4, 6, 9, 5};  // Granulat, Block, Stufe, Treppe, Lampe, Scheibe, (alt), Buntglas
+            const int f = plasticForm(d);
+            return (f == PF_GRANULATE ? 900000 : 400000) + FORM[f] * 100 + plasticColor(d);
+        }
+        if (t == FURNITURE) {  // je Möbelart: alle Holzarten, dann alle Kunststofffarben; der Sägetisch zuerst
+            const int kind = furnDmgKind(d);
+            if (kind == FK_SAWTABLE) return 500000;
+            int row = 0; for (int i = 0; i < FURN_KINDS; ++i) if (saw::ORDER[i] == kind) row = i;
+            return 500100 + row * 100 + (furnDmgIsPlastic(d) ? 20 + (d & 15) : furnDmgWood(d));
+        }
+        if ((k = idx(t, {STICK, TORCH, PHANTOM_TORCH, CRAFTING_TABLE, FURNACE, CHEST, PHANTOM_CHEST, RECYCLER, POLYMERIZER_ITEM, ANVIL, RESPAWN_CORE,
+                         EMPTY_BUCKET, WATER_BUCKET, LAVA_BUCKET, OIL_BUCKET})) >= 0) return 100000 + k;  // Grundlagen und Arbeitsplätze
+        // Natur (Katalog): Böden, Sand und Gestein, Erze, Stämme, Laub, Setzlinge, Pflanzen
+        if ((k = idx(t, {GRASS, RUBY_GRASS, AZURE_GRASS, YELLOW_GRASS, DIRT, SNOW, ASH, SAND, GRAVEL, SANDSTONE, STONE, COBBLE,
+                         SERPENTINITE, GNEISS, FLUORITE, RHYOLITE, LIMONITE, MARBLE, BLUESCHIST, BEDROCK})) >= 0) return 200000 + k;
+        if ((k = idx(t, {COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, OBSIDIANITE_ORE, GLASIT_ORE, FROSTIUM_ORE, RUBY_ORE, AZURITE_ORE})) >= 0) return 201000 + k;
+        if ((k = idx(t, {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG})) >= 0) return 202000 + k;
+        if ((k = idx(t, {LEAVES, RUBY_LEAVES, PALM_LEAVES, SPRUCE_LEAVES, AZURE_LEAVES, GOLD_LEAVES})) >= 0) return 203000 + k;
+        if ((k = idx(t, {SAPLING, RUBY_SAPLING, PALM_SAPLING, SPRUCE_SAPLING, AZURE_SAPLING, GOLD_SAPLING, CACTUS, BURNT_BUSH})) >= 0) return 204000 + k;
+        // Bauen: Bretter, Ziegel, Treppen, Stufen, Glas, Türen und Zäune
+        if ((k = idx(t, {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS})) >= 0) return 300000 + k;
+        if ((k = idx(t, {STONE_BRICKS_ITEM, SNOW_BRICKS_ITEM, SERP_BRICKS, GNEISS_BRICKS, FLUORITE_BRICKS, RHYOLITE_BRICKS, LIMONITE_BRICKS, MARBLE_BRICKS, BLUESCHIST_BRICKS})) >= 0) return 301000 + k;
+        if ((k = idx(t, {PLANK_STAIRS, RUBY_STAIRS, PALM_STAIRS, SPRUCE_STAIRS, AZURE_STAIRS, GOLD_STAIRS, STONE_STAIRS, COBBLE_STAIRS,
+                         SERP_STAIRS, GNEISS_STAIRS, FLUORITE_STAIRS, RHYOLITE_STAIRS, LIMONITE_STAIRS, MARBLE_STAIRS, BLUESCHIST_STAIRS})) >= 0)
+            return 302000 + ((d & 1) ? (k < 6 ? 15 : k * 2 + 1) : k * 2);  // zweites Material (z. B. Schneeziegel) nach Bruchstein bzw. hinter seiner Grundform
+        if ((k = idx(t, {PLANK_SLAB, RUBY_PLANK_SLAB, PALM_PLANK_SLAB, SPRUCE_PLANK_SLAB, AZURE_PLANK_SLAB, GOLD_PLANK_SLAB, STONE_SLAB, COBBLE_SLAB, SANDSTONE_SLAB,
+                         SERPENTINITE_SLAB, GNEISS_SLAB, FLUORITE_SLAB, RHYOLITE_SLAB, LIMONITE_SLAB, MARBLE_SLAB, BLUESCHIST_SLAB,
+                         SERP_BRICK_SLAB, GNEISS_BRICK_SLAB, FLUORITE_BRICK_SLAB, RHYOLITE_BRICK_SLAB, LIMONITE_BRICK_SLAB, MARBLE_BRICK_SLAB, BLUESCHIST_BRICK_SLAB})) >= 0)
+            return 303000 + ((d & 1) ? (k < 6 ? 17 : k * 2 + 1) : k * 2);
+        if ((k = idx(t, {GLASS, GLASS_PANE, JELLY_BLOCK})) >= 0) return 304000 + k;
+        if (t == WOOD_DOOR) return 305000 + d;
+        if ((k = idx(t, {FENCE, FENCE_GATE, LADDER})) >= 0) return 305100 + k;
+        // Werkzeuge und Waffen nach Art, darin nach Material; danach die Rüstung je Teil
         ToolInfo ti;
-        if (toolInfo(t, ti)) {
-            int mat = ti.tier;  // 0 Holz, 1 Stein, 2 Eisen, 3 Diamant, 4 Obsidianit (und die anderen Sondererze, siehe unten)
-            if (t >= GLASIT_PICK && t <= GLASIT_SHOVEL) mat = 5;
-            if (t >= FROSTIUM_PICK && t <= FROSTIUM_SHOVEL) mat = 6;
-            if (t >= RUBY_PICK && t <= RUBY_SHOVEL) mat = 7;
-            if (t >= AZURITE_PICK && t <= AZURITE_SHOVEL) mat = 8;
-            if (t >= SHADOW_PICK && t <= SHADOW_SHOVEL) mat = 9;
-            if (isVoltariteTool(t)) return 3000 + 8 * 100 + 40 + ti.cls;  // ab 1.67: Voltarit nach Azurit (vor der Voltaritrüstung)
-            return 3000 + mat * 100 + ti.cls;
-        }
-        if (t == VOLTARITE_SWORD) return 3000 + 8 * 100 + 43;
-        if ((k = idx(t, {WOOD_SWORD, STONE_SWORD, IRON_SWORD, DIAMOND_SWORD, OBSIDIANITE_SWORD, GLASIT_SWORD, FROSTIUM_SWORD, RUBY_SWORD, AZURITE_SWORD, SHADOW_SWORD})) >= 0)
-            return 3000 + k * 100 + 3;  // Schwert nach den Werkzeugen desselben Materials
+        if (toolInfo(t, ti)) return 600000 + ti.cls * 100 + toolMat(t);
+        if (isSword(t)) return 600300 + toolMat(t);
+        if ((k = idx(t, {FISHING_ROD, SLINGSHOT, FIRE_WAND, FROST_WAND, BOLT_WAND})) >= 0) return 600500 + k;
         ArmorInfo ai;
-        if (armorInfo(t, ai)) {
-            static const int MAT[9] = {2, 3, 4, 5, 6, 9, 7, 8, 8};  // Rüstungsstufe -> Material (Eisen, Diamant, Obsidianit, Glasit, Frostium, Schatten, Rubin, Azurit, Voltarit nach Azurit)
-            if (ai.tier == ARMOR_VOLTARITE) return 3000 + 8 * 100 + 50 + ai.slot;
-            return 3000 + MAT[ai.tier] * 100 + 4 + ai.slot;
-        }
-        if ((k = idx(t, {ANVIL, RESPAWN_CORE, BACKPACK, FISHING_ROD, CHITIN_BANDAGE, AMBER_NECKLACE, CROSS_NECKLACE, FEATHER_NECKLACE, SLINGSHOT, BALLOON,
-                         CLIMB_CLAWS, BOLT_NECKLACE, FIRE_CORE, FROST_CORE, BOLT_CORE, FIRE_WAND, FROST_WAND, BOLT_WAND, GLOWSTICK})) >= 0) return 11000 + k;  // Besonderes
-        if ((k = idx(t, {MEAT, COOKED_MEAT, FISH, COOKED_FISH})) >= 0) return 15000 + k;  // Essen (nur im Katalog)
-        if (!isItem(t)) return 12000 + t;  // Blöcke (Katalog)
-        return 13000 + t;  // Rohstoffe und Sonstiges (Katalog)
+        if (armorInfo(t, ai)) return 700000 + ai.slot * 100 + toolMat(t);
+        // Besonderes: Ketten, Kerne, Rucksack, Ballon und Floß, Verband, Leuchtstab
+        if ((k = idx(t, {AMBER_NECKLACE, CROSS_NECKLACE, FEATHER_NECKLACE, BOLT_NECKLACE})) >= 0) return 800000 + k;
+        if ((k = idx(t, {FIRE_CORE, FROST_CORE, BOLT_CORE})) >= 0) return 800100 + k;
+        if (t == BALLOON) return 800200 + d;
+        if ((k = idx(t, {BACKPACK, CHITIN_BANDAGE, GLOWSTICK})) >= 0) return 800300 + k;
+        if ((k = idx(t, {MEAT, COOKED_MEAT, FISH, COOKED_FISH})) >= 0) return 950000 + k;  // Essen
+        if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 800004 : (d == XI_MUSHROOM ? 950004 : 905000 + d);  // ab 1.75 Höhlenfunde
+        if (!isItem(t)) return 210000 + t;  // übrige Blöcke (Katalog)
+        return 910000 + t;  // Rohstoffe und Sonstiges
     }
     int bookPages() const { return std::max(1, (int(bookList().size()) + BOOK_PER - 1) / BOOK_PER); }
 
@@ -8883,21 +9849,64 @@ struct Game {
         int n = 0;
         auto add = [&](uint8_t t, uint16_t d) {
             if (t == AIR) return;
-            if (t != PLASTIC) d = 0;
+            if (!dmgKeyed(t)) d = 0;  // ab 1.75 auch die Höhlenfunde nach Sorte
             for (int i = 0; i < n; ++i) if (out[i].t == t && out[i].d == d) { ++out[i].n; return; }
             if (n < 9) out[n++] = Ingr{t, 1, d};
         };
-        if (rc.shapeless) for (size_t i = 0; i < rc.list.size(); ++i) add(rc.list[i], i < rc.listDmg.size() ? rc.listDmg[i] : 0);
-        else for (int i = 0; i < rc.w * rc.h; ++i) add(rc.cell[i], rc.cellDmg[i]);
+        for (const Ing& i : rc.ing) for (int k = 0; k < i.n; ++k) add(i.t, i.d);
         return n;
     }
+    // ab 1.74: im Modus "alle Rohstoffe" zeigt die Liste trotzdem das echte Rezept an (nur zur Info, hergestellt wird weiter gratis)
+    static const Recipe* realRecipeFor(uint8_t out, uint16_t dmg) {
+        for (const Recipe& r : recipes()) if (r.out == out && r.outDmg == dmg) return &r;
+        if (out == FURNITURE && !furnDmgIsPlastic(dmg) && furnDmgKind(dmg) < FURN_KINDS) {  // ab 1.75 Holzmöbel: Kosten am Sägetisch
+            static const std::vector<Recipe> SAW = [] {
+                std::vector<Recipe> v;
+                for (int k = 0; k < FURN_KINDS; ++k)
+                    for (int w = 0; w < WOOD_TYPES; ++w) {
+                        Recipe r; r.out = FURNITURE; r.n = 1; r.outDmg = furnDmg(k, w); r.table = false;
+                        saw::Cost c[2]; const int n = saw::cost(k, w, c);
+                        for (int i = 0; i < n; ++i) r.ing.push_back(Ing{c[i].type, uint8_t(c[i].n), 0});
+                        v.push_back(r);
+                    }
+                return v;
+            }();
+            for (const Recipe& r : SAW) if (r.outDmg == dmg) return &r;
+        }
+        return nullptr;
+    }
+    static bool sawRecipe(const Recipe& r) { return r.out == FURNITURE && !furnDmgIsPlastic(r.outDmg) && furnDmgKind(r.outDmg) < FURN_KINDS; }
+    static uint8_t smeltSourceFor(uint8_t out) {
+        for (int t = 1; t < 256; ++t) if (smeltResult(uint8_t(t)) == out) return uint8_t(t);
+        return AIR;
+    }
     int ingredientHave(const Recipe& rc, uint8_t t, uint16_t d = 0) const {
-        if (t == PLASTIC) { const int k = ingKey(t, d); return inv.totalK(k) + inv.extTotalK(k); }  // ab 1.73
+        if (dmgKeyed(t)) { const int k = ingKey(t, d); return inv.totalK(k) + inv.extTotalK(k); }  // ab 1.73 (ab 1.75 auch Höhlenfunde)
         auto av = [&](uint8_t x) { return inv.total(x) + inv.extTotal(x); };
-        const bool anyWood = !isStairItem(rc.out) && !isPlanks(rc.out) && !isSlab(rc.out);
+        if (t == TORCH && rc.out == PLASTIC && plasticForm(rc.outDmg) == PF_LAMP) return av(TORCH) + av(PHANTOM_TORCH);  // ab 1.75 beide Fackeln
+        const bool anyWood = !isStairItem(rc.out) && !isPlanks(rc.out) && !isSlab(rc.out) && rc.out != WOOD_DOOR && !(rc.out == BALLOON && rc.outDmg != 0);  // ab 1.74 wie beim Herstellen
         if (anyWood && t == PLANKS) { int n = 0; for (uint8_t p : std::initializer_list<uint8_t>{PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS}) n += av(p); return n; }
         if (anyWood && t == WOOD) { int n = 0; for (uint8_t p : std::initializer_list<uint8_t>{WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG}) n += av(p); return n; }
         return av(t);
+    }
+    // ab 1.74 Stern fürs Lieblingsrezept (Pixelbild 9x9): gefüllt gelb = Liebling, sonst grauer Umriss
+    void favRect(const BookGeo& b, float& x, float& y, float& sz) const {
+        sz = b.s * 0.80f;
+        x = b.detX + 3 * b.s + 2 * b.g + b.arrW + (b.s - sz) * 0.5f;
+        y = b.top + (b.s - sz) * 0.5f - b.g * 0.3f;
+    }
+    void drawStar(float x, float y, float sz, bool on, bool small = false) {
+        static const char* ST[9] = {"....#....", "....#....", "...###...", "#########", ".#######.", "..#####..", "..##.##..", ".##...##.", "##.....##"};
+        const float p = sz / 9.f;
+        for (int j = 0; j < 9; ++j)
+            for (int i = 0; i < 9; ++i) {
+                if (ST[j][i] != '#') continue;
+                bool edge = false;  // Umriss: Pixel mit leerem Nachbarn
+                const int di[4] = {1, -1, 0, 0}, dj[4] = {0, 0, 1, -1};
+                for (int k = 0; k < 4; ++k) { const int ni = i + di[k], nj = j + dj[k]; if (ni < 0 || nj < 0 || ni > 8 || nj > 8 || ST[nj][ni] != '#') edge = true; }
+                if (on) rect(x + i * p, y + j * p, p + 0.5f, p + 0.5f, edge ? 0.80f : 1.f, edge ? 0.55f : 0.86f, edge ? 0.05f : 0.20f, 1.f);
+                else if (edge && !small) rect(x + i * p, y + j * p, p + 0.5f, p + 0.5f, 0.62f, 0.62f, 0.66f, 1.f);
+            }
     }
     void drawBook() {
         rect(0, 0, (float)W, (float)H, 0, 0, 0, 0.55f);
@@ -8938,6 +9947,7 @@ struct Game {
             slotBox(x, y, b.s, ri == bookSel);
             drawStack(Stack{R[ri].out, uint8_t(R[ri].n * (ri == bookSel ? bookQty : 1)), R[ri].outDmg}, x, y, b.s);
             if (!bookCan(R[ri])) rect(x, y, b.s, b.s, 0.f, 0.f, 0.f, 0.55f);
+            if (!godCraft && isFav(R[ri])) drawStar(x + b.s * 0.05f, y + b.s * 0.05f, b.s * 0.30f, true, true);  // ab 1.74 kleiner Stern
         }
         // ab 1.71 Knöpfe im Stil der übrigen Menüs (Rahmen wie Zurück-Pfeil und Handbuch-Pfeile), gleiche Größe wie vorher
         uiBackBtn(b.backX, b.navY, b.ns);
@@ -8965,21 +9975,46 @@ struct Game {
         }
         if (bookSel >= 0 && bookSel < int(R.size())) {  // Einzelheiten: ab 1.71 nur die Zutaten mit Menge nebeneinander -> Ergebnis
             const Recipe& rc = R[bookSel];
+            // ab 1.74: alle Rohstoffe -> das echte Rezept als Info (Mengen für einmal Herstellen), sonst Ofen oder "kein Rezept"
+            const Recipe* info = godCraft ? realRecipeFor(rc.out, rc.outDmg) : &rc;
+            const uint8_t smeltSrc = godCraft && !info ? smeltSourceFor(rc.out) : uint8_t(AIR);
             Ingr ing[9];
-            const int ni = recipeIngredients(rc, ing);
+            int ni = info ? recipeIngredients(*info, ing) : 0;
+            if (smeltSrc != AIR) { ing[0] = Ingr{smeltSrc, 1, 0}; ing[1] = Ingr{FURNACE, 1, 0}; ni = 2; }
             // ab 1.71 bis zu neun Zutaten (Schattenrüstung am Amboss: sieben): ab sieben in drei kleineren Reihen
             const float sc = ni > 6 ? 0.72f : 1.f, is = b.s * sc, istep = b.step * sc, ix0 = b.detX + (3 * b.step - 3 * istep) * 0.5f;
             const float tp = std::max(2.f, std::floor(is * 0.06f)), rowH = istep + 8.f * tp;
             for (int i = 0; i < ni && i < 9; ++i) {
                 const float x = ix0 + (i % 3) * istep, y = b.top + (i / 3) * rowH;
                 slotBox(x, y, is);
-                const int need = ing[i].n * bookQty;
+                const int need = ing[i].n * (godCraft ? 1 : bookQty);
                 drawStack(Stack{ing[i].t, uint8_t(std::min(255, need)), ing[i].d}, x, y, is);
-                const int hv = ingredientHave(rc, ing[i].t, ing[i].d);
-                const bool ok = godCraft || hv >= need;
                 char t[24];
+                if (godCraft) {  // nur die Menge, in Weiß; beim Ofen steht dort OFEN
+                    if (smeltSrc != AIR && i == 1) std::snprintf(t, sizeof t, "%s", lang::tr("OFEN"));
+                    else std::snprintf(t, sizeof t, "%d", need);
+                    drawTextC(t, x + is * 0.5f, y + is + b.g * 0.6f * sc, fitPx(t, istep * 0.94f, tp), 0.92f, 0.92f, 0.95f, 1.f);
+                    continue;
+                }
+                const int hv = ingredientHave(rc, ing[i].t, ing[i].d);
+                const bool ok = hv >= need;
                 std::snprintf(t, sizeof t, "%d/%d", std::min(hv, 9999), need);  // lange Zahlen werden kleiner statt in die Nachbarzahl zu laufen
                 drawTextC(t, x + is * 0.5f, y + is + b.g * 0.6f * sc, fitPx(t, istep * 0.94f, tp), ok ? 0.55f : 1.f, ok ? 0.95f : 0.45f, ok ? 0.55f : 0.40f, 1.f);
+            }
+            if (godCraft && ni == 0) {  // weder Rezept noch Ofen: nur zu finden
+                const char* t = "KEIN REZEPT";
+                drawTextC(t, b.detX + 1.5f * b.step, b.top + b.step + b.s * 0.35f, fitPx(t, 3 * b.step * 0.9f, std::max(2.f, std::floor(b.s * 0.06f))), 0.75f, 0.75f, 0.80f, 1.f);
+            }
+            if (godCraft && info) {  // unter den Zutaten: so viele ergibt das echte Rezept, und wo es entsteht
+                const float tp2 = std::max(2.f, std::floor(b.s * 0.045f)), rows = float((std::min(ni, 9) + 2) / 3);
+                const float rowH2 = (ni > 6 ? b.step * 0.72f : b.step) + 8.f * std::max(2.f, std::floor(b.s * 0.06f)), y2 = b.top + rows * rowH2 + b.g * 3.f;
+                char t[32];
+                std::snprintf(t, sizeof t, lang::tr("ERGIBT %d"), int(info->n));
+                const bool saw = sawRecipe(*info), station = saw || info->table || anvilItem(info->out);  // ab 1.75 Holzmöbel: Sägetisch
+                const float is2 = b.s * 0.5f, tw = textW(t, tp2), tot = tw + (station ? is2 + b.g : 0.f), x2 = b.detX + 1.5f * b.step - tot * 0.5f;
+                drawText(t, x2, y2 + (is2 - 7.f * tp2) * 0.5f, tp2, 0.92f, 0.92f, 0.95f, 1.f);
+                if (saw) drawStack(Stack{FURNITURE, 1, furnDmg(FK_SAWTABLE, 0)}, x2 + tw + b.g, y2, is2);
+                else if (station) texRect(x2 + tw + b.g, y2, is2, is2, anvilItem(info->out) ? int(TILE_ANVIL_ICON) : int(TILE_CRAFT_TOP));
             }
             {   // ab 1.71 Pfeil wie im Handbuch
                 const float ax = b.detX + 3 * b.s + 2 * b.g + b.arrW * 0.12f, ay = b.top + b.step + b.s * 0.5f, aw = b.arrW * 0.72f, th = b.s * 0.10f;
@@ -8987,12 +10022,17 @@ struct Game {
                 line(ax + aw, ay, ax + aw - b.s * 0.24f, ay - b.s * 0.22f, th, 0.85f, 0.85f, 0.88f, 1.f);
                 line(ax + aw, ay, ax + aw - b.s * 0.24f, ay + b.s * 0.22f, th, 0.85f, 0.85f, 0.88f, 1.f);
             }
+            if (!godCraft) {  // ab 1.74 Stern über dem Ergebnis: Lieblingsrezept an/aus
+                float fx, fy, fs;
+                favRect(b, fx, fy, fs);
+                drawStar(fx, fy, fs, isFav(rc));
+            }
             float rx = b.detX + 3 * b.s + 2 * b.g + b.arrW, ry = b.top + b.step;
             rect(rx - 4 * uiPx(), ry - 4 * uiPx(), b.s + 8 * uiPx(), b.s + 8 * uiPx(), 0.40f, 0.38f, 0.55f, 1.f);
             slotBox(rx, ry, b.s);
             drawStack(Stack{rc.out, uint8_t(rc.n * bookQty), rc.outDmg}, rx, ry, b.s);
             const bool needsAnvil = !godCraft && anvilItem(rc.out) && !inv.anvilStation;  // ab 1.71: nur am Amboss
-            const bool needsTable = !godCraft && !needsAnvil && !recipeFits(rc, inv.craftSize);  // passt nicht ins 2x2-Gitter: Werkbank nötig
+            const bool needsTable = !godCraft && !needsAnvil && rc.table && !inv.atTable;  // nur an der Werkbank
             bool can = bookCan(rc, bookQty);  // grüner Knopf: sofort herstellen
             uiCraftBtn(b.fillX, b.navY, b.fillW, b.ns, can);
             if (needsTable || needsAnvil)  // Symbol des Arbeitsplatzes, an dem es geht
@@ -9101,6 +10141,12 @@ struct Game {
             sfx.playFx(FX_CLICK, 0.5f);
             return;
         }
+        if (bookSel >= 0 && !godCraft) {  // ab 1.74 Stern: Lieblingsrezept an/aus
+            float fx, fy, fs;
+            favRect(b, fx, fy, fs);
+            const float pad = fs * 0.2f;
+            if (in(fx - pad, fy - pad, fs + 2 * pad, fs + 2 * pad)) { toggleFav(R[bookSel]); sfx.playFx(FX_CLICK, 0.6f); return; }
+        }
         if (in(b.prevX, b.navY, b.ns, b.ns)) { bookPage = std::max(0, bookPage - 1); sfx.playFx(FX_CLICK, 0.4f); return; }
         if (in(b.nextX, b.navY, b.ns, b.ns)) { bookPage = std::min(bookPages() - 1, bookPage + 1); sfx.playFx(FX_CLICK, 0.4f); return; }
         if (bookSel >= 0 && in(b.fillX, b.navY, b.fillW, b.ns)) {
@@ -9151,6 +10197,7 @@ struct Game {
         if (&slot == &inv.offhand) return st.type == TORCH || st.type == PHANTOM_TORCH;
         if (&slot == &inv.backpack) return st.type == BACKPACK;
         if (&slot == &inv.jewel || &slot == &inv.jewel2 || &slot == &inv.jewel3 || &slot == &inv.jewel4) return isNecklace(st.type);
+        if (&slot == &inv.spiderJewel) return isX(st, XI_SPIDER_NECKLACE);  // ab 1.75
         if (&slot < inv.armor || &slot >= inv.armor + 4) return true;
         ArmorInfo ai;
         return armorInfo(st.type, ai) && ai.slot == int(&slot - inv.armor);
@@ -9174,7 +10221,6 @@ struct Game {
         layoutScreen(uiSlots, nullptr);
         if (!tc.lifted || inv.held.empty()) return;
         if (tc.splitNow && !tc.moved) {  // gerade geteilt: Hälfte bleibt in der Hand, bis man sie ablegt
-            inv.updateResult();
             return;
         }
         int target = slotUnder(tc.x, tc.y);
@@ -9197,7 +10243,6 @@ struct Game {
             lastTapSlot = tc.pressSlot;
             lastTapT = now();
         }
-        inv.updateResult();
         sfx.playFx(FX_CLICK, 0.5f);
         needsSave = true;
     }
@@ -9232,21 +10277,19 @@ struct Game {
         screenMode = mode;
         invOpen = true;
         releaseAll();
-        inv.craftSize = mode == 1 ? 3 : 2;
+        inv.atTable = mode == 1;  // Werkbank (der Amboss öffnet ebenso Bildschirm 1)
         inv.ext.clear();  // (die Werkbank sammelt ihre Truhen gleich danach)
-        inv.anvilMode = mode == 5;  // (ab 1.71 öffnet der Amboss die Rezeptliste; Bildschirm 5 wird nicht mehr benutzt)
         inv.anvilStation = false;   // ab 1.71: setzt nur der Amboss
         polyOpen = false;           // ab 1.73: setzt nur der Polymerisator
         handOrigin = nullptr;
-        inv.updateResult();
         invX = W * 0.5f;
         invY = H * 0.5f;
     }
     void openInventory() { openScreen(0); }
     double bagHintUntil = 0.0;  // Hinweis "Rucksack erst leeren" im Inventar
     void bagFullHint() { bagHintUntil = clockT + 2.5; sfx.playFx(FX_CLICK, 0.2f); }
-    void bagBack() { inv.closeHeld(); handOrigin = nullptr; screenMode = 0; inv.craftSize = 2; inv.ext.clear(); inv.updateResult(); }
-    void openBag() { if (inv.hasBag()) { inv.closeHeld(); inv.returnCraft(); handOrigin = nullptr; screenMode = 7; } }
+    void bagBack() { inv.closeHeld(); handOrigin = nullptr; screenMode = 0; inv.atTable = false; inv.ext.clear(); }
+    void openBag() { if (inv.hasBag()) { inv.closeHeld(); handOrigin = nullptr; screenMode = 7; } }
     // Rezeptbuch öffnen. Ein Stapel in der Hand (z.B. gerade aus der Hotbar gegriffen) kommt vorher zurück ins Inventar,
     // sonst würde das Buch ihn bei den Zutaten nicht mitzählen.
     // ab 1.71: von der Werkbank aus führt Zurück aus der Liste ganz hinaus (es gibt keinen Werkbank-Bildschirm mehr), vom Inventar
@@ -9268,7 +10311,6 @@ struct Game {
             }
         }
         inv.closeHeld();
-        inv.returnCraft();  // Zutaten zurück ins Inventar
         inv.ext.clear();    // ab 1.62: Truhen der Werkbank nicht mehr benutzen
         handOrigin = nullptr;
         invOpen = false;
@@ -9651,6 +10693,32 @@ struct Game {
         if (noclip || pos.y < 0.f) return -1;
         return weather::kindForBiome(int(world.biomeAt(int(std::floor(pos.x)), int(std::floor(pos.z)))));
     }
+    // ab 1.75: Hall in Höhlen. Alle 0,3 s: über dem Kopf und an vier Stellen ringsum nach oben schauen. Ist überall eine Decke und
+    // liegt man unter der Oberfläche, hallen alle Geräusche (Schritte, Abbauen, Monster); je tiefer und geschlossener, desto mehr.
+    float caveCheckT = 0.f, caveReverb = 0.f;
+    float caveEnclosure() const {
+        const int hx = (int)std::floor(pos.x), hy = (int)std::floor(pos.y + EYE_H), hz = (int)std::floor(pos.z);
+        if (hy <= 1 || hy >= CY - 2) return 0.f;
+        static const int OFF[5][2] = {{0, 0}, {3, 0}, {-3, 0}, {0, 3}, {0, -3}};
+        int covered = 0;
+        for (const auto& o : OFF) {
+            const int x = hx + o[0], z = hz + o[1];
+            if (!world.loaded(x, z)) continue;
+            for (int y = hy + 1; y <= std::min(CY - 1, hy + 28); ++y) {
+                const uint8_t b = world.get(x, y, z);
+                if (blocksLight(b) || isLiquid(b)) { ++covered; break; }
+            }
+        }
+        if (covered < 4) return 0.f;
+        const int surf = world.surfaceHeight(hx, hz);
+        const float depth = std::max(0.f, std::min(1.f, float(surf - hy - 2) / 8.f));
+        return depth * (covered == 5 ? 1.f : 0.6f);
+    }
+    void updateCaveReverb(float dt) {
+        caveCheckT -= dt;
+        if (caveCheckT <= 0.f) { caveCheckT = 0.3f; caveReverb = (noclip || dead) ? 0.f : caveEnclosure(); }
+        sfx.mixer.setReverb(caveReverb);
+    }
     void updateWeather(float dt) {
         wx.update(dt, weatherMode, weatherHere(), daynight::daylightAt(worldTime));  // ab 1.73: Sandsturm nur am Tag
         float any = 0.f;
@@ -9763,7 +10831,7 @@ struct Game {
         glEnable(GL_CULL_FACE);
         glDisable(GL_BLEND);
         glUseProgram(progWorld);
-        glUniform1f(uGamma, brightGamma());
+        glUniform1f(uGamma, brightGamma()); glUniform1f(uNv, nightVision());
         glUniform1f(uFade, 1.f);
         glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp);
         glUniform3f(uCam, cam.x, cam.y, cam.z);
@@ -9930,7 +10998,7 @@ struct Game {
                 glLineWidth(1.f);
                 glDepthMask(GL_TRUE);
                 glUseProgram(progWorld);
-                glUniform1f(uGamma, brightGamma());
+                glUniform1f(uGamma, brightGamma()); glUniform1f(uNv, nightVision());
                 glUniform1f(uFade, 1.f);
             }
         }
@@ -10003,7 +11071,7 @@ struct Game {
             rect(cx - s * 0.25f, cy - s * 2, s * 0.5f, s * 4, 1, 1, 1, 0.8f);
 
             // Springen (Pfeil nach oben): grau, heller solange gedrückt
-            if (riding >= 0) { drawAltitudeControl(); drawExitButton(); }  // ab 1.61 im Ballon: Höhensteuerung statt Springen, Aussteigen
+            if (riding >= 0) { if (!ridingRaft()) drawAltitudeControl(); drawExitButton(); }  // ab 1.61 im Ballon: Höhensteuerung statt Springen, Aussteigen (ab 1.74 Floß: nur Aussteigen)
             else if (noclip && !seated) drawAltitudeControl();  // ab 1.70 Noclip: steigen und sinken
             else if (seated) drawExitButton();  // ab 1.69 sitzend: Aufstehen
             else {   // Sprung-Knopf (Pixelbild nach Vorlage), halb durchsichtig; gedrückt etwas deutlicher
@@ -10012,6 +11080,7 @@ struct Game {
             }
             drawHotbar();
             if (!godImmortal) { drawHearts(); drawAirBar(); } else drawHearts(true);  // unsterblich: keine Herzen, keine Rüstungs- und Luftanzeige
+            drawBossBar();  // ab 1.75 Spinnenkönigin
 
             const float joyR = H * 0.15f;
             for (auto& tc : touches) {
@@ -10075,6 +11144,7 @@ struct Game {
         } else {
             setSwimLoop(0.f);  // im Menü kein Schwimmgeräusch
             sfx.mixer.setLoopTargetN(1, 0.f); sfx.mixer.setLoopTargetN(2, 0.f);  // ab 1.72 auch kein Wetter
+            sfx.mixer.setReverb(0.f);  // ab 1.75 kein Hall im Menü
             if (mode == Mode::LOADING) updateLoading();
             renderMenu();
         }
@@ -10113,6 +11183,7 @@ struct Game {
         if (mode == Mode::HANDBOOK) { handbookTap(x, y); return; }
         if (mode == Mode::OPTIONS) { optionsTap(x, y); return; }
         if (mode == Mode::STATS) { statsTap(x, y); return; }
+        if (mode == Mode::SKINS) { skinTouch(x, y, true); return; }  // ab 1.74
         if (mode == Mode::CREATE) { createTap(x, y); return; }
         if (mode == Mode::LOADING) return;
         if (dead) {  // Todesbildschirm: nur der Knopf zählt
@@ -10223,7 +11294,6 @@ struct Game {
                     *st = Stack();
                     handOrigin = st;
                     t->lifted = true;
-                    inv.updateResult();
                 } else {
                     t->lifted = true;  // Hand ist schon belegt (z.B. nach dem Teilen): Loslassen legt sie ab
                 }
@@ -10239,9 +11309,8 @@ struct Game {
                 case 15: sortInventory(); break;  // ab 1.67 Inventar sortieren
                 case 6: openBook(); break;  // Rezeptbuch öffnen
                 case 8: graveTakeAll(); break;  // Grabstein: alles nehmen
-                case 2: { const Stack r0 = inv.result; if (inv.takeResult() || inv.craftTake()) stats.crafted += r0.count; } break;  // Ergebnis in die Hand, sonst direkt ins Inventar
                 case 3: if (!inv.takeFrom(*u.st)) inv.takeToInventory(*u.st); break;            // Ofen-Ausgabe ebenso
-                case 4: inv.trashHeld(); inv.updateResult(); break;                              // Mülleimer: Stapel in der Hand löschen
+                case 4: inv.trashHeld(); break;                              // Mülleimer: Stapel in der Hand löschen
             }
             sfx.playFx(FX_CLICK, 0.5f);
             needsSave = true;
@@ -10267,6 +11336,7 @@ struct Game {
 
     void touchMove(int id, float x, float y) {
         if (mode == Mode::OPTIONS) { if (optDrag >= 0) setOptionFromX(optDrag, x); return; }
+        if (mode == Mode::SKINS) { skinTouch(x, y, false); return; }  // ab 1.74 Malen mit dem Finger
         Touch* t = findTouch(id);
         if (!t) return;
         if (t->role == Touch::MAP) { mapTouchMove(*t, x, y); return; }
@@ -10297,6 +11367,7 @@ struct Game {
 
     void touchUp(int id) {
         if (mode == Mode::OPTIONS) { optDrag = -1; return; }
+        if (mode == Mode::SKINS) { skinStroke = false; return; }
         Touch* t = findTouch(id);
         if (!t) return;
         if (t->role == Touch::INV && invOpen && screenMode != 4 && screenMode != 9 && t->pressSlot >= 0) finishSlotPress(*t);
@@ -10405,6 +11476,7 @@ void android_main(android_app* app) {
     app->userData = &g;
     g.loadOptions();  // Sichtweite und Lautstärke aus options.cfg
     g.loadStats();    // ab 1.60
+    g.loadSkins();    // ab 1.74
     // ab 1.55: Blockdaten (Name, Härte, Werkzeug, Drops) aus assets/blocks.json; ohne Datei gelten die eingebauten Werte
     if (AAsset* a = AAssetManager_open(app->activity->assetManager, "blocks.json", AASSET_MODE_BUFFER)) {
         std::string err;

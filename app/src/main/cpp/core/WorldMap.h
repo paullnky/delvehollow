@@ -23,7 +23,7 @@ inline bool seeThrough(uint8_t b) { return b == AIR || isTorch(b) || isCrossPlan
 inline bool builtBlock(uint8_t b) {
     if (isPlanks(b) || isShaped(b) || isDoor(b) || isCraftTable(b) || isChest(b) || isRecycler(b) || isPane(b) || isFurniture(b)) return true;  // ab 1.69 Möbel, freie Scheiben
     switch (b) {
-        case GLASS: case COBBLE: case FURNACE: case FURNACE_LIT: case ANVIL: case RESPAWN_CORE: case PHANTOM_CHEST:
+        case GLASS: case DGLASS_B: case COBBLE: case FURNACE: case FURNACE_LIT: case ANVIL: case RESPAWN_CORE: case PHANTOM_CHEST:
         case SERP_BRICKS: case GNEISS_BRICKS: case FLUORITE_BRICKS: case RHYOLITE_BRICKS: case LIMONITE_BRICKS:
         case MARBLE_BRICKS: case BLUESCHIST_BRICKS: case FENCE: case FENCE_GATE: case GLASS_PANE:
             return true;

@@ -45,6 +45,13 @@ constexpr uint8_t EXTRA_FIRST = 216, EXTRA_LAST = 230;
 // ab 1.60: Goldholz (fliegende Inseln) und gelbes Gras
 constexpr uint8_t GOLD_LOG = 223, GOLD_LEAVES = 224, GOLD_PLANKS = 225, GOLD_SAPLING = 226;
 constexpr uint8_t GOLD_STAIRS = 228, GOLD_PLANK_SLAB = 229, YELLOW_GRASS = 230;
+// ab 1.75 Höhlen-Update (nur in der Welt, auf IDs, die sonst nur Gegenstände sind; 118 bleibt der Polymerisator):
+// Pilzhöhle: violettes Gras (auf Erde, breitet sich aus), hohes violettes Gras, Großpilz-Stiel und -Hut, kleiner Leuchtpilz,
+// violette Ranken (hängen von der Decke); Spinnenhöhle: Spinnwebe und Eiersack; dazu Buntglas (Farbe in Bit 4-7 des Zustands).
+// Hohes violettes Gras ist Wildgras (255) auf violettem Gras: es nimmt wie sonst die Farbe des Grases darunter an.
+constexpr uint8_t VIOLET_GRASS_B = 117, MUSH_STEM_B = 120, MUSH_CAP_B = 121, MUSHROOM_B = 122,
+                  COBWEB_B = 123, EGG_SAC_B = 124, DGLASS_B = 125, VIOLET_VINE_B = 126;
+inline bool isCaveBlock175(uint8_t b) { return b == 117 || (b >= 120 && b <= 126); }
 static_assert(CRAFTING_TABLE == 15, "Werkbank-ID");
 inline bool isCraftTable(uint8_t b) { return b == 15 /* CRAFTING_TABLE */; }
 inline bool isRecycler(uint8_t b) { return b == RECYCLER; }
@@ -92,7 +99,7 @@ constexpr uint8_t EXTRA2_FIRST = 153, EXTRA2_LAST = 193;
 constexpr uint8_t AZURE_LOG = 194, AZURE_LEAVES = 195, AZURE_PLANKS = 196, AZURE_STAIRS = 197, AZURE_SAPLING = 198;
 constexpr uint8_t RUBY_GRASS = 199, AZURE_GRASS = 253;
 constexpr uint8_t AZURITE_ORE = 254;  // ab 1.52: Azuriterz, nur unter dem Azurwald  // eigene Grasblöcke (aus Grassamen); natürliches Gras ist GRASS, gefärbt je Biom
-inline bool isGrassB(uint8_t b) { return b == GRASS || b == RUBY_GRASS || b == AZURE_GRASS || b == YELLOW_GRASS; }
+inline bool isGrassB(uint8_t b) { return b == GRASS || b == RUBY_GRASS || b == AZURE_GRASS || b == YELLOW_GRASS || b == 117 /* ab 1.75 VIOLET_GRASS_B */; }
 // Holzarten zusammengefasst: normal und Rubin verhalten sich gleich (Abbau, Laubzerfall, Licht, Kollision)
 inline bool isLeaves(uint8_t b) { return b == LEAVES || b == RUBY_LEAVES || b == PALM_LEAVES || b == SPRUCE_LEAVES || b == AZURE_LEAVES || b == GOLD_LEAVES; }
 // ab 1.73: Zustand Bit 4 eines Stamms = vom Spieler gesetzt (Bit 0-1: Achse). Nur gewachsene Stämme fällt das Spiel als ganzen Baum.
@@ -102,7 +109,8 @@ inline bool isLog(uint8_t b) { return b == WOOD || b == RUBY_WOOD || b == PALM_L
 inline bool isPlanks(uint8_t b) { return b == PLANKS || b == RUBY_PLANKS || b == PALM_PLANKS || b == SPRUCE_PLANKS || b == AZURE_PLANKS || b == GOLD_PLANKS; }
 inline bool isSaplingB(uint8_t b) { return b == SAPLING || b == RUBY_SAPLING || b == COTTON_SPROUT || b == PALM_SAPLING || b == SPRUCE_SAPLING || b == AZURE_SAPLING || b == GOLD_SAPLING; }  // wächst mit der Zeit
 // Pflanzen aus zwei gekreuzten Flächen (durchlässig, nicht fest): Setzlinge, Baumwolle, verbrannter Busch
-inline bool isCrossPlant(uint8_t b) { return isSaplingB(b) || isCotton(b) || b == BURNT_BUSH || b == 255 /* WILD_GRASS */; }
+inline bool isCrossPlant(uint8_t b) { return isSaplingB(b) || isCotton(b) || b == BURNT_BUSH || b == 255 /* WILD_GRASS */ ||
+                                            b == MUSHROOM_B || b == COBWEB_B || b == VIOLET_VINE_B; }  // ab 1.75 Höhlenpflanzen
 
 // Holztür: braucht 16 Zustände (unten/oben, offen/zu, 4 Richtungen) und liegt deshalb oberhalb der Items (200..215);
 // im Inventar gibt es nur das Item WOOD_DOOR.
@@ -145,6 +153,14 @@ constexpr uint8_t SNOW_BRICKS_B = 107;
 // der Goldholztreppe bzw. -stufe (Zustand mit Bit 2 bzw. 3, dazu die Farbe).
 // Polymerisator, Zustand: Bit 0-1 Vorderseite (0 Norden/-Z, 1 Osten, 2 Süden, 3 Westen), Bit 2 in Betrieb
 constexpr uint8_t PFURN_FIRST = 108, PFURN_LAST = 113, PLASTIC_B = 114, POLY_B = 118;
+// ab 1.74 Kunststofflampe (nur in der Welt, auf der Gegenstands-ID 115): ganzer Block, leuchtet in ihrer Farbe (Bit 4-7 des Zustands);
+// Bit 0: bis 1.74 Phantomlampe (ab 1.75 ohne Bedeutung)
+// Kunststoffscheiben (ab 1.75 Buntglasscheiben) sind freie Scheiben (PANE_FREE_*) mit Material im oberen Halbbyte des Zustands: 0 Glas, 1..14 Kunststoff (Farbe + 1).
+constexpr uint8_t PLAMP_B = 115;
+inline bool isPlasticLamp(uint8_t b) { return b == PLAMP_B; }
+inline bool lampPhantom(int meta) { return (meta & 1) != 0; }  // nur bis 1.74 gesetzt; ab 1.75 sieht und leuchtet jede Lampe gleich
+constexpr int LAMP_LIGHTS = 28;  // Lichtfarben: 0..13 Kunststofflampe (ab 1.75 auch die alten Phantomlampen), 14 Leuchtpilz, Rest frei
+inline int lampLightIndex(int meta) { return (meta >> 4) & 15; }
 inline bool isPlasticFurn(uint8_t b) { return b >= PFURN_FIRST && b <= PFURN_LAST; }
 inline int plasticColorOf(int meta) { return (meta >> 4) & 15; }
 inline bool isFurnB(uint8_t b) { return (b >= FURN_FIRST && b <= FURN_LAST) || isPlasticFurn(b); }
@@ -160,6 +176,7 @@ inline bool furnTop(uint8_t b) { return isFurnB(b) && (furnKind(b) == FK_TABLE |
 inline bool isFurniture(uint8_t b) { return isFurnB(b) || b == SAWTABLE_B; }
 // freie Glasscheiben: ID = PANE_FREE_FIRST + (Mitte entlang X ? 1 : 0) + (Mitte entlang Z ? 2 : 0), Zustand = Ränder (N, O, S, W)
 inline bool isFreePane(uint8_t b) { return b >= PANE_FREE_FIRST && b <= PANE_FREE_LAST; }
+inline int paneMat(int meta) { return (meta >> 4) & 15; }  // ab 1.74: 0 Glas, sonst Kunststoff der Farbe paneMat - 1
 inline bool isPane(uint8_t b) { return b == GLASS_PANE || isFreePane(b); }
 inline bool isConnBlock(uint8_t b) { return b == FENCE || b == FENCE_GATE || isPane(b); }  // dünne, verbindende Blöcke
 inline bool isOil(uint8_t b) { return b == OIL; }
@@ -171,7 +188,7 @@ inline bool gateAlongX(int meta) { return (meta & 1) == 0; }  // geschlossene Pl
 constexpr uint8_t GLOWSTICK_B = 148, VOLTARITE_ORE = 149;
 inline bool isStairs(uint8_t b);
 inline bool isSlab(uint8_t b);
-inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B) ; }
+inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b)) ; }
 
 inline bool isLava(uint8_t b) { return b >= LAVA && b <= LAVA_FLOW3; }
 inline int lavaLevel(uint8_t b) { return b - LAVA; }  // 0 = Quelle, 1..3 = fließend
@@ -288,7 +305,7 @@ inline int torchWallDir(uint8_t b, int meta) {
     return -1;
 }
 inline void wallDirOffset(int dir, int& dx, int& dz) { static const int W[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}}; dx = W[dir & 3][0]; dz = W[dir & 3][1]; }
-inline bool isLightBlock(uint8_t b) { return isTorch(b) || b == FURNACE_LIT; }
+inline bool isLightBlock(uint8_t b) { return isTorch(b) || b == FURNACE_LIT || b == PLAMP_B || b == MUSHROOM_B; }  // ab 1.74 auch die Kunststofflampe, ab 1.75 der Leuchtpilz
 inline int wallTorchDir(uint8_t b) { return b - TORCH_N; }
 inline void wallTorchWall(uint8_t b, int& dx, int& dz) {  // Versatz von der Fackelzelle zur Wand
     static const int W[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
@@ -467,10 +484,10 @@ inline int connMask(uint8_t b, int x, int y, int z, const G& get, const M& meta)
         const uint8_t n = get(x + DX[d], y, z + DZ[d]);
         bool c = false;
         if (b == FENCE) {
-            if (n == FENCE || fullCube(n) || n == GLASS) c = true;
+            if (n == FENCE || fullCube(n) || n == GLASS || n == DGLASS_B) c = true;
             else if (n == FENCE_GATE) c = gateAlongX(meta(x + DX[d], y, z + DZ[d])) == (DX[d] != 0);  // Tor quer zur Zaunlinie
         } else if (b == GLASS_PANE) {
-            c = n == GLASS_PANE || n == GLASS || fullCube(n);
+            c = n == GLASS_PANE || n == GLASS || n == DGLASS_B || fullCube(n);
         }
         if (c) m |= 1 << d;
     }

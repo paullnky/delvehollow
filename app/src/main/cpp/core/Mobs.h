@@ -6,9 +6,11 @@
 #include <cstdint>
 #include <vector>
 
-enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_COUNT };
+enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_SPIDER = 14 /* ab 1.75 Spinne (Spinnenhöhle) */, MOB_QUEEN = 15 /* ab 1.75 Spinnenkönigin */, MOB_COUNT };
 // ab 1.72: Gruftschreiter und Mumie jagen den Spieler von sich aus und verhalten sich gleich; ab 1.73 auch Troll und Yeti
-inline bool mobHunts(int t) { return t == 4 /* MOB_CRYPT */ || t == 11 /* MOB_MUMMY */ || t == 12 /* MOB_TROLL */ || t == 13 /* MOB_YETI */; }
+inline bool mobHunts(int t) { return t == 4 /* MOB_CRYPT */ || t == 11 /* MOB_MUMMY */ || t == 12 /* MOB_TROLL */ || t == 13 /* MOB_YETI */ || t == 14 || t == 15 /* ab 1.75 Spinnen */; }
+// ab 1.75: Spinnen klettern Wände hoch (auch um den Spieler zu verfolgen) und gehen ohne Zögern über Kanten
+inline bool mobClimbs(int t) { return t == 14 || t == 15; }
 // ab 1.73: Wesen der Nacht (Geist, Mumie, Troll, Yeti): verschwinden bei Tagesanbruch, nachts bemerken sie den Spieler früher und jagen schneller
 inline bool nightHunter(int t) { return t == 8 /* MOB_GHOST */ || t == 11 || t == 12 || t == 13; }
 // Menschenähnliche Wesen mit Hauttextur (Gruftschreiter-Aufbau): Mumie, Troll, Yeti
@@ -39,11 +41,13 @@ inline const MobInfo& mobInfo(int t) {
         {0.32f, 0.95f, 0.5f, 0.f, 1.0f},      // Qualle (ab 1.62): Schirm oben, Tentakel darunter; treibt langsam
         {0.33f, 2.00f, 0.42f, 5.f, 0.9f},     // Mumie (ab 1.72): so groß wie der Gruftschreiter, schlurft etwas langsamer
         {0.40f, 2.00f, 0.40f, 4.5f, 1.25f},   // Troll (ab 1.73): 2,5 Blöcke groß und breit, stapft langsam (stößt mit 2,4 an, siehe mobColH)
-        {0.36f, 2.00f, 0.48f, 4.5f, 1.08f},   // Yeti (ab 1.73): groß, etwas schneller als der Troll
+        {0.40f, 2.00f, 0.48f, 4.5f, 1.25f},   // Yeti (ab 1.73; ab 1.74 so groß wie der Troll): etwas schneller als der Troll
+        {0.40f, 0.55f, 1.15f, 13.f, 1.0f},    // Spinne (ab 1.75): klein und flink (jagt mit etwa 3 Blöcken/s), klettert
+        {0.90f, 1.25f, 0.62f, 6.f, 2.2f},     // Spinnenkönigin (ab 1.75): dasselbe Modell 2,2-mal so groß, langsamer, klettert auch
     };
     return I[t];
 }
-inline float mobColH(int t) { return t == MOB_TROLL ? 2.4f : mobInfo(t).height; }  // ab 1.73 der Troll passt nicht durch zwei Blöcke hohe Türen
+inline float mobColH(int t) { return (t == MOB_TROLL || t == MOB_YETI) ? 2.4f : mobInfo(t).height; }  // ab 1.73 Troll (ab 1.74 auch Yeti) passen nicht durch zwei Blöcke hohe Türen
 // ab 1.69: alle Lebens-, Schadens-, Heil- und Manawerte sind zehnmal so groß (gleiche Zahl an Treffern, nur größere Zahlen).
 // Die Tabellen (Schwerter, Essen, Schaden der Tiere ...) bleiben in den alten Einheiten; umgerechnet wird beim Anwenden.
 constexpr float HP_SCALE = 10.f;
@@ -62,6 +66,7 @@ struct Mob {
     float attackCD = 0;    // Wartezeit bis zum nächsten Biss (1 s)
     float aggroT = 0;      // getroffen (Tiere, die sich wehren): so lange verfolgen sie den Spieler
     float burrowT = 0;     // Krabbe: so lange bleibt sie eingegraben
+    float climb = 0;       // ab 1.75 Spinne: > 0 = klettert gerade eine Wand hoch
     float sink = 0;        // Krabbe: 0 = oben, 1 = halb im Sand (nur fürs Aussehen)
     float vanish = -1.f;   // Geist (ab 1.53): >= 0 = versinkt gerade im Boden (so viele Blöcke tief)
     bool onGround = false;
@@ -151,7 +156,7 @@ inline void mobUpdate(Mob& m, float dt, const S& solid, const L& liquid, const W
         const int fx = (int)std::floor(ax), fz = (int)std::floor(az), fy = (int)std::floor(m.y + 0.01f);
         // freier Fall vor dem Tier: so viele Zellen sind unter der nächsten Zelle frei (Wasser bremst den Sturz: zählt als Boden)
         auto freeBelow = [&](int k) { return !solid(fx, fy - k, fz) && !water(fx, fy - k, fz); };
-        const bool drop = freeBelow(1) && freeBelow(2) && freeBelow(3) && (!hunting || freeBelow(4));
+        const bool drop = freeBelow(1) && freeBelow(2) && freeBelow(3) && (!hunting || freeBelow(4)) && !(hunting && mobClimbs(m.type));  // ab 1.75 Spinnen springen auf der Jagd hinunter
         const bool wetAhead = liquid(fx, fy, fz) || liquid(fx, fy - 1, fz);
         const bool lavaAhead = lava(fx, fy, fz) || lava(fx, fy - 1, fz);
         if (lavaAhead || drop || (wetAhead && !hunting && !feetWet)) {
@@ -163,13 +168,20 @@ inline void mobUpdate(Mob& m, float dt, const S& solid, const L& liquid, const W
     bool blockedH = false;
     if (dx != 0.f) { if (!mobBlocked(solid, m.x + dx, m.y, m.z, mi.radius, mobColH(m.type))) m.x += dx; else blockedH = true; }
     if (dz != 0.f) { if (!mobBlocked(solid, m.x, m.y, m.z + dz, mi.radius, mobColH(m.type))) m.z += dz; else blockedH = true; }
-    if (blockedH && (m.onGround || feetWet)) {  // Stufe von einem Block: hochspringen (auch aus dem Wasser ans Ufer), sonst umdrehen
+    if (blockedH && mobClimbs(m.type) && walking) {  // ab 1.75 Spinne: an der Wand hochklettern (statt umzudrehen)
+        m.climb = 0.25f;
+        m.vy = mobInfo(m.type).scale > 1.5f ? 2.6f : 3.4f;
+        m.onGround = false;
+    } else if (blockedH && (m.onGround || feetWet)) {  // Stufe von einem Block: hochspringen (auch aus dem Wasser ans Ufer), sonst umdrehen
         // 7,2 Blöcke/s nach oben reichen bei 22 Blöcken/s² für gut 1,1 Blöcke Höhe: jedes Tier kommt einen Block hoch
         if (!mobBlocked(solid, m.x + dx * 4.f, m.y + 1.05f, m.z + dz * 4.f, mi.radius, mobColH(m.type))) m.vy = feetWet ? 7.6f : 7.2f;
         else m.targetYaw = m.yaw + PI * (0.5f + m.rnd());
     }
-    // Schwerkraft; im Wasser Auftrieb, bis der Körper zur Hälfte herausschaut
-    if (feetWet && bodyWet) m.vy = std::min(2.2f, m.vy + 26.f * dt);
+    // Schwerkraft; im Wasser Auftrieb, bis der Körper zur Hälfte herausschaut (ab 1.75: kletternde Spinnen halten sich an der Wand)
+    const bool climbing = m.climb > 0.f;
+    if (climbing) m.climb -= dt;
+    if (climbing) { /* vy bleibt: gleichmäßig nach oben */ }
+    else if (feetWet && bodyWet) m.vy = std::min(2.2f, m.vy + 26.f * dt);
     else if (feetWet) m.vy = std::max(-2.f, std::min(m.vy, 7.6f) - 10.f * dt);
     else m.vy = std::max(-30.f, m.vy - 22.f * dt);
     const float ny = m.y + m.vy * dt;
@@ -184,6 +196,8 @@ inline void mobUpdate(Mob& m, float dt, const S& solid, const L& liquid, const W
     const float sinkTo = (m.burrowT > 0.f && m.chaseT <= 0.f) ? 1.f : 0.f;
     m.sink += (sinkTo - m.sink) * std::min(1.f, dt * 2.5f);
     m.phase += m.speed * dt * mi.stride;
+    if (climbing) m.phase += dt * 9.f;  // Beine bewegen sich beim Klettern
+    if (mobClimbs(m.type)) m.pitch += ((climbing ? 1.25f : 0.f) - m.pitch) * std::min(1.f, dt * 10.f);  // kletternd: Kopf nach oben
     m.hurt = std::max(0.f, m.hurt - dt);
 }
 
@@ -601,6 +615,32 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
                 const float xi = s < 0 ? -0.43f : 0.17f, xo = s < 0 ? -0.17f : 0.43f;
                 P.push_back(part({xi, 0.02f, zc - 0.025f, xo, 0.07f, zc + 0.025f}, TILE_SC_LEG, s * 0.17f, 0.07f, zc, 1, a));
             }
+    }
+    if (m.type == MOB_SPIDER || m.type == MOB_QUEEN) {  // ab 1.75 Spinne und Königin: Kopfbrust vorn (Augen), großer Hinterleib, je Seite vier Beine
+        const bool q = m.type == MOB_QUEEN;
+        const int TB = q ? TILE_QUEEN_BODY : TILE_SPIDER_BODY, TH = q ? TILE_QUEEN_HEAD : TILE_SPIDER_HEAD, TL = q ? TILE_QUEEN_LEG : TILE_SPIDER_LEG;
+        const float bob = std::fabs(std::sin(m.phase * 2.f)) * 0.02f * std::min(1.f, m.speed / mi.speed + m.climb * 4.f);
+        MobPart head = part({-0.19f, 0.20f + bob, -0.50f, 0.19f, 0.44f + bob, -0.14f}, TL);
+        head.tile[5] = TH; head.tile[2] = TB;
+        P.push_back(head);
+        MobPart abd = part({-0.28f, 0.18f + bob, -0.16f, 0.28f, 0.58f + bob, 0.44f}, TB);
+        P.push_back(abd);
+        P.push_back(part({-0.11f, 0.22f, -0.58f, -0.03f, 0.30f, -0.48f}, TL));  // Kieferklauen
+        P.push_back(part({0.03f, 0.22f, -0.58f, 0.11f, 0.30f, -0.48f}, TL));
+        if (q) P.push_back(part({-0.12f, 0.58f + bob, 0.02f, 0.12f, 0.64f + bob, 0.28f}, TILE_QUEEN_BODY));  // Höcker auf dem Hinterleib
+        const float act = std::min(1.f, m.speed / std::max(0.01f, mi.speed) + (m.climb > 0.f ? 1.f : 0.f));
+        for (int s2 = -1; s2 <= 1; s2 += 2)
+            for (int i = 0; i < 4; ++i) {  // Beine: ein Stück schräg nach außen, dann hinunter; je zweites Bein gegenläufig
+                const float zc = -0.40f + 0.12f * i, sx = float(s2);
+                const float a = std::sin(m.phase * 1.6f + float(i) * 1.7f + (s2 > 0 ? 3.14159f : 0.f)) * 0.42f * act;
+                const float spread = 0.55f + 0.06f * float(i % 2);
+                auto bx = [&](float x0, float y0, float z0, float x1, float y1, float z1) { return Box{std::min(sx * x0, sx * x1), y0, z0, std::max(sx * x0, sx * x1), y1, z1}; };
+                MobPart up = part(bx(0.16f, 0.40f, zc - 0.03f, spread, 0.46f, zc + 0.03f), TL, sx * 0.16f, 0.43f, zc, 1, a);
+                MobPart dn = part(bx(spread - 0.06f, 0.f, zc - 0.03f, spread, 0.46f, zc + 0.03f), TL, sx * 0.16f, 0.43f, zc, 1, a);
+                up.texel = dn.texel = 16.f; dn.anchor = 1;
+                P.push_back(up); P.push_back(dn);
+            }
+        head.texel = 0.f;
     }
     // ab 1.42: Skorpion, Magmakrokodil und Krabbe bekommen auf kleinen Teilen (Beine, Schwanz, Scheren ...) dieselbe grobe
     // Pixeldichte wie das Wildschwein (16 Kachelpixel je Block in der Welt) statt einer auf das Teil gestauchten ganzen Kachel

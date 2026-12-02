@@ -51,19 +51,21 @@ inline const std::vector<Entry>& basics() {
          "Die Liste zeigt, was man gerade herstellen kann. Der Knopf rechts unter der Liste zeigt alle Gegenstaende, die fehlenden grau. "
          "Rechts stehen nur die Zutaten mit Menge, darunter wie viel man davon hat. Erneutes Antippen erhoeht die Anzahl, der Haken stellt her.\n"
          "Die Werkbank nimmt Zutaten auch aus Truhen im Umkreis von 16 Bloecken. Oben teilen Rubriken die Liste ein: alles, Werkzeuge und Ruestung, Bloecke, Moebel, Sonstiges.\n"
-         "Welten mit ALLE ROHSTOFFE: das Rezeptbuch ist ein Katalog aller Bloecke und Gegenstaende, alles gratis.",
+         "Welten mit ALLE ROHSTOFFE: das Rezeptbuch ist ein Katalog aller Bloecke und Gegenstaende, alles gratis. Das echte Rezept steht trotzdem daneben, bei Barren und Glas der Ofen.",
          "There is no crafting grid: things are made from a list. In the inventory the button with the book opens the simple recipes, "
          "tapping the crafting table shows all of them. Tools, swords and armor from diamond up are only made at the anvil.\n"
          "The list shows what you can make right now. The button on the right below the list shows all items, the missing ones in grey. "
          "On the right you only see the ingredients with their amount and below how many you have. Tapping again raises the amount, the tick makes it.\n"
          "The crafting table also takes ingredients from chests within 16 blocks. Tabs at the top split the list: all, tools and armor, blocks, furniture, other.\n"
-         "Worlds with ALL RESOURCES: the recipe book is a catalogue of all blocks and items, everything free."},
+         "Worlds with ALL RESOURCES: the recipe book is a catalogue of all blocks and items, everything free. The real recipe is still shown next to it, for ingots and glass the furnace."},
         {FURNACE, 0, -1, "OFEN UND BRENNSTOFF", "FURNACE AND FUEL",
          "Der Ofen schmilzt Eisen- und Golderz zu Barren, Sand zu Glas, Bruchstein zu Stein und braet Fleisch und Fisch.\n"
          "Ein Stueck dauert 10 Sekunden. Brennstoff: Kohle 80 Sekunden, Holz und Bretter 15, ein Stock 5.\n"
+         "Ein Erdoeleimer reicht fuer genau 128 Stueck, einen ganzen Stapel: Er brennt nur, solange etwas im Ofen ist, und wartet sonst. Der leere Eimer liegt danach im Brennstoffplatz und laesst sich herausnehmen.\n"
          "Ein brennender Ofen leuchtet.",
          "The furnace smelts iron and gold ore into ingots, sand into glass, cobblestone into stone and cooks meat and fish.\n"
          "One piece takes 10 seconds. Fuel: coal 80 seconds, wood and planks 15, a stick 5.\n"
+         "An oil bucket lasts for exactly 128 pieces, a whole stack: it only burns while there is something in the furnace and waits otherwise. The empty bucket then stays in the fuel slot and can be taken out.\n"
          "A burning furnace glows."},
         {COOKED_MEAT, 0, -1, "LEBEN UND ESSEN", "HEALTH AND FOOD",
          "Du hast 200 Lebenspunkte. Sie wachsen nicht von selbst nach.\n"
@@ -158,6 +160,32 @@ inline const std::vector<Entry>& basics() {
          "Gedrueckt halten baut den Ballon wieder ab.",
          "Place the balloon on the ground and tap it to get in. While riding, a height control on the right moves up and down, steering works like walking.\n"
          "Hold to take the balloon down again."},
+        {BALLOON, RAFT_DMG, -1, "FLOSS", "RAFT",
+         "Das Floss entsteht an der Werkbank aus 4 Holzstaemmen, 4 Brettern, 2 Stoecken und 1 Stoff, in jeder der sechs Holzarten, Stamm und Bretter derselben Art.\n"
+         "Auf offenes Wasser tippen setzt es ab. Antippen zum Aufsteigen, gesteuert wird wie beim Gehen: Das Floss gleitet traege an, dreht seinen Bug in die Fahrtrichtung und plaetschert dabei. An Land und unter Bruecken faehrt es nicht.\n"
+         "Der Knopf zum Aussteigen wie beim Ballon oder Antippen des Decks bringt einen ans naechste Ufer. Gedrueckt halten baut das Floss wieder ab.",
+         "The raft is made at the crafting table from 4 logs, 4 planks, 2 sticks and 1 cloth, in each of the six wood types, logs and planks of the same kind.\n"
+         "Tap open water to put it down. Tap it to get on. Steering works like walking: the raft glides off slowly, turns its bow into the direction of travel and splashes along. It does not go onto land or under bridges.\n"
+         "The get-off button as on the balloon or tapping the deck takes you to the nearest shore. Hold to take the raft down again."},
+        {0, 0, TILE_SPIDER_HEAD, "SPINNENHOEHLE", "SPIDER CAVE",
+         "Eine grosse Halle tief unter der Erde voller Spinnweben und Eiersaecke, selten zu finden. Sie liegt tief unten, drei Gaenge fuehren von dort zu den anderen Hoehlen.\n"
+         "Kleine Spinnen greifen sofort an und klettern dir die Waende hinterher. Auf dem erhoehten Nest wartet die Spinnenkoenigin. Ist sie besiegt, bleibt ihr Nest leer.\n"
+         "Spinnweben bremsen dich und gehen mit allem schnell kaputt, sie geben Spinnenseide. Aus Eiersaecken schluepfen beim Zerstoeren oft kleine Spinnen.",
+         "A large hall deep underground full of cobwebs and egg sacs, rare to find. It lies deep down, three tunnels lead from there to the other caves.\n"
+         "Small spiders attack at once and climb walls to follow you. The spider queen waits on the raised nest. Once she is defeated, her nest stays empty.\n"
+         "Cobwebs slow you down and break quickly with anything, they give spider silk. Small spiders often hatch from egg sacs when you destroy them."},
+        {0, 0, TILE_MCAP, "PILZHOEHLE", "MUSHROOM CAVE",
+         "Eine grosse, violett leuchtende Halle, selten zu finden: violettes Gras mit hohem Gras, Leuchtpilze, Grosspilze und Ranken an der Decke. Immer fliesst ein kleiner Bach in einen See, in dem Quallen schwimmen. Sie liegt tief unten, drei Gaenge fuehren zu den anderen Hoehlen.\n"
+         "Grosspilze faellt man wie Baeume: Stiel oder Hut abbauen, und der ganze Pilz faellt und laesst ein paar Leuchtpilze fallen. Leuchtpilze geben gegessen 4 Minuten Nachtsicht.",
+         "A large hall glowing violet, rare to find: violet grass with tall grass, glowing mushrooms, giant mushrooms and vines on the ceiling. A small stream always flows into a lake with jellyfish. It lies deep down, three tunnels lead to the other caves.\n"
+         "Giant mushrooms are felled like trees: mine the stem or the cap and the whole mushroom falls and drops a few glowing mushrooms. Eaten, glowing mushrooms give 4 minutes of night vision."},
+        {0, 0, -2, "EIGENE SKINS", "YOUR OWN SKINS",
+         "Im Hauptmenue unter SKINS gibt es acht Plaetze fuer eigene Skins. Ein freier Platz oder BEARBEITEN oeffnet den Editor: Oben waehlt man die Ansicht: vorn, hinten, links, rechts, oben. Dann malt man mit dem Finger direkt auf die Figur.\n"
+         "Werkzeuge: Stift, Fuellen fuer eine Flaeche gleicher Farbe im selben Koerperteil, Pipette zum Aufnehmen einer Farbe, Radierer zurueck zum Standard, dazu Rueckgaengig. Linke und rechte Seite malt man getrennt und kann sie verschieden gestalten. Wer beide Seiten gleich haben will, schaltet SPIEGELN ein, dann malt der Stift die andere Seite mit. HELLER und DUNKLER veraendern die gewaehlte Farbe. Plus und Minus links zoomen bis vierfach heran, die Hand darunter verschiebt den Ausschnitt mit dem Finger.\n"
+         "FERTIG speichert. BENUTZEN legt den Skin im Spiel an. Zu sehen ist er in der Aussenperspektive und am Arm in der Ich-Sicht.",
+         "The main menu has eight slots for your own skins under SKINS. An empty slot or EDIT opens the editor: choose the view at the top: front, back, left, right, top. Then paint directly on the figure with your finger.\n"
+         "Tools: pen, fill for an area of one colour on the same body part, picker to take a colour, eraser back to the default, and undo. Left and right are painted separately and can look different. To make both sides the same, switch MIRROR on and the pen paints the other side too. LIGHTER and DARKER change the chosen colour. Plus and minus on the left zoom in up to four times, the hand below moves the view with your finger.\n"
+         "DONE saves. USE puts the skin on in the game. It shows in the third-person view and on the arm in first person."},
         {0, 0, -2, "KARTE UND WEGPUNKTE", "MAP AND WAYPOINTS",
          "Die Karte oeffnet sich im Inventar ueber KARTE. Ziehen verschiebt, zwei Finger oder Plus und Minus zoomen.\n"
          "Der Knopf mit der gelben Raute setzt einen Wegpunkt in der Kartenmitte, danach gibt man einen Namen ein.\n"
@@ -264,16 +292,16 @@ inline const std::vector<Entry>& basics() {
          "The weather is saved with the world: if it rains when you leave, it keeps raining next time.\n"
          "In the world settings: WEATHER normal, always on or always off."},
         {POLYMERIZER_ITEM, 0, -1, "KUNSTSTOFF UND POLYMERISATOR", "PLASTIC AND POLYMERIZER",
-         "Der Polymerisator macht aus Erdoel Kunststoffgranulat. Er entsteht an der Werkbank aus einem Amboss und einem Diamanten darauf.\n"
+         "Der Polymerisator macht aus Erdoel Kunststoffgranulat. Er entsteht an der Werkbank aus 8 Eisenbarren.\n"
          "Oben ein Erdoeleimer, unten eine Kohle: nach 20 Sekunden gibt es 16 weisses Granulat, der leere Eimer bleibt im Feld. Waehrend er arbeitet, leuchtet seine Anzeige.\n"
          "Granulat faerben an der Werkbank, aus 4 weissen und einem Farbstoff: Kohle schwarz, Rubingrassamen rot, gelbe Grassamen gelb, Grassamen gruen, Azurgrassamen blau, Ektoplasma tuerkis.\n"
-         "Mischen, je 2 und 2: Rot und Weiss pink, Blau und Weiss hellblau, Gruen und Weiss hellgruen, Tuerkis und Weiss mint, Rot und Gelb orange, Rot und Blau violett, Violett und Pink magenta.\n"
-         "Aus 4 Granulat werden 2 Kunststoffbloecke, daraus Stufen, Treppen und alle Moebel wie aus Holz, in 14 Farben.",
-         "The polymerizer turns crude oil into plastic granulate. It is made at the crafting table from an anvil with a diamond on top.\n"
+         "Mischen, je 1 und 1 ergeben 2: Rot und Weiss pink, Blau und Weiss hellblau, Gruen und Weiss hellgruen, Tuerkis und Weiss mint, Rot und Gelb orange, Rot und Blau violett, Violett und Pink magenta.\n"
+         "Aus 4 Granulat wird 1 Kunststoffblock, daraus Stufen und Treppen. Moebel entstehen direkt aus Granulat: Hocker 4, Stuhl 6, Tisch 8, Bank 8, Kommode 12, Couch 8 und 3 Stoff. Lampen aus 4 Granulat und einer Fackel oder Phantomfackel. 1 Glas und 1 Granulat ergeben Buntglas, 4 Buntglas 8 Buntglasscheiben. Alles in 14 Farben.",
+         "The polymerizer turns crude oil into plastic granulate. It is made at the crafting table from 8 iron ingots.\n"
          "An oil bucket on top, a piece of coal below: after 20 seconds you get 16 white granulate, the empty bucket stays in the slot. While it works, its display glows.\n"
          "Dye granulate at the crafting table, 4 white and one dye: coal black, ruby grass seeds red, yellow grass seeds yellow, grass seeds green, azure grass seeds blue, ectoplasm turquoise.\n"
-         "Mix 2 and 2: red and white pink, blue and white light blue, green and white light green, turquoise and white mint, red and yellow orange, red and blue violet, violet and pink magenta.\n"
-         "4 granulate make 2 plastic blocks, which make slabs, stairs and all the furniture you know from wood, in 14 colours."},
+         "Mix 1 and 1 to get 2: red and white pink, blue and white light blue, green and white light green, turquoise and white mint, red and yellow orange, red and blue violet, violet and pink magenta.\n"
+         "4 granulate make 1 plastic block, and blocks make slabs and stairs. Furniture is made directly from granulate: stool 4, chair 6, table 8, bench 8, dresser 12, couch 8 plus 3 cloth. Lamps from 4 granulate and a torch or phantom torch. 1 glass and 1 granulate make stained glass, 4 stained glass make 8 stained glass panes. Everything in 14 colours."},
         {GOLD_STAIRS, 0, -1, "TREPPEN UND DAECHER", "STAIRS AND ROOFS",
          "Treppen zeigen mit der hohen Seite in Blickrichtung. Setzt man sie an die Unterseite eines Blocks oder in die obere Haelfte einer Seitenflaeche, haengen sie umgedreht.\n"
          "Treppen nebeneinander verbinden sich um die Ecke zu Innen- und Aussenecken, so entstehen schoene Daecher.",
@@ -310,14 +338,35 @@ inline const std::vector<Entry>& basics() {
 inline const std::vector<Entry>& blocks() {
     static const std::vector<Entry> E = {
         {PLASTIC, uint16_t(PF_BLOCK * 16), -1, "KUNSTSTOFFBLOCK", "PLASTIC BLOCK",
-         "Glatter, bunter Baublock aus 4 Granulat einer Farbe, 2 Stueck. Es gibt ihn in 14 Farben. Daraus Stufen, Treppen und Moebel.",
-         "Smooth, colourful building block from 4 granulate of one colour, 2 pieces. It comes in 14 colours. Makes slabs, stairs and furniture."},
+         "Glatter, bunter Baublock aus 4 Granulat einer Farbe, 1 Stueck. Es gibt ihn in 14 Farben. Daraus Stufen, Treppen und Moebel.",
+         "Smooth, colourful building block from 4 granulate of one colour, 1 piece. It comes in 14 colours. Makes slabs, stairs and furniture."},
         {PLASTIC, uint16_t(PF_SLAB * 16), -1, "KUNSTSTOFFSTUFE", "PLASTIC SLAB",
-         "Halber Block aus Kunststoff: 3 Kunststoffbloecke nebeneinander ergeben 6 Stufen in deren Farbe.",
-         "Half block of plastic: 3 plastic blocks side by side make 6 slabs in their colour."},
+         "Halber Block aus Kunststoff: 3 Kunststoffbloecke ergeben 6 Stufen in deren Farbe.",
+         "Half block of plastic: 3 plastic blocks make 6 slabs in their colour."},
         {PLASTIC, uint16_t(PF_STAIRS * 16), -1, "KUNSTSTOFFTREPPE", "PLASTIC STAIRS",
-         "Treppe aus Kunststoff: 6 Kunststoffbloecke als Stufe ergeben 4 Treppen in deren Farbe. Haengt auch umgedreht und bildet Ecken.",
-         "Plastic stairs: 6 plastic blocks as a step make 4 stairs in their colour. Can hang upside down and forms corners."},
+         "Treppe aus Kunststoff: 6 Kunststoffbloecke ergeben 4 Treppen in deren Farbe. Haengt auch umgedreht und bildet Ecken.",
+         "Plastic stairs: 6 plastic blocks make 4 stairs in their colour. Can hang upside down and forms corners."},
+        {PLASTIC, uint16_t(PF_LAMP * 16), -1, "KUNSTSTOFFLAMPE", "PLASTIC LAMP",
+         "Leuchtender Block aus 4 Granulat und einer Fackel oder Phantomfackel, beide ergeben dieselbe Lampe. Leuchtet so weit wie eine Fackel, aber genau in der Farbe ihres Kunststoffs. Die schwarze Lampe leuchtet als violettes Schwarzlicht. Ein Kreuz teilt das Leuchtfeld in vier Felder. In 14 Farben.",
+         "Glowing block from 4 granulate and a torch or phantom torch, both make the same lamp. Lights as far as a torch, but exactly in the colour of its plastic. The black lamp shines as violet black light. A cross divides the glowing panel into four fields. In 14 colours."},
+        {0, 0, TILE_VGRASS_SIDE, "VIOLETTES GRAS", "VIOLET GRASS",
+         "Waechst in der Pilzhoehle. Abgebaut gibt es Erde und oft violette Grassamen. Breitet sich an der Oberflaeche wie Gras auf Erde aus.",
+         "Grows in the mushroom cave. Mined, it gives dirt and often violet grass seeds. On the surface it spreads over dirt like grass."},
+        {0, 0, TILE_MCAP, "GROSSPILZ", "GIANT MUSHROOM",
+         "Heller Stiel, violetter Hut mit leuchtender Unterseite. Faellt als Ganzes wie ein Baum und laesst 2 bis 4 Leuchtpilze fallen.",
+         "Pale stem, violet cap with a glowing underside. Falls as a whole like a tree and drops 2 to 4 glowing mushrooms."},
+        {0, 0, TILE_COBWEB, "SPINNWEBE", "COBWEB",
+         "In der Spinnenhoehle. Bremst dich, Spinnen nicht. Geht mit allem schnell kaputt und gibt 1 Spinnenseide.",
+         "In the spider cave. Slows you down, but not spiders. Breaks quickly with anything and gives 1 spider silk."},
+        {0, 0, TILE_EGGSAC, "EIERSACK", "EGG SAC",
+         "In der Spinnenhoehle und am Nest. Gibt 1 bis 2 Spinnenseide, oft schluepfen dabei kleine Spinnen.",
+         "In the spider cave and at the nest. Gives 1 to 2 spider silk, small spiders often hatch."},
+        {PLASTIC, uint16_t(PF_GLASS * 16), -1, "BUNTGLAS", "STAINED GLASS",
+         "Durchsichtiger, farbiger Glasblock: 1 Glas und 1 Granulat ergeben 1 Buntglas in der Farbe des Granulats. In 14 Farben. Bloecke derselben Farbe verschmelzen. Wie Glas geht es beim Abbauen kaputt.",
+         "Transparent, coloured glass block: 1 glass and 1 granulate make 1 stained glass in the colour of the granulate. In 14 colours. Blocks of the same colour merge. Like glass, it breaks when mined."},
+        {PLASTIC, uint16_t(PF_PANE * 16), -1, "BUNTGLASSCHEIBE", "STAINED GLASS PANE",
+         "Farbige Scheibe wie eine Glasscheibe: 4 Buntglas ergeben 8 Scheiben in dessen Farbe. Wird an den Rand oder in die Mitte eines Blocks gesetzt. Benachbarte Scheiben derselben Farbe verschmelzen zu einem Fenster.",
+         "Coloured pane like a glass pane: 4 stained glass make 8 panes in its colour. Placed at the edge or in the middle of a block. Neighbouring panes of the same colour merge into one window."},
         {CRAFTING_TABLE, 0, -1, nullptr, nullptr,
          "Antippen oeffnet die Liste aller Rezepte. Nimmt Zutaten auch aus Truhen im Umkreis von 16 Bloecken.",
          "Tap to open the list of all recipes. Also takes ingredients from chests within 16 blocks."},
@@ -400,7 +449,8 @@ inline int mobIconTile(int m) {
         case MOB_CROC: return TILE_CR_FACE; case MOB_CRYPT: return TILE_GS_HEAD_F; case MOB_FOX: return TILE_FX_FACE;
         case MOB_CRAB: return TILE_CB_FRONT; case MOB_LYNX: return TILE_LX_FACE; case MOB_GHOST: return TILE_GH_HF;
         case MOB_EAGLE: return TILE_EG_HEADF; case MOB_MUMMY: return TILE_MM_HEAD_F;
-        case MOB_TROLL: return TILE_TR0 + SKN_HEAD_F; case MOB_YETI: return TILE_YT0 + SKN_HEAD_F; default: return TILE_JF_SIDE;
+        case MOB_TROLL: return TILE_TR0 + SKN_HEAD_F; case MOB_YETI: return TILE_YT0 + SKN_HEAD_F;
+        case MOB_SPIDER: return TILE_SPIDER_HEAD; case MOB_QUEEN: return TILE_QUEEN_HEAD; default: return TILE_JF_SIDE;  // ab 1.75
     }
 }
 struct MobText { const char* nameDe; const char* nameEn; const char* de; const char* en; };
@@ -432,14 +482,33 @@ inline const MobText& mobText(int m) {
          "Rises from the sand in the desert at night, stretches its arms forward and shuffles towards you. At dawn it sinks back into the sand. As strong as the crypt walker. Drops 0 to 3 cloth."},
         {"TROLL", "TROLL", "Streift nachts durch Wald, Rubinwald und Azurwald und jagt dich. Gross, zaeh und langsam, schlaegt aber hart zu: dreieinhalb Herzen. Durch Tueren, die nur zwei Bloecke hoch sind, passt er nicht. Bei Tagesanbruch versinkt er im Boden. Laesst 1 bis 3 Leder fallen.",
          "Roams forest, ruby forest and azure forest at night and hunts you. Big, tough and slow, but hits hard: three and a half hearts. It does not fit through doors only two blocks high. At dawn it sinks into the ground. Drops 1 to 3 leather."},
-        {"YETI", "YETI", "Taucht ab und zu nachts im Winterwald auf und jagt dich. So stark wie der Gruftschreiter. Bei Tagesanbruch versinkt er im Schnee. Laesst 1 bis 3 Schneebaelle und 1 bis 2 Leder fallen.",
-         "Now and then appears in the winter forest at night and hunts you. As strong as the crypt walker. At dawn it sinks into the snow. Drops 1 to 3 snowballs and 1 to 2 leather."},
+        {"YETI", "YETI", "Taucht ab und zu nachts im Winterwald auf und jagt dich. So gross und so stark wie der Troll: dreieinhalb Herzen je Schlag, durch Tueren, die nur zwei Bloecke hoch sind, passt er nicht. Bei Tagesanbruch versinkt er im Schnee. Laesst 1 bis 3 Schneebaelle und 1 bis 2 Leder fallen.",
+         "Now and then appears in the winter forest at night and hunts you. As big and as strong as the troll: three and a half hearts per hit, and it does not fit through doors only two blocks high. At dawn it sinks into the snow. Drops 1 to 3 snowballs and 1 to 2 leather."},
+        {"SPINNE", "SPIDER", "Lebt in der Spinnenhoehle und schluepft auch aus Eiersaecken. Greift dich sofort an und klettert dir die Waende hinterher. Flink, aber schwach: 3 Herzen Leben, ein Biss kostet 1 Herz. Laesst 1 bis 2 Spinnenseide fallen.",
+         "Lives in the spider cave and also hatches from egg sacs. Attacks you at once and climbs walls to follow you. Quick but weak: 3 hearts of health, a bite costs 1 heart. Drops 1 to 2 spider silk."},
+        {"SPINNENKOENIGIN", "SPIDER QUEEN", "Bewacht ihr Nest tief in der Spinnenhoehle. Ein Gegner wie ein Boss: 40 Herzen Leben, ein Biss kostet 4 Herzen, sie klettert und ruft kleine Spinnen zu Hilfe. Oben zeigt eine Leiste ihr Leben. Laesst 3 bis 5 Spinnenseide und das violette Spinnenherz fallen. Jedes Nest hat nur eine Koenigin.",
+         "Guards her nest deep in the spider cave. A boss-like enemy: 40 hearts of health, a bite costs 4 hearts, she climbs and calls small spiders for help. A bar at the top shows her health. Drops 3 to 5 spider silk and the violet spider heart. Each nest has only one queen."},
     };
     return T[std::max(0, std::min(MOB_COUNT - 1, m))];
 }
 
 // ---------------- Beschreibung je Gegenstand ----------------
 // Werkzeuge, Schwerter und Rüstung brauchen keinen Text (Werte und Wirkung kommen aus den Tabellen); alle anderen hier.
+// ab 1.75 Höhlenfunde (Sorte im dmg)
+inline void xitemDesc(int k, const char*& de, const char*& en) {
+    switch (k) {
+        case XI_SILK: de = "Lassen Spinnen, die Spinnenkoenigin, Spinnweben und Eiersaecke fallen. 2 Spinnenseide ergeben 1 Garn, daraus Stoff, Rucksack, Angel und Ketten.";
+                      en = "Dropped by spiders, the spider queen, cobwebs and egg sacs. 2 spider silk make 1 yarn, for cloth, backpack, fishing rod and necklaces."; break;
+        case XI_HEART: de = "Laesst nur die Spinnenkoenigin fallen, einmal je Nest. Mit 1 Garn wird daraus die Spinnenkette.";
+                       en = "Only the spider queen drops it, once per nest. With 1 yarn it becomes the spider necklace."; break;
+        case XI_SPIDER_NECKLACE: de = "Aus dem Spinnenherz und 1 Garn. Liegt sie in ihrem eigenen Platz im Inventar, ueber den anderen Ketten, kletterst du jede Wand hoch wie an einer Leiter, und die Haende bleiben frei. Ersetzt die frueheren Kletterkrallen.";
+                                 en = "Made from the spider heart and 1 yarn. In its own slot in the inventory, above the other necklaces, it lets you climb any wall like a ladder, with your hands free. Replaces the former climbing claws."; break;
+        case XI_VIOLET_SEEDS: de = "Fallen beim Abbauen von violettem Gras aus der Pilzhoehle. Auf Erde gesetzt wird daraus violettes Gras, das sich wie Gras auf Erde ausbreitet. Wildgrassamen darauf lassen hohes violettes Gras wachsen.";
+                              en = "Drop when mining violet grass from the mushroom cave. Placed on dirt they turn it into violet grass, which spreads over dirt like grass. Wild grass seeds on it grow tall violet grass."; break;
+        default: de = "Waechst in der Pilzhoehle und leuchtet dort violett, Grosspilze lassen beim Faellen ein paar fallen. Essen gibt 4 Minuten Nachtsicht und ein halbes Herz. Wie lange die Nachtsicht noch haelt, steht im Inventar neben dem Platz der Spinnenkette.";
+                 en = "Grows in the mushroom cave and glows violet there, giant mushrooms drop a few when felled. Eating it gives 4 minutes of night vision and half a heart. The inventory shows how long the night vision lasts, next to the spider necklace slot."; break;
+    }
+}
 inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
     de = en = nullptr;
     switch (t) {
@@ -460,7 +529,7 @@ inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
         case POISON_BOTTLE: de = "Vom Skorpion. Im Inventar auf ein Schwert ziehen: es ist dann vergiftet, getroffene Tiere verlieren jede Sekunde Leben."; en = "From the scorpion. Drag it onto a sword in the inventory: the sword is poisoned, hit animals then lose health every second."; break;
         case CHITIN: de = "Von Skorpion und Krabbe. 4 davon ergeben einen Chitinverband."; en = "From scorpion and crab. 4 make a chitin bandage."; break;
         case CHITIN_BANDAGE: de = "Heilt alle fehlenden Lebenspunkte."; en = "Heals all missing health."; break;
-        case LEATHER: de = "Von Wildschwein, Rubinfuchs und Azurluchs. Fuer Rucksack und Kletterkrallen."; en = "From boar, ruby fox and azure lynx. For the backpack and climbing claws."; break;
+        case LEATHER: de = "Von Wildschwein, Rubinfuchs und Azurluchs. Fuer den Rucksack und die Steinschleuder."; en = "From boar, ruby fox and azure lynx. For the backpack and the slingshot."; break;
         case YARN: de = "Aus reifer Baumwolle. Fuer Ketten, Angel, Stoff und Rucksack."; en = "From ripe cotton. For necklaces, fishing rod, cloth and backpack."; break;
         case COTTON_SEED: de = "Auf Gras oder Erde saeen. Nach 5 Minuten ist die Baumwolle reif und gibt Garn."; en = "Sow on grass or dirt. After 5 minutes the cotton is ripe and gives yarn."; break;
         case BACKPACK: de = "Auf seinen eigenen Platz im Inventar legen: verdoppelt das Inventar. Der Knopf daneben oeffnet ihn."; en = "Put it in its own inventory slot: doubles the inventory. The button next to it opens it."; break;
@@ -486,7 +555,7 @@ inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
         case CLOTH: de = "Aus Garn. Fuer den Heissluftballon."; en = "Made from yarn. For the hot-air balloon."; break;
         case BALLOON: de = "Auf den Boden setzen und einsteigen. Fliegt mit der Hoehenleiste auf und ab."; en = "Place on the ground and get in. Flies up and down with the height control."; break;
         case JELLY_GOO: de = "Von der Qualle. 9 davon ergeben einen Geleeblock, drei in einer Reihe 16 Leuchtstaebe."; en = "From the jellyfish. 9 make a jelly block, three in a row make 16 glowsticks."; break;
-        case CLIMB_CLAWS: de = "In der Hand ausgewaehlt klettert man jede Wand hoch wie eine Leiter."; en = "Selected in the hand, you climb any wall like a ladder."; break;
+        case XITEM: de = "Hoehlenfund aus der Spinnen- oder Pilzhoehle."; en = "A find from the spider or mushroom cave."; break;
         case FIRE_CORE: de = "Aus 9 Obsidianit. Zutat fuer den Feuerstab."; en = "Made from 9 obsidianite. Ingredient for the fire wand."; break;
         case FROST_CORE: de = "Aus 9 Frostium. Zutat fuer den Froststab."; en = "Made from 9 frostium. Ingredient for the frost wand."; break;
         case BOLT_CORE: de = "Aus 9 Voltarit. Zutat fuer Blitzstab und Blitzkette."; en = "Made from 9 voltarite. Ingredient for the lightning wand and necklace."; break;
@@ -494,15 +563,15 @@ inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
         case FROST_WAND: de = "Schiesst eine Frostkugel: 70 Schaden, das Ziel ist 3 Sekunden langsamer. Kostet 50 Mana."; en = "Shoots a frost ball: 70 damage, the target is slower for 3 seconds. Costs 50 mana."; break;
         case BOLT_WAND: de = "Ein Blitz trifft sofort: 70 Schaden, das Ziel ist 3 Sekunden gelaehmt. Kostet 50 Mana."; en = "A lightning bolt hits instantly: 70 damage, the target is paralyzed for 3 seconds. Costs 50 mana."; break;
         case GLOWSTICK: de = "Antippen wirft ihn ein paar Meter weit. Am Boden leuchtet er 5 Minuten hellblau. Aufheben durch Abbauen."; en = "Tap to throw it a few metres. On the ground it glows light blue for 5 minutes. Pick it up by mining."; break;
-        case STONE_BRICKS_ITEM: de = "Aus 4 Stein im Quadrat, 4 Stueck. Daraus werden Steinziegeltreppen und Steinziegelstufen."; en = "Made from 4 stone in a square, 4 pieces. Used for stone brick stairs and stone brick slabs."; break;
-        case SNOW_BRICKS_ITEM: de = "Aus 4 Schneebaellen im Quadrat, 2 Stueck. Daraus werden Schneeziegeltreppen und Schneeziegelstufen."; en = "Made from 4 snowballs in a square, 2 pieces. Used for snow brick stairs and snow brick slabs."; break;
-        case POLYMERIZER_ITEM: de = "Macht aus einem Erdoeleimer und einer Kohle 16 weisses Kunststoffgranulat. Der leere Eimer bleibt im Feld. Aus einem Amboss mit einem Diamanten darauf."; en = "Turns an oil bucket and a piece of coal into 16 white plastic granulate. The empty bucket stays in the slot. Made from an anvil with a diamond on top."; break;
-        case PLASTIC: de = "Kommt aus dem Polymerisator. An der Werkbank faerben und mischen, 14 Farben. Aus 4 Granulat werden 2 Kunststoffbloecke, daraus Stufen, Treppen und Moebel."; en = "Comes from the polymerizer. Dye and mix it at the crafting table, 14 colours. 4 granulate make 2 plastic blocks, which make slabs, stairs and furniture."; break;
+        case STONE_BRICKS_ITEM: de = "Aus 4 Stein, 4 Stueck. Daraus werden Steinziegeltreppen und Steinziegelstufen."; en = "Made from 4 stone, 4 pieces. Used for stone brick stairs and stone brick slabs."; break;
+        case SNOW_BRICKS_ITEM: de = "Aus 4 Schneebaellen, 2 Stueck. Daraus werden Schneeziegeltreppen und Schneeziegelstufen."; en = "Made from 4 snowballs, 2 pieces. Used for snow brick stairs and snow brick slabs."; break;
+        case POLYMERIZER_ITEM: de = "Macht aus einem Erdoeleimer und einer Kohle 16 weisses Kunststoffgranulat. Der leere Eimer bleibt im Feld. Aus 8 Eisenbarren."; en = "Turns an oil bucket and a piece of coal into 16 white plastic granulate. The empty bucket stays in the slot. Made from 8 iron ingots."; break;
+        case PLASTIC: de = "Kommt aus dem Polymerisator. An der Werkbank faerben und mischen, 14 Farben. Daraus Kunststoffbloecke, Moebel, Lampen und mit Glas Buntglas."; en = "Comes from the polymerizer. Dye and mix it at the crafting table, 14 colours. Makes plastic blocks, furniture, lamps and with glass stained glass."; break;
         case SNOWBALL: de = "Faellt aus Schnee-Erde. Auf einen Erdblock gesetzt wird daraus Schnee-Erde. 4 Schneebaelle ergeben 2 Schneeziegel."; en = "Drops from snowy dirt. Placed on a dirt block it turns it into snowy dirt. 4 snowballs make 2 snow bricks."; break;
         case EMPTY_BUCKET: de = "Aus 5 Eisenbarren. Nimmt eine Quelle aus Wasser, Lava oder Erdoel auf."; en = "Made from 5 iron ingots. Picks up a source of water, lava or crude oil."; break;
         case WATER_BUCKET: de = "Antippen giesst eine Wasserquelle aus. Danach ist der Eimer leer."; en = "Tap to pour out a water source. Afterwards the bucket is empty."; break;
         case LAVA_BUCKET: de = "Antippen giesst eine Lavaquelle aus. Vorsicht, sie brennt."; en = "Tap to pour out a lava source. Careful, it burns."; break;
-        case OIL_BUCKET: de = "Antippen giesst eine Erdoelquelle aus. Im Ofen brennt er fuer 128 Stueck, danach bleibt der leere Eimer zurueck."; en = "Tap to pour out a crude oil source. In the furnace it burns for 128 pieces, then the empty bucket remains."; break;
+        case OIL_BUCKET: de = "Antippen giesst eine Erdoelquelle aus. Im Ofen reicht er fuer 128 Stueck, denn er brennt nur, solange etwas im Ofen ist. Danach bleibt der leere Eimer zurueck."; en = "Tap to pour out a crude oil source. In the furnace it lasts for 128 pieces, as it only burns while something is in the furnace. Then the empty bucket remains."; break;
         default: return false;
     }
     return true;
