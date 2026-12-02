@@ -1225,7 +1225,14 @@ struct Game {
     //  godImmortal = unsterblich: kein Schaden (Fallen, Lava, Brennen)
     bool godCraft = false, godImmortal = false;
     bool peaceful = false;  // ab 1.47: Schwierigkeit friedlich (Welt-Einstellung)
-    bool calmMobs() const { return peaceful || godImmortal; }  // ab 1.76: auch wer unsterblich ist, wird nicht angegriffen
+    bool calmMobs() const { return peaceful || godImmortal; }
+    // ab 1.77: Handlicht auch von einer Fackel, die in der Hotbar ausgewählt ist (wie in der Zweithand); 1 Fackel, 2 Phantomfackel
+    float handLightKind() const {
+        const Stack& h = inv.slots[selected];
+        if (!h.empty() && h.type == PHANTOM_TORCH) return 2.f;
+        if (!h.empty() && h.type == TORCH) return std::max(1.f, inv.handLightKind());
+        return inv.handLightKind();
+    }  // ab 1.76: auch wer unsterblich ist, wird nicht angegriffen
     bool noclip = false, xray = false;  // ab 1.70: durch Blöcke fliegen (Höhensteuerung wie im Ballon) / nur Erze sehen
     int dayMode = 0;  // ab 1.71: 0 Tag-Nacht-Wechsel, 1 immer Tag, 2 immer Nacht
     int weatherMode = 0;  // ab 1.72: 0 normal (ab und zu), 1 immer an, 2 immer aus
@@ -3834,9 +3841,6 @@ struct Game {
         if (b == VIOLET_GRASS_B) { if (harvest && frand() < 0.5f) spawnDropStack(Stack{XITEM, 1, XI_VIOLET_SEEDS}, cx, cy, cz); }  // ab 1.75: 50 % violette Grassamen
         else if (isGrassB(b) && frand() < 0.20f) spawnDrop(grassSeedFor(b, x, z), cx, cy, cz);  // ab 1.52: 20 % Grassamen derselben Sorte
         if (b == MUSHROOM_B) spawnDropStack(Stack{XITEM, 1, XI_MUSHROOM}, cx, y + 0.3f, cz);  // ab 1.75 Leuchtpilz
-        if (b == EGG_SAC_B) {  // ab 1.75 Eiersack: oft schlüpfen kleine Spinnen (ab 1.76 ohne Seide)
-            if (frand() < 0.6f) { const int sp = 1 + int(frand() * 2.f) % 2; for (int k = 0; k < sp; ++k) spawnSpiderAt(cx + (frand() - 0.5f) * 0.6f, float(y), cz + (frand() - 0.5f) * 0.6f, false); }
-        }
         if (b == WILD_GRASS && harvest && frand() < 0.5f) spawnDrop(WILD_GRASS_SEED, cx, y + 0.3f, cz);  // ab 1.62: 50 % Wildgrassamen
         if (b == ASH && harvest && frand() < 0.20f) spawnDrop(ASH_ITEM, cx, cy, cz);  // ab 1.58: verbrannte Erde -> 20 % Asche
         if (isLeaves(b) && frand() < 0.05f) spawnDrop(saplingFor(b), cx, cy, cz);  // ab 1.49 auch Palmen-Setzlinge  // Palmblätter (ab 1.48): kein Setzling  // Laub: 5 % Setzling (bis 1.37: 25 %; Rubinlaub: Rubin-Setzling)
@@ -4454,17 +4458,7 @@ struct Game {
                         }
                     }
                 }
-                if (m.type == MOB_QUEEN && m.chaseT > 0.f && !stunned) {  // ab 1.75 die Königin ruft im Kampf kleine Spinnen zu Hilfe
-                    m.modeT += dtS;
-                    if (m.modeT >= 12.f) {
-                        m.modeT = 0.f;
-                        int near = 0;
-                        for (const Mob& o : mobs) if (o.type == MOB_SPIDER && std::fabs(o.x - m.x) < 24.f && std::fabs(o.z - m.z) < 24.f) ++near;
-                        const float qx = m.x, qy = m.y, qz = m.z;
-                        for (int k = 0; k < 2 && near < 8; ++k, ++near) spawnSpiderAt(qx + (mrnd() - 0.5f) * 1.5f, qy + 0.1f, qz + (mrnd() - 0.5f) * 1.5f, false);
-                        continue;  // mobs kann sich verschoben haben: dieses Tier im nächsten Durchlauf weiter
-                    }
-                }
+                // ab 1.77 ruft die Königin keine kleinen Spinnen mehr herbei (es gibt nur die paar um sie herum)
                 if (stunned) { m.speed = 0.f; m.chaseT = 0.f; }  // gelähmt: steht still
                 else mobUpdate(m, dtS * effMul, solidF, liquidF, waterF, lavaF);
                 m.callT -= dtS;  // ab 1.62: ab und zu ein Ruf (alle 5-14 s)
@@ -4806,21 +4800,17 @@ struct Game {
                 if (!alive && dn < 30.f && !queensDone.count(key) && world.loaded(f.nx, f.nz) && !peaceful) {
                     spawnSpiderAt(f.nx + 0.5f, float(f.floorY + 2), f.nz + 0.5f, true);
                     mobs.back().tx = float(f.nx); mobs.back().tz = float(f.nz); mobs.back().ty = float(f.floorY + 2);
-                }
-                // kleine Spinnen: alle 5 s eine, höchstens 6 in der Nähe
-                if (spiderSpawnT >= 5.f && !peaceful) {
-                    spiderSpawnT = 0.f;
-                    int near = 0;
-                    for (const Mob& m : mobs) if (m.type == MOB_SPIDER && std::fabs(m.x - pos.x) < 40.f && std::fabs(m.z - pos.z) < 40.f) ++near;
-                    for (int tries = 0; tries < 16 && near < 6; ++tries) {
-                        const float a = mrnd() * 6.2831853f, d = std::sqrt(mrnd()) * 0.85f;
-                        const int x = f.x + int(std::cos(a) * f.ax * d), z = f.z + int(std::sin(a) * f.az * d);
-                        if (!world.loaded(x, z) || std::hypot(x + 0.5f - pos.x, z + 0.5f - pos.z) < 7.f) continue;
-                        const int y = cavefeat::floorAt(f, x, z);
-                        const uint8_t b0 = world.get(x, y, z), b1 = world.get(x, y + 1, z);
-                        if ((b0 != AIR && b0 != COBWEB_B) || (b1 != AIR && b1 != COBWEB_B) || !mobSolid(x, y - 1, z)) continue;
+                    // ab 1.77: mit ihr erscheinen ein paar kleine Spinnen (3-5) rings um das Nest, sonst keine
+                    const int n = 3 + int(mrnd() * 3.f) % 3;
+                    for (int k = 0, tries = 0; k < n && tries < 40; ++tries) {
+                        const float a = mrnd() * 6.2831853f, d = 3.5f + mrnd() * 3.f;
+                        const int x = (int)std::floor(f.nx + 0.5f + std::cos(a) * d), z = (int)std::floor(f.nz + 0.5f + std::sin(a) * d);
+                        if (!world.loaded(x, z)) continue;
+                        int y = -1;
+                        for (int yy = f.floorY + 4; yy >= f.floorY - 2; --yy) if (mobSolid(x, yy - 1, z) && !mobSolid(x, yy, z) && !mobSolid(x, yy + 1, z)) { y = yy; break; }
+                        if (y < 0) continue;
                         spawnSpiderAt(x + 0.5f, float(y), z + 0.5f, false);
-                        break;
+                        ++k;
                     }
                 }
             } else if (f.kind == cavefeat::MUSHROOM) {  // Quallen im See der Pilzhöhle
@@ -5593,7 +5583,7 @@ struct Game {
             float light, torchL, blueL;
             approxLight(pos.x, pos.y + 1.f, pos.z, light, torchL, blueL);
             const size_t v0 = V.size();
-            const float tl = std::max(torchL, inv.handLightKind() > 0.f ? 0.5f : 0.f);
+            const float tl = std::max(torchL, handLightKind() > 0.f ? 0.5f : 0.f);
             const Stack& held = inv.slots[selected];
             playerMesh(pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, light, V, tl, !held.empty());
             {   // ab 1.67: Rüstung sichtbar
@@ -6617,7 +6607,7 @@ struct Game {
             static std::vector<Vertex> A;
             A.clear();
             firstPersonTool(V, t == SLINGSHOT ? 3 : 0, std::min(1.f, swingPh), bob, float(W) / float(H), std::max(light, 0.25f), A, t != FISHING_ROD);
-            for (Vertex& v : A) v.torch = std::max(torchL, inv.handLightKind() > 0.f ? 0.6f : 0.f);
+            for (Vertex& v : A) v.torch = std::max(torchL, handLightKind() > 0.f ? 0.6f : 0.f);
             float proj[16];
             perspective(proj, 70.f * 3.14159265f / 180.f, float(W) / float(H), 0.05f, 10.f);
             glClear(GL_DEPTH_BUFFER_BIT);
@@ -6727,7 +6717,7 @@ struct Game {
             static std::vector<Vertex> A;
             A.clear();
             firstPersonArm(A, hand, shoulder, 0.12f, std::max(light, 0.25f));
-            for (Vertex& v : A) v.torch = std::max(torchL, inv.handLightKind() > 0.f ? 0.6f : 0.f);
+            for (Vertex& v : A) v.torch = std::max(torchL, handLightKind() > 0.f ? 0.6f : 0.f);
             glEnable(GL_DEPTH_TEST);
             glDisable(GL_CULL_FACE);
             glDisable(GL_BLEND);
@@ -6760,7 +6750,7 @@ struct Game {
         glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp);
         glUniform3f(uCam, 0.5f, 0.5f, 0.f);                         // kein Nebel auf dem Gegenstand
         glUniform3f(uTint, 1.f, 1.f, 1.f);
-        glUniform4f(uHand, 0.5f, 0.5f, 0.3f, inv.handLightKind());  // Handfackel beleuchtet ihn mit
+        glUniform4f(uHand, 0.5f, 0.5f, 0.3f, handLightKind());  // Handfackel beleuchtet ihn mit
         setGhostLights(false);  // (Gegenstand in eigenen Koordinaten: kein Geisterlicht)
         glUniform1f(uAlpha, 1.f);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -10506,7 +10496,7 @@ struct Game {
         glDisable(GL_BLEND);
         glUniform3f(uPosOff, 0.f, 0.f, 0.f);
         glUniform3f(uCam, cam.x, cam.y, cam.z);
-        glUniform4f(uHand, pos.x, pos.y + 1.2f, pos.z, !dead ? inv.handLightKind() : 0.f);
+        glUniform4f(uHand, pos.x, pos.y + 1.2f, pos.z, !dead ? handLightKind() : 0.f);
     }
 
     // ab 1.54: die (höchstens 4) nächsten Geister leuchten schwach hellblau in ihre Umgebung (wie eine schwache Phantomfackel)
@@ -10829,9 +10819,24 @@ struct Game {
             }
         }
         if (covered < 4) return 0.f;
+        // ab 1.77 nur in Höhlen, nicht unter einem Überhang oder Dach an der Oberfläche: ist ringsum (bis 16 Blöcke) irgendwo
+        // auf Kopfhöhe freier Himmel, gibt es keinen Hall; liegt die Oberfläche ringsum überall hoch über dem Kopf, voller Hall
+        static const int DIR[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        int deep = 0, n = 0;
+        for (const auto& d : DIR)
+            for (int r : {4, 8, 12, 16}) {
+                const int x = hx + d[0] * r, z = hz + d[1] * r;
+                if (!world.loaded(x, z)) continue;
+                const int sh = world.surfaceHeight(x, z);
+                ++n;
+                if (sh <= hy + 1) return 0.f;   // dort reicht der Himmel bis auf Kopfhöhe herab: kein Hall
+                if (sh >= hy + 6) ++deep;
+            }
+        if (n == 0) return 0.f;
         const int surf = world.surfaceHeight(hx, hz);
         const float depth = std::max(0.f, std::min(1.f, float(surf - hy - 2) / 8.f));
-        return depth * (covered == 5 ? 1.f : 0.6f);
+        const float closed = float(deep) / float(n);
+        return depth * closed * (covered == 5 ? 1.f : 0.6f);
     }
     void updateCaveReverb(float dt) {
         caveCheckT -= dt;
@@ -10955,7 +10960,7 @@ struct Game {
         glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp);
         glUniform3f(uCam, cam.x, cam.y, cam.z);
         glUniform3f(uTint, 1.f, 1.f, 1.f);
-        glUniform4f(uHand, pos.x, pos.y + 1.2f, pos.z, !dead ? inv.handLightKind() : 0.f);
+        glUniform4f(uHand, pos.x, pos.y + 1.2f, pos.z, !dead ? handLightKind() : 0.f);
         setGhostLights(true);
         glUniform1f(uFog, fogEnd() * wxFogMul);  // ab 1.72 Wetter: Nebel näher (Sandsturm sehr nah)
         glUniform3f(uSky, sky[0], sky[1], sky[2]);

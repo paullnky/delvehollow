@@ -944,6 +944,15 @@ public:
             for (int Z = cz - 1; Z <= cz + 1; ++Z) {
                 const Pool p = poolFor(X, Z, clean, W, ox, oz);
                 if (!p.any) continue;
+                {   // ab 1.77 nicht in einer Spinnen- oder Pilzhöhle (der Rand des Sees schlösse sonst Teile des Raums mit Stein)
+                    bool inFeature = false;
+                    const int e = int(std::ceil(p.ext)) + 2;
+                    cavefeat::forNear(seed_, p.x - e, p.z - e, p.x + e, p.z + e, [&](const cavefeat::Feature& f) {
+                        for (int sx = -1; sx <= 1; ++sx) for (int sz = -1; sz <= 1; ++sz)
+                            if (cavefeat::ellipse(f, p.x + sx * e, p.z + sz * e) < 1.35f) inFeature = true;
+                    });
+                    if (inFeature) continue;
+                }
                 const uint8_t liq = p.oil ? uint8_t(OIL) : uint8_t(WATER);
                 const int x0 = std::max(cx * 16, int(std::floor(p.x - p.ext - 1))), x1 = std::min(cx * 16 + 15, int(std::ceil(p.x + p.ext + 1)));
                 const int z0 = std::max(cz * 16, int(std::floor(p.z - p.ext - 1))), z1 = std::min(cz * 16 + 15, int(std::ceil(p.z + p.ext + 1)));
@@ -1564,10 +1573,16 @@ private:
                                 // Auch durch Sand, Sandstein, Asche und Schnee: sonst hätten Wüste und Aschebiom
                                 // kaum Höhleneingänge (Sand fällt hier nicht herunter)
                                 if (b0 == STONE || b0 == DIRT || b0 == GRASS || b0 == SAND || b0 == SANDSTONE || b0 == ASH || b0 == SNOW) {
-                                    // ab 1.76 keine mit Lava gefüllten Höhlen mehr (vorher unter Höhe 10): Lava gibt es in den Lavaseen
-                                    a[k4] = AIR;
-                                    if (flag3 && a[k4 - 1] == DIRT) a[k4 - 1] = GRASS;
-                                    else if (flag4 && a[k4 - 1] == DIRT) a[k4 - 1] = ASH;
+                                    // ab 1.77: reicht eine Höhle tief hinab, steht unten ein Lavasee: Lava bis Höhe 6, höchstens
+                                    // vier Blöcke tief (darunter bleibt Gestein); darüber Luft (1.75: alles unter Höhe 10 voll Lava)
+                                    const int by = l4 + 1;  // Höhe der Zelle a[k4] (siehe oben: eins höher als l4)
+                                    if (by < 3) { /* Gestein */ }
+                                    else if (by <= 6) a[k4] = LAVA;
+                                    else {
+                                        a[k4] = AIR;
+                                        if (flag3 && a[k4 - 1] == DIRT) a[k4 - 1] = GRASS;
+                                        else if (flag4 && a[k4 - 1] == DIRT) a[k4 - 1] = ASH;
+                                    }
                                 }
                             }
                             --k4;
@@ -1873,10 +1888,10 @@ public:
                     const int maxHall = std::min(surf - 5, water - 4);
                     const int maxEntr = maxHall;  // ab 1.75 kein Gang bis zur Oberfläche
                     auto clearCell = [&](int y) { if (y >= 2 && col[y] != WATER && !isLava(col[y]) && col[y] != BEDROCK) col[y] = AIR; };
-                    const bool hall = cavefeat::ellipse(f, wx, wz) < 1.f && !cavefeat::pillarAt(f, wx, wz);
+                    const bool hall = cavefeat::ellipse(f, wx, wz) < 1.f;
                     if (hall) {
                         const int F = cavefeat::floorAt(f, wx, wz), C = cavefeat::ceilAt(f, wx, wz);
-                        for (int y = F; y < C && y <= maxHall; ++y) clearCell(y);
+                        for (int y = F; y < C && y <= maxHall; ++y) if (!cavefeat::pillarAt(f, wx, wz, y)) clearCell(y);  // ab 1.77 Säulen je Höhe
                         if (cavefeat::inWater(f, wx, wz) && F - f.pondD - 1 >= 2 && F <= maxHall) {  // ab 1.76 Teich oder See
                             const int d = cavefeat::waterDepth(f, wx, wz);
                             for (int y = F - d; y <= F - 1; ++y) col[y] = WATER;
@@ -1897,7 +1912,7 @@ public:
                         const float pm = cavefeat::pondMetric(f, wx + 0.5f, wz + 0.5f);
                         if (pm >= 1.f && pm < 1.35f)
                             for (int y = std::max(2, f.floorY - f.pondD - 1); y <= f.floorY - 1; ++y) if (col[y] == AIR || col[y] == WATER) col[y] = STONE;
-                        if (cavefeat::ellipse(f, wx, wz) < 1.6f)
+                        if (cavefeat::ellipse(f, wx, wz) < 2.2f)  // ab 1.77 weiter hinaus (die tiefen Höhlen haben jetzt Lavaseen)
                             for (int y = 1; y < std::min(H, f.floorY + f.hy + 8); ++y) if (isLava(col[y])) col[y] = STONE;
                     }
                 }
@@ -1913,14 +1928,14 @@ public:
             auto rnd = [&](int x, int y, int z, uint32_t salt) { return cavefeat::h01(cavefeat::hash(f.seed ^ salt, uint32_t(x), uint32_t(y), uint32_t(z))); };
             for (int wx = X0; wx < X0 + 16; ++wx)
                 for (int wz = Z0; wz < Z0 + 16; ++wz) {
-                    const bool hall = cavefeat::ellipse(f, wx, wz) < 1.f && !cavefeat::pillarAt(f, wx, wz);
+                    const bool hall = cavefeat::ellipse(f, wx, wz) < 1.f;
                     const int ylo = std::max(2, f.floorY - 4), yhi = std::min(H - 2, f.floorY + f.hy + 4);
                     for (int y = ylo; y <= yhi; ++y) {
                         uint8_t& b = at(wx, y, wz);
                         if (b != AIR) continue;
                         const bool inHall = hall && cavefeat::inHall(f, wx, y, wz);
-                        // ab 1.76 die Gänge der Pilzhöhle bleiben kahl (nur der Raum ist bewachsen); die der Spinnenhöhle haben Spinnweben
-                        const bool inside = inHall || (f.kind == cavefeat::SPIDER && cavefeat::inTunnel(f, wx, y, wz));
+                        // ab 1.76 die Gänge der Pilzhöhle bleiben kahl, ab 1.77 auch die der Spinnenhöhle (nur der Raum hat Spinnweben)
+                        const bool inside = inHall;
                         if (!inside) continue;
                         uint8_t& below = at(wx, y - 1, wz);
                         uint8_t& above = at(wx, y + 1, wz);
@@ -1941,19 +1956,18 @@ public:
                             int sides = 0;
                             for (const int* d : {(const int[2]){1, 0}, (const int[2]){-1, 0}, (const int[2]){0, 1}, (const int[2]){0, -1}}) if (solid(at(wx + d[0], y, wz + d[1]))) ++sides;
                             const bool floorC = solid(below), ceilC = solid(above);
-                            if (floorC && r < 0.022f) b = EGG_SAC_B;
-                            else if ((ceilC && r < 0.12f) || (sides >= 1 && r < 0.05f) || (floorC && r < 0.045f) || (sides >= 2 && r < 0.12f)) b = COBWEB_B;
+                            if ((ceilC && r < 0.12f) || (sides >= 1 && r < 0.05f) || (floorC && r < 0.045f) || (sides >= 2 && r < 0.12f)) b = COBWEB_B;
                         }
                     }
                 }
-            if (f.kind == cavefeat::SPIDER) {  // Nest: Spinnweben am Rand, Eiersäcke in den Ecken
+            if (f.kind == cavefeat::SPIDER) {  // Nest: Spinnweben am Rand (ab 1.77 ohne Eiersäcke)
                 const int top = f.floorY + 2;
                 for (int dx = -3; dx <= 3; ++dx)
                     for (int dz = -3; dz <= 3; ++dz) {
                         const int wx = f.nx + dx, wz = f.nz + dz;
                         if (!mine(wx, wz) || at(wx, top, wz) != AIR) continue;
                         const bool edge = std::max(std::abs(dx), std::abs(dz)) == 3, corner = std::abs(dx) == 3 && std::abs(dz) == 3;
-                        if (corner || (edge && (dx + dz) % 3 == 0)) at(wx, top, wz) = corner ? EGG_SAC_B : COBWEB_B;
+                        if (corner || (edge && (dx + dz) % 3 == 0)) at(wx, top, wz) = COBWEB_B;
                     }
             }
             if (f.kind == cavefeat::MUSHROOM)  // Großpilze: heller Stiel, gewölbter violetter Hut

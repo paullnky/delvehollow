@@ -744,7 +744,6 @@ inline const std::vector<Recipe>& recipes() {
             struct Dye { uint8_t t; int c; };
             const Dye dyes[6] = {{COAL, 1}, {RUBY_GRASS_SEED, 2}, {YELLOW_GRASS_SEED, 3}, {GRASS_SEED, 4}, {AZURE_GRASS_SEED, 5}, {ECTOPLASM, 6}};
             for (const Dye& d : dyes) add(PLASTIC, 4, {{d.t, 1}, {PLASTIC, 4, W}}, T, plasticDmg(PF_GRANULATE, d.c), d.c);
-            add(PLASTIC, 4, {{XITEM, 1, XI_MUSHROOM}, {PLASTIC, 4, W}}, T, plasticDmg(PF_GRANULATE, 12), 12);  // ab 1.76 Violett auch mit einem Leuchtpilz
             struct Mix { int a, b, c; };
             const Mix mix[7] = {{2, 0, 7}, {5, 0, 8}, {4, 0, 9}, {6, 0, 10}, {2, 3, 11}, {2, 5, 12}, {12, 7, 13}};  // Pink, Hellblau, Hellgrün, Mint, Orange, Violett, Magenta
             for (const Mix& m : mix)  // ab 1.75 je 1 und 1 ergeben 2 (vorher 2 und 2 = 4)

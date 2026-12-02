@@ -1486,6 +1486,10 @@ constexpr int TILE_CRUSH_FRONT = TILE_C175_END, TILE_CRUSH_LIT = TILE_CRUSH_FRON
 constexpr int TILE_DGLASS0 = TILE_CRUSH_FRONT + 7;  // + Farbe * 16 + Variante
 constexpr int TILE_C176_END = TILE_DGLASS0 + 16 * 14;
 static_assert(TILE_C176_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.77 Spinnen nach der Vorlage: Oberseite des Hinterleibs mit hellem Kreuz (Spinne, Königin), Kieferklauen
+constexpr int TILE_SPIDER_TOP = TILE_C176_END, TILE_QUEEN_TOP = TILE_C176_END + 1, TILE_SPIDER_FANG = TILE_C176_END + 2;
+constexpr int TILE_C177_END = TILE_C176_END + 3;
+static_assert(TILE_C177_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // Farben des Kunststoffs (0 Naturweiß, 1 Schwarz, 2 Rot, 3 Zitronengelb, 4 Grün, 5 Blau, 6 Türkis, 7 Pink, 8 Hellblau, 9 Hellgrün,
 // 10 Mint, 11 Orange, 12 Violett, 13 Magenta)
 inline const uint8_t* plasticRGB(int c) {

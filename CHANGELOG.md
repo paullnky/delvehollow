@@ -2,6 +2,36 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.77 – 02.12.2026
+
+### Geändert
+- **Spinnen:** Neues Aussehen für die kleinen Spinnen und die Spinnenkönigin: hoher, dunkelvioletter Hinterleib mit hellem Kreuz,
+  niedrigere Kopfbrust mit leuchtend magentafarbenen Augen, zwei helle Kieferklauen und acht kräftige, gegliederte Beine, die schräg
+  zum Knie hinauf und dann nach außen zum Boden führen und beim Laufen nach vorn und hinten schwingen.
+- **Spinnen- und Pilzhöhle:** Beide sind jetzt immer ein einzelner großer Raum mit einer gewölbten Kuppel, jedes Mal anders groß und
+  gestreckt; Pilzhöhlen bestehen nicht mehr aus mehreren Kuppeln. Gänge verbinden jeden Raum mit den normalen Höhlen, über die er zu
+  finden ist. Ein Gang führt nie in den Raum einer anderen Pilz- oder Spinnenhöhle, und zwei solche Räume liegen nie direkt nebeneinander.
+- **Spinnen in der Spinnenhöhle:** Mit der Spinnenkönigin erscheinen nur noch drei bis fünf kleine Spinnen um ihr Nest; weitere kleine
+  Spinnen tauchen nicht auf, und die Königin ruft im Kampf keine mehr herbei.
+- **Häufigkeit:** Pilzhöhlen liegen jetzt in etwa 30 % der Gebiete, Spinnenhöhlen in etwa 24 %.
+- **Lava:** Lavaseen kommen sehr häufig vor. Reicht eine Höhle tief genug hinab, steht an ihrem Grund ein Lavasee; dazu kommen
+  deutlich mehr eigenständige Lavaseen. Die Lava reicht weiterhin höchstens bis Höhe 6 und ist drei bis vier Blöcke tief; in der Nähe
+  von Pilzhöhlen gibt es keine.
+- **Säulen:** Die Säulen in Pilz- und Spinnenhöhlen sind jetzt unterschiedlich: schlank bis dick, rund oder oval, leicht schräg, an
+  Boden und Decke etwas breiter.
+- **Fackel in der Hand:** Eine Fackel oder Phantomfackel leuchtet jetzt auch in der Hand, wenn ihr Platz in der Hotbar ausgewählt ist.
+- **Hall:** Der Hall entsteht nur noch in Höhlen, nicht mehr unter Überhängen oder Dächern an der Oberfläche. Klicks im Inventar und
+  das Einsammeln von Gegenständen klingen immer ohne Hall.
+- **Farbiges Glas:** Heißt jetzt nach seiner Farbe, zum Beispiel „Blaues Glas“ und „Blaue Glasscheibe“.
+- **Violettes Granulat:** Entsteht wieder nur aus rotem und blauem Granulat; der Leuchtpilz färbt nicht mehr.
+
+### Entfernt
+- **Eiersäcke:** Gibt es nicht mehr. Vorhandene Eiersäcke verschwinden beim Laden.
+
+### Behoben
+- Kleine Spinnen und die Spinnenkönigin hatten zusätzlich Teile des Skorpions (Scheren, Schwanz, Beine).
+- Unterirdische Seen konnten Teile einer Spinnen- oder Pilzhöhle mit Stein verschließen.
+
 ## 1.76 – 02.12.2026
 
 ### Neu

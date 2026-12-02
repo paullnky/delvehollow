@@ -107,14 +107,15 @@ public:
     // See anschneidet), fließt ganz normal: es kommt beim Laden des Chunks in die Warteschlange. Ebenso Wasser in den Nachbarn,
     // das an die Luft dieses Chunks grenzt (vorher war dort noch nichts geladen).
     void wakeFluids(int cx, int cz) {
-        const Chunk* c = find(cx, cz);
+        Chunk* c = findMut(cx, cz);
         if (!c) return;
         static const int D4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         const int X0 = cx * CX, Z0 = cz * CZ;
         for (int lx = 0; lx < CX; ++lx)
             for (int lz = 0; lz < CZ; ++lz)
                 for (int y = 1; y < CY - 1; ++y) {
-                    const uint8_t b = c->get(lx, y, lz);
+                    uint8_t b = c->get(lx, y, lz);
+                    if (b == EGG_SAC_B) { c->set(lx, y, lz, AIR); b = AIR; }  // ab 1.77 gibt es keine Eiersäcke mehr (alte Spielstände)
                     const int wx = X0 + lx, wz = Z0 + lz;
                     if (b == WATER || b == OIL) {
                         bool open = waterCanFill(c->get(lx, y - 1, lz));

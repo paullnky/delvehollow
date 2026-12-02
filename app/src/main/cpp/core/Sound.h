@@ -504,12 +504,13 @@ public:
     void setChannels(int c) { ch_ = c >= 2 ? 2 : 1; }
     int channels() const { return ch_; }
 
-    void play(const std::vector<int16_t>& s, float vol, float pitch) {
+    // dry (ab 1.77): ohne Hall (Klicks der Oberfläche, Einsammeln)
+    void play(const std::vector<int16_t>& s, float vol, float pitch, bool dry = false) {
         if (s.size() < 2 || muted_) return;
         while (qlock_.test_and_set(std::memory_order_acquire)) {}  // nur zwischen mehreren Spiel-Threads, nie im Audio-Thread
         const uint32_t w = qw_.load(std::memory_order_relaxed);
         if (w - qr_.load(std::memory_order_acquire) < QN) {
-            q_[w & (QN - 1)] = Cmd{&s, vol, pitch};
+            q_[w & (QN - 1)] = Cmd{&s, vol, pitch, dry};
             qw_.store(w + 1, std::memory_order_release);
         }
         qlock_.clear(std::memory_order_release);
@@ -550,9 +551,11 @@ public:
         std::fill(ml_.begin(), ml_.begin() + frames, 0.f);
         std::fill(mr2_.begin(), mr2_.begin() + frames, 0.f);
         drainQueue();
-        for (auto& v : voices_) mixVoice(v, frames);
-        for (auto& v : tails_) mixVoice(v, frames);
+        for (auto& v : voices_) if (!v.dry) mixVoice(v, frames);
+        for (auto& v : tails_) if (!v.dry) mixVoice(v, frames);
         applyReverb(frames);  // ab 1.75 Hall in Höhlen (nur die Geräusche, nicht Schleifen und Musik)
+        for (auto& v : voices_) if (v.dry) mixVoice(v, frames);  // ab 1.77 ohne Hall
+        for (auto& v : tails_) if (v.dry) mixVoice(v, frames);
         mixLoops(frames);
         mixMusic(frames);
         for (int i = 0; i < frames; ++i) {
@@ -586,12 +589,12 @@ public:
     int musicUnderruns() const { return munder_.load(); }  // für Tests
 
 private:
-    struct Cmd { const std::vector<int16_t>* snd; float vol, pitch; };
+    struct Cmd { const std::vector<int16_t>* snd; float vol, pitch; bool dry; };
     static constexpr uint32_t QN = 128;
     Cmd q_[QN];
     std::atomic<uint32_t> qw_{0}, qr_{0};
     std::atomic_flag qlock_ = ATOMIC_FLAG_INIT;
-    struct Voice { const std::vector<int16_t>* snd = nullptr; double pos = 0.0, step = 1.0; float vol = 1.f; int fade = 0; };
+    struct Voice { const std::vector<int16_t>* snd = nullptr; double pos = 0.0, step = 1.0; float vol = 1.f; int fade = 0; bool dry = false; };
     static constexpr int NV = 32, NT = 8, RAMP_IN = 48, RAMP_OUT = 96, STEAL_FADE = 128;
     Voice voices_[NV], tails_[NT];
 
@@ -612,6 +615,7 @@ private:
             slot->step = double(c.pitch) * double(SND_RATE) / double(outRate_);
             slot->vol = c.vol;
             slot->fade = 0;
+            slot->dry = c.dry;
         }
         qr_.store(r, std::memory_order_release);
     }
@@ -783,6 +787,6 @@ struct SoundSystem {
     }
     void playFx(Fx f, float vol = 1.f) {
         int v = int(rnd() * SoundBank::VARIANTS) % SoundBank::VARIANTS;
-        mixer.play(bank.fx[f][v], vol * cat[f == FX_CLICK ? SC_UI : SC_ITEMS], 0.97f + 0.06f * rnd());
+        mixer.play(bank.fx[f][v], vol * cat[f == FX_CLICK ? SC_UI : SC_ITEMS], 0.97f + 0.06f * rnd(), true);  // ab 1.77 ohne Hall
     }
 };

@@ -166,6 +166,51 @@ inline void makeAtlas176(std::vector<uint8_t>& px) {
     paint(TILE_CRUSH_TOP, TOP, 765u, false);
     paint(TILE_CRUSH_BOTTOM, BOTTOM, 766u, false);
 
+    // ----- ab 1.77 Spinnen nach der Vorlage: dunkles Violett mit hellerer Körnung, oben ein helles Kreuz, magentafarbene Augen,
+    // Beine mit hellen Ringen, helle Kieferklauen. Die Königin etwas satter und mit größerem Kreuz. -----
+    for (int qn = 0; qn < 2; ++qn) {
+        const int tb = qn ? TILE_QUEEN_BODY : TILE_SPIDER_BODY, th = qn ? TILE_QUEEN_HEAD : TILE_SPIDER_HEAD;
+        const int tl = qn ? TILE_QUEEN_LEG : TILE_SPIDER_LEG, tt = qn ? TILE_QUEEN_TOP : TILE_SPIDER_TOP;
+        const int R0 = qn ? 80 : 74, G0 = qn ? 34 : 36, B0 = qn ? 88 : 84;  // Grundton (dunkles Violett wie in der Vorlage)
+        auto base = [&](int t, int x, int y, uint32_t sd, float k) {
+            const uint32_t hv = hsh(x, y, sd);
+            const int n = int(hv % 17u) - 8, blk = ((hv >> 8) % 5u) == 0u ? 14 : 0;  // Körnung, ab und zu ein hellerer Fleck
+            put(t, x, y, int((R0 + n + blk) * k), int((G0 + n / 2 + blk / 2) * k), int((B0 + n + blk) * k));
+        };
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x) {
+                base(tb, x, y, 771u + qn, (y < 2 ? 1.08f : (y > 13 ? 0.82f : 1.f)));
+                base(tt, x, y, 773u + qn, 1.06f);
+                base(th, x, y, 775u + qn, 0.92f);
+                // Beine: vier Ringe (hell, dunkel), damit sie wie in der Vorlage gegliedert wirken
+                const bool ring = (y % 4) == 0;
+                base(tl, x, y, 777u + qn, ring ? 1.30f : ((y % 4) == 3 ? 0.80f : 0.95f));
+                if (qn == 0) {  // Kieferklauen: helles Lila, zur Spitze dunkler
+                    const int n = int(hsh(x, y, 779u) % 11u) - 5;
+                    const float k = 1.f - 0.25f * float(y) / 15.f;
+                    put(TILE_SPIDER_FANG, x, y, int((156 + n) * k), int((104 + n) * k), int((170 + n) * k));
+                }
+            }
+        // helles Kreuz auf dem Hinterleib (Königin: breiter)
+        const int w = qn ? 3 : 2, c0 = 8 - w, c1 = 7 + w;
+        for (int y = 2; y <= 13; ++y)
+            for (int x = 2; x <= 13; ++x) {
+                const bool bar = (x >= c0 && x <= c1 && y >= 3 && y <= 12) || (y >= c0 && y <= c1 && x >= 3 && x <= 12);
+                if (!bar) continue;
+                const int n = int(hsh(x, y, 781u + qn) % 9u) - 4;
+                put(tt, x, y, 176 + n, 128 + n, 196 + n);
+            }
+        // Augen: zwei große in der Mitte, zwei kleine außen etwas tiefer, leuchtend magenta mit hellem Glanzpunkt
+        auto eye = [&](int x0, int y0, int sz) {
+            for (int dy = 0; dy < sz; ++dy) for (int dx = 0; dx < sz; ++dx) put(th, x0 + dx, y0 + dy, 236, 22, 196);
+            put(th, x0, y0, 255, 150, 236);
+        };
+        eye(4, 5, 3); eye(9, 5, 3);
+        eye(1, 9, 2); eye(13, 9, 2);
+        // Mundpartie dunkler
+        for (int x = 5; x <= 10; ++x) for (int y = 12; y <= 15; ++y) { uint8_t* d = P(th, x, y); put(th, x, y, d[0] * 3 / 4, d[1] * 3 / 4, d[2] * 3 / 4); }
+    }
+
     // ----- Buntglas: genau die 16 Glaskacheln (Rahmen, Glanzpunkte), in der Farbe des Granulats; die durchsichtigen Pixel des
     // Glases werden halbdurchsichtig in der Farbe (Alpha >= 0,5, sonst schneidet der Shader sie weg) -----
     for (int c = 0; c < PLASTIC_COLORS; ++c) {

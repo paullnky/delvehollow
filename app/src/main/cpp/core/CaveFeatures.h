@@ -1,11 +1,9 @@
 #pragma once
 // ab 1.75: besondere Höhlen (Spinnenhöhle, Pilzhöhle). Die Welt ist in Gebiete von 10 x 10 Chunks (160 x 160 Blöcke) geteilt;
-// ab 1.76 liegt in etwa jedem vierten eine Pilzhöhle, in etwa jedem sechsten eine Spinnenhöhle (nie beide). Alles folgt fest aus
-// Seed und Gebiet. Spinnenhöhle: eine große Halle (Ellipse mit gewölbter Decke, Stufen im Boden, ein paar Steinsäulen) mit
-// erhöhtem Nest (die Königin wohnt dort), Spinnweben, Eiersäcken. Pilzhöhle (ab 1.76): ein großer Raum aus zwei oder drei
-// ineinander übergehenden Kuppeln, jedes Mal anders geformt und verschieden groß, mit violettem Gras, Leuchtpilzen, Großpilzen,
-// Ranken und immer einem Teich oder See (mit Quallen); kein Bach mehr. Von jeder Halle führen vier lange Gänge nach außen und
-// steigen bis in die Höhe der übrigen Höhlen, so dass beide Höhlen immer an andere Höhlen anschließen (nie bis zur Oberfläche).
+// ab 1.77 liegt in etwa 30 % eine Pilzhöhle, in etwa 24 % eine Spinnenhöhle (nie beide). Alles folgt fest aus Seed und Gebiet.
+// Ab 1.77 ist jede dieser Höhlen ein einzelner großer Raum: eine Kuppel (Ellipse mit gewölbter Decke, Stufen im Boden, Säulen),
+// jedes Mal anders groß und gestreckt, ohne Verbindungsgänge. Spinnenhöhle: erhöhtes Nest (die Königin wohnt dort), Spinnweben.
+// Pilzhöhle: violettes Gras, Leuchtpilze, Großpilze, Ranken und immer ein Teich oder See (mit Quallen). Nie an der Oberfläche.
 // Jeder Chunk wertet alle Höhlen in der Nähe selbst aus (gleiches Ergebnis an den Chunk-Grenzen).
 // Dazu ab 1.76 die Lavaseen (namespace lavafeat): tief unten, Oberfläche immer auf Höhe 6, drei bis vier Blöcke tief.
 #include <cmath>
@@ -32,7 +30,9 @@ struct Feature {
     float pondX = 0.f, pondZ = 0.f, pondR = 0.f, pond2X = 0.f, pond2Z = 0.f, pond2R = 0.f;  // Pilzhöhle: Teich oder See (zwei Kreise)
     int pondD = 2;                 // Tiefe des Wassers
     int nm = 0, mx[MAX_MUSH], mz[MAX_MUSH], mh[MAX_MUSH], mr[MAX_MUSH];  // Großpilze: Lage, Stielhöhe, Hutradius
-    int pillars = 0, px[4], pz[4];
+    // ab 1.77 Säulen: verschieden dick (1 bis 3 Blöcke), oval, leicht schräg, an Boden und Decke breiter
+    int pillars = 0, px[5], pz[5];
+    float pcx[5], pcz[5], prx[5], prz[5], plx[5], plz[5];
 };
 
 inline uint32_t mix32(uint32_t h) { h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16; return h; }
@@ -55,13 +55,14 @@ inline float segDist2(float px, float py, float pz, float ax, float ay, float az
     return dx * dx + dy * dy + dz * dz;
 }
 
-inline bool feature(int64_t seed, int rx, int rz, Feature& f) {
+// headOnly (ab 1.77): nur Art, Lage und Größe des Raums (für die Gänge der Nachbarn)
+inline bool feature(int64_t seed, int rx, int rz, Feature& f, bool headOnly = false) {
     f = Feature();
     const uint32_t s0 = uint32_t(seed) ^ uint32_t(uint64_t(seed) >> 32) * 0x85ebca6bu;
     const uint32_t h = hash(s0, uint32_t(rx), uint32_t(rz), 0x51a7u);
     const uint32_t roll = h % 100u;
-    if (roll < 24u) f.kind = MUSHROOM;        // ab 1.76 etwa jedes vierte Gebiet (vorher jedes achte)
-    else if (roll < 42u) f.kind = SPIDER;     // ab 1.76 etwa jedes sechste (vorher jedes achte)
+    if (roll < 30u) f.kind = MUSHROOM;        // ab 1.77 in etwa 30 % der Gebiete (1.76: 24 %, 1.75: 12 %)
+    else if (roll < 54u) f.kind = SPIDER;     // ab 1.77 in etwa 24 % (1.76: 18 %, 1.75: 12 %), weiter seltener als die Pilzhöhle
     else return false;
     f.rx = rx; f.rz = rz; f.seed = h;
     uint32_t k = 1;
@@ -69,48 +70,79 @@ inline bool feature(int64_t seed, int rx, int rz, Feature& f) {
     f.x = rx * REGION + 50 + int(R() * 60.f);
     f.z = rz * REGION + 50 + int(R() * 60.f);
     if (f.kind == MUSHROOM) {
-        // ab 1.76 etwas höher (Boden 17-26), aber nie an der Oberfläche (WorldGen begrenzt je Spalte); Größe und Form verschieden:
-        // eine Hauptkuppel und ein bis zwei angesetzte, kleinere Kuppeln
+        // ab 1.76 etwas höher (Boden 17-26), aber nie an der Oberfläche (WorldGen begrenzt je Spalte); ab 1.77 immer eine einzige
+        // große Kuppel, verschieden groß und gestreckt
         f.floorY = 17 + int(R() * 10.f);
-        f.ax = 11 + int(R() * 9.f); f.az = 10 + int(R() * 8.f); f.hy = 11 + int(R() * 6.f);
-        f.nl = 1 + int(R() * 2.99f);
+        f.ax = 14 + int(R() * 9.f); f.az = 13 + int(R() * 8.f); f.hy = 12 + int(R() * 6.f);
+        f.nl = 1;
     } else {
         f.floorY = 14 + int(R() * 6.f);  // tief unten (Boden 14-19)
-        f.ax = 13 + int(R() * 3.f); f.az = 12 + int(R() * 3.f); f.hy = 11;
+        // ab 1.77 eine einzige große Kuppel
+        f.ax = 14 + int(R() * 7.f); f.az = 13 + int(R() * 6.f); f.hy = 11 + int(R() * 5.f);
         f.nl = 1;
     }
     f.lx[0] = float(f.x); f.lz[0] = float(f.z); f.lax[0] = float(f.ax); f.laz[0] = float(f.az);
+    if (headOnly) return true;
     for (int i = 1; i < f.nl; ++i) {
         const float a = R() * 6.2831853f, sc = 0.50f + 0.30f * R();
         f.lax[i] = float(f.ax) * sc * (0.85f + 0.3f * R()); f.laz[i] = float(f.az) * sc * (0.85f + 0.3f * R());
         const float d = 0.75f + 0.25f * R();  // Mitte am Rand der Hauptkuppel: die Kuppeln gehen ineinander über
         f.lx[i] = float(f.x) + std::cos(a) * float(f.ax) * d; f.lz[i] = float(f.z) + std::sin(a) * float(f.az) * d;
     }
-    // Gänge nach außen: vier, lang (bis etwa 130 Blöcke), steigen bis in die Höhe der übrigen Höhlen (30-50)
+    // Gänge nach außen: vier, lang (bis etwa 130 Blöcke), steigen bis in die Höhe der übrigen Höhlen (30-50) und schließen dort
+    // an. Ab 1.77 biegen sie vor dem Raum einer benachbarten Pilz- oder Spinnenhöhle ab und enden, bevor sie ihn erreichen: zwei
+    // solche Räume sind nie durch einen Gang verbunden.
     f.nt = MAX_TUN;
+    Feature nb[8]; int nn = 0;
+    for (int dx = -1; dx <= 1; ++dx) for (int dz = -1; dz <= 1; ++dz)
+        if ((dx || dz) && feature(seed, rx + dx, rz + dz, nb[nn], true)) ++nn;
     const float a0 = R() * 6.2831853f;
     for (int t = 0; t < MAX_TUN; ++t) {
         float a = a0 + 1.5708f * float(t) + (R() - 0.5f) * 0.6f;
         float x = float(f.x) + std::cos(a) * float(f.ax) * 0.7f, z = float(f.z) + std::sin(a) * float(f.az) * 0.7f, y = float(f.floorY) + 1.5f;
         const float goal = 30.f + R() * 18.f;
         f.tr[t] = 1.9f + R() * 0.5f;
+        bool stop = false;
         for (int p = 0; p < TUN_PTS; ++p) {
             f.tx[t][p] = x; f.ty[t][p] = y; f.tz[t][p] = z;
-            a += (R() - 0.5f) * 0.6f;
-            x += std::cos(a) * 11.f; z += std::sin(a) * 11.f;
-            y = std::max(12.f, std::min(50.f, y + (goal - y) * 0.22f + (R() - 0.5f) * 3.f));
+            const float turn = (R() - 0.5f) * 0.6f, rise = (R() - 0.5f) * 3.f;  // immer ziehen (gleiche Folge)
+            if (stop) continue;
+            a += turn;
+            for (int i = 0; i < nn; ++i) {  // Nachbarraum in der Nähe: weg davon lenken
+                const float ddx = x - float(nb[i].x), ddz = z - float(nb[i].z), d = std::hypot(ddx, ddz);
+                const float keep = float(std::max(nb[i].ax, nb[i].az)) + 34.f;
+                if (d < keep) {
+                    float away = std::atan2(ddz, ddx) - a;
+                    while (away > 3.14159265f) away -= 6.2831853f;
+                    while (away < -3.14159265f) away += 6.2831853f;
+                    a += away * std::min(1.f, (keep - d) / 20.f + 0.3f);
+                }
+            }
+            const float nx = x + std::cos(a) * 11.f, nz = z + std::sin(a) * 11.f;
+            for (int i = 0; i < nn; ++i)
+                if (std::hypot(nx - float(nb[i].x), nz - float(nb[i].z)) < float(std::max(nb[i].ax, nb[i].az)) + 18.f) stop = true;
+            if (stop) continue;  // der Gang endet hier (die restlichen Punkte bleiben auf diesem)
+            x = nx; z = nz;
+            y = std::max(12.f, std::min(50.f, y + (goal - y) * 0.22f + rise));
         }
     }
-    // Säulen
-    f.pillars = 2 + int(R() * 3.f);
+    // Säulen (ab 1.77 jede anders: dünn bis dick, rund oder oval, gerade oder leicht schräg)
+    f.pillars = 2 + int(R() * 3.99f);
     for (int i = 0; i < f.pillars; ++i) {
-        const float a = R() * 6.2831853f, d = 0.35f + 0.3f * R();
-        f.px[i] = f.x + int(std::cos(a) * f.ax * d); f.pz[i] = f.z + int(std::sin(a) * f.az * d);
+        const float a = R() * 6.2831853f, d = 0.30f + 0.4f * R();
+        const int L = i % f.nl;
+        f.px[i] = int(f.lx[L] + std::cos(a) * f.lax[L] * d); f.pz[i] = int(f.lz[L] + std::sin(a) * f.laz[L] * d);
+        f.pcx[i] = float(f.px[i]) + (R() < 0.5f ? 0.5f : 0.f); f.pcz[i] = float(f.pz[i]) + (R() < 0.5f ? 0.5f : 0.f);
+        const float r = 0.55f + 1.15f * R() * R();  // meist schlank, selten dick
+        f.prx[i] = r * (0.8f + 0.4f * R()); f.prz[i] = r * (0.8f + 0.4f * R());
+        f.plx[i] = (R() - 0.5f) * 2.2f; f.plz[i] = (R() - 0.5f) * 2.2f;  // Versatz von unten nach oben
     }
     if (f.kind == SPIDER) {  // Nest auf der dem ersten Gang abgewandten Seite
         const float a = a0 + 3.14159f + (R() - 0.5f) * 0.6f;
         f.nx = f.x + int(std::cos(a) * f.ax * 0.42f); f.nz = f.z + int(std::sin(a) * f.az * 0.42f);
-        f.pillars = std::min(f.pillars, 2);
+        f.pillars = std::min(f.pillars, 3);
+        for (int i = 0; i < f.pillars; ++i)  // nicht aufs Nest
+            if (std::abs(f.px[i] - f.nx) < 7 && std::abs(f.pz[i] - f.nz) < 7) f.pcx[i] = f.px[i] = f.x + 100000;
     } else {  // ab 1.76 Teich (Radius 3-4,5) oder See (5,5-8), aus zwei Kreisen, irgendwo im Raum
         const bool lake = R() < 0.55f;
         f.pondR = lake ? 5.5f + R() * 2.5f : 3.f + R() * 1.5f;
@@ -123,7 +155,7 @@ inline bool feature(int64_t seed, int rx, int rz, Feature& f) {
         f.pondD = lake ? 3 : 2;
         // Säulen nicht ins Wasser
         for (int i = 0; i < f.pillars; ++i)
-            if (std::hypot(f.px[i] - f.pondX, f.pz[i] - f.pondZ) < f.pondR + 2.f || std::hypot(f.px[i] - f.pond2X, f.pz[i] - f.pond2Z) < f.pond2R + 2.f) { f.px[i] = f.x + 100000; f.pz[i] = f.z; }
+            if (std::hypot(f.px[i] - f.pondX, f.pz[i] - f.pondZ) < f.pondR + 2.f || std::hypot(f.px[i] - f.pond2X, f.pz[i] - f.pond2Z) < f.pond2R + 2.f) { f.pcx[i] = float(f.px[i] = f.x + 100000); }
         f.nm = 5 + int(R() * 3.f) + (f.nl - 1) * 2;
         for (int i = 0; i < f.nm && i < MAX_MUSH; ++i) {
             const int L = i % f.nl;
@@ -187,13 +219,24 @@ inline int ceilAt(const Feature& f, int x, int z) {
     const float rough = 1.2f * std::sin(float(x) * 0.7f + float(z) * 0.4f) + 0.8f * std::sin(float(z) * 0.9f - float(x) * 0.3f);
     return f.floorY + 4 + int(h + rough);
 }
-inline bool pillarAt(const Feature& f, int x, int z) {
-    for (int i = 0; i < f.pillars; ++i) if ((x - f.px[i]) * (x - f.px[i]) + (z - f.pz[i]) * (z - f.pz[i]) <= 2) return true;
+// y < -1000: irgendwo in dieser Spalte (grob, ohne Verbreiterung)
+inline bool pillarAt(const Feature& f, int x, int z, int y = -10000) {
+    for (int i = 0; i < f.pillars; ++i) {
+        float cx = f.pcx[i], cz = f.pcz[i], k = 1.f;
+        if (y > -1000) {
+            const float t = std::max(0.f, std::min(1.f, float(y - f.floorY) / float(std::max(1, f.hy))));
+            cx += f.plx[i] * (t - 0.5f); cz += f.plz[i] * (t - 0.5f);
+            const float edge = std::max(0.f, 1.f - std::min(float(y - f.floorY), float(f.floorY + f.hy - y)) / 3.f);
+            k = 1.f + 0.45f * edge;  // Fuß und Kopf breiter
+        }
+        const float dx = (x + 0.5f - cx) / (f.prx[i] * k), dz = (z + 0.5f - cz) / (f.prz[i] * k);
+        if (dx * dx + dz * dz <= 1.f) return true;
+    }
     return false;
 }
 // Liegt die Zelle in der Halle (frei)?
 inline bool inHall(const Feature& f, int x, int y, int z) {
-    if (ellipse(f, x, z) >= 1.f || pillarAt(f, x, z)) return false;
+    if (ellipse(f, x, z) >= 1.f || pillarAt(f, x, z, y)) return false;
     return y >= floorAt(f, x, z) && y < ceilAt(f, x, z);
 }
 // Liegt die Zelle in einem der Gänge?
@@ -244,10 +287,10 @@ inline void forNear(int64_t seed, int x0, int z0, int x1, int z1, Fn fn) {
 
 // ---------- ab 1.76 Lavaseen ----------
 // Tief unten: die Lava steht immer bis Höhe 6 und ist drei bis vier Blöcke tief (am Rand flacher), darüber eine flache Höhle mit
-// einem Ufer aus Stein. Die Welt ist in Felder von 48 x 48 Blöcken geteilt; in gut der Hälfte liegt ein See, aus ein bis drei
+// einem Ufer aus Stein. Die Welt ist in Felder von 32 x 32 Blöcken geteilt (ab 1.77); in 90 % liegt ein See, aus ein bis drei
 // Rundungen, mal klein wie ein Tümpel, mal groß. Neben einer Pilzhöhle liegt nie ein Lavasee.
 namespace lavafeat {
-constexpr int CELL = 48, TOP = 6, MAX_LOBES = 3;
+constexpr int CELL = 32, TOP = 6, MAX_LOBES = 3;  // ab 1.77 Felder von 32 Blöcken (vorher 48)
 struct Lake {
     int x = 0, z = 0, depth = 3, air = 4, nl = 1;
     float lx[MAX_LOBES], lz[MAX_LOBES], lr[MAX_LOBES];
@@ -257,12 +300,12 @@ inline bool lakeAt(int64_t seed, int cx, int cz, Lake& L) {
     using cavefeat::hash; using cavefeat::h01;
     const uint32_t s0 = uint32_t(seed) ^ uint32_t(uint64_t(seed) >> 32) * 0x27d4eb2fu;
     const uint32_t h = hash(s0, uint32_t(cx), uint32_t(cz), 0x1a7au);
-    if (h % 100u >= 58u) return false;
+    if (h % 100u >= 90u) return false;  // ab 1.77 in 90 % der Felder (vorher 58 %)
     L = Lake();
     L.seed = h;
     uint32_t k = 1;
     auto R = [&]() { return h01(hash(h, k++, uint32_t(cx), uint32_t(cz))); };
-    L.x = cx * CELL + 12 + int(R() * 24.f); L.z = cz * CELL + 12 + int(R() * 24.f);
+    L.x = cx * CELL + 6 + int(R() * 20.f); L.z = cz * CELL + 6 + int(R() * 20.f);
     const float size = R();
     const float r0 = size < 0.35f ? 3.f + R() * 2.f : (size < 0.8f ? 5.f + R() * 3.f : 8.f + R() * 3.5f);  // Tümpel, mittel, groß
     L.depth = R() < 0.5f ? 3 : 4;

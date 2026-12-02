@@ -208,7 +208,8 @@ inline void mobUpdate(Mob& m, float dt, const S& solid, const L& liquid, const W
 // So bekommen kleine Teile (Borsten, Rückenschuppen) grobe Pixel wie der Rest statt einer winzigen, viel zu feinen Kachel.
 // anchor (ab 1.42): 0 = Ausschnitt oben links (wie bisher), 1 = waagerecht mittig und unten bündig (Beine: Spitze/Fuß bleibt sichtbar),
 // 2 = mittig
-struct MobPart { Box b; int tile[6]; float px, py, pz; int axis; float angle; float texel = 0.f; int anchor = 0; bool flipU = false; };
+// yaw2 (ab 1.77): danach noch eine Drehung um die senkrechte Achse durch (qx, qz), z. B. Spinnenbeine nach vorn oder hinten
+struct MobPart { Box b; int tile[6]; float px, py, pz; int axis; float angle; float texel = 0.f; int anchor = 0; bool flipU = false; float yaw2 = 0.f, qx = 0.f, qz = 0.f; };
 
 inline void mobAddPart(std::vector<Vertex>& V, const MobPart& p, const Mob& m, float sc, float roll, float light, float glow = 0.f) {
     static const float F[6][4][3] = {
@@ -227,6 +228,7 @@ inline void mobAddPart(std::vector<Vertex>& V, const MobPart& p, const Mob& m, f
         else if (p.axis == 1) { nx = x * ca + z * sa; nz = -x * sa + z * ca; }
         else if (p.axis == 2) { nx = x * ca - y * sa; ny = x * sa + y * ca; }
         x = nx + p.px; y = ny + p.py; z = nz + p.pz;
+        if (p.yaw2 != 0.f) { const float c2 = std::cos(p.yaw2), s2 = std::sin(p.yaw2), dx = x - p.qx, dz = z - p.qz; x = p.qx + dx * c2 + dz * s2; z = p.qz - dx * s2 + dz * c2; }
         if (spt != 0.f) { const float yy = y - PIV, zz = z; y = yy * cpt - zz * spt + PIV; z = yy * spt + zz * cpt; }
         // Watscheln (Neigung um die Längsachse), Größe, Blickrichtung, Weltposition
         const float rx = x * cr - y * sr, ry = x * sr + y * cr;
@@ -590,7 +592,7 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
                                : part({-0.004f, 0.f, -r * 0.9f, 0.004f, y0 + 0.02f, r * 0.9f}, TILE_JF_TENT, 0.f, y0, 0.f, 2, sway);
             P.push_back(t);
         }
-    } else {  // Skorpion
+    } else if (m.type != MOB_SPIDER && m.type != MOB_QUEEN) {  // Skorpion (ab 1.77 nicht mehr zusätzlich unter den Spinnen)
         MobPart body = part({-0.17f, 0.10f, -0.25f, 0.17f, 0.26f, 0.25f}, TILE_SC_SIDE);
         body.tile[2] = TILE_SC_TOP;
         body.tile[3] = TILE_SC_BELLY;
@@ -616,31 +618,45 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
                 P.push_back(part({xi, 0.02f, zc - 0.025f, xo, 0.07f, zc + 0.025f}, TILE_SC_LEG, s * 0.17f, 0.07f, zc, 1, a));
             }
     }
-    if (m.type == MOB_SPIDER || m.type == MOB_QUEEN) {  // ab 1.75 Spinne und Königin: Kopfbrust vorn (Augen), großer Hinterleib, je Seite vier Beine
+    if (m.type == MOB_SPIDER || m.type == MOB_QUEEN) {
+        // ab 1.77 nach der Vorlage: hoher Hinterleib mit hellem Kreuz oben, davor die niedrigere Kopfbrust mit leuchtend
+        // magentafarbenen Augen und zwei hellen Kieferklauen, je Seite vier kräftige Beine: schräg hinauf zum Knie, dann schräg
+        // nach außen hinunter zum Boden. Beim Laufen heben sich die Beine wechselweise und schwingen vor und zurück.
         const bool q = m.type == MOB_QUEEN;
         const int TB = q ? TILE_QUEEN_BODY : TILE_SPIDER_BODY, TH = q ? TILE_QUEEN_HEAD : TILE_SPIDER_HEAD, TL = q ? TILE_QUEEN_LEG : TILE_SPIDER_LEG;
-        const float bob = std::fabs(std::sin(m.phase * 2.f)) * 0.02f * std::min(1.f, m.speed / mi.speed + m.climb * 4.f);
-        MobPart head = part({-0.19f, 0.20f + bob, -0.50f, 0.19f, 0.44f + bob, -0.14f}, TL);
-        head.tile[5] = TH; head.tile[2] = TB;
-        P.push_back(head);
-        MobPart abd = part({-0.28f, 0.18f + bob, -0.16f, 0.28f, 0.58f + bob, 0.44f}, TB);
-        P.push_back(abd);
-        P.push_back(part({-0.11f, 0.22f, -0.58f, -0.03f, 0.30f, -0.48f}, TL));  // Kieferklauen
-        P.push_back(part({0.03f, 0.22f, -0.58f, 0.11f, 0.30f, -0.48f}, TL));
-        if (q) P.push_back(part({-0.12f, 0.58f + bob, 0.02f, 0.12f, 0.64f + bob, 0.28f}, TILE_QUEEN_BODY));  // Höcker auf dem Hinterleib
+        const int TT = q ? TILE_QUEEN_TOP : TILE_SPIDER_TOP, TF = TILE_SPIDER_FANG;
         const float act = std::min(1.f, m.speed / std::max(0.01f, mi.speed) + (m.climb > 0.f ? 1.f : 0.f));
+        const float bob = std::fabs(std::sin(m.phase * 2.f)) * 0.018f * act;
+        MobPart abd = part({-0.27f, 0.20f + bob, -0.03f, 0.27f, 0.54f + bob, 0.47f}, TB);
+        abd.tile[2] = TT;
+        P.push_back(abd);
+        MobPart head = part({-0.19f, 0.13f + bob, -0.38f, 0.19f, 0.41f + bob, -0.02f}, TB);
+        head.tile[5] = TH;
+        P.push_back(head);
+        const float bite = std::max(0.f, std::sin(time * 2.3f + float(m.rng % 9))) * 0.10f;  // Kieferklauen zucken
+        P.push_back(part({-0.13f, 0.02f, -0.42f, -0.04f, 0.17f, -0.33f}, TF, -0.085f, 0.17f, -0.37f, 0, -bite));
+        P.push_back(part({0.04f, 0.02f, -0.42f, 0.13f, 0.17f, -0.33f}, TF, 0.085f, 0.17f, -0.37f, 0, -bite));
+        static const float ZC[4] = {-0.28f, -0.14f, 0.02f, 0.18f};
+        static const float SPLAY[4] = {0.70f, 0.24f, -0.24f, -0.70f};  // vorderstes Bein nach vorn, hinterstes nach hinten
         for (int s2 = -1; s2 <= 1; s2 += 2)
-            for (int i = 0; i < 4; ++i) {  // Beine: ein Stück schräg nach außen, dann hinunter; je zweites Bein gegenläufig
-                const float zc = -0.40f + 0.12f * i, sx = float(s2);
-                const float a = std::sin(m.phase * 1.6f + float(i) * 1.7f + (s2 > 0 ? 3.14159f : 0.f)) * 0.42f * act;
-                const float spread = 0.55f + 0.06f * float(i % 2);
+            for (int i = 0; i < 4; ++i) {
+                const float sx = float(s2);
+                const float ph = m.phase * 1.6f + float(i) * 1.7f + (s2 > 0 ? 3.14159f : 0.f);
+                const float lift = std::max(0.f, std::sin(ph)) * 0.30f * act, swing = std::cos(ph) * 0.28f * act;
+                const float zc = ZC[i];
+                const float lu = 0.30f + (i == 0 || i == 3 ? 0.03f : 0.f);                    // Oberschenkel
+                const float th = 0.62f + lift, ph2 = 0.38f + (i == 0 ? -0.08f : (i == 3 ? 0.06f : 0.f));  // Winkel hinauf, Winkel hinunter
+                const float hx = 0.15f, hy = 0.40f;                                             // Hüfte
+                const float kx = hx + lu * std::cos(th), ky = hy + lu * std::sin(th);         // Knie
+                const float ld = ky / std::cos(ph2) + 0.02f;                                  // Unterschenkel bis zum Boden
+                const float t = 0.05f;  // halbe Dicke
                 auto bx = [&](float x0, float y0, float z0, float x1, float y1, float z1) { return Box{std::min(sx * x0, sx * x1), y0, z0, std::max(sx * x0, sx * x1), y1, z1}; };
-                MobPart up = part(bx(0.16f, 0.40f, zc - 0.03f, spread, 0.46f, zc + 0.03f), TL, sx * 0.16f, 0.43f, zc, 1, a);
-                MobPart dn = part(bx(spread - 0.06f, 0.f, zc - 0.03f, spread, 0.46f, zc + 0.03f), TL, sx * 0.16f, 0.43f, zc, 1, a);
-                up.texel = dn.texel = 16.f; dn.anchor = 1;
+                MobPart up = part(bx(hx, hy - t, zc - t, hx + lu + t, hy + t, zc + t), TL, sx * hx, hy, zc, 2, sx * th);
+                MobPart dn = part(bx(kx - t, ky - ld, zc - t, kx + t, ky + t * 0.5f, zc + t), TL, sx * kx, ky, zc, 2, sx * ph2);
+                up.texel = dn.texel = 16.f * mi.scale; up.anchor = 2; dn.anchor = 1;
+                up.yaw2 = dn.yaw2 = sx * (SPLAY[i] + swing); up.qx = dn.qx = sx * hx; up.qz = dn.qz = zc;
                 P.push_back(up); P.push_back(dn);
             }
-        head.texel = 0.f;
     }
     // ab 1.42: Skorpion, Magmakrokodil und Krabbe bekommen auf kleinen Teilen (Beine, Schwanz, Scheren ...) dieselbe grobe
     // Pixeldichte wie das Wildschwein (16 Kachelpixel je Block in der Welt) statt einer auf das Teil gestauchten ganzen Kachel
