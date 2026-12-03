@@ -39,7 +39,7 @@ inline SoundMat soundMat(uint8_t b) {
         case GLASS: case GLASS_PANE: case DGLASS_B: return SM_GLASS;
         case JELLY_BLOCK: return SM_SNOW;  // ab 1.63: weich
         case FENCE: case FENCE_GATE: return SM_WOOD;
-        case SNOW: case SNOW_BRICKS_B: return SM_SNOW;  // ab 1.73 auch Schneeziegel (samt Treppen und Stufen)
+        case SNOW: case SNOW_BRICKS_B: case SNOW_BLOCK_B: return SM_SNOW;  // ab 1.73 auch Schneeziegel (samt Treppen und Stufen)
         case WATER: return SM_WATER;
         default: return SM_STONE;  // Stein, Erze, Bruchstein, Sandstein, Ofen
     }

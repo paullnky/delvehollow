@@ -1520,6 +1520,9 @@ static_assert(TILE_C181_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 constexpr int TILE_SULFUR_BLOCK = TILE_C181_END, TILE_SULFUR_BRICKS = TILE_SULFUR_BLOCK + 1, TILE_SULFUR_TORCH = TILE_SULFUR_BLOCK + 2,
               TILE_SULFUR_TORCH_ICON = TILE_SULFUR_TORCH, TILE_C182_END = TILE_SULFUR_BLOCK + 3;
 static_assert(TILE_C182_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.84 Grillen und Libellen (flache Flächen wie die Schmetterlinge)
+constexpr int TILE_CRICKET = TILE_C182_END, TILE_DFLY_BODY = TILE_CRICKET + 1, TILE_DFLY_WING = TILE_CRICKET + 2, TILE_C184_END = TILE_CRICKET + 3;
+static_assert(TILE_C184_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // Farben des Kunststoffs (0 Naturweiß, 1 Schwarz, 2 Rot, 3 Zitronengelb, 4 Grün, 5 Blau, 6 Türkis, 7 Pink, 8 Hellblau, 9 Hellgrün,
 // 10 Mint, 11 Orange, 12 Violett, 13 Magenta)
 inline const uint8_t* plasticRGB(int c) {

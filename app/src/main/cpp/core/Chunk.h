@@ -65,6 +65,7 @@ constexpr uint8_t BASALT_CRUST = 1;  // nur in 1.81: Basalt mit Schwefelkruste (
 // ab 1.82 (auf den Gegenstands-IDs Rubinleggings 139, Chitin 140 und Chitinverband 141): Schwefelblock, Schwefelziegel, Schwefelfackel
 // (Zustand der Fackel: 0 stehend, 1..4 an der Wand im Norden, Osten, Süden, Westen; leuchtet hellgrün)
 constexpr uint8_t SULFUR_BLOCK_B = 139, SULFUR_BRICK_B = 140, SULFUR_TORCH_B = 141;
+constexpr uint8_t SNOW_BLOCK_B = 142;  // ab 1.84 Schneeblock aus reinem Schnee (dazu die Schneestufe als zweites Material der Holzstufe)
 inline bool isSulfurBlock181(uint8_t b) { return (b >= BASALT_B && b <= BLEACH_SALT_B) || (b >= SULFUR_BLOCK_B && b <= SULFUR_TORCH_B); }
 // ab 1.82 Schwefelkristall: Zustand = Fläche, an der er wächst (0 Boden, 1 Decke, 2..5 Wand im Norden, Osten, Süden, Westen)
 inline int crystalFace(int meta) { return std::min(5, meta & 7); }
@@ -208,7 +209,7 @@ inline bool gateAlongX(int meta) { return (meta & 1) == 0; }  // geschlossene Pl
 constexpr uint8_t GLOWSTICK_B = 148, VOLTARITE_ORE = 149;
 inline bool isStairs(uint8_t b);
 inline bool isSlab(uint8_t b);
-inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B || b == VEG_B || isSulfurBlock181(b)) ; }
+inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B || b == VEG_B || isSulfurBlock181(b) || b == SNOW_BLOCK_B) ; }
 
 inline bool isLava(uint8_t b) { return b >= LAVA && b <= LAVA_FLOW3; }
 inline int lavaLevel(uint8_t b) { return b - LAVA; }  // 0 = Quelle, 1..3 = fließend
@@ -287,7 +288,7 @@ inline uint8_t stairAltMat(uint8_t b) {
 constexpr int STAIR_ALT_BIT = 4;
 // ab 1.70 auch Stufen mit zweitem Material (Bit 3 im Zustand, die Seite steht in Bit 0-2): Bruchsteinstufe -> Steinziegelstufe
 constexpr int SLAB_ALT_BIT = 8;
-inline uint8_t slabAltMat(uint8_t b) { return b == COBBLE_SLAB ? STONE_BRICKS_B : (b == STONE_SLAB ? SNOW_BRICKS_B : (b == GOLD_PLANK_SLAB ? PLASTIC_B : (b == RUBY_PLANK_SLAB ? BASALT_B : (b == PALM_PLANK_SLAB ? BASALT_BRICK_B : (b == AZURE_PLANK_SLAB ? SULFUR_BRICK_B : uint8_t(AIR)))))); }  // ab 1.81 Basalt- und Basaltziegelstufe, ab 1.82 Schwefelziegelstufe  // ab 1.72 Schneeziegelstufe, ab 1.73 Kunststoffstufe
+inline uint8_t slabAltMat(uint8_t b) { return b == COBBLE_SLAB ? STONE_BRICKS_B : (b == STONE_SLAB ? SNOW_BRICKS_B : (b == GOLD_PLANK_SLAB ? PLASTIC_B : (b == RUBY_PLANK_SLAB ? BASALT_B : (b == PALM_PLANK_SLAB ? BASALT_BRICK_B : (b == AZURE_PLANK_SLAB ? SULFUR_BRICK_B : (b == PLANK_SLAB ? SNOW_BLOCK_B : uint8_t(AIR))))))); }  // ab 1.84 Schneestufe  // ab 1.81 Basalt- und Basaltziegelstufe, ab 1.82 Schwefelziegelstufe  // ab 1.72 Schneeziegelstufe, ab 1.73 Kunststoffstufe
 inline uint8_t shapeAltMat(uint8_t b) { return isStairs(b) ? stairAltMat(b) : (isSlab(b) ? slabAltMat(b) : uint8_t(AIR)); }
 inline int shapeAltBit(uint8_t b) { return isStairs(b) ? STAIR_ALT_BIT : SLAB_ALT_BIT; }
 inline uint8_t shapeMatM(uint8_t b, int meta) {  // Material eines Formblocks samt zweitem Treppenmaterial

@@ -227,6 +227,7 @@ public:
     static constexpr uint32_t META8_FLAG = 0x20000000u;  // ab 1.73: ein Byte Zustand je Block (vorher 4 Bit)
     static constexpr uint32_t SD182_FLAG = 0x10000000u;  // ab 1.82: Schwefeltiefe mit dem neuen Gelände (ältere Chunks dort werden neu erzeugt)
     static constexpr uint32_t SD183_FLAG = 0x08000000u;  // ab 1.83: nochmals neues Gelände der Schwefeltiefe
+    static constexpr uint32_t SD184_FLAG = 0x04000000u;  // ab 1.84: fließende Hänge, Stufenbecken, neue Portalkammer
     // ab 1.82: Bleichsalz (138) -> Salz (156); Bleichsalztreppe/-stufe (zweites Material der Rubinholztreppe bzw. Nadelholzstufe) ->
     // Salztreppe/-stufe; Basalt mit Schwefelkruste -> Basalt
     static void migrate182(uint8_t* d, uint8_t* m) {
@@ -281,7 +282,7 @@ public:
             bytes += b.data.size();
         }
         out.reserve(out.size() + bytes + 4);
-        putU32(out, n | META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG | SD183_FLAG);
+        putU32(out, n | META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG | SD183_FLAG | SD184_FLAG);
         for (auto& kv : chunks_) {
             if (!kv.second->edited) continue;
             const auto& d = saveCache_[kv.first].data;
@@ -298,8 +299,8 @@ public:
         const bool withMeta = (n & META_FLAG) != 0;  // ab 1.53
         const bool orientMeta = (n & ORIENT_FLAG) != 0;  // ab 1.60
         const bool meta8 = (n & META8_FLAG) != 0;  // ab 1.73
-        const bool sd182 = (n & SD182_FLAG) != 0 && (n & SD183_FLAG) != 0;  // ab 1.82, ab 1.83 nochmals: sonst Schwefeltiefe neu erzeugen
-        n &= ~(META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG | SD183_FLAG);
+        const bool sd182 = (n & SD182_FLAG) != 0 && (n & SD183_FLAG) != 0 && (n & SD184_FLAG) != 0;  // ab 1.82, ab 1.83 und 1.84 nochmals: sonst Schwefeltiefe neu erzeugen
+        n &= ~(META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG | SD183_FLAG | SD184_FLAG);
         if (n > 100000) return false;
         for (uint32_t k = 0; k < n; ++k) {
             uint32_t ucx, ucz, rc;

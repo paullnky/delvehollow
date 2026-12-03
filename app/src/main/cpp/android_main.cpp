@@ -2321,7 +2321,7 @@ struct Game {
         balloons.insert(balloons.end(), loadedRafts.begin(), loadedRafts.end());
         loadedRafts.clear(); loadedRaftRide = -1;
         recyclers = loadedR;
-        ashSkyInit = false; butterflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
+        ashSkyInit = false; butterflies.clear(); crickets.clear(); dragonflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
         pos = {x, y, z};
         yaw = yw;
         pitch = std::max(-1.5f, std::min(1.5f, pt));
@@ -2717,7 +2717,7 @@ struct Game {
         phantomChest = Chest();
         phantomOpen = false;
         recyclers.clear();
-        ashSkyInit = false; butterflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
+        ashSkyInit = false; butterflies.clear(); crickets.clear(); dragonflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
         particles.clear();
         drops.clear(); saplings.clear(); respawnCores.clear(); lastPortal = {0, -1, 0}; mistOrbs.clear(); portalFade = portalCd = 0.f; kbX = kbZ = 0.f; graves.clear(); lastDeath = {0, -1, 0}; waypoints.clear(); glowLife.clear(); glowProj.clear(); spells.clear(); bolts.clear(); dmgNums.clear(); mana = MANA_MAX; wandCd[0] = wandCd[1] = wandCd[2] = 0.f; wpEdit = -1; kbOpen = false; mobs.clear(); balloons.clear(); riding = -1; seated = false; balVert = 0.f; balBreak = -1; balProg = 0.f; pebbles.clear(); lastShotT = -10.0; eagleSpawnT = 0.f; jellySpawnT = 0.f; spawnedChunks.clear(); mobSpawnT = 0.f; leafQ = decltype(leafQ)(); leafQueued.clear(); leafScanned.clear();
         thumbNextT = 0.0; menuAfterThumb = false; thumbUnsaved = false;  // ab 1.70
@@ -5504,6 +5504,11 @@ struct Game {
     struct Bird { V3 p; float ph = 0; };
     struct Flock { std::vector<Bird> birds; V3 dir; float speed = 9.f, travelled = 0.f, length = 260.f; };
     std::vector<Butterfly> butterflies;
+    // ab 1.84 Grillen (springen im Gras herum) und Libellen (schwirren über dem Wasser, stehen kurz in der Luft)
+    struct Cricket { V3 p; float vx = 0, vy = 0, vz = 0, hopT = 1.f, yaw = 0; bool air = false; };
+    struct Dragonfly { V3 p, anchor, target; float yaw = 0, ph = 0, wait = 0; };
+    std::vector<Cricket> crickets;
+    std::vector<Dragonfly> dragonflies;
     std::vector<Firefly> fireflies;
     std::vector<Flock> flocks;
     float critterT = 0.f, flockT = 40.f;
@@ -5531,6 +5536,31 @@ struct Game {
                     b.p = b.anchor + V3{0.f, 0.4f, 0.f}; b.target = b.anchor;
                     b.ph = frand() * 6.28f; b.col = int(frand() * 2.99f);
                     butterflies.push_back(b);
+                }
+            }
+            // ab 1.84 Grillen im Gras (Tag und Nacht, nicht bei Regen) und Libellen über Wasser (am Tag)
+            crickets.erase(std::remove_if(crickets.begin(), crickets.end(), [&](const Cricket& c) { return far(c.p, 26.f) || wet || isLiquid(world.get((int)std::floor(c.p.x), (int)std::floor(c.p.y), (int)std::floor(c.p.z))); }), crickets.end());
+            dragonflies.erase(std::remove_if(dragonflies.begin(), dragonflies.end(), [&](const Dragonfly& d) { return far(d.p, 32.f) || day < 0.3f || wet; }), dragonflies.end());
+            const size_t maxC = lowPerf ? 3 : 8, maxD = lowPerf ? 2 : 4;
+            if (outside && !wet && butterflyBiome(bio) && crickets.size() < maxC) {
+                const float a = frand() * 6.2831853f, d = 3.f + 12.f * frand();
+                const int x = (int)std::floor(pos.x + std::cos(a) * d), z = (int)std::floor(pos.z + std::sin(a) * d);
+                const int sh = world.surfaceHeight(x, z);
+                if (sh > 0 && isGrassB(world.get(x, sh, z)) && world.get(x, sh + 1, z) != WATER) {
+                    Cricket c; c.p = {x + frand(), float(sh) + 1.02f, z + frand()}; c.yaw = frand() * 6.2831853f; c.hopT = 0.5f + 2.f * frand();
+                    crickets.push_back(c);
+                }
+            }
+            if (outside && !wet && day > 0.4f && butterflyBiome(bio) && dragonflies.size() < maxD) {
+                const float a = frand() * 6.2831853f, d = 4.f + 14.f * frand();
+                const int x = (int)std::floor(pos.x + std::cos(a) * d), z = (int)std::floor(pos.z + std::sin(a) * d);
+                const int sh = world.surfaceHeight(x, z);
+                int wy = sh + 1;  // Wasseroberfläche (surfaceHeight liefert den Grund darunter)
+                while (wy < CY - 2 && world.get(x, wy + 1, z) == WATER) ++wy;
+                if (sh > 0 && world.get(x, wy, z) == WATER && world.get(x, wy + 1, z) == AIR && world.get(x, wy + 2, z) == AIR) {
+                    Dragonfly df; df.anchor = {x + 0.5f, float(wy) + 1.4f + frand(), z + 0.5f}; df.p = df.anchor; df.target = df.anchor;
+                    df.ph = frand() * 6.28f; df.yaw = frand() * 6.2831853f;
+                    dragonflies.push_back(df);
                 }
             }
             if (outside && day < 0.15f && fireflyBiome(bio))
@@ -5596,6 +5626,44 @@ struct Game {
                 b.yaw += std::remainder(ty - b.yaw, 6.2831853f) * std::min(1.f, dt * 4.f);
             }
         }
+        for (auto& c : crickets) {  // sitzen im Gras und springen ab und zu ein Stück weiter
+            if (!c.air) {
+                c.hopT -= dt;
+                if (c.hopT <= 0.f) {
+                    c.hopT = 0.8f + 2.2f * frand();
+                    c.yaw += (frand() - 0.5f) * 2.5f;
+                    const float sp = 1.0f + 0.8f * frand();
+                    {   // nicht ins Wasser springen: dort, wo der Sprung endet, liegt Wasser -> umdrehen
+                        const int lx = (int)std::floor(c.p.x + std::sin(c.yaw) * sp * 0.55f), lz = (int)std::floor(c.p.z - std::cos(c.yaw) * sp * 0.55f);
+                        const int ly = (int)std::floor(c.p.y);
+                        if (isLiquid(world.get(lx, ly, lz)) || isLiquid(world.get(lx, ly - 1, lz)) || world.get(lx, ly - 1, lz) == AIR) c.yaw += 3.14159265f;
+                    }
+                    c.vx = std::sin(c.yaw) * sp; c.vz = -std::cos(c.yaw) * sp; c.vy = 3.0f + 1.2f * frand(); c.air = true;
+                }
+            } else {
+                c.vy -= 14.f * dt;
+                V3 np{c.p.x + c.vx * dt, c.p.y + c.vy * dt, c.p.z + c.vz * dt};
+                const uint8_t bh = world.get((int)std::floor(np.x), (int)std::floor(np.y + 0.05f), (int)std::floor(np.z));
+                if (bh != AIR && !isCrossPlant(bh)) { np.x = c.p.x; np.z = c.p.z; c.vx = c.vz = 0.f; }  // gegen Hindernis
+                const int gy = (int)std::floor(np.y - 0.02f);
+                const uint8_t below = world.get((int)std::floor(np.x), gy, (int)std::floor(np.z));
+                if (c.vy < 0.f && below != AIR && !isCrossPlant(below) && !isLiquid(below)) { np.y = float(gy + 1) + 0.02f; c.air = false; c.vx = c.vz = c.vy = 0.f; }
+                c.p = np;
+            }
+        }
+        for (auto& d : dragonflies) {  // schnelle gerade Flüge, dazwischen stehen sie in der Luft
+            if (d.wait > 0.f) { d.wait -= dt; d.p.y += std::sin(float(clockT) * 3.f + d.ph) * 0.05f * dt; continue; }
+            const V3 dd = d.target - d.p;
+            const float len = std::sqrt(dd.x * dd.x + dd.y * dd.y + dd.z * dd.z);
+            if (len < 0.1f) {
+                d.wait = 0.4f + 1.4f * frand();
+                d.target = d.anchor + V3{(frand() - 0.5f) * 8.f, (frand() - 0.5f) * 0.8f, (frand() - 0.5f) * 8.f};
+                continue;
+            }
+            const V3 np = d.p + dd * (std::min(len, 6.5f * dt) / len);
+            if (world.get((int)std::floor(np.x), (int)std::floor(np.y), (int)std::floor(np.z)) == AIR) d.p = np; else { d.target = d.anchor; d.wait = 0.2f; }
+            d.yaw = std::atan2(dd.x, -dd.z);
+        }
         for (auto& f : fireflies) {  // treiben langsam
             f.life -= dt;
             if (frand() < dt * 0.6f) f.v = {(frand() - 0.5f) * 0.5f, (frand() - 0.5f) * 0.25f, (frand() - 0.5f) * 0.5f};
@@ -5627,6 +5695,18 @@ struct Game {
             float lt, tl, bl; approxLight(b.p.x, b.p.y, b.p.z, lt, tl, bl);
             const float flap = 0.15f + 1.15f * std::fabs(std::sin(t * 11.f + b.ph));  // schnelles Flattern
             wingPair(critterV, b.p, b.yaw, flap, 0.08f, 0.2f, TILE_BUTTERFLY0 + b.col, lt, tl);
+        }
+        for (const auto& c : crickets) {  // ab 1.84: flach im Gras, beim Sprung leicht geöffnete Flügel
+            float lt, tl, bl; approxLight(c.p.x, c.p.y, c.p.z, lt, tl, bl);
+            wingPair(critterV, c.p + V3{0.f, 0.03f, 0.f}, c.yaw, c.air ? 0.55f : 0.3f, 0.09f, 0.06f, TILE_CRICKET, lt, tl);
+        }
+        for (const auto& d : dragonflies) {  // ab 1.84: schmaler Körper, zwei Flügelpaare, die schnell schwirren
+            float lt, tl, bl; approxLight(d.p.x, d.p.y, d.p.z, lt, tl, bl);
+            const V3 f{std::sin(d.yaw), 0.f, -std::cos(d.yaw)};
+            wingPair(critterV, d.p, d.yaw, 0.f, 0.19f, 0.022f, TILE_DFLY_BODY, lt, tl);
+            const float flap = 0.08f + 0.35f * std::fabs(std::sin(t * 45.f + d.ph));
+            wingPair(critterV, d.p + f * 0.07f + V3{0.f, 0.01f, 0.f}, d.yaw, flap, 0.035f, 0.17f, TILE_DFLY_WING, lt, tl);
+            wingPair(critterV, d.p - f * 0.02f + V3{0.f, 0.01f, 0.f}, d.yaw, 0.43f - flap, 0.035f, 0.15f, TILE_DFLY_WING, lt, tl);
         }
         puffV.clear();
         for (const auto& f : fireflies) {
@@ -5815,8 +5895,11 @@ struct Game {
         for (int dx = -1; dx <= 1; ++dx)
             for (int dz = -1; dz <= 1; ++dz) world.chunk(ccx + dx, ccz + dz);
         // neben der Öffnung auf den Boden des Raums (3 Blöcke von der Mitte); ist dort kein Schwefelloch mehr, auf den Startpunkt
+        // ab 1.84: das Becken liegt eine Stufe tiefer: oberste Nebelzelle in der Nähe suchen (ältere Räume: auf Bodenhöhe)
+        for (int yy = ty + 1; yy >= ty - 3; --yy) if (yy > 0 && world.get(tx, yy, tz) == SULFUR_MIST_B) { ty = yy; break; }
+        if (world.get(tx, ty, tz) == SULFUR_MIST_B && world.get(tx + 3, ty + 1, tz) != AIR) ty += 1;  // Raumboden über dem Rand
         V3 np{tx + 0.5f, float(ty + 1), tz + 3.5f};
-        if (world.get(tx, ty, tz) != SULFUR_MIST_B) {
+        if (world.get(tx, ty, tz) != SULFUR_MIST_B && world.get(tx, ty - 1, tz) != SULFUR_MIST_B) {
             if (!toDim) { np = {spawnX, spawnY, spawnZ}; lastPortal = {0, -1, 0}; }
         } else {
             static const int CAND[4][2] = {{0, 3}, {0, -3}, {3, 0}, {-3, 0}};
@@ -5967,7 +6050,7 @@ struct Game {
     }
     void spawnSulfurMobs(float dt) {
         sulfurSpawnT += dt;
-        if (sulfurSpawnT < 2.f) return;
+        if (sulfurSpawnT < 1.f) return;  // ab 1.83 öfter (vorher alle 2 s)
         sulfurSpawnT = 0.f;
         if (dead || mobs.size() >= 300 || peaceful) return;
         int walkers = 0, eyes = 0;
@@ -5975,7 +6058,7 @@ struct Game {
             if (std::fabs(m.x - pos.x) > 80.f || std::fabs(m.z - pos.z) > 80.f) continue;
             if (m.type == MOB_WALKER) ++walkers; else if (m.type == MOB_EYE) ++eyes;
         }
-        const bool wantWalker = walkers < 3 && mrnd() < 0.45f, wantEye = eyes < 2 && mrnd() < 0.30f;
+        const bool wantWalker = walkers < 5 && mrnd() < 0.7f, wantEye = eyes < 4 && mrnd() < 0.5f;  // ab 1.83 mehr (vorher bis 3 bzw. 2)
         if (!wantWalker && !wantEye) return;
         const bool walker = wantWalker && (!wantEye || mrnd() < 0.6f);
         for (int tries = 0; tries < 8; ++tries) {
@@ -11198,6 +11281,7 @@ struct Game {
         if ((t == PALM_STAIRS || t == SPRUCE_STAIRS || t == AZURE_STAIRS) && (d & 1)) return 302040 + (t == SPRUCE_STAIRS ? 1 : (t == AZURE_STAIRS ? 4 : 0));
         if (t == MARBLE_STAIRS) return 302042 + ((d & 1) ? 0 : 1);
         if ((t == RUBY_PLANK_SLAB || t == PALM_PLANK_SLAB || t == AZURE_PLANK_SLAB) && (d & 1)) return 303060 + (t == PALM_PLANK_SLAB ? 1 : (t == AZURE_PLANK_SLAB ? 4 : 0));
+        if (t == PLANK_SLAB && (d & 1)) return 303013;              // ab 1.84 Schneestufe: bei der Schneeziegelstufe (das Rezept steht davor)
         if (t == MARBLE_SLAB) return 303062;
         if (t == MARBLE_BRICK_SLAB) return 303063;
         if ((k = idx(t, {PLANK_STAIRS, RUBY_STAIRS, PALM_STAIRS, SPRUCE_STAIRS, AZURE_STAIRS, GOLD_STAIRS, STONE_STAIRS, COBBLE_STAIRS,
@@ -11233,6 +11317,7 @@ struct Game {
         if (t == XITEM && d == XI_SULFUR_TORCH) return 100025;    // ab 1.82 Schwefelfackel: hinter der Phantomfackel
         if (t == XITEM && d == XI_SULFUR_BLOCK) return 200022;    // Schwefelblock: hinter dem Salz
         if (t == XITEM && d == XI_SULFUR_BRICKS) return 301011;   // Schwefelziegel: hinter den Salzziegeln
+        if (t == XITEM && d == XI_SNOW_BLOCK) return 301001;      // ab 1.84 Schneeblock: bei den Schneeziegeln (das Rezept steht davor)
         if (t == XITEM && d == XI_CRYSTAL) return 201009;         // Schwefelkristall: hinter den Erzen
         if (t == XITEM && d == XI_CRUSHER) return 100085;  // ab 1.76 Zerkleinerer: bei den Arbeitsplätzen, gleich hinter dem Polymerisator
         if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 800004 : (d == XI_MUSHROOM ? 950004 : 905000 + d);  // ab 1.75 Höhlenfunde

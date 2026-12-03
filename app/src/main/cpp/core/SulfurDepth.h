@@ -125,23 +125,16 @@ struct Gen {
         } else if (r < 0.04f) {  // Fluss
             h = SD_POOL_Y - 3 + int(3.f * smooth(r / 0.04f));
         } else {
-            // ab 1.83 (2): Ufer eben mit dem Sud (y = SD_POOL_Y), dahinter steigt das Land fließend an. Die Terrassen sind teils weich
-            // (flache Stufen mit sanftem Hang dazwischen), teils harte Klippen mit säulig zerfransten Kanten (Zellen von 2 x 2 Blöcken)
-            float e = mesa(x, z);
-            float hc = float(SD_POOL_Y) + e * 44.f + 1.5f * (fbm(x / 19.f, z / 19.f, s + 7u, 2) - 0.5f) * e;
+            // ab 1.84: Ufer eben mit dem Sud (y = SD_POOL_Y), dahinter steigt das Land fließend an: weiche Hügel und Berge ohne Stufen,
+            // mit einem gratigen Anteil für steilere Rücken (die Felsnadeln bleiben steil)
+            const float e = mesa(x, z);
+            const float ridge = 1.f - std::fabs(fbm(x / 64.f + 31.f, z / 64.f, s + 16u, 2) - 0.5f) * 2.f;  // 1 auf dem Grat
+            float hc = float(SD_POOL_Y) + e * 40.f + e * e * ridge * 14.f + 2.f * (fbm(x / 17.f, z / 17.f, s + 7u, 2) - 0.5f) * e;
             if (pd < 34.f) {  // um das Schwefelloch eine ebene Fläche auf SD_PLATEAU
-                const float k = pd < 18.f ? 1.f : 1.f - (pd - 18.f) / 16.f;
-                hc = hc + (float(SD_PLATEAU) + 0.5f - hc) * k;
+                const float k = pd < 18.f ? 1.f : smooth(1.f - (pd - 18.f) / 16.f);
+                hc = hc + (float(SD_PLATEAU) + 0.4f - hc) * k;
             }
-            const float t = std::max(0.f, hc - float(SD_POOL_Y)) / float(SD_STEP);
-            const float lvl = std::floor(t), f = t - lvl;
-            const float cliff = smooth(std::min(1.f, std::max(0.f, (fbm(x / 70.f + 90.f, z / 70.f, s + 15u, 2) - 0.46f) / 0.14f)));
-            const float soft = smooth(std::min(1.f, std::max(0.f, (f - 0.40f) / 0.60f)));
-            const float jit = 0.30f * (hf(x >> 1, z >> 1, s + 10u) - 0.5f);
-            const float hard = (f + jit > 0.80f) ? 1.f : 0.f;
-            float fr = soft + (hard - soft) * cliff;
-            if (pd < 18.f) fr = 0.f;
-            h = SD_POOL_Y + int(std::lround((lvl + fr) * float(SD_STEP)));
+            h = int(std::floor(hc));
         }
         // Felsnadeln: unten breit, nach oben in Absätzen schmaler
         const int gx = int(std::floor(x / 44.f)), gz = int(std::floor(z / 44.f));
@@ -182,19 +175,19 @@ struct Gen {
         if (hf(line, seg, s + (alongZ ? 31u : 32u)) > 0.85f) return false;
         auto hAt = [&](int t) { return alongZ ? height(line, t) : height(t, line); };
         const int a0 = seg * 80 + int(hf(line, seg, s + 33u) * 24.f);
-        // Anfang: erster Punkt auf einer Terrasse ab 2 Stufen, hinter dem es abwärts geht; Ende: wieder eine Terrasse, gleich hoch
-        // oder eine Stufe höher (dort führt die Brücke in einen Einschnitt)
-        for (int a = a0; a < a0 + 40; ++a) {
+        // ab 1.84: Anfang an einer Hangkante (dahinter geht es abwärts), Ende wieder auf Gelände derselben Höhe (höchstens 1 Block
+        // darüber oder darunter), und an beiden Enden noch 3 Blöcke ebener Boden: so endet keine Brücke im Nichts oder vor einer Wand
+        for (int a = a0; a < a0 + 56; ++a) {
             const int ha = hAt(a);
-            if (ha < SD_POOL_Y + 2 * SD_STEP || (ha - SD_POOL_Y) % SD_STEP != 0 || hAt(a + 1) >= ha) continue;
+            auto flat = [&](int t0, int dir) { for (int k = 1; k <= 3; ++k) if (std::abs(hAt(t0 + dir * k) - ha) > 1) return false; return true; };
+            if (ha < SD_POOL_Y + 12 || hAt(a + 1) >= ha || !flat(a, -1)) continue;
             int lowest = ha;
-            for (int b = a + 2; b <= a + 70; ++b) {
+            for (int b = a + 2; b <= a + 90; ++b) {
                 const int hb = hAt(b);
-                if (hb > ha + SD_STEP) break;                 // zu hohes Gelände im Weg
-                if (hb > ha && b - a < 12) break;
+                if (hb > ha + 1) break;                       // Gelände im Weg
                 lowest = std::min(lowest, hb);
-                if (hb >= ha && b - a >= 12) {
-                    if (ha - lowest < 8) break;               // keine nennenswerte Senke
+                if (hb >= ha - 1 && b - a >= 12) {
+                    if (ha - lowest < 6 || !flat(b, 1)) break;  // keine Senke bzw. dahinter kein ebener Boden (weder Abgrund noch Wand)
                     br = {alongZ, line, a, b, ha};
                     return true;
                 }

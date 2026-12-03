@@ -94,6 +94,7 @@ inline int tileFor(uint8_t b, int face, int meta = 0) {
     if (b == SULFUR_TORCH_B) return TILE_SULFUR_TORCH;
     if (b == STONE_BRICKS_B) return TILE_STONE_BRICKS;               // ab 1.70
     if (b == SNOW_BRICKS_B) return TILE_SNOW_BRICKS;                 // ab 1.72
+    if (b == SNOW_BLOCK_B) return TILE_SNOW;                         // ab 1.84 Schneeblock
     if (isFreePane(b)) return TILE_PANE_EDGE;
     if (isFurnB(b)) return furn::planksTile(furnWood(b));
     if (b == SAWTABLE_B) return face == 2 ? TILE_SAW_TOP : TILE_SAW_SIDE;

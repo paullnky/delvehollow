@@ -2,6 +2,33 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.84 – 03.12.2026
+
+### Neu
+- **Grillen und Libellen:** Im Gras der Wälder und Wiesen sitzen Grillen, die ab und zu ein Stück weiterspringen und nicht ins
+  Wasser hüpfen; tagsüber schwirren Libellen dicht über Teichen und Seen, fliegen schnell und gerade und stehen dazwischen in der
+  Luft. Beide sind wie die Schmetterlinge einfache flache Figuren. Bei Regen verschwinden sie, nachts bleiben nur die Grillen.
+- **Schneeblock und Schneestufe:** Aus 2 Schneebällen entsteht ein Schneeblock aus reinem weißem Schnee; 3 Schneeblöcke ergeben an
+  der Werkbank 6 Schneestufen. Zwei Schneestufen übereinander werden wieder ein Schneeblock. Beide stehen im Rezeptbuch bei den
+  Schneeziegeln.
+- **Sudbecken auf Stufen:** An den Hängen der Schwefeltiefe liegen bis zu drei runde Sudbecken hintereinander, jedes tiefer als das
+  vorige und mit Salzrand; aus einer Kerbe im Rand fließt der Sud als kleiner Fall ins nächste Becken.
+
+### Geändert
+- **Portalkammer neu gestaltet (in beiden Welten):** Eine Höhlenkammer mit rauen Basaltwänden und unebener Decke mit leuchtenden
+  Schwefeladern, Boden aus Basaltziegeln, vier Ziegelpfeiler mit breiten Kapitellen und je einem Schwefelkristall. In der Mitte
+  liegt eine Stufe tiefer und mit Ziegeln eingefasst das Becken mit dem Nebel. Flache Salzkrusten am Boden, neben dem Eingang eine
+  Fackel, in der Schwefeltiefe eine Schwefelfackel. Nach der Reise steht man auf dem Ziegelboden neben dem Becken.
+- **Fließende Hänge:** Die Landschaft der Schwefeltiefe steigt ohne Terrassenstufen an: weiche Hügel und Berge mit gratigen Rücken,
+  die sich begehen lassen, ohne bei jedem Schritt springen oder bauen zu müssen. Die Felsnadeln bleiben steil. Basalttreppen an den
+  Hängen gibt es nicht mehr; die Treppen aus Basaltziegelstufen an den Seebrücken bleiben.
+- **Brücken enden auf festem Boden:** Hochbrücken beginnen und enden auf ebenem Gelände derselben Höhe, ohne Abgrund oder Wand
+  dahinter, und an ihren Enden liegt kein Sudbecken. Die Rampen der Seebrücken steigen in halben Stufen an.
+- **Neue Texturen für Basalt und Salz**, auch für Basaltziegel und Salzziegel.
+- **Weniger Schwefelkristalle im Untergrund:** In Höhlen und an unterirdischen Ufern wachsen nur noch halb so viele.
+- **Schluchtgänger und Dunstaugen erscheinen öfter.**
+- Bereits erkundete Gebiete der Schwefeltiefe werden einmalig neu erzeugt; die Oberwelt bleibt unverändert.
+
 ## 1.83 – 03.12.2026
 
 ### Neu

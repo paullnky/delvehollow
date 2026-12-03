@@ -696,29 +696,53 @@ public:
     // in der Mitte des Bodens eine Öffnung von 3 x 3, darunter 3 Blöcke Schwefelnebel; in den vier Ecken Schwefelkristalle.
     // set(lx, y, lz, block, meta) mit Koordinaten relativ zur Raummitte (0, Boden, 0); door: Seite des Durchgangs (-1 = keiner)
     template <class Set>
-    static void portalRoom(const Set& set, int fy, int door) {
-        for (int x = -5; x <= 5; ++x)
-            for (int z = -5; z <= 5; ++z)
-                for (int y = fy - 4; y <= fy + 6; ++y) {
-                    const bool shellXZ = x == -5 || x == 5 || z == -5 || z == 5;
-                    const bool hole = std::abs(x) <= 1 && std::abs(z) <= 1;
-                    uint8_t b;
-                    const bool ring = std::abs(x) <= 2 && std::abs(z) <= 2;             // Einfassung des Schachts
-                    if (y < fy) b = (hole && y >= fy - 2) ? SULFUR_MIST_B : ((ring && y >= fy - 3) ? BASALT_BRICK_B : BASALT_B);  // Schacht mit Nebel, ringsum Ziegel
-                    else if (y == fy) b = hole ? SULFUR_MIST_B : BASALT_BRICK_B;        // Boden
-                    else if (y == fy + 6 || shellXZ) b = BASALT_BRICK_B;                 // Wände und Decke (ab 1.81 Basaltziegel)
-                    else b = AIR;
+    static void portalRoom(const Set& set, int fy, int door, bool sulfurSide = false) {
+        // ab 1.84 nach der Vorlage: eine Höhlenkammer mit rauen Basaltwänden und unebener Decke (mit leuchtenden Schwefeladern),
+        // Boden aus Basaltziegeln, vier Ziegelpfeiler mit breiten Kapitellen und Kristallen, in der Mitte ein abgesenktes Becken mit
+        // Ziegelrand und dem wirbelnden Nebel; ein paar Salzkrusten am Boden, eine Fackel am Eingang
+        auto hsh = [](int x, int y, int z) { uint32_t h = uint32_t(x * 73856093) ^ uint32_t(y * 19349663) ^ uint32_t(z * 83492791) ^ 0x51A7u; h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return float(h & 1023u) / 1023.f; };
+        for (int x = -6; x <= 6; ++x)
+            for (int z = -6; z <= 6; ++z)
+                for (int y = fy - 4; y <= fy + 7; ++y) {
+                    const int ax = std::abs(x), az = std::abs(z), m = std::max(ax, az);
+                    const bool outerCorner = (ax == 6 && az == 6) || (y == fy + 7 && m >= 5) || (y >= fy + 6 && ax >= 5 && az >= 5);
+                    const float r = hsh(x, y, z);
+                    uint8_t b = BASALT_B;
+                    if (y < fy - 1) b = (ax <= 1 && az <= 1 && y >= fy - 3) ? uint8_t(SULFUR_MIST_B) : ((ax <= 2 && az <= 2 && y >= fy - 3) ? uint8_t(BASALT_BRICK_B) : uint8_t(BASALT_B));
+                    else if (y == fy - 1) b = (ax <= 1 && az <= 1) ? uint8_t(SULFUR_MIST_B) : uint8_t(BASALT_BRICK_B);  // Nebel und abgesenkter Rand
+                    else if (y == fy) b = (ax <= 2 && az <= 2) ? uint8_t(AIR) : (m <= 4 ? uint8_t(BASALT_BRICK_B) : uint8_t(BASALT_B));  // Ziegelboden
+                    else if (m <= 4 && y <= fy + 5) b = AIR;                                           // Kammer
+                    else if (m == 5 && y <= fy + 4 && r < 0.45f) b = AIR;                              // raue Wände
+                    else if (m <= 4 && y == fy + 6 && r < 0.5f) b = AIR;                               // unebene Decke
+                    else if (m <= 2 && y == fy + 7 && r < 0.25f) b = AIR;
+                    else if (y >= fy + 5 && r > 0.86f) b = SULFUR_BLOCK_B;                             // leuchtende Adern in der Decke
+                    if (outerCorner || (m == 6 && r < 0.25f) || (y == fy + 7 && r < 0.3f)) continue;   // außen rund und rau (dort bleibt, was war)
                     set(x, y, z, b, uint8_t(0));
                 }
-        for (int cxs = -1; cxs <= 1; cxs += 2)
-            for (int czs = -1; czs <= 1; czs += 2) set(4 * cxs, fy + 1, 4 * czs, SULFUR_CRYSTAL_B, uint8_t(0));
-        if (door >= 0) {  // Durchgang 3 breit, 3 hoch in der Wandmitte
+        // Pfeiler aus Basaltziegeln in den vier Ecken, oben ein breites Kapitell; an der Innenseite je ein Schwefelkristall
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2) {
+                const int px = 4 * sx, pz = 4 * sz;
+                for (int y = fy + 1; y <= fy + 6; ++y) set(px, y, pz, BASALT_BRICK_B, uint8_t(0));
+                set(px - sx, fy + 5, pz, BASALT_BRICK_B, uint8_t(0)); set(px, fy + 5, pz - sz, BASALT_BRICK_B, uint8_t(0));
+                set(px - sx, fy + 5, pz - sz, BASALT_BRICK_B, uint8_t(0));
+                set(px, fy + 1, pz - sz, BASALT_BRICK_B, uint8_t(0)); set(px - sx, fy + 1, pz, PALM_PLANK_SLAB, uint8_t(SLAB_ALT_BIT));  // Sockel
+                // Kristall vor der Innenseite (zur Kammermitte in x), am Pfeiler befestigt: Wand im Westen (sx < 0) bzw. Osten
+                set(px - sx, fy + 3, pz, SULFUR_CRYSTAL_B, uint8_t(2 + (sx < 0 ? 3 : 1)));
+            }
+        // Salzkrusten am Boden und eine Fackel neben dem Eingang
+        set(-3, fy + 1, 3, MARBLE_SLAB, uint8_t(0)); set(3, fy + 1, -3, MARBLE_SLAB, uint8_t(0)); set(-2, fy + 1, -4, MARBLE_SLAB, uint8_t(0));  // flache Krusten
+        if (door >= 0) {  // Durchgang 3 breit, 3 hoch in der Wandmitte (durch beide Wandlagen)
             static const int DX[4] = {0, 1, 0, -1}, DZ[4] = {-1, 0, 1, 0};
-            for (int a = -1; a <= 1; ++a)
-                for (int y = fy + 1; y <= fy + 3; ++y) {
-                    const int x = DX[door] != 0 ? 5 * DX[door] : a, z = DZ[door] != 0 ? 5 * DZ[door] : a;
-                    set(x, y, z, AIR, uint8_t(0));
-                }
+            for (int t = 5; t <= 6; ++t)
+                for (int a = -1; a <= 1; ++a)
+                    for (int y = fy + 1; y <= fy + 3; ++y) {
+                        const int x = DX[door] != 0 ? t * DX[door] : a, z = DZ[door] != 0 ? t * DZ[door] : a;
+                        set(x, y, z, AIR, uint8_t(0));
+                    }
+            // Fackel auf dem Boden neben dem Durchgang (innen); in der Schwefeltiefe eine Schwefelfackel
+            const int tx = DX[door] != 0 ? 4 * DX[door] : 2, tz = DZ[door] != 0 ? 4 * DZ[door] : 2;
+            set(tx, fy + 1, tz, sulfurSide ? uint8_t(SULFUR_TORCH_B) : uint8_t(TORCH), uint8_t(0));
         }
     }
     // Basalthöhle in der Oberwelt: in etwa jedem 90. Chunk wird eine versucht; mindestens 10 Blöcke unter der Oberfläche,
@@ -747,14 +771,14 @@ public:
             int side = -1, len = 99;
             for (int sd = 0; sd < 4; ++sd)
                 for (int t = 1; t <= 8; ++t) {
-                    const int tx = 7 + DX[sd] * (5 + t), tz = 7 + DZ[sd] * (5 + t);
+                    const int tx = 7 + DX[sd] * (6 + t), tz = 7 + DZ[sd] * (6 + t);
                     if (tx < 0 || tx > 15 || tz < 0 || tz > 15) break;
                     if (at(tx, fy + 1, tz) == AIR && at(tx, fy + 2, tz) == AIR) { if (t < len) { len = t; side = sd; } break; }
                 }
             if (side < 0) continue;
-            portalRoom([&](int x, int y, int z, uint8_t b, uint8_t m) { if (y > 0 && y < H) { at(7 + x, y, 7 + z) = b; metaAt(7 + x, y, 7 + z) = m; } }, fy, side);
+            portalRoom([&](int x, int y, int z, uint8_t b, uint8_t m) { if (y > 0 && y < H && 7 + x >= 0 && 7 + x <= 15 && 7 + z >= 0 && 7 + z <= 15) { at(7 + x, y, 7 + z) = b; metaAt(7 + x, y, 7 + z) = m; } }, fy, side);
             for (int t = 0; t < len; ++t) {  // Gang zur Höhle, 3 breit und 3 hoch, in Basalt gefasst
-                const int tx = 7 + DX[side] * (6 + t), tz = 7 + DZ[side] * (6 + t);
+                const int tx = 7 + DX[side] * (7 + t), tz = 7 + DZ[side] * (7 + t);
                 for (int a = -2; a <= 2; ++a)
                     for (int y = fy; y <= fy + 4; ++y) {
                         const int qx = DX[side] != 0 ? tx : tx + a, qz = DZ[side] != 0 ? tz : tz + a;
@@ -791,6 +815,79 @@ public:
         int hh[22][22];
         for (int x = -3; x < 19; ++x) for (int z = -3; z < 19; ++z) hh[x + 3][z + 3] = g.height(ox + x, oz + z);
         auto HT = [&](int x, int z) { return hh[x + 3][z + 3]; };
+        // ab 1.84 Sudbecken auf verschiedenen Stufen: am Hang bis zu drei runde Becken hintereinander, jedes tiefer als das vorige,
+        // mit Salzrand; aus einer Kerbe im Rand fließt der Sud ins nächste Becken hinab. Die Fläche um ein Becken wird auf seine Höhe
+        // gebracht (zum Tal hin entsteht so eine kleine Staumauer)
+        int poolLvl[22][22], poolDepth[22][22]; bool saltRim[22][22];
+        for (int i = 0; i < 22; ++i) for (int j = 0; j < 22; ++j) { poolLvl[i][j] = -1; poolDepth[i][j] = 0; saltRim[i][j] = false; }
+        // Brücken (zwischengespeichert, die Nachbarchunks fragen dieselben ab); ein Becken liegt nie an einem Brückenende
+        struct BrC { bool ok; sulfur::Gen::Bridge br; };
+        static thread_local std::unordered_map<int64_t, BrC> brCache;
+        if (brCache.size() > 8192) brCache.clear();
+        auto bridgeAt = [&](bool alongZ, int line, int seg, sulfur::Gen::Bridge& br) {
+            const int64_t key = (int64_t(alongZ) << 62) ^ (int64_t(uint32_t(line)) << 24) ^ int64_t(uint32_t(seg) & 0xFFFFFFu) ^ (int64_t(g.s) << 40);
+            auto it = brCache.find(key);
+            if (it == brCache.end()) { BrC c; c.ok = g.bridgeOn(alongZ, line, seg, c.br); it = brCache.emplace(key, c).first; }
+            br = it->second.br;
+            return it->second.ok;
+        };
+        auto nearBridgeEnd = [&](float px, float pz, float r) {
+            for (int alongZ = 0; alongZ < 2; ++alongZ) {
+                const float v = alongZ ? px : pz, t = alongZ ? pz : px;
+                const int line = sulfur::Gen::lineOf(int(std::floor(v)));
+                if (std::fabs(v - float(line)) > r + 2.f) continue;
+                for (int seg = int(std::floor((t - 180.f) / 80.f)); seg <= int(std::floor((t + 8.f) / 80.f)); ++seg) {
+                    sulfur::Gen::Bridge br;
+                    if (!bridgeAt(alongZ != 0, line, seg, br)) continue;
+                    if (std::fabs(t - float(br.a)) < r + 5.f || std::fabs(t - float(br.b)) < r + 5.f) return true;
+                }
+            }
+            return false;
+        };
+        for (int gx = int(std::floor((ox - 70) / 48.f)); gx <= int(std::floor((ox + 86) / 48.f)); ++gx)
+            for (int gz = int(std::floor((oz - 70) / 48.f)); gz <= int(std::floor((oz + 86) / 48.f)); ++gz) {
+                if (sulfur::hf(gx, gz, g.s + 70u) > 0.55f) continue;
+                float cxp = gx * 48.f + 8.f + 32.f * sulfur::hf(gx, gz, g.s + 71u), czp = gz * 48.f + 8.f + 32.f * sulfur::hf(gx, gz, g.s + 72u);
+                if (sulfur::Gen::portalDist(int(cxp), int(czp)) < 40.f) continue;
+                int lvl = g.height(int(cxp), int(czp));
+                if (lvl < P + 8 || lvl > 92) continue;
+                float bdx = 0.f, bdz = 0.f; int bh = lvl;
+                for (int k = 0; k < 8; ++k) {
+                    const float dx = std::cos(k * 0.7853982f), dz = std::sin(k * 0.7853982f);
+                    const int hq = g.height(int(cxp + dx * 14.f), int(czp + dz * 14.f));
+                    if (hq < bh) { bh = hq; bdx = dx; bdz = dz; }
+                }
+                float rad = 3.5f + 3.f * sulfur::hf(gx, gz, g.s + 73u);
+                const int n = bh < lvl - 3 ? 1 + int(sulfur::hf(gx, gz, g.s + 74u) * 2.99f) : 1;
+                for (int pi = 0; pi < n; ++pi) {
+                    if (nearBridgeEnd(cxp, czp, rad + 2.5f)) break;
+                    float nrad = 0.f, ncx = 0.f, ncz = 0.f; int nlvl = -1;
+                    if (pi + 1 < n) {
+                        nrad = 3.f + 3.f * sulfur::hf(gx * 7 + pi, gz, g.s + 75u);
+                        ncx = cxp + bdx * (rad + nrad + 2.5f); ncz = czp + bdz * (rad + nrad + 2.5f);
+                        nlvl = g.height(int(ncx), int(ncz));
+                        if (nlvl > lvl - 3 || nlvl < P + 2) nlvl = -1;
+                    }
+                    for (int x = -3; x < 19; ++x)
+                        for (int z = -3; z < 19; ++z) {
+                            const float dx = ox + x + 0.5f - cxp, dz = oz + z + 0.5f - czp, d = std::sqrt(dx * dx + dz * dz);
+                            if (d >= rad + 2.5f) continue;
+                            int& ht = hh[x + 3][z + 3];
+                            if (ht > lvl + 12) continue;  // Felsnadel daneben bleibt stehen
+                            ht = lvl;
+                            const int ix = x + 3, iz = z + 3;
+                            if (d < rad) { poolLvl[ix][iz] = lvl; poolDepth[ix][iz] = d < rad - 1.f ? 2 : 1; }
+                            else if (d < rad + 1.3f) saltRim[ix][iz] = true;
+                            // Kerbe zum nächsten Becken: der Sud läuft über den Rand hinab
+                            if (nlvl >= 0 && d >= rad - 0.5f) {
+                                const float along = dx * bdx + dz * bdz, side = std::fabs(-dx * bdz + dz * bdx);
+                                if (along > 0.f && side < 0.9f) { poolLvl[ix][iz] = lvl; poolDepth[ix][iz] = 1; saltRim[ix][iz] = false; }
+                            }
+                        }
+                    if (nlvl < 0) break;
+                    cxp = ncx; czp = ncz; rad = nrad; lvl = nlvl;
+                }
+            }
         // 3D-Felder grob (alle 4 Blöcke) und dazwischen linear: Salzadern, Schwefeladern, zwei Felder für Gänge, Hallen
         constexpr int NF = 5, GX = 5, GY = H / 4 + 1;
         static thread_local std::vector<float> fld;
@@ -826,11 +923,18 @@ public:
                     put(x, y, z, b);
                 }
                 for (int y = top + 1; y <= P; ++y) put(x, y, z, SUD);
+                if (poolLvl[x + 3][z + 3] >= 0) {  // ab 1.84 Becken am Hang
+                    const int d = poolDepth[x + 3][z + 3];
+                    for (int y = top - d + 1; y <= top; ++y) put(x, y, z, SUD);
+                    put(x, top - d, z, d >= 2 ? uint8_t(BASALT_B) : uint8_t(MARBLE));
+                }
                 // Nachbarn: tiefste Höhe ringsum (Klippe), Sud in der Nähe (Ufer)
                 int lowN = top, lowN2 = top;
                 for (const auto& d : D4) lowN = std::min(lowN, HT(x + d[0], z + d[1]));
                 for (int dx = -2; dx <= 2; ++dx) for (int dz = -2; dz <= 2; ++dz) lowN2 = std::min(lowN2, HT(x + dx, z + dz));
                 const float cn = sulfur::fbm(wx / 8.f, wz / 8.f, g.s + 40u, 2);
+                if (poolLvl[x + 3][z + 3] >= 0) continue;
+                if (saltRim[x + 3][z + 3]) { put(x, top, z, MARBLE); if (sulfur::hf(wx, wz, g.s + 76u) < 0.5f) put(x, top + 1, z, MARBLE); continue; }
                 if (top >= P - 1 && top <= P + 2 && lowN2 < P && cn > 0.30f) {          // Salz am Ufer (auch Inselränder)
                     put(x, top, z, MARBLE);
                     if (cn > 0.55f) put(x, top - 1, z, MARBLE);
@@ -849,12 +953,7 @@ public:
                 }
                 // Kristalle: selten am Ufer und auf Terrassen
                 if (get(x, top, z) != SUD && top + 1 > P && sulfur::hf(wx, wz, g.s + 42u) < (lowN2 < P ? 0.02f : 0.0015f)) put(x, top + 1, z, SULFUR_CRYSTAL_B);
-                // Treppen an Hängen: eine Stufe höher daneben -> Basalttreppe mit der hohen Seite dorthin
-                if (top > P && top < H - 3 && g.ramp(wx, wz) > 0.70f && get(x, top + 1, z) == AIR) {
-                    static const int SD[4][3] = {{0, -1, 0}, {1, 0, 1}, {0, 1, 2}, {-1, 0, 3}};  // Richtung der hohen Seite
-                    for (const auto& d : SD)
-                        if (HT(x + d[0], z + d[1]) == top + 1) { put(x, top + 1, z, PALM_STAIRS, uint8_t(d[2] | STAIR_ALT_BIT)); break; }
-                }
+                // (ab 1.84 keine Basalttreppen mehr an den Hängen: das Gelände ist fließend)
             }
         // Höhlen: gewundene Gänge (beide Gangfelder nahe 0,5) und Hallen (Sud gibt es unten in den Schwefelseen). Unter Sud an der Oberfläche
         // bleibt eine dicke Decke; an Klippen dürfen Gänge bis knapp unter die Oberkante reichen (Höhleneingänge)
@@ -865,7 +964,7 @@ public:
                 const int top = HT(x, z);
                 int lowN = top; for (const auto& d : D4) lowN = std::min(lowN, HT(x + d[0], z + d[1]));
                 int lowN3 = top; for (int dx = -3; dx <= 3; ++dx) for (int dz = -3; dz <= 3; ++dz) lowN3 = std::min(lowN3, HT(x + dx, z + dz));
-                const bool wet = top < P || lowN < P;
+                const bool wet = top < P || lowN < P || poolLvl[x + 3][z + 3] >= 0;
                 if (sulfur::Gen::portalDist(ox + x, oz + z) < 14.f) continue;  // keine Höhle unter dem Raum mit dem Schwefelloch
                 // an Terrassenkanten (nicht an den hohen Säulen) dürfen Gänge am Fuß der Klippe ins Freie führen
                 // sonst bleiben Gänge unter dem Gelände ringsum (Säulen und schmale Grate werden nicht durchlöchert)
@@ -903,7 +1002,7 @@ public:
                         const float k = std::sqrt(std::max(0.f, 1.f - (m / 1.45f) * (m / 1.45f)));
                         const int ctop = T + 1 + std::max(1, int(std::lround(float(L.air) * k)));
                         for (int y = T + 1; y <= ctop; ++y) if (y < top - 4) { put(x, y, z, AIR); cave[(size_t(x) * 16 + z) * H + y] = 1; }
-                        if (m >= 1.f && m < 1.35f && sulfur::hf(ox + x, oz + z, g.s + 96u) < 0.12f && T + 1 < top - 4) put(x, T + 1, z, SULFUR_CRYSTAL_B, 0);
+                        if (m >= 1.f && m < 1.35f && sulfur::hf(ox + x, oz + z, g.s + 96u) < 0.06f && T + 1 < top - 4) put(x, T + 1, z, SULFUR_CRYSTAL_B, 0);
                     }
             });
         }
@@ -914,43 +1013,24 @@ public:
                 for (int y = 7; y < H - 2; ++y) {
                     if (!cave[(size_t(x) * 16 + z) * H + y] || get(x, y, z) != AIR) continue;
                     const float r = sulfur::hf3(ox + x, y, oz + z, g.s + 95u);
-                    if (r < 0.035f && solidAt(x, y - 1, z)) { put(x, y, z, SULFUR_CRYSTAL_B, 0); continue; }
-                    if (r > 0.975f && solidAt(x, y + 1, z)) { put(x, y, z, SULFUR_CRYSTAL_B, 1); continue; }
-                    if (r > 0.5f && r < 0.53f) {
+                    // ab 1.83 nur noch halb so viele
+                    if (r < 0.0175f && solidAt(x, y - 1, z)) { put(x, y, z, SULFUR_CRYSTAL_B, 0); continue; }
+                    if (r > 0.9875f && solidAt(x, y + 1, z)) { put(x, y, z, SULFUR_CRYSTAL_B, 1); continue; }
+                    if (r > 0.5f && r < 0.515f) {
                         static const int WD[4][3] = {{0, -1, 0}, {1, 0, 1}, {0, 1, 2}, {-1, 0, 3}};  // Wand im Norden, Osten, Süden, Westen
                         for (const auto& d : WD)
                             if (x + d[0] >= 0 && x + d[0] < 16 && z + d[1] >= 0 && z + d[1] < 16 && solidAt(x + d[0], y, z + d[1])) { put(x, y, z, SULFUR_CRYSTAL_B, uint8_t(2 + d[2])); break; }
                     }
                 }
-        // Runde Sudbecken mit Salzrand auf den Terrassen
-        for (int gx = int(std::floor((ox - 12) / 26.f)); gx <= int(std::floor((ox + 28) / 26.f)); ++gx)
-            for (int gz = int(std::floor((oz - 12) / 26.f)); gz <= int(std::floor((oz + 28) / 26.f)); ++gz) {
-                int px, pz; float rad;
-                if (!g.pool(gx, gz, px, pz, rad)) continue;
-                const int h0 = g.height(px, pz);
-                for (int x = 0; x < 16; ++x)
-                    for (int z = 0; z < 16; ++z) {
-                        const float dx = ox + x + 0.5f - px, dz = oz + z + 0.5f - pz, d = std::sqrt(dx * dx + dz * dz);
-                        if (HT(x, z) != h0) continue;
-                        if (d < rad) {
-                            put(x, h0, z, SUD); put(x, h0 - 1, z, SUD);
-                            put(x, h0 - 2, z, d < rad - 1.2f ? uint8_t(BASALT_B) : uint8_t(MARBLE));
-                            if (get(x, h0 + 1, z) == SULFUR_CRYSTAL_B) put(x, h0 + 1, z, AIR);
-                        } else if (d < rad + 1.3f) {
-                            put(x, h0, z, MARBLE);
-                            if (d < rad + 0.6f && sulfur::hf(ox + x, oz + z, g.s + 74u) < 0.7f) put(x, h0 + 1, z, MARBLE);  // erhöhter Rand
-                        }
-                    }
-            }
         // Brücken mit Bögen und Pfeilern
         auto bridges = [&](bool alongZ) {
             const int vLo = alongZ ? ox - 2 : oz - 2, vHi = alongZ ? ox + 17 : oz + 17;  // Querlage (Linie)
             const int tLo = alongZ ? oz : ox, tHi = tLo + 15;                         // Längslage
             for (int line = sulfur::Gen::lineOf(vLo); line <= vHi + 32; line += 32) {
                 if (line - 1 > vHi || line + 1 < vLo) continue;
-                for (int seg = int(std::floor((tLo - 120) / 80.f)); seg <= int(std::floor((tHi + 8) / 80.f)); ++seg) {
+                for (int seg = int(std::floor((tLo - 180) / 80.f)); seg <= int(std::floor((tHi + 8) / 80.f)); ++seg) {
                     sulfur::Gen::Bridge br;
-                    if (!g.bridgeOn(alongZ, line, seg, br)) continue;
+                    if (!bridgeAt(alongZ, line, seg, br)) continue;
                     if (br.b < tLo || br.a > tHi) continue;
                     for (int t = std::max(br.a, tLo); t <= std::min(br.b, tHi); ++t)
                         for (int q = -1; q <= 1; ++q) {
@@ -1001,25 +1081,23 @@ public:
                 while (a > seed - 320 && isLake(a - 1)) --a;
                 while (b < seed + 320 && isLake(b + 1)) ++b;
                 if (!isLake(a - 1) && !isLake(b + 1)) {} else continue;  // zu lang
-                if (b - a < 20 || a <= seed - 320 || b >= seed + 320) continue;
+                if (b - a < 20 || b - a > 300 || a <= seed - 320 || b >= seed + 320) continue;  // ab 1.84: gleiche Wahl in jedem Chunk
                 if (sulfur::hf(line, a, g.s + 120u) > 0.6f) continue;  // nicht über jeden See
                 const int deck = P + 4;
-                for (int t = std::max(a - 4, tLo); t <= std::min(b + 4, tHi); ++t)
+                for (int t = std::max(a - 8, tLo); t <= std::min(b + 8, tHi); ++t)
                     for (int q = -2; q <= 2; ++q) {
                         const int wx = alongZ ? line + q : t, wz = alongZ ? t : line + q;
                         const int lx = wx - ox, lz = wz - oz;
                         if (lx < 0 || lx > 15 || lz < 0 || lz > 15) continue;
                         const bool edge = q == -2 || q == 2;
-                        if (t < a || t > b) {  // Rampe am Ufer
-                            const int k = t < a ? (t - (a - 5)) : ((b + 5) - t);  // 1..4
-                            const int y = P + k;
-                            for (int yy = y - 1; yy >= 1; --yy) { const uint8_t q2 = get(lx, yy, lz); if (q2 != AIR && q2 != SUD) break; put(lx, yy, lz, BASALT_BRICK_B); }
-                            for (int yy = y + (edge ? 2 : 1); yy <= y + 3; ++yy) put(lx, yy, lz, AIR);
-                            if (edge) { put(lx, y, lz, BASALT_BRICK_B); put(lx, y + 1, lz, PALM_PLANK_SLAB, uint8_t(SLAB_ALT_BIT)); }
-                            else {
-                                const int dir = alongZ ? (t < a ? 2 : 0) : (t < a ? 1 : 3);  // hohe Seite zum See
-                                put(lx, y, lz, SPRUCE_STAIRS, uint8_t(dir | STAIR_ALT_BIT));
-                            }
+                        if (t < a || t > b) {  // ab 1.84 Rampe am Ufer aus Basaltziegeln und -stufen (halbe Schritte, 8 Spalten)
+                            const int k = t < a ? (t - (a - 9)) : ((b + 9) - t);  // 1..8
+                            const int full = P + k / 2;                       // oberster ganzer Block
+                            for (int yy = full; yy >= 1; --yy) { const uint8_t q2 = get(lx, yy, lz); if (yy <= P && q2 != AIR && q2 != SUD && !isCrossPlant(q2)) break; put(lx, yy, lz, BASALT_BRICK_B); }
+                            const int above = (k & 1) ? full + 1 : full + 1;
+                            if (k & 1) put(lx, full + 1, lz, PALM_PLANK_SLAB, uint8_t(SLAB_ALT_BIT));  // untere Stufe
+                            for (int yy = above + ((k & 1) ? 1 : 0); yy <= above + 3; ++yy) put(lx, yy, lz, AIR);
+                            if (edge && !(k & 1)) put(lx, full + 1, lz, PALM_PLANK_SLAB, uint8_t(SLAB_ALT_BIT));
                             continue;
                         }
                         put(lx, deck, lz, BASALT_BRICK_B);
@@ -1042,7 +1120,7 @@ public:
         lakeBridges(false);
         // das einzige Schwefelloch der Dimension (Raum auf dem Plateau, Durchgang nach Süden)
         if (std::abs(ox + 8 - sulfur::SD_PORTAL_X) < 24 && std::abs(oz + 8 - sulfur::SD_PORTAL_Z) < 24)
-            portalRoom([&](int x, int y, int z, uint8_t b, uint8_t m) { put(sulfur::SD_PORTAL_X + x - ox, y, sulfur::SD_PORTAL_Z + z - oz, b, m); }, sulfur::SD_PLATEAU, 2);
+            portalRoom([&](int x, int y, int z, uint8_t b, uint8_t m) { put(sulfur::SD_PORTAL_X + x - ox, y, sulfur::SD_PORTAL_Z + z - oz, b, m); }, sulfur::SD_PLATEAU, 2, true);
         // Ostrand und Westrand: hohe Wand (durchgehend)
         for (int x = 0; x < 16; ++x)
             if (ox + x < sulfur::SD_X0 + sulfur::SD_WALL || ox + x >= sulfur::SD_X1 - sulfur::SD_WALL)

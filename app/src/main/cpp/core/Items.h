@@ -77,7 +77,8 @@ constexpr uint8_t XITEM = 242;
 enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET_SEEDS, XI_MUSHROOM, XI_CRUSHER,
                             XI_SEED0 = 7, XI_VEG0 = 12, XI_SOUP = 17, XI_CAN = 18 /* ab 1.80 Gießkanne */,
                             XI_BASALT = 19, XI_BASALT_BRICKS = 20, XI_SUD_BUCKET = 21, XI_CRYSTAL = 22, XI_SALT = 23 /* ab 1.81 Schwefeltiefe */,
-                            XI_SULFUR_BLOCK = 24, XI_SULFUR_BRICKS = 25, XI_SULFUR_TORCH = 26 /* ab 1.82 */, XI_END = 27 };
+                            XI_SULFUR_BLOCK = 24, XI_SULFUR_BRICKS = 25, XI_SULFUR_TORCH = 26 /* ab 1.82 */,
+                            XI_SNOW_BLOCK = 27 /* ab 1.84 */, XI_END = 28 };
 // ab 1.82 ist Salz ein eigener Block (der frühere weiße Marmor, ID 156): das Bleichsalz aus 1.81 (XI_SALT) wird beim Laden dazu
 // ab 1.81: Sorten, die als Block gesetzt werden (AIR = keine)
 inline bool xitemCube(uint16_t d);
@@ -86,14 +87,16 @@ inline uint8_t xitemBlock(uint16_t d) {
         case XI_CRUSHER: return uint8_t(119);
         case XI_BASALT: return BASALT_B; case XI_BASALT_BRICKS: return BASALT_BRICK_B; case XI_CRYSTAL: return SULFUR_CRYSTAL_B;
         case XI_SULFUR_BLOCK: return SULFUR_BLOCK_B; case XI_SULFUR_BRICKS: return SULFUR_BRICK_B; case XI_SULFUR_TORCH: return SULFUR_TORCH_B;  // ab 1.82
+        case XI_SNOW_BLOCK: return SNOW_BLOCK_B;  // ab 1.84
         default: return uint8_t(AIR);
     }
 }
-inline bool xitemCube(uint16_t d) { return d == XI_CRUSHER || d == XI_BASALT || d == XI_BASALT_BRICKS || d == XI_SULFUR_BLOCK || d == XI_SULFUR_BRICKS; }  // als Würfel in der Hand
+inline bool xitemCube(uint16_t d) { return d == XI_CRUSHER || d == XI_BASALT || d == XI_BASALT_BRICKS || d == XI_SULFUR_BLOCK || d == XI_SULFUR_BRICKS || d == XI_SNOW_BLOCK; }  // als Würfel in der Hand
 inline uint16_t xitemOfBlock(uint8_t b) {  // ab 1.82: Gegenstand, den ein Block der Schwefeltiefe fallen lässt (0 = keiner)
     switch (b) {
         case BASALT_B: return XI_BASALT; case BASALT_BRICK_B: return XI_BASALT_BRICKS; case SULFUR_CRYSTAL_B: return XI_CRYSTAL;
         case SULFUR_BLOCK_B: return XI_SULFUR_BLOCK; case SULFUR_BRICK_B: return XI_SULFUR_BRICKS; case SULFUR_TORCH_B: return XI_SULFUR_TORCH;
+        case SNOW_BLOCK_B: return XI_SNOW_BLOCK;  // ab 1.84
         default: return 0;
     }
 }
@@ -220,6 +223,7 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == XITEM && dmg == XI_SULFUR_BLOCK) return TILE_SULFUR_BLOCK;  // ab 1.82
     if (t == XITEM && dmg == XI_SULFUR_BRICKS) return TILE_SULFUR_BRICKS;
     if (t == XITEM && dmg == XI_SULFUR_TORCH) return TILE_SULFUR_TORCH_ICON;
+    if (t == XITEM && dmg == XI_SNOW_BLOCK) return TILE_SNOW;  // ab 1.84
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
     if (isBucket(t)) return TILE_ITEM0 + 144 + (t == EMPTY_BUCKET ? 0 : t == WATER_BUCKET ? 1 : t == LAVA_BUCKET ? 2 : 3);  // 144-147 Eimer
     if (isVoltariteTool(t)) return TILE_ITEM0 + (t == VOLTARITE_PICK ? 140 : t == VOLTARITE_AXE ? 141 : t == VOLTARITE_SHOVEL ? 142 : 143);  // 140-143 Voltaritwerkzeuge
@@ -408,7 +412,8 @@ inline const char* stackName(const Stack& s) {
                                         "BROKKOLISAMEN", "BOHNENSAMEN", "BLUMENKOHLSAMEN", "KAROTTENSAMEN", "TOMATENSAMEN",            // ab 1.78
                                         "BROKKOLI", "BOHNEN", "BLUMENKOHL", "KAROTTE", "TOMATE", "GEMUESESUPPE", "GIESSKANNE",
                                         "BASALT", "BASALTZIEGEL", "SCHWEFELSUDEIMER", "SCHWEFELKRISTALL", "SALZ",  // ab 1.81
-                                        "SCHWEFELBLOCK", "SCHWEFELZIEGEL", "SCHWEFELFACKEL"};  // ab 1.82
+                                        "SCHWEFELBLOCK", "SCHWEFELZIEGEL", "SCHWEFELFACKEL",  // ab 1.82
+                                        "SCHNEEBLOCK"};  // ab 1.84
         return N[s.dmg < XI_END ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -433,6 +438,7 @@ inline const char* stackName(const Stack& s) {
     if (s.type == RUBY_PLANK_SLAB && s.dmg == 1) return "BASALTSTUFE";        // ab 1.81
     if (s.type == PALM_PLANK_SLAB && s.dmg == 1) return "BASALTZIEGELSTUFE";
     if (s.type == AZURE_PLANK_SLAB && s.dmg == 1) return "SCHWEFELZIEGELSTUFE";  // ab 1.82
+    if (s.type == PLANK_SLAB && s.dmg == 1) return "SCHNEESTUFE";  // ab 1.84
     return itemName(s.type);
 }
 // Material, das ein Stapel als Block zeigt (Symbol, Hand): Formblöcke nach ihrem Material
@@ -548,6 +554,7 @@ inline BlockProps blockProps(uint8_t b) {
     if (b == SULFUR_CRYSTAL_B) return {0.4f, TC_NONE, false, 0};
     if (b == SULFUR_BLOCK_B || b == SULFUR_BRICK_B) return {1.2f, TC_PICK, true, 0};  // ab 1.82 Schwefel: weicher als Stein
     if (b == SULFUR_TORCH_B) return {0.0f, TC_NONE, false, 0};
+    if (b == SNOW_BLOCK_B) return {0.5f, TC_SHOVEL, false, 0};  // ab 1.84 Schneeblock: weich, jedes Werkzeug
     if (b == SULFUR_MIST_B) return {-1.0f, TC_NONE, false, 0};  // das Schwefelloch ist unzerstörbar  // ab 1.73 Polymerisator wie der Ofen, ab 1.76 auch der Zerkleinerer
     if (b == SAWTABLE_B) return {2.5f, TC_AXE, false, 0};  // Sägetisch wie die Werkbank
     if (isFreePane(b)) return {0.3f, TC_NONE, false, 0};  // freie Glasscheiben
@@ -757,6 +764,8 @@ inline const std::vector<Recipe>& recipes() {
         add(STONE_BRICKS_ITEM, 4, {{STONE, 4}});                       // Steinziegel; Treppen und Stufen daraus (zweites Material)
         stairs(STONE_BRICKS_ITEM, COBBLE_STAIRS, 1);
         add(COBBLE_SLAB, 6, {{STONE_BRICKS_ITEM, 3}}, T, 1);
+        add(XITEM, 1, {{SNOWBALL, 2}}, false, XI_SNOW_BLOCK);          // ab 1.84 Schneeblock aus 2 Schneebällen; Schneestufe daraus
+        add(PLANK_SLAB, 6, {{XITEM, 3, XI_SNOW_BLOCK}}, T, 1);
         add(SNOW_BRICKS_ITEM, 2, {{SNOWBALL, 4}});                     // Schneeziegel; Treppen und Stufen daraus
         stairs(SNOW_BRICKS_ITEM, PLANK_STAIRS, 1);
         add(STONE_SLAB, 6, {{SNOW_BRICKS_ITEM, 3}}, T, 1);
