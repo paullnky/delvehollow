@@ -19,6 +19,7 @@
 
 #include "CaveFeatures.h"
 #include "SulfurDepth.h"
+#include "Fortress.h"
 
 namespace wgen {
 
@@ -555,8 +556,15 @@ public:
     // biomeCols (optional, [z*16+x]): Biom jeder Spalte
     // sdVer (ab 1.85): Stand des Generators für Chunks der Schwefeltiefe (siehe sulfur::SD_VER_LATEST)
     void generate(int cx, int cz, uint8_t* out, uint8_t* biomeCols = nullptr, uint8_t* metaOut = nullptr, int sdVer = sulfur::SD_VER_LATEST) {  // metaOut ab 1.70 (Zustand, ab 1.73 ein Byte je Block wie im Chunk)
-        if (sulfur::inZoneChunk(cx) || sulfur::borderChunk(cx) || cx * 16 >= sulfur::SD_X1) {  // ab 1.81 Schwefeltiefe bzw. Grenze
+        const bool sdArea = sulfur::inZoneChunk(cx) || sulfur::borderChunk(cx) || cx * 16 >= sulfur::SD_X1;
+        if (worldMode_ == WM_SULFUR || (worldMode_ == WM_AUTO && sdArea)) {  // ab 1.81 Schwefeltiefe bzw. Grenze (ab 1.86 eigene Welt)
             generateSulfur(cx, cz, out, biomeCols, metaOut, sdVer);
+            return;
+        }
+        if (sdArea) {  // ab 1.85 Oberwelt: wo früher die Schwefeltiefe lag, ist der Weltrand (Grundgestein bis oben)
+            std::memset(out, BEDROCK, size_t(16) * 16 * H);
+            if (biomeCols) std::memset(biomeCols, PLAINS, 256);
+            if (metaOut) std::memset(metaOut, 0, size_t(16) * 16 * H);
             return;
         }
         // Basis dieses Chunks und der 8 Nachbarn (Erze/Bäume reichen über Chunk-Grenzen)
@@ -1152,6 +1160,9 @@ public:
         // das einzige Schwefelloch der Dimension (Raum auf dem Plateau, Durchgang nach Süden)
         if (std::abs(ox + 8 - sulfur::SD_PORTAL_X) < 24 && std::abs(oz + 8 - sulfur::SD_PORTAL_Z) < 24)
             portalRoom([&](int x, int y, int z, uint8_t b, uint8_t m) { put(sulfur::SD_PORTAL_X + x - ox, y, sulfur::SD_PORTAL_Z + z - oz, b, m); }, sulfur::SD_PLATEAU, 2, true, sdVer >= 185);
+        // ab 1.86 Basaltfestung (sehr selten), zuletzt: sie ersetzt Gelände, Becken und Brücken an ihrer Stelle (unabhängig vom
+        // Stand des Chunks, damit eine Festung nie an der Grenze schon erkundeter Gebiete abbricht)
+        fortress::apply(g, ox, oz, H, get, [&](int lx, int y, int lz, uint8_t b, uint8_t m) { put(lx, y, lz, b, m); });
         // Ostrand und Westrand: hohe Wand (durchgehend)
         for (int x = 0; x < 16; ++x)
             if (ox + x < sulfur::SD_X0 + sulfur::SD_WALL || ox + x >= sulfur::SD_X1 - sulfur::SD_WALL)
@@ -1572,6 +1583,7 @@ private:
     sulfur::Gen sd_{0};   // ab 1.81 Schwefeltiefe (im Konstruktor mit dem Seed belegt)
     bool mountains_ = true;
     int terrain_ = TERRAIN_LATEST;
+    int worldMode_ = 0;  // ab 1.85 siehe setWorldMode
 public:
     // ab 1.63 Berge: 0 = normales Gelände, 1 = mitten im Berggebiet (weicher Übergang). Großräumig (Gebiete von ein paar hundert Blöcken).
     static constexpr double MOUNTAIN_SCALE = 0.010, MOUNTAIN_LO = 0.55, MOUNTAIN_HI = 1.35;
@@ -1584,6 +1596,12 @@ public:
     // 4 = seltenere Berge mit Ebenen dazwischen (1.66)
     static constexpr int TERRAIN_LATEST = 5;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen
     void setTerrain(int t) { terrain_ = std::max(0, std::min(TERRAIN_LATEST, t)); mountains_ = terrain_ >= 1; cache_.clear(); }
+    // ab 1.85 die Schwefeltiefe ist eine eigene Welt: WM_OVERWORLD erzeugt überall Oberwelt (hinter der alten Grenze nur noch
+    // Grundgestein als Weltrand), WM_SULFUR überall Schwefeltiefe. WM_AUTO (Werkzeuge, ältere Prüfungen) entscheidet nach x.
+    enum WorldMode { WM_AUTO = 0, WM_OVERWORLD = 1, WM_SULFUR = 2 };
+    void setWorldMode(int m) { worldMode_ = m; }
+    fortress::Hall fortressHall(int x, int z) const { return fortress::hallNear(sd_, x, z); }  // ab 1.85
+    int worldMode() const { return worldMode_; }
     int terrain() const { return terrain_; }
     void setMountains(bool m) { setTerrain(m ? TERRAIN_LATEST : 0); }
     bool mountains() const { return mountains_; }

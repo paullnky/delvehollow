@@ -95,7 +95,7 @@ inline void cleanOre(std::vector<uint8_t>& e, int t) {
 
 inline bool hostileForEyes(int type) {
     return type == MOB_SCORPION || type == MOB_CROC || type == MOB_CRYPT || type == MOB_GHOST || type == MOB_MUMMY || type == MOB_TROLL ||
-           type == MOB_YETI || type == MOB_SPIDER || type == MOB_QUEEN || type == MOB_WALKER || type == MOB_EYE;
+           type == MOB_YETI || type == MOB_SPIDER || type == MOB_QUEEN || type == MOB_WALKER || type == MOB_EYE || type == MOB_WARDEN;
 }
 // Kacheln, auf denen die Augen eines Gegners liegen (alle Flächen aller Teile seines Modells)
 inline void mobTiles(int type, std::vector<int>& out) {

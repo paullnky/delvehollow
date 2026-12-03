@@ -1523,6 +1523,12 @@ static_assert(TILE_C182_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // ab 1.84 Grillen und Libellen (flache Flächen wie die Schmetterlinge)
 constexpr int TILE_CRICKET = TILE_C182_END, TILE_DFLY_BODY = TILE_CRICKET + 1, TILE_DFLY_WING = TILE_CRICKET + 2, TILE_C184_END = TILE_CRICKET + 3;
 static_assert(TILE_C184_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.85 Salzkrabbe: die acht Krabbenkacheln in Salzweiß (Panzer oben, vorn, Stielauge, Schere, Arm, Bein, Seite, unten)
+constexpr int TILE_SALC_TOP = TILE_C184_END, TILE_SALC_FRONT = TILE_SALC_TOP + 1, TILE_SALC_EYE = TILE_SALC_TOP + 2, TILE_SALC_CLAW = TILE_SALC_TOP + 3,
+              TILE_SALC_ARM = TILE_SALC_TOP + 4, TILE_SALC_LEG = TILE_SALC_TOP + 5, TILE_SALC_SIDE = TILE_SALC_TOP + 6, TILE_SALC_UNDER = TILE_SALC_TOP + 7,
+              TILE_ENCH0 = TILE_SALC_TOP + 8,  // ab 1.85 schimmernder Rüstungsstoff: je Stufe 4 Bilder (wandernder Glanzstreifen)
+              TILE_C185_END = TILE_ENCH0 + 9 * 4;
+static_assert(TILE_C185_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // Farben des Kunststoffs (0 Naturweiß, 1 Schwarz, 2 Rot, 3 Zitronengelb, 4 Grün, 5 Blau, 6 Türkis, 7 Pink, 8 Hellblau, 9 Hellgrün,
 // 10 Mint, 11 Orange, 12 Violett, 13 Magenta)
 inline const uint8_t* plasticRGB(int c) {

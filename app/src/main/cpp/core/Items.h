@@ -355,6 +355,7 @@ inline const char* itemName(uint8_t t) {
 }
 
 enum ToolClass { TC_NONE = -1, TC_PICK = 0, TC_AXE = 1, TC_SHOVEL = 2 };
+constexpr int SHADOW_TOOL_DUR = 3903;  // ab 1.85: Schattenwerkzeuge und -schwert ein Viertel haltbarer als Sondererze (3122)
 struct ToolInfo { int cls, tier, maxDur; float speed; };  // tier: 0 Holz, 1 Stein, 2 Eisen, 3 Diamant, 4 Obsidianit
 inline bool toolInfo(uint8_t t, ToolInfo& out) {
     static const int dur[5] = {59, 131, 250, 1561, 3122};          // Obsidianit hält doppelt so lange wie Diamant
@@ -364,7 +365,7 @@ inline bool toolInfo(uint8_t t, ToolInfo& out) {
     if (t >= FROSTIUM_PICK && t <= FROSTIUM_SHOVEL) { out = {t - FROSTIUM_PICK, 4, dur[4], spd[4]}; return true; }
     if (t >= RUBY_PICK && t <= RUBY_SHOVEL) { out = {t - RUBY_PICK, 4, dur[4], spd[4]}; return true; }
     if (t >= AZURITE_PICK && t <= AZURITE_SHOVEL) { out = {t - AZURITE_PICK, 4, dur[4], spd[4]}; return true; }  // ab 1.52 wie Rubin
-    if (t >= SHADOW_PICK && t <= SHADOW_SHOVEL) { out = {t - SHADOW_PICK, 4, dur[4], spd[4]}; return true; }
+    if (t >= SHADOW_PICK && t <= SHADOW_SHOVEL) { out = {t - SHADOW_PICK, 4, SHADOW_TOOL_DUR, spd[4]}; return true; }  // ab 1.85 abnutzbar, ein Viertel haltbarer
     if (t == VOLTARITE_PICK || t == VOLTARITE_AXE || t == VOLTARITE_SHOVEL) {  // ab 1.67 wie Azurit
         out = {t == VOLTARITE_PICK ? 0 : t == VOLTARITE_AXE ? 1 : 2, 4, dur[4], spd[4]};
         return true;
@@ -455,7 +456,7 @@ constexpr int ARMOR_RUBY = 6, ARMOR_AZURITE = 7, ARMOR_VOLTARITE = 8;
 inline bool armorInfo(uint8_t t, ArmorInfo& out) {
     static const int pts[9][4] = {{2, 6, 5, 2}, {3, 8, 6, 3}, {4, 9, 7, 4}, {4, 9, 7, 4}, {4, 9, 7, 4}, {4, 9, 7, 4}, {4, 9, 7, 4}, {4, 9, 7, 4}, {4, 9, 7, 4}};
     static const int dur[9][4] = {{165, 240, 225, 195}, {363, 528, 495, 429}, {545, 792, 743, 644}, {545, 792, 743, 644}, {545, 792, 743, 644},
-                                  {818, 1188, 1115, 966}, {545, 792, 743, 644}, {545, 792, 743, 644}, {545, 792, 743, 644}};  // Voltarit wie die anderen Sondererze  // Schatten: anderthalbmal so haltbar (ab 1.52 unzerstörbar); Azurit wie Rubin
+                                  {681, 990, 929, 805}, {545, 792, 743, 644}, {545, 792, 743, 644}, {545, 792, 743, 644}};  // Voltarit wie die anderen Sondererze  // Schatten: ab 1.85 wieder abnutzbar, ein Viertel haltbarer als die Sondererze; Azurit wie Rubin
     int tier, slot;
     if (t >= IRON_HELMET && t <= GLASIT_BOOTS) { tier = (t - IRON_HELMET) / 4; slot = (t - IRON_HELMET) % 4; }
     else if (t >= FROSTIUM_HELMET && t <= FROSTIUM_BOOTS) { tier = 4; slot = t - FROSTIUM_HELMET; }
@@ -469,9 +470,11 @@ inline bool armorInfo(uint8_t t, ArmorInfo& out) {
 }
 // Amboss: ein Rüstungsteil kann die Eigenschaften anderer Materialien tragen (Obsidianit, Glasit, Frostium, Rubin).
 // Sie stehen in den oberen 4 Bits von Stack::dmg (Bit 12 Obsidianit, 13 Glasit, 14 Frostium, 15 Rubin), die Abnutzung in den unteren 12 Bits.
-constexpr uint16_t ARMOR_DMG_MASK = 0x0FFF;
+constexpr uint16_t ARMOR_DMG_MASK = 0x07FF;       // ab 1.85 Abnutzung in 11 Bits (höchstens 1188 nötig)
+constexpr uint16_t ARMOR_UNBREAKABLE = 0x0800;    // ab 1.85 Bit 11: Belohnung des Schluchtwächters, das Teil nutzt sich nie mehr ab
 inline int armorExtra(uint16_t dmg) { return dmg >> 12; }
 inline int armorWear(uint16_t dmg) { return dmg & ARMOR_DMG_MASK; }
+inline bool armorUnbreakable(const Stack& s) { ArmorInfo ai; return !s.empty() && armorInfo(s.type, ai) && (s.dmg & ARMOR_UNBREAKABLE) != 0; }
 // nur Materialien mit Sonderwirkung; Azurit (ab 1.52) hat Bit 16, das nur der Amboss braucht (in Stack::dmg ist dafür kein Platz)
 inline int tierBit(int tier) { return tier >= 2 && tier <= 4 ? 1 << (tier - 2) : (tier == ARMOR_RUBY ? 8 : (tier == ARMOR_AZURITE ? 16 : (tier == ARMOR_VOLTARITE ? 64 : 0))); }  // 64 ab 1.67 (nur Amboss)
 // Anteil des Schadens, den die Rüstung abfängt: 3,5 % je Punkt, höchstens 85 %
@@ -495,7 +498,8 @@ inline bool isSword(uint8_t t) { return (t >= WOOD_SWORD && t <= FROSTIUM_SWORD 
 struct SwordInfo { int maxDur; float damage; };
 inline bool swordInfo(uint8_t t, SwordInfo& out) {
     if (!isSword(t)) return false;
-    if (t == RUBY_SWORD || t == AZURITE_SWORD || t == SHADOW_SWORD || t == VOLTARITE_SWORD) { out = {3122, 10.f}; return true; }  // wie Obsidianit, Glasit, Frostium (Schatten: unzerstörbar)
+    if (t == SHADOW_SWORD) { out = {SHADOW_TOOL_DUR, 10.f}; return true; }  // ab 1.85 abnutzbar, ein Viertel haltbarer
+    if (t == RUBY_SWORD || t == AZURITE_SWORD || t == VOLTARITE_SWORD) { out = {3122, 10.f}; return true; }  // wie Obsidianit, Glasit, Frostium
     // ab 1.37: Obsidianit, Glasit, Frostium und Rubin machen genauso viel Schaden wie Diamant (halten aber doppelt so lange)
     // ab 1.54 neu: Holz 1 Herz, Stein 2, Eisen 3, alle anderen 5 Herzen (2 Lebenspunkte = 1 Herz)
     static const SwordInfo S[8] = {{59, 2.f}, {131, 4.f}, {250, 6.f}, {32, 4.f}, {1561, 10.f}, {3122, 10.f}, {3122, 10.f}, {3122, 10.f}};
@@ -511,8 +515,9 @@ inline bool anvilItem(uint8_t t) {
     if (armorInfo(t, ai)) return ai.tier != 0;  // 0 = Eisen
     return false;
 }
-// unzerstörbar (ab 1.52): Schattenrüstung und Schattenwerkzeuge nutzen sich nie ab
-inline bool isIndestructible(uint8_t t) { return (t >= SHADOW_HELMET && t <= SHADOW_BOOTS) || (t >= SHADOW_PICK && t <= SHADOW_SWORD); }
+// Schattenteile (Rüstung, Werkzeuge, Schwert): zerlegt der Recycler nicht. Bis 1.84 waren sie unzerstörbar, ab 1.85 nutzen sie
+// sich ab (ein Viertel langsamer als die Sondererze)
+inline bool isShadowGear(uint8_t t) { return (t >= SHADOW_HELMET && t <= SHADOW_BOOTS) || (t >= SHADOW_PICK && t <= SHADOW_SWORD); }
 constexpr int FISHING_ROD_USES = 64;  // so oft kann man mit einer Angel etwas fangen
 inline int maxDurability(uint8_t t) {
     if (t == FISHING_ROD) return FISHING_ROD_USES;
@@ -840,6 +845,7 @@ inline const std::vector<Recipe>& recipes() {
                 add(PLASTIC, 6, {{PLASTIC, 3, P}}, T, plasticDmg(PF_SLAB, c), c);
                 add(PLASTIC, 4, {{PLASTIC, 6, P}}, T, plasticDmg(PF_STAIRS, c), c);
                 add(PLASTIC, uint8_t(PLAMP_OUT), {{PLASTIC, uint8_t(PLAMP_GRANULATE), G}, {TORCH, 1}}, T, plasticDmg(PF_LAMP, c), c);
+                add(PLASTIC, uint8_t(PLAMP_OUT), {{PLASTIC, uint8_t(PLAMP_GRANULATE), G}, {XITEM, 1, XI_SULFUR_TORCH}}, T, plasticDmg(PF_LAMP, c), c);  // ab 1.85 auch mit Schwefelfackel
                 // ab 1.75 Buntglas: 1 Glas und 1 Granulat ergeben 1 Buntglas; daraus wie aus Glas 4 -> 8 Buntglasscheiben
                 add(PLASTIC, 1, {{GLASS, 1}, {PLASTIC, 1, G}}, false, plasticDmg(PF_GLASS, c), c);
                 add(PLASTIC, 8, {{PLASTIC, 4, plasticDmg(PF_GLASS, c)}}, false, plasticDmg(PF_PANE, c), c);
@@ -997,7 +1003,7 @@ inline bool recycleInfo(const Stack& st, RecycleOut& out) {
     for (const Recipe& r : recipes()) {
         if (r.out != st.type) continue;
         if ((st.type == FURNITURE || st.type == WOOD_DOOR || st.type == BALLOON) && st.dmg != r.outDmg) continue;  // ab 1.74 auch Ballon/Floß  // ab 1.69: nur der Sägetisch (Möbel kommen aus dem Sägetisch); ab 1.71 Türen je Holzart
-        if (isIndestructible(r.out)) continue;  // ab 1.71: Schattenteile zerlegt der Recycler weiterhin nicht
+        if (isShadowGear(r.out)) continue;  // ab 1.71: Schattenteile zerlegt der Recycler weiterhin nicht
         if (st.type == PLASTIC && st.dmg != r.outDmg) continue;  // ab 1.73 Kunststoff je Form und Farbe
         if (recipeUsesDmg(r)) continue;                       // ab 1.73: Kunststoff zerlegt der Recycler nicht (Granulat lässt sich nicht trennen)
         out = RecycleOut();

@@ -11,6 +11,33 @@ static const uint8_t SALT2[256 * 3] = {184, 187, 157, 189, 192, 162, 192, 195, 1
 static const uint8_t SULFUR[256 * 3] = {71, 120, 46, 59, 105, 41, 59, 105, 41, 71, 120, 46, 71, 120, 46, 85, 135, 53, 71, 120, 46, 71, 120, 46, 85, 135, 53, 85, 135, 53, 71, 120, 46, 100, 151, 60, 117, 167, 69, 71, 120, 46, 59, 105, 41, 59, 105, 41, 71, 120, 46, 85, 135, 53, 85, 135, 53, 59, 105, 41, 59, 105, 41, 85, 135, 53, 59, 105, 41, 59, 105, 41, 85, 135, 53, 71, 120, 46, 85, 135, 53, 100, 151, 60, 100, 151, 60, 85, 135, 53, 59, 105, 41, 71, 120, 46, 71, 120, 46, 85, 135, 53, 100, 151, 60, 71, 120, 46, 85, 135, 53, 85, 135, 53, 59, 105, 41, 59, 105, 41, 59, 105, 41, 50, 90, 35, 71, 120, 46, 71, 120, 46, 117, 167, 69, 85, 135, 53, 59, 105, 41, 71, 120, 46, 71, 120, 46, 71, 120, 46, 85, 135, 53, 71, 120, 46, 85, 135, 53, 71, 120, 46, 59, 105, 41, 50, 90, 35, 50, 90, 35, 50, 90, 35, 59, 105, 41, 85, 135, 53, 100, 151, 60, 85, 135, 53, 59, 105, 41, 71, 120, 46, 100, 151, 60, 71, 120, 46, 59, 105, 41, 59, 105, 41, 85, 135, 53, 71, 120, 46, 50, 90, 35, 50, 90, 35, 71, 120, 46, 71, 120, 46, 71, 120, 46, 59, 105, 41, 59, 105, 41, 59, 105, 41, 100, 151, 60, 117, 167, 69, 100, 151, 60, 85, 135, 53, 59, 105, 41, 59, 105, 41, 71, 120, 46, 59, 105, 41, 59, 105, 41, 59, 105, 41, 59, 105, 41, 59, 105, 41, 59, 105, 41, 71, 120, 46, 59, 105, 41, 71, 120, 46, 100, 151, 60, 85, 135, 53, 85, 135, 53, 71, 120, 46, 71, 120, 46, 59, 105, 41, 71, 120, 46, 85, 135, 53, 59, 105, 41, 59, 105, 41, 71, 120, 46, 85, 135, 53, 85, 135, 53, 71, 120, 46, 71, 120, 46, 71, 120, 46, 85, 135, 53, 71, 120, 46, 85, 135, 53, 85, 135, 53, 100, 151, 60, 85, 135, 53, 71, 120, 46, 85, 135, 53, 85, 135, 53, 71, 120, 46, 71, 120, 46, 85, 135, 53, 71, 120, 46, 71, 120, 46, 71, 120, 46, 85, 135, 53, 59, 105, 41, 85, 135, 53, 100, 151, 60, 117, 167, 69, 100, 151, 60, 100, 151, 60, 100, 151, 60, 117, 167, 69, 117, 167, 69, 85, 135, 53, 85, 135, 53, 85, 135, 53, 71, 120, 46, 59, 105, 41, 50, 90, 35, 59, 105, 41, 71, 120, 46, 71, 120, 46, 100, 151, 60, 117, 167, 69, 100, 151, 60, 100, 151, 60, 85, 135, 53, 117, 167, 69, 117, 167, 69, 71, 120, 46, 71, 120, 46, 71, 120, 46, 59, 105, 41, 85, 135, 53, 59, 105, 41, 71, 120, 46, 100, 151, 60, 100, 151, 60, 100, 151, 60, 71, 120, 46, 85, 135, 53, 85, 135, 53, 100, 151, 60, 117, 167, 69, 85, 135, 53, 71, 120, 46, 71, 120, 46, 71, 120, 46, 71, 120, 46, 85, 135, 53, 85, 135, 53, 85, 135, 53, 100, 151, 60, 85, 135, 53, 85, 135, 53, 85, 135, 53, 71, 120, 46, 100, 151, 60, 100, 151, 60, 85, 135, 53, 71, 120, 46, 71, 120, 46, 85, 135, 53, 85, 135, 53, 71, 120, 46, 71, 120, 46, 71, 120, 46, 85, 135, 53, 71, 120, 46, 85, 135, 53, 71, 120, 46, 85, 135, 53, 100, 151, 60, 100, 151, 60, 100, 151, 60, 100, 151, 60, 71, 120, 46, 50, 90, 35, 59, 105, 41, 100, 151, 60, 100, 151, 60, 59, 105, 41, 85, 135, 53, 71, 120, 46, 59, 105, 41, 71, 120, 46, 71, 120, 46, 100, 151, 60, 85, 135, 53, 85, 135, 53, 71, 120, 46, 85, 135, 53, 71, 120, 46, 59, 105, 41, 71, 120, 46, 100, 151, 60, 85, 135, 53, 85, 135, 53, 59, 105, 41, 59, 105, 41, 50, 90, 35, 71, 120, 46, 85, 135, 53, 85, 135, 53, 85, 135, 53, 59, 105, 41, 71, 120, 46, 71, 120, 46, 59, 105, 41, 71, 120, 46, 85, 135, 53, 85, 135, 53, 71, 120, 46, 59, 105, 41, 85, 135, 53, 71, 120, 46, 50, 90, 35, 59, 105, 41, 71, 120, 46, 59, 105, 41, 50, 90, 35, 71, 120, 46, 85, 135, 53, 71, 120, 46, 85, 135, 53, 71, 120, 46, 71, 120, 46, 71, 120, 46, 71, 120, 46, 59, 105, 41, 100, 151, 60, 100, 151, 60, 59, 105, 41, 71, 120, 46};
 }  // namespace tex182
 
+// ab 1.85 weichere Fugen: In allen Ziegelbildern (und damit auch bei ihren Treppen und Stufen) sind die Fugen heller, damit
+// die Ziegel nicht mehr so hart voneinander abgesetzt sind. Fuge = deutlich dunkler als die Ziegelflächen; sie wird zu einem
+// gedämpften Ton der Ziegelfarbe aufgehellt.
+inline void softenBrickMortar(std::vector<uint8_t>& px) {
+    using namespace tex181;
+    const int tiles[] = {TILE_BASALT_BRICKS, TILE_BLUESCHIST_BRICKS, TILE_FLUORITE_BRICKS, TILE_GNEISS_BRICKS, TILE_LIMONITE_BRICKS, TILE_MARBLE_BRICKS,
+                         TILE_RHYOLITE_BRICKS, TILE_SERP_BRICKS, TILE_SNOW_BRICKS, TILE_STONE_BRICKS, TILE_SULFUR_BRICKS};
+    for (int t : tiles) {
+        float lum[256], sorted[256];
+        for (int i = 0; i < 256; ++i) { const uint8_t* q = at(px, t, i % 16, i / 16); lum[i] = sorted[i] = 0.30f * q[0] + 0.59f * q[1] + 0.11f * q[2]; }
+        std::sort(sorted, sorted + 256);
+        const float med = sorted[160];  // typische Ziegelfläche (die Fugen sind höchstens ein Viertel)
+        float mc[3] = {0, 0, 0}; int n = 0;
+        for (int i = 0; i < 256; ++i) if (lum[i] >= sorted[96]) { const uint8_t* q = at(px, t, i % 16, i / 16); for (int c = 0; c < 3; ++c) mc[c] += q[c]; ++n; }
+        for (float& c : mc) c /= float(std::max(1, n));
+        for (int i = 0; i < 256; ++i) {
+            if (lum[i] >= med * 0.72f) continue;
+            uint8_t* q = at(px, t, i % 16, i / 16);
+            const float k = std::min(1.f, (med * 0.72f - lum[i]) / (med * 0.30f + 1.f));  // je dunkler, desto mehr aufhellen
+            for (int c = 0; c < 3; ++c) {
+                const float target = mc[c] * (med < 60.f ? 0.45f : med < 90.f ? 0.58f : 0.68f);  // dunkle Gesteine: Fuge etwas tiefer, sonst verschwimmt das Muster
+                if (target > q[c]) q[c] = uint8_t(std::lround(q[c] + (target - q[c]) * (0.45f + 0.35f * k)));
+            }
+        }
+    }
+}
+
 inline void makeAtlas182(std::vector<uint8_t>& px) {
     using namespace tex181;
     // Ziegelbild aus der Vorlage der Gesteinsziegel: Helligkeit je Pixel relativ zum mittleren Ziegel
@@ -42,6 +69,35 @@ inline void makeAtlas182(std::vector<uint8_t>& px) {
     // Salz: das frühere Bleichsalz (Vorlage) auf dem Platz des weißen Marmors
     for (int y = 0; y < 16; ++y) for (int x = 0; x < 16; ++x) { const uint8_t* q = &tex182::SALT2[(y * 16 + x) * 3]; put(px, TILE_MARBLE, x, y, q[0], q[1], q[2]); put(px, TILE_BLEACH_SALT, x, y, q[0], q[1], q[2]); }
     brickify(tex182::SALT2, TILE_MARBLE_BRICKS);
+    // ab 1.85 Salzkrabbe: die Kacheln der Krabbe in den Farben des Salzes (Helligkeit der Krabbe mal Salzbild); die Stielaugen
+    // bleiben dunkel, die Beinspitzen werden grau statt orange
+    {
+        const int SRC[8] = {TILE_CB_TOP, TILE_CB_FRONT, TILE_CB_EYE, TILE_CB_CLAW, TILE_CB_ARM, TILE_CB_LEG, TILE_CB_SIDE, TILE_CB_UNDER};
+        for (int k = 0; k < 8; ++k)
+            for (int y = 0; y < 16; ++y)
+                for (int x = 0; x < 16; ++x) {
+                    const uint8_t* q = at(px, SRC[k], x, y);
+                    const float l = (0.30f * q[0] + 0.59f * q[1] + 0.11f * q[2]) / 255.f;
+                    const uint8_t* sl = &tex182::SALT2[(y * 16 + x) * 3];
+                    float r, g2, b2;
+                    if (k == 2 && l < 0.25f) { r = 34; g2 = 32; b2 = 30; }  // Pupille
+                    else { const float f = 0.55f + 0.80f * std::min(1.f, l * 1.7f); r = sl[0] * f; g2 = sl[1] * f; b2 = sl[2] * f; }
+                    put(px, TILE_SALC_TOP + k, x, y, std::min(255.f, r), std::min(255.f, g2), std::min(255.f, b2), q[3]);
+                }
+    }
+    // ab 1.85 unzerstörbare Rüstung an der Figur: Stoff der Stufe violett getönt, darüber ein diagonaler Glanzstreifen (4 Bilder)
+    for (int tier = 0; tier < 9; ++tier)
+        for (int f = 0; f < 4; ++f)
+            for (int y = 0; y < 16; ++y)
+                for (int x = 0; x < 16; ++x) {
+                    const uint8_t* q = at(px, TILE_ITEM0 + 131 + tier, x, y);
+                    float r = q[0] * 0.70f + 0.30f * 190.f, g2 = q[1] * 0.70f + 0.30f * 120.f, b2 = q[2] * 0.70f + 0.30f * 255.f;
+                    const int band = (x + y + f * 4) & 15;
+                    if (band < 3) { const float k = band == 1 ? 0.85f : 0.45f; r += (240.f - r) * k; g2 += (215.f - g2) * k; b2 += (255.f - b2) * k; }
+                    put(px, TILE_ENCH0 + tier * 4 + f, x, y, r, g2, b2, q[3]);
+                }
+    // ab 1.85 Schluchtgänger: weiße Schultern aus Salz (das Bild des Salzblocks)
+    for (int y = 0; y < 16; ++y) for (int x = 0; x < 16; ++x) { const uint8_t* q = &tex182::SALT2[(y * 16 + x) * 3]; put(px, TILE_WALKER0 + 6, x, y, q[0], q[1], q[2]); }
     for (int y = 0; y < 16; ++y) for (int x = 0; x < 16; ++x) { const uint8_t* q = &tex182::BASALT2[(y * 16 + x) * 3]; put(px, TILE_BASALT, x, y, q[0], q[1], q[2]); }
     copyTile(TILE_STONE, b); brickify(b.data(), TILE_STONE_BRICKS);
     copyTile(TILE_SNOW, b); brickify(b.data(), TILE_SNOW_BRICKS);
@@ -74,4 +130,5 @@ inline void makeAtlas182(std::vector<uint8_t>& px) {
             if ((x == 7 || x == 8) && y == 7) put(px, TILE_SULFUR_TORCH, x, y, 120, 220, 40);
             if ((x == 7 || x == 8) && y == 6) put(px, TILE_SULFUR_TORCH, x, y, 215, 255, 140);
         }
+    softenBrickMortar(px);  // ab 1.85 hellere Fugen in allen Ziegelbildern
 }

@@ -39,24 +39,24 @@ inline const std::vector<Entry>& basics() {
          "Stufen: Holz, Stein, Eisen, Diamant, danach die Sondermaterialien Obsidianit, Glasit, Frostium, Rubin, Azurit und Voltarit. Bessere Werkzeuge bauen schneller ab und halten laenger.\n"
          "Viele Erze brauchen eine Spitzhacke einer bestimmten Stufe, sonst fallen sie nicht heraus.\n"
          "Werkzeuge, Schwerter und Ruestung aus Holz, Stein und Eisen entstehen an der Werkbank, alles ab Diamant am Amboss.\n"
-         "Werkzeuge nutzen sich ab. Schattenwerkzeuge vom Amboss sind unzerstoerbar.",
+         "Werkzeuge nutzen sich ab. Schattenwerkzeuge vom Amboss halten ein Viertel laenger als die aus Sondererzen.",
          "Pickaxes mine stone and ores, axes wood, shovels dirt, sand and gravel.\n"
          "Tiers: wood, stone, iron, diamond, then the special materials obsidianite, glasit, frostium, ruby, azurite and voltarite. Better tools mine faster and last longer.\n"
          "Many ores need a pickaxe of a certain tier, otherwise they drop nothing.\n"
          "Tools, swords and armor of wood, stone and iron are made at the crafting table, everything from diamond up at the anvil.\n"
-         "Tools wear out. Shadow tools from the anvil are unbreakable."},
+         "Tools wear out. Shadow tools from the anvil last a quarter longer than those made of special ores."},
         {CRAFTING_TABLE, 0, -1, "HERSTELLEN", "CRAFTING",
          "Es gibt kein Crafting-Gitter: Hergestellt wird aus einer Liste. Im Inventar oeffnet der Knopf mit dem Buch die einfachen Rezepte, "
          "die Werkbank zeigt beim Antippen alle. Werkzeuge, Schwerter und Ruestung ab Diamant gibt es nur am Amboss.\n"
          "Die Liste zeigt, was man gerade herstellen kann. Der Knopf rechts unter der Liste zeigt alle Gegenstaende, die fehlenden grau. "
          "Rechts stehen nur die Zutaten mit Menge, darunter wie viel man davon hat. Erneutes Antippen erhoeht die Anzahl, der Haken stellt her.\n"
-         "Die Werkbank nimmt Zutaten auch aus Truhen im Umkreis von 16 Bloecken. Oben teilen Rubriken die Liste ein: alles, Werkzeuge und Ruestung, Bloecke, Moebel, Sonstiges.\n"
+         "Die Werkbank nimmt Zutaten auch aus Truhen im Umkreis von 16 Bloecken. Oben teilen Rubriken die Liste ein: alles, Ausruestung, Bloecke, Moebel, Sonstiges.\n"
          "Welten mit ALLE ROHSTOFFE: das Rezeptbuch ist ein Katalog aller Bloecke und Gegenstaende, alles gratis. Das echte Rezept steht trotzdem daneben, bei Barren und Glas der Ofen.",
          "There is no crafting grid: things are made from a list. In the inventory the button with the book opens the simple recipes, "
          "tapping the crafting table shows all of them. Tools, swords and armor from diamond up are only made at the anvil.\n"
          "The list shows what you can make right now. The button on the right below the list shows all items, the missing ones in grey. "
          "On the right you only see the ingredients with their amount and below how many you have. Tapping again raises the amount, the tick makes it.\n"
-         "The crafting table also takes ingredients from chests within 16 blocks. Tabs at the top split the list: all, tools and armor, blocks, furniture, other.\n"
+         "The crafting table also takes ingredients from chests within 16 blocks. Tabs at the top split the list: all, equipment, blocks, furniture, other.\n"
          "Worlds with ALL RESOURCES: the recipe book is a catalogue of all blocks and items, everything free. The real recipe is still shown next to it, for ingots and glass the furnace."},
         {FURNACE, 0, -1, "OFEN UND BRENNSTOFF", "FURNACE AND FUEL",
          "Der Ofen schmilzt Eisen- und Golderz zu Barren, Sand zu Glas, Bruchstein zu Stein und braet Fleisch und Fisch.\n"
@@ -103,25 +103,27 @@ inline const std::vector<Entry>& basics() {
          "Ein volles Set aus einem Sondermaterial hat eine Wirkung:\n"
          "Obsidianit: immun gegen Lava und Feuer. Glasit: 30 Prozent schneller. Frostium: kein Fallschaden.\n"
          "Rubin: Tiere koennen dir nicht schaden. Azurit: unter Wasser atmen. Voltarit: gleiten.\n"
-         "Schatten: unzerstoerbar und alle Wirkungen zusammen.",
+         "Schatten: alle Wirkungen zusammen und ein Viertel haltbarer als die Sondererze.\n"
+         "Wer den Schluchtwaechter in einer Basaltfestung der Schwefeltiefe besiegt, dessen gerade getragene Ruestung wird unzerstoerbar. Solche Teile schimmern violett, im Inventar und an der Figur.",
          "Helmet, chestplate, leggings and boots give armor points and reduce damage. Double-tap in the inventory to equip a piece and swap it with the worn one.\n"
          "A full set of a special material has an effect:\n"
          "Obsidianite: immune to lava and fire. Glasit: 30 percent faster. Frostium: no fall damage.\n"
          "Ruby: animals cannot hurt you. Azurite: breathe under water. Voltarite: glide.\n"
-         "Shadow: unbreakable and all effects together."},
+         "Shadow: all effects together and a quarter more durable than the special ores.\n"
+         "Whoever defeats the canyon warden in a basalt fortress of the sulfur depths gets their currently worn armour made unbreakable. Such pieces shimmer violet, in the inventory and on the figure."},
         {ANVIL, 0, -1, "AMBOSS UND SCHATTENTEILE", "ANVIL AND SHADOW GEAR",
          "Der Amboss ist eine zweite Werkbank: Antippen zeigt seine Rezeptliste. Hier entstehen alle Werkzeuge, Schwerter und Ruestungen "
          "aus Diamant, Obsidianit, Glasit, Frostium, Rubin, Azurit und Voltarit, und die Schattenteile.\n"
          "Ein Schattenteil braucht je ein Teil derselben Art aus Diamant, Obsidianit, Glasit, Frostium, Rubin, Azurit und Voltarit, zum Beispiel sieben Helme. "
          "Bei Werkzeugen und Schwertern genuegen sechs, ohne Voltarit.\n"
          "Wie an der Werkbank stehen rechts die Zutaten mit Menge, und der Amboss nimmt sie auch aus Truhen im Umkreis von 16 Bloecken.\n"
-         "Schattenteile sind unzerstoerbar, die Schattenruestung hat alle Wirkungen.",
+         "Schattenteile halten ein Viertel laenger als die aus Sondererzen, die Schattenruestung hat alle Wirkungen.",
          "The anvil is a second crafting table: tap it to see its recipe list. All tools, swords and armor of diamond, obsidianite, glasit, "
          "frostium, ruby, azurite and voltarite are made here, and the shadow gear.\n"
          "A shadow piece needs one piece of the same kind each of diamond, obsidianite, glasit, frostium, ruby, azurite and voltarite, for example seven helmets. "
          "Tools and swords need six, without voltarite.\n"
          "As at the crafting table the ingredients are shown with their amount on the right, and the anvil also takes them from chests within 16 blocks.\n"
-         "Shadow gear is unbreakable, shadow armor has all effects."},
+         "Shadow gear lasts a quarter longer than special ore gear, shadow armor has all effects."},
         {AMBER_NECKLACE, 0, -1, "KETTEN", "NECKLACES",
          "Im Inventar gibt es vier Kettenplaetze. Jede Kette wirkt, solange sie dort liegt:\n"
          "Bernsteinkette: 20 Prozent schneller. Kreuzkette: auf Wasser laufen. Federkette: kein Fallschaden. Blitzkette: Doppelsprung.\n"
@@ -319,13 +321,20 @@ inline const std::vector<Entry>& basics() {
          "Eine Welt aus schwarzem Basalt unter giftgruenem Himmel. Grosse Seen und gewundene Fluesse aus leuchtendem Schwefelsud, darin kleine Basaltinseln mit weissem Salzrand. Die Ufer liegen eben mit dem Sud, dahinter steigen weiche Huegel und Berge an, und Gruppen hoher Felsnadeln mit leuchtend gelbgruenen Spitzen ragen in den Dunst. An den Haengen liegen Sudbecken auf verschiedenen Stufen hintereinander, jedes mit Salzrand, und aus einer Kerbe im Rand fliesst der Sud ins naechste hinab. Ueber allem Sud steigt gruener Nebel auf.\n"
          "Weisses Salz ueberzieht die Oberkanten der Klippen und die Ufer, einzelne Salzzapfen haengen die Waende hinab. Alte Bruecken aus Basaltziegeln mit Boegen und Pfeilern verbinden gleich hohe Haenge, manche knapp ueber dem Tal, andere bis zu 20 Bloecke hoch, und lange flache Bruecken fuehren ueber viele der grossen Sudseen, an beiden Enden mit flachen Stufen zum Ufer.\n"
          "Unter der Oberflaeche ist alles Basalt mit Salzadern und Schwefeladern. Hoehlen ziehen sich durch den Fels, an Boden, Waenden und Decken wachsen Schwefelkristalle. Ganz unten liegen Schwefelseen in flachen Hallen mit Salzrand, so wie die Lavaseen der Oberwelt. Es gibt keinen Tag und keine Nacht und kein Wetter.\n"
-         "Hier leben der Schluchtgaenger und das Dunstauge. Auf schmalen Bruecken ist der Schluchtgaenger besonders gefaehrlich, weil sein Schlag weit nach hinten stoesst.\n"
-         "Zurueck geht es nur durch das Schwefelloch, durch das du gekommen bist: Es gibt in der Schwefeltiefe nur dieses eine. Stirbst du dort, wachst du wie sonst in der Oberwelt auf.",
+         "Hier leben der Schluchtgaenger und das Dunstauge, und an den salzigen Ufern die Salzkrabbe. Auf schmalen Bruecken ist der Schluchtgaenger besonders gefaehrlich, weil sein Schlag weit nach hinten stoesst.\n"
+         "Die Schwefeltiefe ist eine eigene Welt: Beim Sprung in das Schwefelloch erscheint ein Ladebildschirm, waehrend die Umgebung aufgebaut wird, ebenso auf dem Rueckweg.\n"
+         "Zurueck geht es nur durch das Schwefelloch, durch das du gekommen bist: Es gibt in der Schwefeltiefe nur dieses eine. Zurueck laesst es dich immer, auch wenn die Schattenruestung verloren oder zerbrochen ist. Stirbst du dort, wachst du wie sonst in der Oberwelt auf.",
          "A world of black basalt under a toxic green sky. Big lakes and winding rivers of glowing sulfur brew, with small basalt islands and white salt rims. The shores lie level with the brew, behind them soft hills and mountains rise, and groups of tall rock spires with glowing yellow-green tips reach into the haze. On the slopes brew pools lie on different levels one after another, each with a salt rim, and the brew flows from a notch in the rim down into the next. Green mist rises above all brew.\n"
          "White salt covers the cliff tops and the shores, and single salt drips hang down the walls. Old bridges of basalt bricks with arches and pillars link slopes of the same height, some just above the valley, others up to 20 blocks high, and long flat bridges cross many of the big brew lakes, with shallow steps down to the shore at both ends.\n"
          "Below the surface everything is basalt with veins of salt and sulfur. Caves run through the rock, and sulfur crystals grow on their floors, walls and ceilings. At the very bottom lie sulfur lakes in flat halls with salt rims, just like the lava lakes of the overworld. There is no day, no night and no weather.\n"
-         "The canyon strider and the haze eye live here. On narrow bridges the canyon strider is especially dangerous because its blow knocks you far back.\n"
-         "The only way back is the sulfur hole you came through: there is just this one in the sulfur depths. If you die there, you wake up in the overworld as usual."},
+         "The canyon strider and the haze eye live here, and on the salty shores the salt crab. On narrow bridges the canyon strider is especially dangerous because its blow knocks you far back.\n"
+         "The sulfur depths are a world of their own: when you jump into the sulfur hole a loading screen appears while the surroundings are built, and the same on the way back.\n"
+         "The only way back is the sulfur hole you came through: there is just this one in the sulfur depths. It always lets you back, even if the shadow armour was lost or broke. If you die there, you wake up in the overworld as usual."},
+        {0, 0, TILE_BASALT_BRICKS, "BASALTFESTUNG", "BASALT FORTRESS",
+         "Sehr selten steht in der Schwefeltiefe eine Basaltfestung, oft Hunderte Bloecke vom Schwefelloch entfernt: Man muss sie wirklich suchen. Jede sieht anders aus: hohe Aussenmauern mit Zinnen, Ecktuerme und weitere Tuerme, ein Torhaus mit einer breiten Treppe hinauf, alles aus Basaltziegeln, Basaltziegelstufen und Basaltziegeltreppen.\n"
+         "Innen fuehren 4 Bloecke breite Gaenge wie ein Labyrinth durch die Festung, mit Boegen in den Durchgaengen, Baenken in Sackgassen und einzelnen Lichtschaechten in der Decke. Es ist dunkel, Fackeln helfen. Am Ende liegt eine grosse, hohe Halle mit vier Pfeilern. Sobald du sie betrittst, erscheint der Schluchtwaechter, der Endgegner. Besiegst du ihn, wird die Ruestung, die du gerade traegst, unzerstoerbar.",
+         "Very rarely a basalt fortress stands in the sulfur depths, often hundreds of blocks from the sulfur hole: you really have to search for it. Each one looks different: high outer walls with battlements, corner towers and more towers, a gatehouse with a wide staircase leading up, all of basalt bricks, basalt brick slabs and basalt brick stairs.\n"
+         "Inside, corridors 4 blocks wide lead through the fortress like a maze, with arches in the passages, benches in dead ends and a few light shafts in the ceiling. It is dark, torches help. At the end lies a great, high hall with four pillars. As soon as you enter it the canyon warden, the final boss, appears. If you defeat it, the armour you are wearing becomes unbreakable."},
         {XITEM, XI_SULFUR_BLOCK, -1, "SALZ UND SCHWEFEL", "SALT AND SULFUR",
          "Salz gibt es nur in der Schwefeltiefe: an Klippenkanten, Ufern und Inseln und als Adern im Basalt. Wie die anderen Gesteine wird es an der Werkbank zu Salzziegeln, Salztreppen und Salzstufen, aus den Ziegeln zu Salzziegeltreppen und Salzziegelstufen. Es ersetzt den frueheren weissen Marmor, auch in alten Welten.\n"
          "Schwefelkristalle wachsen an den Ufern und in den Hoehlen der Schwefeltiefe. Man kann sie auf den Boden, an die Decke und an jede Wand setzen, dort leuchten sie hellgruen. 4 Kristalle ergeben einen Schwefelblock, 4 Schwefelbloecke 4 Schwefelziegel, daraus werden Schwefelziegeltreppen und Schwefelziegelstufen. Schwefeladern liegen im Basalt, manche reichen bis an die Oberflaeche.\n"
@@ -454,8 +463,8 @@ inline const std::vector<Entry>& blocks() {
          "Alle Phantomtruhen teilen sich einen Inhalt, egal wo sie stehen.",
          "All phantom chests share one content, wherever they are."},
         {ANVIL, 0, -1, nullptr, nullptr,
-         "Zweite Werkbank fuer Werkzeuge, Schwerter und Ruestung ab Diamant und fuer die unzerstoerbaren Schattenteile. Siehe Grundlagen: Amboss und Schattenteile.",
-         "Second crafting table for tools, swords and armor from diamond up and for the unbreakable shadow gear. See basics: anvil and shadow gear."},
+         "Zweite Werkbank fuer Werkzeuge, Schwerter und Ruestung ab Diamant und fuer die Schattenteile. Siehe Grundlagen: Amboss und Schattenteile.",
+         "Second crafting table for tools, swords and armor from diamond up and for the shadow gear. See basics: anvil and shadow gear."},
         {RECYCLER, 0, -1, nullptr, nullptr,
          "Zerlegt Werkzeuge, Schwerter und Ruestung in Rohstoffe. Braucht Kohle.",
          "Takes tools, swords and armor apart into materials. Needs coal."},
@@ -532,6 +541,7 @@ inline int mobIconTile(int m) {
         case MOB_TROLL: return TILE_TR0 + SKN_HEAD_F; case MOB_YETI: return TILE_YT0 + SKN_HEAD_F;
         case MOB_SPIDER: return TILE_SPIDER_HEAD; case MOB_QUEEN: return TILE_QUEEN_HEAD;
         case MOB_WALKER: return TILE_WALKER0; case MOB_EYE: return TILE_EYE0;  // ab 1.81
+        case MOB_WARDEN: return TILE_EYE0; case MOB_SALTCRAB: return TILE_SALC_FRONT;  // ab 1.85
         default: return TILE_JF_SIDE;  // ab 1.75
     }
 }
@@ -570,10 +580,14 @@ inline const MobText& mobText(int m) {
          "Lives in the spider cave, a few of them around the queen. Attacks you at once and climbs walls to follow you. Quick but weak: 60 HP of health, a bite costs 20 HP. Drops 1 to 3 chitin."},
         {"SPINNENKOENIGIN", "SPIDER QUEEN", "Bewacht ihr Nest tief in der Spinnenhoehle. Ein Gegner wie ein Boss: 800 HP Leben, ein Biss kostet 80 HP, sie klettert und hat ein paar kleine Spinnen bei sich. Oben zeigt eine Leiste ihr Leben. Laesst 3 bis 5 Chitin und das violette Spinnenherz fallen. Jedes Nest hat nur eine Koenigin.",
          "Guards her nest deep in the spider cave. A boss-like enemy: 800 HP of health, a bite costs 80 HP, she climbs and keeps a few small spiders around her. A bar at the top shows her health. Drops 3 to 5 chitin and the violet spider heart. Each nest has only one queen."},
-        {"SCHLUCHTGAENGER", "CANYON STRIDER", "Lebt nur in der Schwefeltiefe: ein aufrechter Riese, etwa vier Bloecke hoch, mit breiten Schultern, langen Armen und gruenen Spalten im Brustkorb. Er geht langsam ueber Plateaus und Bruecken. Bemerkt er dich, kommt er naeher, bleibt kurz stehen und holt mit dem rechten Arm aus. Dann macht er einen langen Schritt nach vorn und schlaegt gerade nach vorn zu: 300 HP vor der Ruestung, mit der Schattenruestung 45 HP, dazu ein starker Rueckstoss, auf einer schmalen Bruecke oft toedlich. Sehr zaeh: 1600 HP, und jeder Treffer gegen ihn zaehlt nur halb. Weiche zurueck, sobald er ausholt. Laesst 1 bis 3 Basalt und zur Haelfte einen Schwefelkristall fallen.",
-         "Lives only in the sulfur depths: an upright giant about four blocks tall, with broad shoulders, long arms and green slits in its chest. It walks slowly across plateaus and bridges. When it notices you it comes closer, stops for a moment and draws back its right arm. Then it takes a long step forward and punches straight ahead: 300 HP before armour, 45 HP with the shadow armour, plus a strong knockback, often deadly on a narrow bridge. Very tough: 1600 HP, and every hit against it counts only half. Back off as soon as it draws back. Drops 1 to 3 basalt and half of the time a sulfur crystal."},
+        {"SCHLUCHTGAENGER", "CANYON STRIDER", "Lebt nur in der Schwefeltiefe: ein aufrechter Riese, etwa vier Bloecke hoch, mit breiten weissen Salzschultern, langen Armen und gruenen Spalten im Brustkorb. Er geht langsam ueber Plateaus und Bruecken. Bemerkt er dich, kommt er naeher, bleibt kurz stehen und holt mit dem rechten Arm aus. Dann macht er einen langen Schritt nach vorn und schlaegt gerade nach vorn zu: 300 HP vor der Ruestung, mit der Schattenruestung 45 HP, dazu ein starker Rueckstoss, auf einer schmalen Bruecke oft toedlich. Sehr zaeh: 1600 HP, und jeder Treffer gegen ihn zaehlt nur halb. Weiche zurueck, sobald er ausholt. Laesst 1 bis 3 Basalt und zur Haelfte einen Schwefelkristall fallen.",
+         "Lives only in the sulfur depths: an upright giant about four blocks tall, with broad white salt shoulders, long arms and green slits in its chest. It walks slowly across plateaus and bridges. When it notices you it comes closer, stops for a moment and draws back its right arm. Then it takes a long step forward and punches straight ahead: 300 HP before armour, 45 HP with the shadow armour, plus a strong knockback, often deadly on a narrow bridge. Very tough: 1600 HP, and every hit against it counts only half. Back off as soon as it draws back. Drops 1 to 3 basalt and half of the time a sulfur crystal."},
         {"DUNSTAUGE", "HAZE EYE", "Schwebt in der Schwefeltiefe ein paar Bloecke ueber dem Boden: ein gruener Kern mit dunkler Pupille, um den drei Steinscherben kreisen. Es haelt Abstand. Kurz bevor es eine Nebelkugel abschiesst, ziehen sich die Scherben eng um den Kern zusammen, dann fliegt die Kugel auf dich zu: 160 HP vor der Ruestung, mit der Schattenruestung 24 HP. Hinter Felsen bist du sicher. Es hat 640 HP, jeder Treffer dagegen zaehlt nur halb. Laesst 1 bis 2 Schwefelkristalle fallen.",
          "Floats a few blocks above the ground in the sulfur depths: a green core with a dark pupil, circled by three stone shards. It keeps its distance. Just before it fires a mist orb the shards pull in tight around the core, then the orb flies at you: 160 HP before armour, 24 HP with the shadow armour. Behind rock you are safe. It has 640 HP, and every hit against it counts only half. Drops 1 to 2 sulfur crystals."},
+        {"SCHLUCHTWAECHTER", "CANYON WARDEN", "Der Endgegner der Schwefeltiefe. Er wartet in der grossen Halle am Ende jeder Basaltfestung und erscheint, sobald man die Halle betritt. Doppelt so gross wie der Schluchtgaenger und breiter, mit weissen Salzschultern, statt des Gesichts das gruene Auge des Dunstauges, um seinen Kopf kreisen drei Scherben. 16000 HP, eine Lebensleiste zeigt sie oben an. Im Nahkampf holt er aus und schlaegt mit einem langen Schritt zu: 400 HP vor der Ruestung und ein sehr starker Rueckstoss. Auf Abstand hebt er die Arme, die Scherben ziehen sich zusammen, dann schiesst er drei Nebelkugeln im Faecher: je 240 HP vor der Ruestung. Wer ihn besiegt, dessen gerade getragene Ruestung wird unzerstoerbar und schimmert danach violett, im Inventar und an der Figur. Dazu 8 bis 12 Schwefelkristalle und 4 Basalt. Jede Festung hat nur einen Waechter, besiegt bleibt die Halle leer.",
+         "The final boss of the sulfur depths. It waits in the great hall at the end of every basalt fortress and appears as soon as you enter the hall. Twice as tall as the canyon strider and broader, with white salt shoulders, the green eye of the haze eye instead of a face, and three shards circling its head. 16000 HP, shown by a health bar at the top. Up close it draws back and strikes with a long step: 400 HP before armour and a very strong knockback. At a distance it raises its arms, the shards pull in, and it fires three mist orbs in a fan: 240 HP each before armour. Whoever defeats it gets their currently worn armour made unbreakable, and from then on it shimmers violet, in the inventory and on the figure. It also drops 8 to 12 sulfur crystals and 4 basalt. Each fortress has only one warden, once defeated the hall stays empty."},
+        {"SALZKRABBE", "SALT CRAB", "Lebt nur in der Schwefeltiefe an den Ufern, wo Salz am Sud liegt, und entfernt sich nicht weit davon. Ein salzweisser Panzer, sonst wie die Krabbe am Strand: trippelt herum, graebt sich ab und zu ein und wehrt sich, wenn man sie schlaegt. Laesst 1 bis 3 Chitin fallen.",
+         "Lives only in the sulfur depths, on the shores where salt lies next to the sud, and does not stray far from it. A salt-white shell, otherwise like the crab on the beach: it scuttles around, digs itself in now and then and fights back when hit. Drops 1 to 3 chitin."},
     };
     return T[std::max(0, std::min(MOB_COUNT - 1, m))];
 }

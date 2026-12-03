@@ -545,7 +545,21 @@ public:
 
     // Welt neu beginnen (anderer Seed); alle erzeugten Chunks werden verworfen
     void reset(uint32_t seed) { *this = World(seed); }
-    void setTerrain(int t) { gen_.setTerrain(t); }  // ab 1.64: Geländestand der Welt (0 bis 1.62, 1 = Berge (1.63), 2 = breitere Flüsse (1.64))
+    void setTerrain(int t) { gen_.setTerrain(t); }
+    // ab 1.85: Oberwelt bzw. Schwefeltiefe (eigene Welt); 0 = nach x (Werkzeuge und ältere Prüfungen)
+    void setWorldMode(int m) { gen_.setWorldMode(m); }
+    int worldMode() const { return gen_.worldMode(); }
+    bool isSulfurWorld() const { return gen_.worldMode() == wgen::Gen::WM_SULFUR; }
+    fortress::Hall fortressHall(int x, int z) const { return gen_.fortressHall(x, z); }  // ab 1.85 Halle der Basaltfestung bei (x, z)
+    // ab 1.85: Chunks, für die pred(cx) gilt, in eine andere Welt verschieben (alte Spielstände: die Schwefeltiefe lag in derselben Welt)
+    template <class P> int moveChunksTo(World& dst, P pred) {
+        int n = 0;
+        for (auto it = chunks_.begin(); it != chunks_.end();) {
+            if (pred(it->second->cx)) { dst.chunks_[it->first] = std::move(it->second); it = chunks_.erase(it); ++n; }
+            else ++it;
+        }
+        return n;
+    }  // ab 1.64: Geländestand der Welt (0 bis 1.62, 1 = Berge (1.63), 2 = breitere Flüsse (1.64))
     int terrain() const { return gen_.terrain(); }
     bool mountains() const { return gen_.mountains(); }
 
@@ -746,6 +760,7 @@ public:
     bool hasSdVer(int cx, int cz) const { return sdVer_.count(key(cx, cz)) != 0; }
     // Spielstände bis 1.84: alle Chunks, die es schon gab (gespeicherte), gelten als Stand 1.84
     void markSavedSdOld() { for (auto& kv : chunks_) if (kv.second->edited) forceSdVer(kv.second->cx, kv.second->cz, sulfur::SD_VER_OLDEST); }
+    void takeSdVerFrom(World& o) { sdVer_ = std::move(o.sdVer_); o.sdVer_.clear(); }  // ab 1.86: der Stand gehört zur Welt der Schwefeltiefe
     void serializeSdVer(std::vector<uint8_t>& out) const {
         putU32(out, uint32_t(sdVer_.size()));
         for (auto& kv : sdVer_) { putU32(out, uint32_t(uint64_t(kv.first) >> 32)); putU32(out, uint32_t(uint64_t(kv.first) & 0xFFFFFFFFu)); out.push_back(kv.second); }

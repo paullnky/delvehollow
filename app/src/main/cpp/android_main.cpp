@@ -533,6 +533,10 @@ struct Game {
     GLuint progBlit = 0; GLint uBlitTex = -1;  // ab 1.79 Zwischenbild auf den Bildschirm
 
     World world{1337};
+    // ab 1.85: die Schwefeltiefe ist eine eigene Welt. otherWorld ist die gerade nicht betretene Welt (ihre veränderten Chunks
+    // bleiben im Speicher und werden mitgespeichert); ihre Tiere, Gegenstände am Boden und Ballons/Flöße warten in den Ablagen.
+    // Die Koordinaten beider Welten überschneiden sich nicht (Schwefeltiefe bei x 36864 bis 65536, dort ist die Oberwelt zu Ende).
+    World otherWorld{1337};
     std::unordered_map<int64_t, GpuChunk> gpu;
     // Hintergrund-Threads fürs Erzeugen und Meshen (siehe ChunkWorker.h)
     ChunkWorkers workers;
@@ -698,6 +702,8 @@ struct Game {
     std::vector<Mob> mobs;
     // ab 1.61: Heißluftballons (gespeichert), der Ballon, in dem der Spieler sitzt (-1 = keiner), Höhensteuerung (+1 hoch, -1 runter)
     std::vector<Balloon> balloons;
+    std::vector<Mob> otherMobs;          // ab 1.85 Tiere der anderen Welt
+    std::vector<Balloon> otherBalloons;  // ab 1.85 Ballons und Flöße der anderen Welt
     bool ridingRaft() const { return riding >= 0 && riding < int(balloons.size()) && balloons[size_t(riding)].isRaft(); }  // ab 1.74
     int camMode = 0;  // ab 1.61 Außenperspektive (Knopf neben dem Inventar-Knopf); ab 1.62: 0 Ich-Sicht, 1 von hinten, 2 von vorn
     bool thirdPersonOn() const { return camMode != 0; }
@@ -723,6 +729,7 @@ struct Game {
     std::vector<Sapling> saplings;
     struct ItemDrop { V3 p, v; uint8_t type; float age, phase; uint8_t count = 1; uint16_t dmg = 0; V3 pp{0, 0, 0}; bool hasPrev = false; };  // Gegenstand am Boden (pp: Lage vor dem letzten Takt)
     std::vector<ItemDrop> drops;
+    std::vector<ItemDrop> otherDrops;  // ab 1.85 Gegenstände am Boden der anderen Welt
     std::vector<V3> stars;
     float bobPhase = 0, bobAmp = 0, landDip = 0;  // Kamerawippen beim Laufen, Dämpfung nach dem Landen
     // Leben: 20 Punkte = 10 Herzen. Schaden durch Fallen (ab 4 Blöcken) und Lava (plus Nachbrennen), Rüstung fängt einen Teil ab.
@@ -1769,6 +1776,8 @@ struct Game {
         buf.push_back((uint8_t)selected);
         Inventory snap = inv;
         snap.closeHeld();    // Stapel in der Hand zurück ins Inventar
+        const size_t balAct = balloons.size();  // ab 1.85: Ballons und Flöße der anderen Welt hinten anhängen (riding zeigt nur auf vordere)
+        balloons.insert(balloons.end(), otherBalloons.begin(), otherBalloons.end());
         snap.serialize(buf);
         serializeFurnaces(buf, furnaces);
         serializeChests(buf, chests);
@@ -1795,9 +1804,11 @@ struct Game {
         buf.insert(buf.end(), {'F', 'C', 'X', '7'});  // Zusatzblock ab 1.27: Grabsteine
         serializeGraves(buf, graves);
         buf.insert(buf.end(), {'F', 'C', 'X', '8'});  // Zusatzblock ab 1.29: Tiere und schon bevölkerte Chunks
-        putU32(buf, uint32_t(std::count_if(mobs.begin(), mobs.end(), [](const Mob& m) { return m.type != MOB_QUEEN; })));
-        for (const Mob& m : mobs) {
-            if (m.type == MOB_QUEEN) continue;  // ab 1.75: die Königin erscheint beim nächsten Besuch wieder an ihrem Nest
+        putU32(buf, uint32_t(std::count_if(mobs.begin(), mobs.end(), [](const Mob& m) { return m.type != MOB_QUEEN && m.type != MOB_WARDEN; }) +
+                             std::count_if(otherMobs.begin(), otherMobs.end(), [](const Mob& m) { return m.type != MOB_QUEEN && m.type != MOB_WARDEN; })));
+        for (int pass = 0; pass < 2; ++pass)  // ab 1.85 beide Welten (beim Laden nach Koordinaten wieder getrennt)
+        for (const Mob& m : pass == 0 ? mobs : otherMobs) {
+            if (m.type == MOB_QUEEN || m.type == MOB_WARDEN) continue;  // ab 1.75: die Königin erscheint beim nächsten Besuch wieder an ihrem Nest (ab 1.85 auch der Schluchtwächter in seiner Halle)
             putU32(buf, m.type);
             putF32(buf, m.x); putF32(buf, m.y); putF32(buf, m.z); putF32(buf, m.yaw); putF32(buf, m.hp);
         }
@@ -1828,6 +1839,7 @@ struct Game {
         buf.insert(buf.end(), {'F', 'C', 'X', 'I'});  // Zusatzblock ab 1.62: Ort des letzten Todes (Grab)
         for (int i = 0; i < 3; ++i) putU32(buf, uint32_t(lastDeath[i]));
         saveExtraBlocks(buf);  // ab 1.67
+        balloons.resize(balAct);
 
         saveBuildMs = (now() - t0) * 1000.0;
         if (saver.takeFailure()) LOGE("Speichern fehlgeschlagen (Hintergrund)");
@@ -2086,8 +2098,10 @@ struct Game {
         d.clear(); serializeRafts(d); block('R', d);  // ab 1.74: Flöße
         d.clear(); serializeCave175(d); block('Q', d);
         d.clear(); for (int k = 0; k < 3; ++k) putU32(d, uint32_t(lastPortal[k])); block('Y', d);  // ab 1.81: Schwefelloch, durch das man in die Schwefeltiefe kam
-        d.clear(); world.serializeSdVer(d); block('V', d);  // ab 1.85: Stand des Generators je Chunk der Schwefeltiefe
+        d.clear(); (world.isSulfurWorld() ? world : otherWorld).serializeSdVer(d); block('V', d);  // ab 1.85: Stand des Generators je Chunk der Schwefeltiefe (ab 1.86 aus deren Welt)
         d.clear(); serializeFurnaces(d, crushers); block('Z', d);  // ab 1.76: Zerkleinerer  // ab 1.75: Spinnenkette, Nachtsicht, besiegte Spinnenköniginnen
+        d.clear(); d.push_back(uint8_t(world.isSulfurWorld() ? 1 : 0)); otherWorld.serialize(d); block('X', d);  // ab 1.86: die andere Welt
+        d.clear(); putU32(d, uint32_t(wardensDone.size())); for (int64_t k : wardensDone) { putU32(d, uint32_t(uint64_t(k) >> 32)); putU32(d, uint32_t(uint64_t(k) & 0xFFFFFFFFu)); } block('U', d);  // ab 1.86 besiegte Schluchtwächter
     }
     bool loadExtraBlock(char tag, const uint8_t*& q, const uint8_t* e) {
         uint32_t n;
@@ -2103,16 +2117,27 @@ struct Game {
         else if (tag == 'R') deserializeRafts(p, pe);  // ab 1.74
         else if (tag == 'Q') deserializeCave175(p, pe);  // ab 1.75
         else if (tag == 'Z') { FurnaceMap cm; if (deserializeFurnaces(p, pe, cm)) crushers = cm; }  // ab 1.76
-        else if (tag == 'V') { if (world.deserializeSdVer(p, pe)) loadedSdVer = true; }  // ab 1.85
+        else if (tag == 'V') { if (world.deserializeSdVer(p, pe)) loadedSdVer = true; }  // ab 1.85 (gehört zur Schwefeltiefe, siehe splitWorldsAfterLoad)
+        else if (tag == 'U') {  // ab 1.86
+            uint32_t n2, a, b;
+            if (getU32(p, pe, n2) && n2 < 100000) for (uint32_t i = 0; i < n2 && getU32(p, pe, a) && getU32(p, pe, b); ++i) wardensDone.insert(int64_t((uint64_t(a) << 32) | b));
+        }
+        else if (tag == 'X' && p < pe) {  // ab 1.86: die andere Welt (Oberwelt bzw. Schwefeltiefe) und welche gerade betreten ist
+            const bool act = *p++ != 0;
+            if (otherWorld.deserialize(p, pe)) { loadedWorldX = true; loadedActiveSulfur = act; }
+        }
         else if (tag == 'Y') { uint32_t a, b, c; if (getU32(p, pe, a) && getU32(p, pe, b) && getU32(p, pe, c)) lastPortal = {int(a), int(b), int(c)}; }  // ab 1.81
         else if (tag == 'W') wx.load([&](float& v) { return getF32(p, pe, v); }, [&](uint32_t& v) { return getU32(p, pe, v); });  // ab 1.73: Wetter
         return true;  // unbekannte Blöcke werden übersprungen
     }
     bool loadedSdVer = false;   // ab 1.85: Spielstand kennt den Stand der Schwefeltiefe je Chunk (Block 'V')
+    bool loadedWorldX = false, loadedActiveSulfur = false;  // ab 1.86: Spielstand mit zwei Welten (Block 'X')
     bool loadedScaled = false;  // ab 1.69: Spielstand hat schon zehnfache Leben/Mana (Block 'S'); sonst wird umgerechnet
     bool loadGame() {
         loadedScaled = false;
         loadedSdVer = false;  // ab 1.85
+        loadedWorldX = loadedActiveSulfur = false;
+        wardensDone.clear(); rewardMsgUntil = -1.0;
         loadedRafts.clear(); loadedRaftRide = -1;  // ab 1.74
         loadedSpiderJewel = Stack(); nightVisionT = 0.f; queensDone.clear();  // ab 1.75
         soupT = 0.f;  // ab 1.78
@@ -2348,7 +2373,65 @@ struct Game {
         vy = 0;
         fallPeak = pos.y;
         if (riding >= 0) { const Balloon& b = balloons[size_t(riding)]; pos = b.isRaft() ? raftDeckPos(b) : V3{b.x, b.y + BAL_FLOOR, b.z}; fallPeak = pos.y; }  // ab 1.61: wieder im Korb (ab 1.74 auf dem Floß)
+        splitWorldsAfterLoad();
         return true;
+    }
+    // ab 1.85: nach dem Laden die beiden Welten einrichten. Ältere Spielstände hatten nur eine Welt, in der die Schwefeltiefe weit
+    // im Osten lag: deren Chunks wandern in die Schwefeltiefe. Tiere, Gegenstände und Ballons kommen nach ihrer Lage in ihre Welt.
+    void splitWorldsAfterLoad() {
+        bool actSulfur;
+        if (loadedWorldX) {
+            actSulfur = loadedActiveSulfur;
+            if (!actSulfur) otherWorld.takeSdVerFrom(world);  // Block 'V' wurde in world gelesen, gehört aber zur Schwefeltiefe
+        } else {
+            world.moveChunksTo(otherWorld, [](int cx) { return sulfur::inZoneChunk(cx) || sulfur::borderChunk(cx) || cx * 16 >= sulfur::SD_X1; });
+            otherWorld.takeSdVerFrom(world);
+            actSulfur = sulfur::inZoneX(int(std::floor(pos.x)));
+            if (actSulfur) std::swap(world, otherWorld);
+        }
+        world.setWorldMode(actSulfur ? wgen::Gen::WM_SULFUR : wgen::Gen::WM_OVERWORLD);
+        otherWorld.setWorldMode(actSulfur ? wgen::Gen::WM_OVERWORLD : wgen::Gen::WM_SULFUR);
+        otherWorld.setTerrain(world.terrain());
+        otherMobs.clear(); otherDrops.clear(); otherBalloons.clear();
+        auto inAct = [&](float x) { return sulfur::inZoneX(int(std::floor(x))) == actSulfur; };
+        for (size_t i = 0; i < mobs.size();) { if (!inAct(mobs[i].x)) { otherMobs.push_back(mobs[i]); mobs.erase(mobs.begin() + long(i)); } else ++i; }
+        std::vector<Balloon> keep;
+        int newRide = -1;
+        for (size_t i = 0; i < balloons.size(); ++i) {
+            if (inAct(balloons[i].x)) { if (int(i) == riding) newRide = int(keep.size()); keep.push_back(balloons[i]); }
+            else otherBalloons.push_back(balloons[i]);
+        }
+        balloons = keep; riding = newRide;
+    }
+    // ab 1.85: in die andere Welt wechseln (Portal, Wiederbeleben). Danach zeigt der Ladebildschirm den Aufbau der Umgebung.
+    bool switchWorld(bool toSulfur) {
+        if (world.worldMode() == wgen::Gen::WM_AUTO || world.isSulfurWorld() == toSulfur) return false;  // (Prüfungen mit einer Welt)
+        clearGpu();
+        mapPending.clear(); snapCache.clear(); chunkAct.clear();
+        ++genEpoch;  // laufende Aufträge der alten Welt verwerfen
+        workers.gen.clear(); workers.gen2.clear(); workers.mesh.clear(); workers.mesh2.clear(); workers.edit.clear(); pendingEdit.clear(); heldEdits.clear();
+        pendingGen.clear(); pendingMesh.clear();
+        std::swap(world, otherWorld);
+        otherWorld.unloadFar(1 << 28, 1 << 28, 0);  // von der verlassenen Welt bleiben nur die veränderten Chunks
+        for (size_t i = 0; i < mobs.size();) { if (mobs[i].type == MOB_QUEEN || mobs[i].type == MOB_WARDEN) { mobs[i] = mobs.back(); mobs.pop_back(); } else ++i; }
+        std::swap(mobs, otherMobs); std::swap(drops, otherDrops); std::swap(balloons, otherBalloons);
+        riding = -1;
+        particles.clear(); mistOrbs.clear(); corpses.clear(); dmgNums.clear(); spells.clear(); bolts.clear(); glowProj.clear();
+        butterflies.clear(); crickets.clear(); dragonflies.clear(); fireflies.clear(); flocks.clear();
+        leafQ = decltype(leafQ)(); leafQueued.clear();
+        ashSkyInit = false;
+        loadOrderYaw = 1e9f;
+        return true;
+    }
+    int travelLoad = 0;  // ab 1.85: Ladebildschirm beim Weltwechsel (1 in die Schwefeltiefe, 2 in die Oberwelt)
+    void beginTravelLoading(int kind) {
+        preload.clear(); preloadIdx = 0;
+        loadExisting = true; startBiome = -1;
+        loadStage = 2;
+        loadMeshDone = loadMeshTotal = 0;
+        loadT0 = now();
+        travelLoad = kind;
+        mode = Mode::LOADING;
     }
     // ----- Heißluftballons speichern (ab 1.61) -----
     void serializeBalloons(std::vector<uint8_t>& buf) const {  // ab 1.74 nur die Ballons (Flöße im Zusatzblock 'R')
@@ -2716,9 +2799,14 @@ struct Game {
         const uint32_t seed = existing ? slotInfo[slot].seed : (fromCreate && pendingSeedSet ? pendingSeed : randomSeed());
         clearGpu();
         world.reset(seed);
+        world.setWorldMode(wgen::Gen::WM_OVERWORLD);  // ab 1.85 zwei Welten: Oberwelt und Schwefeltiefe
+        otherWorld.reset(seed);
+        otherWorld.setWorldMode(wgen::Gen::WM_SULFUR);
+        otherMobs.clear(); otherDrops.clear(); otherBalloons.clear(); travelLoad = 0; wardensDone.clear(); rewardMsgUntil = -1.0;
         // ab 1.63: Berge nur in Welten, die mit 1.63 oder neuer angelegt wurden (in älteren Welten würden unveränderte Chunks
         // sonst anders neu entstehen und an bebauten Stellen Kanten bilden)
         world.setTerrain(existing ? std::max(0, wc.terrain) : wgen::Gen::TERRAIN_LATEST);
+        otherWorld.setTerrain(world.terrain());
         if (!existing && wc.terrain != wgen::Gen::TERRAIN_LATEST) { WorldCfg c2 = wc; c2.terrain = wgen::Gen::TERRAIN_LATEST; writeWorldCfg(slot, c2); }
         mapPending.clear();
         snapCache.clear();
@@ -2768,7 +2856,7 @@ struct Game {
             return;
         }
         loadExisting = false;
-        if (existing) { world.reset(seed); world.setTerrain(std::max(0, wc.terrain)); }  // beschädigter Spielstand: gleiche Welt, neuer Anfang
+        if (existing) { world.reset(seed); world.setTerrain(std::max(0, wc.terrain)); world.setWorldMode(wgen::Gen::WM_OVERWORLD); otherWorld.reset(seed); otherWorld.setWorldMode(wgen::Gen::WM_SULFUR); }  // beschädigter Spielstand: gleiche Welt, neuer Anfang
         spawnSearch = World::SpawnSearch();
         biomeFind = World::BiomeFind();
         startBiome = fromCreate ? pendingBiome : -1;
@@ -2848,6 +2936,7 @@ struct Game {
             worldInit = true;
             mode = Mode::PLAY;
             lastT = now();
+            if (travelLoad) { travelLoad = 0; needsSave = true; }  // ab 1.85 nach dem Weltwechsel
             if (loadExisting) {
                 // ab 1.55 (neuer Weltgenerator auch für alte Welten): steht der Spieler in einem neu erzeugten Chunk im Gestein,
                 // kommt er nach oben auf den nächsten freien Platz
@@ -3194,7 +3283,7 @@ struct Game {
 
     bool backHandled() const { return mode != Mode::MENU; }
     void onBack() {  // Zurück-Taste/-Geste: Buch -> Inventar -> geschlossen -> Menü; im Menü beendet das System die App
-        if (mode == Mode::LOADING) { curSlot = -1; worldInit = false; mode = Mode::WORLDS; refreshSlots(); return; }
+        if (mode == Mode::LOADING) { if (travelLoad) return; curSlot = -1; worldInit = false; mode = Mode::WORLDS; refreshSlots(); return; }  // ab 1.85: beim Weltwechsel kein Zurück
         if (mode == Mode::OPTIONS) { leaveOptions(); return; }
         if (mode == Mode::STATS || mode == Mode::WORLDS) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; mode = Mode::MENU; return; }
         if (mode == Mode::SKINS) { skinBack(); return; }  // ab 1.74
@@ -3857,7 +3946,7 @@ struct Game {
             case MOB_BOAR: return AV_BOAR;
             case MOB_CRYPT: case MOB_MUMMY: case MOB_YETI: return AV_CRYPT;  // ab 1.72 die Mumie mit der Stimme des Gruftschreiters, ab 1.73 der Yeti tiefer
             case MOB_TROLL: return AV_BOAR;  // ab 1.73: tiefes Grunzen
-            case MOB_WALKER: return AV_BOAR;  // ab 1.81: noch tiefer
+            case MOB_WALKER: case MOB_WARDEN: return AV_BOAR;  // ab 1.81: noch tiefer (ab 1.85 auch der Schluchtwächter)
             default: return -1;
         }
     }
@@ -3879,7 +3968,7 @@ struct Game {
         const float vol = std::max(0.f, 1.f - d / MOB_SOUND_R) * (kind ? 0.9f : 0.7f);
         if (vol <= 0.02f) return;
         if (kind == 0) { if (clockT - lastCallT < 1.2) return; lastCallT = clockT; }  // nie mehrere Rufe übereinander
-        sfx.playAnimal(AnimalVoice(v), kind, vol, m.type == MOB_WALKER ? 0.45f : (m.type == MOB_TROLL ? 0.62f : (m.type == MOB_YETI ? 0.74f : 1.f)));
+        sfx.playAnimal(AnimalVoice(v), kind, vol, m.type == MOB_WARDEN ? 0.32f : m.type == MOB_WALKER ? 0.45f : (m.type == MOB_TROLL ? 0.62f : (m.type == MOB_YETI ? 0.74f : 1.f)));
     }
     void spawnBreakParticles(int bx, int by, int bz, uint8_t block, int count = 16) {
         if (lowPerf) count = std::max(1, count / 3);  // ab 1.67 Leistungsmodus: weniger Partikel
@@ -4266,7 +4355,7 @@ struct Game {
         bool toolBroke = false;
         auto wearTool = [&]() {
             ToolInfo ti;
-            if (!held.empty() && !isIndestructible(held.type) && toolInfo(held.type, ti) && ++held.dmg >= ti.maxDur) { held = Stack(); toolBroke = true; }
+            if (!held.empty() && toolInfo(held.type, ti) && ++held.dmg >= ti.maxDur) { held = Stack(); toolBroke = true; }
         };
         wearTool();
         // Baum fällen: Ein abgebauter Stamm nimmt alle Stammblöcke direkt darüber mit (bis zur ersten Lücke).
@@ -4530,9 +4619,12 @@ struct Game {
     void respawn() {
         riding = -1;
         seated = false;
+        bool switched = false;  // ab 1.85: Kern oder Startpunkt in der anderen Welt -> dorthin wechseln, mit Ladebildschirm
+        struct AfterRespawn { Game& g; bool& sw; ~AfterRespawn() { if (sw && g.mode == Mode::PLAY) g.beginTravelLoading(g.inSulfurNow() ? 1 : 2); } } after{*this, switched};
         while (!respawnCores.empty()) {
             const size_t i = size_t(frand() * float(respawnCores.size())) % respawnCores.size();
             const std::array<int, 3> p = respawnCores[i];
+            switched |= switchWorld(sulfur::inZoneX(p[0]));
             const int ccx = World::floorDiv(p[0], CX), ccz = World::floorDiv(p[2], CZ);
             for (int dx = -1; dx <= 1; ++dx)
                 for (int dz = -1; dz <= 1; ++dz) world.chunk(ccx + dx, ccz + dz);
@@ -4542,6 +4634,7 @@ struct Game {
             finishRespawn();
             return;
         }
+        switched |= switchWorld(false);  // der Startpunkt liegt in der Oberwelt
         if (!spawnKnown) {  // ältere Spielstände kennen ihren Startpunkt nicht: einmal suchen
             int sx = 8, sy = SEA_LEVEL + 2, sz = 8;
             world.findSpawn(sx, sy, sz);
@@ -4668,7 +4761,7 @@ struct Game {
     }
     // Gruppe von 2-4 Tieren in diesem Chunk (nur passender Boden, 2 freie Blöcke darüber)
     void spawnPack(int cx, int cz) {
-        if (mobs.size() >= 300 || sulfur::inSulfur(float(cx * 16))) return;  // ab 1.81 keine Tiere der Oberwelt in der Schwefeltiefe
+        if (mobs.size() >= 300 || inSulfurNow() || sulfur::inSulfur(float(cx * 16))) return;  // ab 1.81 keine Tiere der Oberwelt in der Schwefeltiefe
         uint8_t ground = AIR;
         const int type = chunkMobType(cx, cz, ground);
         if (type < 0) return;
@@ -4892,7 +4985,7 @@ struct Game {
                 if (cheb >= 2 && cheb <= MOB_CHUNKS && world.find(pcx + o.first, pcz + o.second)) spawnPack(pcx + o.first, pcz + o.second);
             }
         }
-        if (sulfur::inSulfur(pos.x)) spawnSulfurMobs(dt);  // ab 1.81: in der Schwefeltiefe nur ihre eigenen Wesen
+        if (inSulfurNow()) { spawnSulfurMobs(dt); updateWardenSpawn(dt); }  // ab 1.81: in der Schwefeltiefe nur ihre eigenen Wesen (ab 1.85 dazu Salzkrabben und der Schluchtwächter)
         else {
             spawnRats(dt);
             spawnGhosts(dt);
@@ -4948,11 +5041,13 @@ struct Game {
                 ++i;
                 continue;
             }
+            if (m.type == MOB_SALTCRAB && (!inSulfurNow() || std::fabs(m.x - pos.x) > 96.f || std::fabs(m.z - pos.z) > 96.f)) { mobs[i] = mobs.back(); mobs.pop_back(); continue; }  // ab 1.85
             if (sulfurMob(m.type)) {  // ab 1.81 Schluchtgänger und Dunstauge: eigenes Verhalten, nur in der Schwefeltiefe
-                if (!sulfur::inSulfur(pos.x) || std::fabs(m.x - pos.x) > 96.f || std::fabs(m.z - pos.z) > 96.f) { mobs[i] = mobs.back(); mobs.pop_back(); continue; }
+                if (!inSulfurNow() || std::fabs(m.x - pos.x) > 96.f || std::fabs(m.z - pos.z) > 96.f) { mobs[i] = mobs.back(); mobs.pop_back(); continue; }
                 if (std::fabs(m.x - pos.x) < MOB_RANGE && std::fabs(m.z - pos.z) < MOB_RANGE && world.loaded((int)std::floor(m.x), (int)std::floor(m.z))) {
                     if (stunned) { m.speed = 0.f; m.mode = 0; }
                     else if (m.type == MOB_WALKER) updateWalker(m, dt * effMul, solidF, liquidF, waterF, lavaF);
+                    else if (m.type == MOB_WARDEN) updateWarden(m, dt * effMul, solidF, liquidF, waterF, lavaF);
                     else updateEye(m, dt * effMul);
                 }
                 if (m.y < -20.f) m.hp = 0.f;
@@ -5195,7 +5290,7 @@ struct Game {
         if (m.type < GameStats::MOBS) ++stats.kills[m.type];
         mobs.erase(mobs.begin() + long(i));
         const float y = m.y + 0.4f;
-        if (m.type == MOB_SCORPION || m.type == MOB_CRAB) {  // 1-3 Chitin (Skorpion dazu weiterhin die Giftflasche)
+        if (m.type == MOB_SCORPION || m.type == MOB_CRAB || m.type == MOB_SALTCRAB) {  // 1-3 Chitin (ab 1.85 auch die Salzkrabbe) (Skorpion dazu weiterhin die Giftflasche)
             const int n = 1 + int(mrnd() * 3.f) % 3;
             for (int k = 0; k < n; ++k) spawnDrop(CHITIN, m.x, y, m.z);
             if (m.type == MOB_SCORPION) spawnDrop(POISON_BOTTLE, m.x, y, m.z);
@@ -5219,6 +5314,7 @@ struct Game {
             if (mrnd() < 0.5f) spawnDropStack(Stack{XITEM, 1, XI_CRYSTAL}, m.x, y + 1.f, m.z);
         }
         else if (m.type == MOB_EYE) { const int n = 1 + int(mrnd() * 2.f) % 2; for (int k = 0; k < n; ++k) spawnDropStack(Stack{XITEM, 1, XI_CRYSTAL}, m.x, y + 0.4f, m.z); }  // ab 1.81: 1-2 Schwefelkristalle
+        else if (m.type == MOB_WARDEN) wardenDefeated(m, y);  // ab 1.85
         else if (m.type == MOB_EAGLE) { if (mrnd() < 0.5f) spawnDrop(FEATHER, m.x, y + 0.3f, m.z); }  // ab 1.61: 0 oder 1 Feder  // Gruftschreiter: ab 1.50 nur zu 25 % sein Eisenschwert
         else { const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(MEAT, m.x, y, m.z); }  // 1-3 Fleisch
         if (m.type == MOB_BOAR || m.type == MOB_FOX || m.type == MOB_LYNX) {  // Wildschwein, Fuchs und Luchs: zusätzlich 1-3 Leder
@@ -5231,7 +5327,7 @@ struct Game {
     // Treffer auf ein Tier (Schlag oder ab 1.61 Stein der Steinschleuder): Schaden, Rückstoß, Flucht bzw. Gegenwehr
     void hitMob(size_t best, float dmg, V3 d, bool swordHit) {  // dmg in alten Einheiten (Schwerttabelle usw.), ab 1.69 x10
         dmg *= HP_SCALE * soupBoost();  // ab 1.78 Gemüsesuppe: 15 % mehr Schaden
-        if (sulfurMob(mobs[best].type)) dmg *= SULFUR_HIT_MUL;  // ab 1.82: Schluchtgänger und Dunstauge nehmen nur halben Schaden
+        if (sulfurMob(mobs[best].type) && mobs[best].type != MOB_WARDEN) dmg *= SULFUR_HIT_MUL;  // ab 1.82: Schluchtgänger und Dunstauge nehmen nur halben Schaden
         Mob& m = mobs[best];
         {   const MobInfo& ni = mobInfo(m.type); addDmgNum(m.x, m.y + ni.height * ni.scale + 0.2f, m.z, dmg); }  // ab 1.67 Schadenszahl
         stats.dmgDealt += std::min(dmg, std::max(0.f, m.hp));
@@ -5284,13 +5380,12 @@ struct Game {
             dmg = si.damage;
             const int pc = swordPoison(held.dmg);
             if (pc > 0) { m.poisonLeft = 10.f * HP_SCALE; m.poisonT = 0.f; held.dmg = withPoison(held.dmg, pc - 1); }  // bis zu 5 Herzen Gift
-            const int w = swordWear(held.dmg) + (isIndestructible(held.type) ? 0 : 1);  // Schattenschwert: keine Abnutzung
+            const int w = swordWear(held.dmg) + 1;
             if (w >= si.maxDur) { held = Stack(); sfx.play(SM_STONE, SK_BREAK, 0.6f); }
             else held.dmg = uint16_t((held.dmg & 0xF000) | w);
         } else if (!held.empty() && toolInfo(held.type, ti)) {
             dmg = 2.f + float(std::min(ti.tier, 3)) * 0.5f;  // ab 1.37: Obsidianit, Glasit, Frostium, Rubin wie Diamant
-            if (isIndestructible(held.type)) {}
-            else if (held.dmg + 2 >= ti.maxDur) held = Stack(); else held.dmg = uint16_t(held.dmg + 2);
+            if (held.dmg + 2 >= ti.maxDur) held = Stack(); else held.dmg = uint16_t(held.dmg + 2);
         }
         hitMob(size_t(best), dmg, d, swordHit);
         swingPh = 0.f;
@@ -5915,9 +6010,11 @@ struct Game {
     static constexpr float WALKER_HP = MOB_MAX_HP * 8.f, EYE_HP = MOB_MAX_HP * 3.2f;
     static constexpr float WALKER_DMG = 30.f, ORB_DMG = 16.f;  // alte Einheiten: 300 bzw. 160 HP vor der Rüstung (Schattenrüstung: 45 bzw. 24)
     static constexpr float SULFUR_HIT_MUL = 0.5f;
-    struct MistOrb { V3 p, v; float life; };
+    // ab 1.85 Schluchtwächter: 16000 HP (Treffer zählen voll), Schlag 400 HP, Nebelkugel 240 HP vor der Rüstung
+    static constexpr float WARDEN_HP = 16000.f, WARDEN_DMG = 40.f, WARDEN_ORB_DMG = 24.f;
+    struct MistOrb { V3 p, v; float life; float dmg = 16.f; float size = 1.f; };  // dmg/size ab 1.85 (Schluchtwächter)
     std::vector<MistOrb> mistOrbs;
-    bool inSulfurNow() const { return sulfur::inZoneX(int(std::floor(pos.x))); }
+    bool inSulfurNow() const { return world.worldMode() == wgen::Gen::WM_AUTO ? sulfur::inZoneX(int(std::floor(pos.x))) : world.isSulfurWorld(); }  // ab 1.85 eigene Welt
     // Mitte der 3 x 3 Öffnung und Bodenhöhe des Schwefellochs, in dessen Nebel die Zelle liegt
     bool portalAt(int x, int y, int z, int& cx, int& fy, int& cz) const {
         if (world.get(x, y, z) != SULFUR_MIST_B) return false;
@@ -5943,7 +6040,7 @@ struct Game {
         if (world.get(px, (int)std::floor(pos.y + 1.0f), pz) != SULFUR_MIST_B || world.get(px, (int)std::floor(pos.y + 0.1f), pz) != SULFUR_MIST_B) return;
         int cx, fy, cz;
         if (!portalAt(px, (int)std::floor(pos.y + 0.1f), pz, cx, fy, cz)) return;
-        if (!sulfur::inZoneX(cx) && !fullShadowArmor()) {  // ab 1.82: hinein nur mit vollständiger Schattenrüstung (zurück immer)
+        if (!inSulfurNow() && !fullShadowArmor()) {  // ab 1.82: hinein nur mit vollständiger Schattenrüstung (zurück immer, auch ohne Rüstung)
             if (portalMsgT <= 0.f) sfx.playFx(FX_CLICK, 0.6f);
             portalMsgT = 3.f;
             pos.y = float(fy + 1); vy = std::max(vy, 7.f); onGround = false;  // der Nebel stößt einen wieder hinaus
@@ -5952,11 +6049,12 @@ struct Game {
         travelPortal(cx, fy, cz);
     }
     void travelPortal(int hx, int fy, int hz) {
-        const bool toDim = !sulfur::inZoneX(hx);
+        const bool toDim = !inSulfurNow();
         int tx, ty, tz;
         if (toDim) { lastPortal = {hx, fy, hz}; tx = sulfur::SD_PORTAL_X; ty = sulfur::SD_PLATEAU; tz = sulfur::SD_PORTAL_Z; }
         else if (lastPortal[1] >= 0) { tx = lastPortal[0]; ty = lastPortal[1]; tz = lastPortal[2]; }
         else { tx = (int)std::floor(spawnX); ty = (int)std::floor(spawnY) - 1; tz = (int)std::floor(spawnZ); }
+        const bool switched = switchWorld(toDim);  // ab 1.85 eigene Welt mit Ladebildschirm
         const int ccx = World::floorDiv(tx, CX), ccz = World::floorDiv(tz, CZ);
         for (int dx = -1; dx <= 1; ++dx)
             for (int dz = -1; dz <= 1; ++dz) world.chunk(ccx + dx, ccz + dz);
@@ -5984,6 +6082,7 @@ struct Game {
         sfx.play(SM_WATER, SK_LAND, 0.9f);
         needsSave = true;
         loadOrderYaw = 1e9f;
+        if (switched) beginTravelLoading(toDim ? 1 : 2);
     }
     // ----- Schluchtgänger: läuft langsam; bemerkt er den Spieler, geht er auf ihn zu. Nah genug bleibt er stehen und holt mit dem
     // rechten Arm aus (0,6 s), dann ein langer Schritt und (ab 1.82) ein Schlag gerade nach vorn (60 HP, starker Rückstoß), danach
@@ -6101,8 +6200,8 @@ struct Game {
                 // Spieler: Abstand zur Körperachse
                 const float cy = std::max(pos.y + 0.2f, std::min(pos.y + 1.6f, o.p.y));
                 const float ddx = o.p.x - pos.x, ddy = o.p.y - cy, ddz = o.p.z - pos.z;
-                if (!dead && ddx * ddx + ddy * ddy + ddz * ddz < 0.55f * 0.55f) {
-                    hurt(ORB_DMG);
+                if (!dead && ddx * ddx + ddy * ddy + ddz * ddz < 0.55f * 0.55f * o.size * o.size) {
+                    hurt(o.dmg);
                     spawnTileParticles(o.p.x, o.p.y, o.p.z, TILE_EYE0 + 1, 12, 0.4f, 1.2f, 0.6f, -0.5f, 0.07f);
                     gone = true;
                 } else if (mobSolid((int)std::floor(o.p.x), (int)std::floor(o.p.y), (int)std::floor(o.p.z))) {
@@ -6124,6 +6223,7 @@ struct Game {
             if (std::fabs(m.x - pos.x) > 80.f || std::fabs(m.z - pos.z) > 80.f) continue;
             if (m.type == MOB_WALKER) ++walkers; else if (m.type == MOB_EYE) ++eyes;
         }
+        spawnSaltCrab();  // ab 1.85
         const bool wantWalker = walkers < 5 && mrnd() < 0.7f, wantEye = eyes < 4 && mrnd() < 0.5f;  // ab 1.83 mehr (vorher bis 3 bzw. 2)
         if (!wantWalker && !wantEye) return;
         const bool walker = wantWalker && (!wantEye || mrnd() < 0.6f);
@@ -6154,6 +6254,145 @@ struct Game {
             mobs.push_back(m);
             return;
         }
+    }
+    // ----- ab 1.85 Salzkrabbe: nur am Ufer auf Salz, nahe am Sud; verhält sich wie die Krabbe und bleibt in der Nähe ihres Fundorts
+    void spawnSaltCrab() {
+        int n = 0;
+        for (const Mob& m : mobs) if (m.type == MOB_SALTCRAB && std::fabs(m.x - pos.x) < 80.f && std::fabs(m.z - pos.z) < 80.f) ++n;
+        if (n >= 4 || mrnd() > 0.5f) return;
+        for (int tries = 0; tries < 12; ++tries) {
+            const float a = mrnd() * 6.2831853f, d = 10.f + 26.f * mrnd();
+            const int x = (int)std::floor(pos.x + std::cos(a) * d), z = (int)std::floor(pos.z + std::sin(a) * d);
+            if (!world.loaded(x, z)) continue;
+            const int h = world.surfaceHeight(x, z);
+            if (h <= 2 || world.get(x, h, z) != MARBLE || mobSolid(x, h + 1, z) || isLiquid(world.get(x, h + 1, z))) continue;
+            bool sud = false;
+            for (int dx = -3; dx <= 3 && !sud; ++dx) for (int dz = -3; dz <= 3 && !sud; ++dz) for (int dy = -1; dy <= 1 && !sud; ++dy) sud = world.get(x + dx, h + dy, z + dz) == SUD;
+            if (!sud) continue;
+            Mob m;
+            m.rng = uint32_t(mrnd() * 4e9f) | 1u;
+            m.type = MOB_SALTCRAB; m.hp = MOB_MAX_HP;
+            m.x = x + 0.5f; m.y = float(h + 1); m.z = z + 0.5f; m.tx = m.x; m.tz = m.z;  // Fundort
+            m.yaw = mrnd() * 6.2831853f; m.targetYaw = m.yaw;
+            mobs.push_back(m);
+            return;
+        }
+    }
+    // ----- ab 1.85 Schluchtwächter: wartet in der Halle jeder Basaltfestung, bis man sie betritt. Nahkampf wie der Schluchtgänger
+    // (Ausholen, Schritt, Schlag), auf Abstand lädt er drei Nebelkugeln und schießt sie fächerförmig. Besiegt bleibt die Halle leer.
+    std::set<int64_t> wardensDone;
+    float wardenCheckT = 0.f;
+    double rewardMsgUntil = -1.0; int rewardPieces = 0;
+    void updateWardenSpawn(float dt) {
+        wardenCheckT += dt;
+        if (wardenCheckT < 0.5f) return;
+        wardenCheckT = 0.f;
+        if (dead || peaceful || noclip) return;
+        const fortress::Hall h = world.fortressHall((int)std::floor(pos.x), (int)std::floor(pos.z));
+        if (!h.ok || wardensDone.count(h.key)) return;
+        const bool inside = pos.x >= h.x0 - 1 && pos.x <= h.x1 + 2 && pos.z >= h.z0 - 1 && pos.z <= h.z1 + 2 && pos.y >= h.y - 2 && pos.y <= h.y + 13;
+        if (!inside) return;
+        for (const Mob& m : mobs) if (m.type == MOB_WARDEN) return;
+        Mob m;
+        m.rng = uint32_t(mrnd() * 4e9f) | 1u;
+        m.type = MOB_WARDEN; m.hp = WARDEN_HP;
+        m.x = h.x + 0.5f; m.y = float(h.y); m.z = h.z + 0.5f;
+        m.px = m.x; m.py = m.y; m.pz = m.z;
+        m.yaw = std::atan2(pos.x - m.x, -(pos.z - m.z)); m.targetYaw = m.yaw; m.pyaw = m.yaw;
+        m.attackCD = 1.5f; m.glideT = 2.f;
+        mobs.push_back(m);
+        mobSound(mobs.back(), 0);
+    }
+    template <class S, class L, class Wt, class A>
+    void updateWarden(Mob& m, float dt, const S& solidF, const L& liquidF, const Wt& waterF, const A& lavaF) {
+        const float dx = pos.x - m.x, dz = pos.z - m.z, dy = pos.y - m.y, hd = std::sqrt(dx * dx + dz * dz);
+        const bool sees = !dead && !calmMobs() && hd < 32.f && std::fabs(dy) < 12.f;
+        m.modeT += dt;
+        m.attackCD = std::max(0.f, m.attackCD - dt);
+        m.glideT = std::max(0.f, m.glideT - dt);  // Abklingzeit der Nebelkugeln
+        const V3 head{m.x, m.y + 6.6f, m.z}, chest{pos.x, pos.y + 1.1f, pos.z};
+        if (m.mode == 0) {
+            if (sees) {
+                m.chaseT = 0.3f; m.idleT = 0.f;
+                m.targetYaw = std::atan2(dx, -dz);
+                if (hd < 6.4f && std::fabs(dy) < 4.5f && m.attackCD <= 0.f) { m.mode = 1; m.modeT = 0.f; m.chaseT = 0.f; m.idleT = 2.f; }
+                else if (hd > 7.5f && m.glideT <= 0.f && lineOfSight(head, chest)) { m.mode = 4; m.modeT = 0.f; m.chaseT = 0.f; m.idleT = 2.f; }
+            }
+            mobUpdate(m, dt, solidF, liquidF, waterF, lavaF);
+            return;
+        }
+        m.chaseT = 0.f; m.panicT = 0.f; m.idleT = 2.f;
+        if (m.mode == 1) {
+            m.targetYaw = std::atan2(dx, -dz);
+            mobUpdate(m, dt, solidF, liquidF, waterF, lavaF);
+            if (m.modeT >= 0.7f) { m.mode = 2; m.modeT = 0.f; m.ty = 0.f; mobSound(m, 0); }
+        } else if (m.mode == 2) {
+            mobUpdate(m, dt, solidF, liquidF, waterF, lavaF);
+            const MobInfo& mi = mobInfo(m.type);
+            const float st = 9.f * dt, fx = std::sin(m.yaw) * st, fz = -std::cos(m.yaw) * st;
+            if (m.modeT < 0.3f) {
+                if (!mobBlocked(solidF, m.x + fx, m.y + 0.01f, m.z, mi.radius, mobColH(m.type))) m.x += fx;
+                if (!mobBlocked(solidF, m.x, m.y + 0.01f, m.z + fz, mi.radius, mobColH(m.type))) m.z += fz;
+                m.phase += st * mi.stride;
+            }
+            if (m.ty < 0.5f && m.modeT >= 0.2f) {
+                m.ty = 1.f;
+                const float ex = pos.x - m.x, ez = pos.z - m.z, ed = std::sqrt(ex * ex + ez * ez);
+                const float fwx = std::sin(m.yaw), fwz = -std::cos(m.yaw);
+                if (!dead && ed < 6.4f && (ed < 1.5f || (ex * fwx + ez * fwz) / ed > 0.1f) && std::fabs(pos.y - m.y) < 5.f) {
+                    hurt(WARDEN_DMG);
+                    const float kx = ed > 0.01f ? ex / ed : fwx, kz = ed > 0.01f ? ez / ed : fwz;
+                    kbX = kx * 14.f; kbZ = kz * 14.f;
+                    vy = std::max(vy, 7.5f); onGround = false;
+                    sfx.play(SM_STONE, SK_HIT, 1.f);
+                }
+            }
+            if (m.modeT >= 0.38f) { m.mode = 3; m.modeT = 0.f; }
+        } else if (m.mode == 4) {  // Nebelkugeln laden: die Scherben ziehen sich eng um den Kopf, die Arme heben sich
+            m.targetYaw = std::atan2(dx, -dz);
+            mobUpdate(m, dt, solidF, liquidF, waterF, lavaF);
+            if (m.modeT >= 0.8f) {
+                const V3 d = chest - head;
+                const float l = std::sqrt(dot(d, d)) + 1e-4f;
+                const float baseYaw = std::atan2(d.x, d.z), hl = std::sqrt(d.x * d.x + d.z * d.z) + 1e-4f;
+                for (int k = -1; k <= 1; ++k) {  // drei Kugeln im Fächer
+                    const float yy = baseYaw + 0.16f * float(k);
+                    const V3 dir{std::sin(yy) * hl / l, d.y / l, std::cos(yy) * hl / l};
+                    mistOrbs.push_back(MistOrb{head + dir * 1.2f, dir * 11.f, 4.f, WARDEN_ORB_DMG, 1.4f});
+                }
+                sfx.play(SM_WATER, SK_STEP, 0.9f);
+                m.glideT = 3.2f + 1.5f * m.rnd();
+                m.mode = 3; m.modeT = 0.4f;
+            }
+        } else {
+            mobUpdate(m, dt, solidF, liquidF, waterF, lavaF);
+            if (m.modeT >= 0.9f) { m.mode = 0; m.modeT = 0.f; m.attackCD = 0.8f; }
+        }
+    }
+    // Sieg: die gerade getragene Rüstung wird unzerstörbar (und ist wieder wie neu); dazu viele Schwefelkristalle
+    void wardenDefeated(const Mob& m, float y) {
+        rewardPieces = 0;
+        for (Stack& a : inv.armor) {
+            ArmorInfo ai;
+            if (a.empty() || !armorInfo(a.type, ai)) continue;
+            a.dmg = uint16_t((a.dmg & ~ARMOR_DMG_MASK) | ARMOR_UNBREAKABLE);
+            ++rewardPieces;
+        }
+        rewardMsgUntil = clockT + 7.0;
+        const int n = 8 + int(mrnd() * 5.f) % 5;
+        for (int k = 0; k < n; ++k) spawnDropStack(Stack{XITEM, 1, XI_CRYSTAL}, m.x + (mrnd() - 0.5f) * 2.f, y + 1.f, m.z + (mrnd() - 0.5f) * 2.f);
+        for (int k = 0; k < 4; ++k) spawnDropStack(Stack{XITEM, 1, XI_BASALT}, m.x, y + 1.f, m.z);
+        const fortress::Hall h = world.fortressHall((int)std::floor(m.x), (int)std::floor(m.z));
+        if (h.ok) wardensDone.insert(h.key);
+        sfx.playFx(FX_CLICK, 0.9f);
+    }
+    void drawRewardMsg() {
+        if (clockT >= rewardMsgUntil) return;
+        const float a = float(std::min(1.0, rewardMsgUntil - clockT));
+        const char* msg = rewardPieces > 0 ? "DEINE RUESTUNG IST JETZT UNZERSTOERBAR" : "DER SCHLUCHTWAECHTER IST BESIEGT";
+        float tp = std::max(2.f, std::floor(H * 0.0048f));
+        while (tp > 1.f && textW(msg, tp) > W * 0.92f) tp -= 1.f;
+        drawTextShadowC(msg, W * 0.5f, H * 0.24f, tp, 0.85f * a + 0.15f, 0.65f * a + 0.2f, 1.f * a);
     }
     // Nebel über dem Schwefelsud (auch über ausgegossenem in der Oberwelt): grüne Schwaden steigen auf, über weiten Becken dichter
     void updateSudMist(float dt) {
@@ -6467,7 +6706,7 @@ struct Game {
             addGlowCube(V, sp.x, sp.y, sp.z, pulse, kindTile(sp.kind), sp.kind == 0 ? 1.f : 0.f, sp.kind == 1 ? 1.f : 0.f);
         }
         for (const GlowProj& g : glowProj) addGlowCube(V, g.x, g.y, g.z, 0.07f, TILE_ITEM0 + 128, 0.f, 1.f);
-        for (const MistOrb& o : mistOrbs) addGlowCube(V, o.p.x, o.p.y, o.p.z, 0.17f + 0.02f * std::sin(float(clockT) * 20.f), TILE_EYE0 + 1, 0.6f, 0.f);  // ab 1.81 Nebelkugeln
+        for (const MistOrb& o : mistOrbs) addGlowCube(V, o.p.x, o.p.y, o.p.z, (0.17f + 0.02f * std::sin(float(clockT) * 20.f)) * o.size, TILE_EYE0 + 1, 0.6f, 0.f);  // ab 1.85 größer beim Schluchtwächter  // ab 1.81 Nebelkugeln
         for (const BoltFx& b : bolts) {  // Zickzack aus kleinen Würfeln, flackert (jedes Bild neu verschoben)
             const V3 d = b.b - b.a;
             const float len = std::sqrt(dot(d, d));
@@ -6919,7 +7158,24 @@ struct Game {
             {   // ab 1.67: Rüstung sichtbar
                 int at[4];
                 for (int k = 0; k < 4; ++k) { ArmorInfo ai; at[k] = (!inv.armor[k].empty() && armorInfo(inv.armor[k].type, ai)) ? TILE_ITEM0 + 131 + ai.tier : -1; }
-                playerArmorMesh(at, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, light, V, tl, !held.empty());
+                // ab 1.85: unzerstörbare Teile einzeln, damit ihre Ecken schimmern (violettes Licht, ein wandernder Glanzstreifen)
+                int plain[4], shine[4];
+                bool anyShine = false;
+                const int frame = int(clockT * 6.0) & 3;
+                for (int k = 0; k < 4; ++k) { const bool u = at[k] >= 0 && armorUnbreakable(inv.armor[k]); plain[k] = u ? -1 : at[k]; shine[k] = u ? TILE_ENCH0 + (at[k] - TILE_ITEM0 - 131) * 4 + frame : -1; anyShine |= u; }
+                playerArmorMesh(plain, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, light, V, tl, !held.empty());
+                if (anyShine) {
+                    const size_t s0 = V.size();
+                    playerArmorMesh(shine, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, light, V, tl, !held.empty());
+                    const float t = float(clockT);
+                    for (size_t k = s0; k < V.size(); ++k) {
+                        Vertex& v = V[k];
+                        const float band = std::sin(t * 2.4f - (v.x + v.z) * 3.f - v.y * 4.f);
+                        const float glint = band > 0.f ? band * band * band * band : 0.f;
+                        v.lamp = std::max(v.lamp, 0.30f + 0.12f * std::sin(t * 1.3f) + 0.55f * glint);
+                        v.lampC = 14.f;  // weiches Violett
+                    }
+                }
             }
             if (!held.empty()) {  // Gegenstand in der rechten Hand, wie in der Ich-Sicht als Werkzeug, Block oder Bild
                 const uint8_t t = held.type;
@@ -7740,7 +7996,7 @@ struct Game {
             if (!cp) {
                 if (!pendingGen.count(k) && genFlight < GEN_MAX) {
                     const int sv = world.sdVerFor(cx, cz);  // ab 1.85: Stand der Schwefeltiefe für diesen Chunk
-                    workers.pushGen(GenJob{cx, cz, world.seed(), genEpoch, world.terrain(), sv});
+                    workers.pushGen(GenJob{cx, cz, world.seed(), genEpoch, world.terrain(), sv, world.worldMode()});
                     world.noteSdVer(cx, cz, sv);
                     pendingGen.insert(k);
                     ++genFlight;
@@ -8452,6 +8708,20 @@ struct Game {
         for (int i = 0; i < len; ++i) digitWhite(x + i * (w + gap), y, h, buf[i] - '0');
     }
 
+    // ab 1.85: Schimmer über einem Bild (nur auf seinen sichtbaren Pixeln): violetter Glanz, über den ein heller Streifen wandert
+    void drawEnchantShimmer(float ix, float iy, float is, int tile) {
+        if (atlasPx.empty()) return;
+        const int ax = (tile % ATLAS_N) * TILE_PX, ay = (tile / ATLAS_N) * TILE_PX;
+        const float p = is / float(TILE_PX), t = float(clockT);
+        for (int y = 0; y < TILE_PX; ++y)
+            for (int x = 0; x < TILE_PX; ++x) {
+                if (atlasPx[(size_t(ay + y) * ATLAS_PX + size_t(ax + x)) * 4 + 3] < 128) continue;
+                const float band = std::sin(t * 2.4f - float(x + y) * 0.32f);
+                const float glint = band > 0.f ? band * band * band * band : 0.f;
+                const float a = 0.16f + 0.10f * std::sin(t * 1.3f + float(x) * 0.5f) + 0.50f * glint;
+                rect(ix + float(x) * p, iy + float(y) * p, p, p, 0.72f + 0.25f * glint, 0.46f + 0.4f * glint, 1.f, a);
+            }
+    }
     void drawStack(const Stack& st, float x, float y, float s) {
         if (st.empty()) return;
         const float ix = x + s * 0.08f, iy = y + s * 0.08f, is = s * 0.84f;
@@ -8470,6 +8740,7 @@ struct Game {
             texRectSub(ix, iy + is * 0.5f, is, is * 0.5f, (st.dmg == 1 && slabAltMat(st.type) != AIR) ? tileFor(slabAltMat(st.type), 0) : iconTile(st.type), 0.f, 0.5f, 1.f, 1.f);  // ab 1.70 Steinziegelstufe
         } else {
             texRect(ix, iy, is, is, isVoltOreStack(st) ? TILE_ITEM0 + 130 : iconTile(st.type, st.dmg));  // ab 1.68 Voltariterz
+            if (armorUnbreakable(st)) drawEnchantShimmer(ix, iy, is, iconTile(st.type, st.dmg));  // ab 1.85 unzerstörbare Rüstung schimmert
         }
         if (const int md = maxDurability(st.type)) {
             ArmorInfo ai;
@@ -8491,7 +8762,7 @@ struct Game {
                     dx -= d + s * 0.04f;
                 }
             }
-            if (wear > 0 && !isIndestructible(st.type)) {  // Haltbarkeitsbalken: grün -> rot (unzerstörbar ab 1.52: keiner)
+            if (wear > 0 && !armorUnbreakable(st)) {  // Haltbarkeitsbalken: grün -> rot (unzerstörbare Rüstung ab 1.85: keiner)
                 float f = 1.f - float(wear) / float(md);
                 rect(x + s * 0.12f, y + s * 0.86f, s * 0.76f, s * 0.07f, 0, 0, 0, 0.85f);
                 rect(x + s * 0.12f, y + s * 0.86f, s * 0.76f * f, s * 0.07f, 1.f - f, f, 0.1f, 1.f);
@@ -8550,9 +8821,10 @@ struct Game {
         const Mob* best = nullptr;
         float bd = 1e9f;
         for (const Mob& m : mobs) {
-            if (m.type != MOB_QUEEN || m.hp <= 0.f) continue;
+            if ((m.type != MOB_QUEEN && m.type != MOB_WARDEN) || m.hp <= 0.f) continue;
             const float d = std::hypot(m.x - pos.x, m.z - pos.z);
-            if (d < 28.f && std::fabs(m.y - pos.y) < 16.f && (m.chaseT > 0.f || m.hp < QUEEN_HP) && d < bd) { bd = d; best = &m; }
+            const bool active = m.type == MOB_WARDEN ? d < 40.f : (m.chaseT > 0.f || m.hp < QUEEN_HP);  // ab 1.85 Schluchtwächter: in seiner Halle immer
+            if (d < 40.f && std::fabs(m.y - pos.y) < 16.f && active && d < bd) { bd = d; best = &m; }
         }
         return best;
     }
@@ -8561,8 +8833,10 @@ struct Game {
     void drawPortalMsg() {
         if (portalMsgT <= 0.f) return;
         const float a = std::min(1.f, portalMsgT);
-        const float tp = std::max(2.f, std::floor(H * 0.0042f));
-        drawTextShadowC("NUR MIT VOLLSTAENDIGER SCHATTENRUESTUNG", W * 0.5f, H * 0.30f, tp, 0.75f * a + 0.25f, 1.f * a, 0.45f * a);
+        const char* msg = "EINTRITT NUR MIT VOLLSTAENDIGER SCHATTENRUESTUNG";  // ab 1.85 vollständiger Satz
+        float tp = std::max(2.f, std::floor(H * 0.0042f));
+        while (tp > 1.f && textW(msg, tp) > W * 0.92f) tp -= 1.f;  // passt immer ganz auf den Bildschirm
+        drawTextShadowC(msg, W * 0.5f, H * 0.30f, tp, 0.75f * a + 0.25f, 1.f * a, 0.45f * a);
     }
     bool fullShadowArmor() const {
         for (int i = 0; i < 4; ++i) if (inv.armor[i].empty() || inv.armor[i].type != uint8_t(SHADOW_HELMET + i)) return false;
@@ -8570,16 +8844,24 @@ struct Game {
     }
     void drawBossBar() {
         drawPortalMsg();
+        drawRewardMsg();
         const Mob* q = bossNear();
         if (!q) return;
         const float w = W * 0.34f, h = H * 0.022f, x = W * 0.5f - w * 0.5f, y = H * 0.085f;
-        const float k = std::max(0.f, std::min(1.f, q->hp / QUEEN_HP));
+        const bool wd = q->type == MOB_WARDEN;  // ab 1.85 Schluchtwächter: grüne Leiste
+        const float k = std::max(0.f, std::min(1.f, q->hp / (wd ? WARDEN_HP : QUEEN_HP)));
         rect(x - 3 * uiPx(), y - 3 * uiPx(), w + 6 * uiPx(), h + 6 * uiPx(), 0.05f, 0.03f, 0.07f, 0.85f);
-        rect(x, y, w, h, 0.22f, 0.10f, 0.26f, 0.9f);
-        rect(x, y, w * k, h, 0.62f, 0.22f, 0.86f, 1.f);
-        rect(x, y, w * k, h * 0.35f, 0.80f, 0.52f, 1.f, 0.6f);
+        if (wd) {
+            rect(x, y, w, h, 0.10f, 0.20f, 0.06f, 0.9f);
+            rect(x, y, w * k, h, 0.52f, 0.86f, 0.18f, 1.f);
+            rect(x, y, w * k, h * 0.35f, 0.78f, 1.f, 0.52f, 0.6f);
+        } else {
+            rect(x, y, w, h, 0.22f, 0.10f, 0.26f, 0.9f);
+            rect(x, y, w * k, h, 0.62f, 0.22f, 0.86f, 1.f);
+            rect(x, y, w * k, h * 0.35f, 0.80f, 0.52f, 1.f, 0.6f);
+        }
         const float tp = std::max(2.f, std::floor(H * 0.0045f));
-        drawTextShadowC("SPINNENKOENIGIN", W * 0.5f, y - 9.f * tp, tp, 0.92f, 0.80f, 1.f);
+        drawTextShadowC(wd ? "SCHLUCHTWAECHTER" : "SPINNENKOENIGIN", W * 0.5f, y - 9.f * tp, tp, wd ? 0.80f : 0.92f, wd ? 1.f : 0.80f, wd ? 0.62f : 1.f);
     }
     void drawHearts(bool manaOnly = false) {  // ab 1.67 manaOnly: unsterblich (nur der Manabalken)
         static const char* HEART[6] = {".##.##.", "#######", "#######", ".#####.", "..###..", "...#..."};
@@ -9432,7 +9714,7 @@ struct Game {
         drawTitle(H * 0.035f, std::max(2.f, std::floor(m.titlePx * 0.55f)));
         const float hp0 = std::floor(H * 0.0085f);
         drawTextShadowC("STATISTIKEN", W * 0.5f, H * 0.125f, fitPx("STATISTIKEN", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);
-        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN", "SCHLUCHTGAENGER", "DUNSTAUGE"};
+        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN", "SCHLUCHTGAENGER", "DUNSTAUGE", "SCHLUCHTWAECHTER", "SALZKRABBE"};
         struct Row { std::string k, v; };
         std::vector<Row> L, R;
         char b[48];
@@ -9984,16 +10266,13 @@ struct Game {
         ToolInfo ti; SwordInfo si; ArmorInfo ai;
         if (toolInfo(t, ti)) {
             static const char* CD[3] = {"SPITZHACKE", "AXT", "SCHAUFEL"}; static const char* CE[3] = {"PICKAXE", "AXE", "SHOVEL"};
-            if (isIndestructible(t)) std::snprintf(b, sizeof b, en ? "%s. UNBREAKABLE." : "%s. UNZERSTOERBAR.", en ? CE[ti.cls] : CD[ti.cls]);
-            else std::snprintf(b, sizeof b, en ? "%s. DURABILITY: %d USES." : "%s. HALTBARKEIT: %d EINSAETZE.", en ? CE[ti.cls] : CD[ti.cls], ti.maxDur);
+            std::snprintf(b, sizeof b, en ? "%s. DURABILITY: %d USES." : "%s. HALTBARKEIT: %d EINSAETZE.", en ? CE[ti.cls] : CD[ti.cls], ti.maxDur);
             o += b;
         } else if (swordInfo(t, si)) {
-            if (isIndestructible(t)) std::snprintf(b, sizeof b, en ? "SWORD. DAMAGE: %d. UNBREAKABLE." : "SCHWERT. SCHADEN: %d. UNZERSTOERBAR.", int(si.damage * HP_SCALE));
-            else std::snprintf(b, sizeof b, en ? "SWORD. DAMAGE: %d. DURABILITY: %d HITS." : "SCHWERT. SCHADEN: %d. HALTBARKEIT: %d TREFFER.", int(si.damage * HP_SCALE), si.maxDur);
+            std::snprintf(b, sizeof b, en ? "SWORD. DAMAGE: %d. DURABILITY: %d HITS." : "SCHWERT. SCHADEN: %d. HALTBARKEIT: %d TREFFER.", int(si.damage * HP_SCALE), si.maxDur);
             o += b;
         } else if (armorInfo(t, ai)) {
-            if (isIndestructible(t)) std::snprintf(b, sizeof b, en ? "ARMOR: %d POINTS. UNBREAKABLE." : "RUESTUNG: %d PUNKTE. UNZERSTOERBAR.", ai.points);
-            else std::snprintf(b, sizeof b, en ? "ARMOR: %d POINTS. DURABILITY: %d." : "RUESTUNG: %d PUNKTE. HALTBARKEIT: %d.", ai.points, ai.maxDur);
+            std::snprintf(b, sizeof b, en ? "ARMOR: %d POINTS. DURABILITY: %d." : "RUESTUNG: %d PUNKTE. HALTBARKEIT: %d.", ai.points, ai.maxDur);
             o += b;
             if (const char* fx = armorEffectText(t)) { o += "\n"; o += en ? lang::trTo(fx, lang::EN) : fx; }
         }
@@ -10097,7 +10376,7 @@ struct Game {
                 h.tile = hb::mobIconTile(m);
                 h.title = en ? mt.nameEn : mt.nameDe;
                 char b[64];
-                const float mhp = m == MOB_SPIDER ? SPIDER_HP : m == MOB_QUEEN ? QUEEN_HP : (m == MOB_TROLL || m == MOB_YETI) ? MOB_MAX_HP * 1.5f : m == MOB_WALKER ? WALKER_HP : m == MOB_EYE ? EYE_HP : MOB_MAX_HP;  // ab 1.73 (ab 1.74 Yeti wie Troll, ab 1.75 Spinnen, ab 1.81 Schwefeltiefe)
+                const float mhp = m == MOB_SPIDER ? SPIDER_HP : m == MOB_QUEEN ? QUEEN_HP : (m == MOB_TROLL || m == MOB_YETI) ? MOB_MAX_HP * 1.5f : m == MOB_WALKER ? WALKER_HP : m == MOB_EYE ? EYE_HP : m == MOB_WARDEN ? WARDEN_HP : MOB_MAX_HP;  // ab 1.73 (ab 1.74 Yeti wie Troll, ab 1.75 Spinnen, ab 1.81 Schwefeltiefe)
                 std::snprintf(b, sizeof b, en ? "\nHEALTH: %d HP." : "\nLEBEN: %d HP.", int(mhp));
                 h.body = std::string(en ? mt.en : mt.de) + b;
                 L.push_back(h);
@@ -10543,7 +10822,8 @@ struct Game {
         const MenuGeo m = menuGeo();
         drawTitle(H * 0.12f, std::max(2.f, std::floor(m.titlePx * 0.8f)));
         char buf[64];
-        std::snprintf(buf, sizeof buf, lang::tr(loadExisting ? "%s WIRD GELADEN" : "%s WIRD ERSTELLT"), worldName(curSlot).c_str());  // ab 1.68 mit Namen
+        if (travelLoad) std::snprintf(buf, sizeof buf, lang::tr("%s WIRD GELADEN"), lang::tr(travelLoad == 1 ? "SCHWEFELTIEFE" : "OBERWELT"));  // ab 1.85 Weltwechsel
+        else std::snprintf(buf, sizeof buf, lang::tr(loadExisting ? "%s WIRD GELADEN" : "%s WIRD ERSTELLT"), worldName(curSlot).c_str());  // ab 1.68 mit Namen
         drawTextShadowC(buf, W * 0.5f, H * 0.42f, fitPx(buf, W * 0.9f, std::floor(H * 0.011f)), 1.f, 1.f, 1.f);
         std::snprintf(buf, sizeof buf, lang::tr("SEED: %u"), world.seed());
         drawTextShadowC(buf, W * 0.5f, H * 0.53f, fitPx(buf, W * 0.9f, std::floor(H * 0.0075f)), 0.80f, 0.80f, 0.83f);
@@ -11219,7 +11499,7 @@ struct Game {
     static constexpr int BOOK_COLS = 9, BOOK_ROWS = 4, BOOK_PER = BOOK_COLS * BOOK_ROWS;  // ab 1.52 neun Spalten: je Werkzeugart Holz -> Azurit in einer Zeile
     // ab 1.73 Rubriken über der Liste: alles, Werkzeuge und Rüstung, Blöcke, Möbel, Sonstiges
     static constexpr int BOOK_CATS = 5;
-    static const char* bookCatName(int c) { static const char* N[BOOK_CATS] = {"ALLES", "WERKZEUGE", "BLOECKE", "MOEBEL", "SONSTIGES"}; return N[c]; }
+    static const char* bookCatName(int c) { static const char* N[BOOK_CATS] = {"ALLES", "AUSRUESTUNG", "BLOECKE", "MOEBEL", "SONSTIGES"}; return N[c]; }  // ab 1.85 Ausrüstung statt Werkzeuge
     int bookCat = 0;
     static int recipeCat(const Recipe& rc) {
         const uint8_t t = rc.out;
@@ -12286,7 +12566,7 @@ struct Game {
 
     // ab 1.72 Wetter: Zeitplan, Höhen der Spalten (kein Regen unter Dächern), Geräusche (Regen, Sandsturm; Schnee und Asche still)
     int weatherHere() const {
-        if (noclip || pos.y < 0.f || sulfur::inSulfur(pos.x)) return -1;  // ab 1.81 in der Schwefeltiefe kein Wetter
+        if (noclip || pos.y < 0.f || inSulfurNow()) return -1;  // ab 1.81 in der Schwefeltiefe kein Wetter
         return weather::kindForBiome(int(world.biomeAt(int(std::floor(pos.x)), int(std::floor(pos.z)))));
     }
     // ab 1.75: Hall in Höhlen. Alle 0,3 s: über dem Kopf und an vier Stellen ringsum nach oben schauen. Ist überall eine Decke und
@@ -12354,7 +12634,7 @@ struct Game {
     double ashSkyNext = 0.0;
     bool ashSkyInit = false;
     void updateAshSky(float dt) {
-        if (sulfur::inSulfur(pos.x)) { ashSky = ashSkyTarget = 0.f; return; }  // ab 1.82: in der Schwefeltiefe kein grauer Aschehimmel
+        if (inSulfurNow()) { ashSky = ashSkyTarget = 0.f; return; }  // ab 1.82: in der Schwefeltiefe kein grauer Aschehimmel
         if (clockT >= ashSkyNext || !ashSkyInit) {
             ashSkyNext = clockT + 0.3;
             const int x = (int)std::floor(pos.x), z = (int)std::floor(pos.z);
@@ -12408,7 +12688,7 @@ struct Game {
         glViewport(insL, insB, W, H);  // ab 1.73 sicherer Bereich
         beginWorldTarget();  // ab 1.79 Renderqualität
         daynight::State ds = daynight::state(worldTime);
-        sulfurView = sulfur::inSulfur(pos.x);
+        sulfurView = inSulfurNow();
         if (sulfurView) sulfurSky(ds);  // ab 1.81 Schwefeltiefe: grüner Himmel, kein Tag und keine Nacht
         // ab 1.72 Wetter: Himmel und Nebel grauer bzw. staubig, Nebel näher, etwas dunkler; Sonne, Mond und Sterne verblassen
         if (sulfurView) { wxFogMul = wxLight = wxCloud = 1.f; }  // ab 1.82: dort kein Wetter, das den Himmel grau färbt

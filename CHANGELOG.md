@@ -2,6 +2,36 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.86 – 03.12.2026
+
+### Neu
+- **Basaltfestungen:** Sehr selten steht in der Schwefeltiefe eine Festung aus Basaltziegeln, Basaltziegelstufen und
+  Basaltziegeltreppen, meist Hunderte Blöcke vom Schwefelloch entfernt. Jede ist anders: Größe, Lage von Tor und Halle, Zahl und
+  Höhe der Türme, Zinnen. Ein Torhaus mit breiter Treppe führt hinein; innen verbinden 4 Blöcke breite Gänge die Festung wie ein
+  Labyrinth, mit Bögen in den Durchgängen, Bänken in Sackgassen und Lichtschächten. Am Ende liegt eine große, hohe Halle mit vier
+  Pfeilern.
+- **Schluchtwächter (Endgegner):** Erscheint, sobald man die Halle betritt. Doppelt so groß wie der Schluchtgänger und breiter, mit
+  dem grünen Auge des Dunstauges als Gesicht und drei kreisenden Scherben. 16000 HP mit Lebensleiste oben. Im Nahkampf ein weiter
+  Schlag (400 HP vor der Rüstung, starker Rückstoß), auf Abstand drei Nebelkugeln im Fächer (je 240 HP vor der Rüstung).
+- **Unzerstörbare Rüstung als Belohnung:** Wer den Schluchtwächter besiegt, dessen gerade getragene Rüstung nutzt sich nie mehr ab.
+  Solche Teile schimmern violett mit wanderndem Glanz, im Inventar und an der Figur in der Außenansicht. Dazu 8 bis 12
+  Schwefelkristalle; jede Festung hat nur einen Wächter.
+- **Salzkrabbe:** Lebt an den Ufern der Schwefeltiefe, wo Salz am Sud liegt, und bleibt in der Nähe. Verhält sich wie die Krabbe
+  und lässt 1 bis 3 Chitin fallen.
+- **Plastiklampen** lassen sich auch mit einer Schwefelfackel statt einer Fackel herstellen.
+
+### Geändert
+- **Die Schwefeltiefe ist eine eigene Welt:** Beim Sprung in das Schwefelloch erscheint ein Ladebildschirm, während die Umgebung
+  aufgebaut wird, ebenso auf dem Rückweg und beim Wiederbeleben in der Oberwelt. Bestehende Spielstände werden beim Laden
+  aufgeteilt; Bauwerke in der Schwefeltiefe bleiben erhalten. In der Oberwelt endet die Welt dort, wo früher die Schwefeltiefe lag.
+- **Schattenrüstung und Schattenwerkzeuge nutzen sich wieder ab**, halten aber ein Viertel länger als die aus Sondererzen.
+- **Rückweg immer möglich:** Das Schwefelloch der Schwefeltiefe führt auch ohne Schattenrüstung zurück, etwa wenn sie verloren
+  ging oder zerbrochen ist.
+- Hinweis am Schwefelloch: „Eintritt nur mit vollständiger Schattenrüstung“; der Text passt immer ganz auf den Bildschirm.
+- Im Rezeptbuch heißt die Rubrik „Werkzeuge“ jetzt „Ausrüstung“.
+- **Weichere Ziegel:** Die Fugen aller Ziegelbilder sind heller, auch bei ihren Treppen und Stufen.
+- Der Schluchtgänger hat weiße Schultern aus Salz.
+
 ## 1.85 – 03.12.2026
 
 ### Neu

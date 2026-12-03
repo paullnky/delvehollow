@@ -110,7 +110,7 @@ struct Inventory {
         const int w = std::max(1, int(damage / 4.f));
         for (auto& a : armor) {
             ArmorInfo ai;
-            if (a.empty() || !armorInfo(a.type, ai) || isIndestructible(a.type)) continue;  // Schattenrüstung (ab 1.52) hält ewig
+            if (a.empty() || !armorInfo(a.type, ai) || (a.dmg & ARMOR_UNBREAKABLE)) continue;  // ab 1.85 nur noch nach dem Sieg über den Schluchtwächter unzerstörbar
             if (armorWear(a.dmg) + w >= ai.maxDur) { a = Stack(); broke = true; }
             else a.dmg = uint16_t(a.dmg + w);  // Abnutzung steigt in den unteren Bits, die Amboss-Bits bleiben
         }
