@@ -20,4 +20,4 @@ berechnet das Spiel beim Start), die Geräusche in `SoundData.h`, in `app/src/ma
 - `wetter`: die nahtlosen Schleifen für Regen und Sandsturm.
 - `oberflaeche`: Klick und Einsammeln.
 
-Die Musik liegt bereits als einzelne Dateien in `app/src/main/assets/music` (Ogg Vorbis).
+Die Musik liegt bereits als einzelne Dateien in `app/src/main/assets/music` (Ogg Vorbis); ab 1.85 gehören `sudnebel`, `basaltgrund`, `schwefelglut`, `tiefes_echo`, `dunstmeer`, `sudstrom`, `schluchtwind`, `nebelgrotte`, `kraterschlaf` und `aschenhall` zur Schwefeltiefe.

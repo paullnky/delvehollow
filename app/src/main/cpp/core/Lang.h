@@ -24,6 +24,7 @@ inline const std::unordered_map<std::string, const char*>& table() {
         {"FPS-LIMIT: %d", "FPS LIMIT: %d"},
         {"KOORDINATEN", "COORDINATES"}, {"SPRACHE", "LANGUAGE"}, {"DEUTSCH", "GERMAN"}, {"ENGLISCH", "ENGLISH"},
         {"AUTO-SPRINGEN", "AUTO JUMP"}, {"AN", "ON"}, {"AUS", "OFF"},
+        {"MUSIK", "MUSIC"}, {"IMMER", "ALWAYS"},  // ab 1.85 Musik normal oder immer
         {"GROSSE SICHTWEITE BRAUCHT MEHR LEISTUNG", "A LARGE VIEW DISTANCE NEEDS MORE POWER"},
         {"ZURUECK", "BACK"},
         // Welt erstellen / Einstellungen

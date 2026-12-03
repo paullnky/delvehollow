@@ -69,6 +69,7 @@ constexpr uint8_t SNOW_BLOCK_B = 142;  // ab 1.84 Schneeblock aus reinem Schnee 
 inline bool isSulfurBlock181(uint8_t b) { return (b >= BASALT_B && b <= BLEACH_SALT_B) || (b >= SULFUR_BLOCK_B && b <= SULFUR_TORCH_B); }
 // ab 1.82 Schwefelkristall: Zustand = Fläche, an der er wächst (0 Boden, 1 Decke, 2..5 Wand im Norden, Osten, Süden, Westen)
 inline int crystalFace(int meta) { return std::min(5, meta & 7); }
+constexpr uint8_t GRASS_GREEN = 2;  // ab 1.85 Blockzustand von Gras: gesetzt oder gesät, bleibt auch im Rubin- und Azurwald grün
 constexpr uint8_t DIRT_WET = 1;  // ab 1.80 Blockzustand der Erde: gegossen oder beregnet (Beet, Gemüse wächst 30 % schneller)
 inline int vegCropOf(uint8_t meta) { return std::min(4, meta & 7); }
 inline int vegStageOf(uint8_t meta) { return std::min(2, (meta >> 3) & 3); }

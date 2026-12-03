@@ -681,7 +681,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
             else             { L = dgAt(lx - 1, y, lz); R = dgAt(lx + 1, y, lz); T = dgAt(lx, y, lz - 1); B = dgAt(lx, y, lz + 1); }
             t = TILE_DGLASS0 + col * 16 + (L ? 0 : 1) + (R ? 0 : 2) + (T ? 0 : 4) + (B ? 0 : 8);
         }
-        if (b == GRASS) {  // natürliches Gras im Rubin- bzw. Azurwald (ab 1.52) in dessen Farbe
+        if (b == GRASS && !(c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) & GRASS_GREEN)) {  // natürliches Gras im Rubin- bzw. Azurwald (ab 1.52) in dessen Farbe (ab 1.85 nicht gesetztes)
             const uint8_t bio = c.biome[(wz - c.cz * CZ) * CX + (wx - c.cx * CX)];
             if (bio == wgen::RUBY_FOREST) t = t == TILE_GRASS_TOP ? TILE_RUBY_GRASS_TOP : (t == TILE_GRASS_SIDE ? TILE_RUBY_GRASS_SIDE : t);
             else if (bio == wgen::AZURE_FOREST) t = t == TILE_GRASS_TOP ? TILE_AZURE_GRASS_TOP : (t == TILE_GRASS_SIDE ? TILE_AZURE_GRASS_SIDE : t);
@@ -842,7 +842,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         else if (g == AZURE_GRASS) col = 2;
                         else if (g == YELLOW_GRASS) col = 3;
                         else if (g == VIOLET_GRASS_B) col = 4;  // ab 1.75 hohes violettes Gras
-                        else if (g == GRASS) {
+                        else if (g == GRASS && !(c.getMeta(x, y - 1, z) & GRASS_GREEN)) {  // ab 1.85 gesetztes grünes Gras bleibt grün
                             const uint8_t bio = c.biome[z * CX + x];
                             col = bio == wgen::RUBY_FOREST ? 1 : (bio == wgen::AZURE_FOREST ? 2 : 0);
                         }

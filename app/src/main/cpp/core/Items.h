@@ -764,7 +764,7 @@ inline const std::vector<Recipe>& recipes() {
         add(STONE_BRICKS_ITEM, 4, {{STONE, 4}});                       // Steinziegel; Treppen und Stufen daraus (zweites Material)
         stairs(STONE_BRICKS_ITEM, COBBLE_STAIRS, 1);
         add(COBBLE_SLAB, 6, {{STONE_BRICKS_ITEM, 3}}, T, 1);
-        add(XITEM, 1, {{SNOWBALL, 2}}, false, XI_SNOW_BLOCK);          // ab 1.84 Schneeblock aus 2 Schneebällen; Schneestufe daraus
+        add(XITEM, 1, {{SNOWBALL, 4}}, false, XI_SNOW_BLOCK);          // ab 1.84 Schneeblock (ab 1.85 aus 4 statt 2 Schneebällen); Schneestufe daraus
         add(PLANK_SLAB, 6, {{XITEM, 3, XI_SNOW_BLOCK}}, T, 1);
         add(SNOW_BRICKS_ITEM, 2, {{SNOWBALL, 4}});                     // Schneeziegel; Treppen und Stufen daraus
         stairs(SNOW_BRICKS_ITEM, PLANK_STAIRS, 1);

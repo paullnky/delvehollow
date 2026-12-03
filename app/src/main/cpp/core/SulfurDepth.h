@@ -10,7 +10,7 @@
 //  - Tafelberge in Terrassen (je 6 Blöcke) mit säulig zerfransten Klippen; nahe an Flüssen und Seen werden sie niedriger
 //  - einzelne hohe Felssäulen; auf den Terrassen runde Sudbecken mit Salzrand
 //  - weißes Salz an den Klippenoberkanten und an den Ufern, darunter laufen Schwefeladern die Klippen hinab
-//  - Brücken mit Bögen und Pfeilern zwischen gleich hohen Terrassen, an manchen Hängen Basalttreppen
+//  - Brücken mit Bögen und Pfeilern zwischen gleich hohen Hängen (ab 1.85 zufällig 6 bis 20 Blöcke über dem Grund)
 //  - darunter Basalt mit Salz- und Schwefeladern und Höhlen, Kristalle an Boden, Wänden und Decken; ganz unten Schwefelseen
 //    (wie die Lavaseen der Oberwelt: Sud bis Höhe 6 in einer flachen Halle, Salzrand, Kristalle am Ufer)
 #include "Chunk.h"
@@ -29,6 +29,9 @@ constexpr int SD_PLATEAU = 58;                 // ab 1.82 Boden des Raums mit de
 constexpr int SD_VALLEY = 40;                  // Ufer und Grund der Terrassen (ab 1.83 eben mit dem Sud)
 constexpr int SD_STEP = 6;                     // Terrassenhöhe
 constexpr int H = 128;
+// ab 1.85 Stand des Generators je Chunk: schon erzeugte Chunks behalten ihren Stand (die Welt merkt ihn sich), neue bekommen den
+// neuesten. 184 = Gelände aus 1.84, 185 = höhere Brücken und frei stehendes Schwefelloch
+constexpr int SD_VER_OLDEST = 184, SD_VER_LATEST = 185;
 
 inline bool inZoneX(int x) { return x >= SD_X0 && x < SD_X1; }
 inline bool inZoneChunk(int cx) { return cx * 16 >= SD_X0 && cx * 16 < SD_X1; }
@@ -173,6 +176,43 @@ struct Gen {
     struct Bridge { bool alongZ; int line; int a, b; int deck; };
     bool bridgeOn(bool alongZ, int line, int seg, Bridge& br) const {
         if (hf(line, seg, s + (alongZ ? 31u : 32u)) > 0.85f) return false;
+        const int a0 = seg * 80 + int(hf(line, seg, s + 33u) * 24.f);
+        // Höhen entlang der Linie einmal vorab (a0 - 3 .. a0 + 55 + 90 + 3)
+        constexpr int LO = 3, N = 56 + 90 + 7;
+        int hs[N];
+        for (int i = 0; i < N; ++i) hs[i] = alongZ ? height(line, a0 - LO + i) : height(a0 - LO + i, line);
+        auto hAt = [&](int t) { return hs[t - a0 + LO]; };
+        // ab 1.84: Anfang an einer Hangkante (dahinter geht es abwärts), Ende wieder auf Gelände derselben Höhe (höchstens 1 Block
+        // darüber oder darunter), und an beiden Enden noch 3 Blöcke ebener Boden: so endet keine Brücke im Nichts oder vor einer Wand.
+        // ab 1.85: alle möglichen Brücken des Abschnitts werden geprüft; welche gebaut wird, entscheidet eine zufällige Wunschhöhe
+        // (6 bis 20 Blöcke Luft unter der Brücke). Wo die Berge es hergeben, entstehen so auch sehr hohe Brücken.
+        const float want = 6.f + 14.f * hf(line, seg, s + 34u);
+        bool found = false;
+        float best = 1e9f;
+        for (int a = a0; a < a0 + 56; ++a) {
+            const int ha = hAt(a);
+            auto flat = [&](int t0, int dir) { for (int k = 1; k <= 3; ++k) if (std::abs(hAt(t0 + dir * k) - ha) > 1) return false; return true; };
+            if (ha < SD_POOL_Y + 12 || hAt(a + 1) >= ha || !flat(a, -1)) continue;
+            int lowest = ha;
+            for (int b = a + 2; b <= a + 90; ++b) {
+                const int hb = hAt(b);
+                if (hb > ha + 1) break;                       // Gelände im Weg
+                lowest = std::min(lowest, hb);
+                if (hb >= ha - 1 && b - a >= 12) {
+                    const int gap = ha - lowest;              // Luft unter der Brücke (etwa)
+                    if (gap >= 6 && gap <= 21 && flat(b, 1)) {
+                        const float d = std::fabs(float(gap) - want) + 0.02f * float(b - a);  // bei gleicher Höhe die kürzere
+                        if (d < best) { best = d; br = {alongZ, line, a, b, ha}; found = true; }
+                    }
+                    break;
+                }
+            }
+        }
+        return found;
+    }
+    // bis 1.84 (für Chunks, die schon mit 1.84 erzeugt wurden): die erste passende Brücke des Abschnitts
+    bool bridgeOn184(bool alongZ, int line, int seg, Bridge& br) const {
+        if (hf(line, seg, s + (alongZ ? 31u : 32u)) > 0.85f) return false;
         auto hAt = [&](int t) { return alongZ ? height(line, t) : height(t, line); };
         const int a0 = seg * 80 + int(hf(line, seg, s + 33u) * 24.f);
         // ab 1.84: Anfang an einer Hangkante (dahinter geht es abwärts), Ende wieder auf Gelände derselben Höhe (höchstens 1 Block
@@ -196,6 +236,7 @@ struct Gen {
         }
         return false;
     }
+    bool bridgeOn(bool alongZ, int line, int seg, Bridge& br, int ver) const { return ver < 185 ? bridgeOn184(alongZ, line, seg, br) : bridgeOn(alongZ, line, seg, br); }
     static int lineOf(int v) { return int(std::floor((v + 16) / 32.f)) * 32; }
 };
 

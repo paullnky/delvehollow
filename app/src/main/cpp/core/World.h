@@ -94,7 +94,9 @@ public:
         auto it = chunks_.find(k);
         if (it == chunks_.end()) {
             auto c = std::make_unique<Chunk>(cx, cz);
-            gen_.generate(cx, cz, c->raw(), c->biome.data(), c->rawMeta());  // Gelände, Höhlen, Erze, Bäume
+            const int sv = sdVerFor(cx, cz);  // ab 1.85: Stand des Generators der Schwefeltiefe für diesen Chunk
+            gen_.generate(cx, cz, c->raw(), c->biome.data(), c->rawMeta(), sv);  // Gelände, Höhlen, Erze, Bäume
+            noteSdVer(cx, cz, sv);
             c->scanLights();  // ab 1.71 mit Fackeln
             c->markAll();
             it = chunks_.emplace(k, std::move(c)).first;
@@ -299,7 +301,7 @@ public:
         const bool withMeta = (n & META_FLAG) != 0;  // ab 1.53
         const bool orientMeta = (n & ORIENT_FLAG) != 0;  // ab 1.60
         const bool meta8 = (n & META8_FLAG) != 0;  // ab 1.73
-        const bool sd182 = (n & SD182_FLAG) != 0 && (n & SD183_FLAG) != 0 && (n & SD184_FLAG) != 0;  // ab 1.82, ab 1.83 und 1.84 nochmals: sonst Schwefeltiefe neu erzeugen
+        const bool sd181ok = (n & SD182_FLAG) != 0;  // ab 1.82 (Spielstände aus 1.81 hatten eine ganz andere Schwefeltiefe)
         n &= ~(META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG | SD183_FLAG | SD184_FLAG);
         if (n > 100000) return false;
         for (uint32_t k = 0; k < n; ++k) {
@@ -355,7 +357,9 @@ public:
                 for (int i = 0; i < Chunk::SIZE; ++i) m8[size_t(i)] = uint8_t((s.meta[size_t(i >> 1)] >> ((i & 1) * 4)) & 15);
                 s.meta.swap(m8);
             }
-            if (!sd182 && int(s.cx) * CX >= sulfur::OW_EDGE) continue;  // ab 1.82: Schwefeltiefe aus 1.81 neu erzeugen
+            // ab 1.82: Schwefeltiefe aus 1.81 neu erzeugen. ab 1.85 bleiben gespeicherte Chunks der Schwefeltiefe immer erhalten,
+            // auch wenn sich das Gelände geändert hat (vorher wurden sie mit 1.83 und 1.84 noch einmal verworfen)
+            if (!sd181ok && int(s.cx) * CX >= sulfur::OW_EDGE) continue;
             list.push_back(std::move(s));
         }
         for (auto& s : list) {
@@ -728,6 +732,37 @@ private:
     }
 
     static int64_t key(int cx, int cz) { return (int64_t(cx) << 32) ^ uint32_t(cz); }
+
+public:
+    // ----- ab 1.85: Stand des Generators je Chunk der Schwefeltiefe. Ein einmal erzeugter Chunk wird später (auch nach einem
+    // Update mit geändertem Gelände) wieder mit seinem eigenen Stand erzeugt, genau wie vorher; nur neue Chunks bekommen den neuesten.
+    int sdVerFor(int cx, int cz) const {
+        if (!sulfur::inZoneChunk(cx)) return sulfur::SD_VER_LATEST;
+        auto it = sdVer_.find(key(cx, cz));
+        return it == sdVer_.end() ? sulfur::SD_VER_LATEST : int(it->second);
+    }
+    void noteSdVer(int cx, int cz, int v) { if (sulfur::inZoneChunk(cx)) sdVer_.emplace(key(cx, cz), uint8_t(v)); }  // vorhandener Stand bleibt
+    void forceSdVer(int cx, int cz, int v) { if (sulfur::inZoneChunk(cx)) sdVer_[key(cx, cz)] = uint8_t(v); }
+    bool hasSdVer(int cx, int cz) const { return sdVer_.count(key(cx, cz)) != 0; }
+    // Spielstände bis 1.84: alle Chunks, die es schon gab (gespeicherte), gelten als Stand 1.84
+    void markSavedSdOld() { for (auto& kv : chunks_) if (kv.second->edited) forceSdVer(kv.second->cx, kv.second->cz, sulfur::SD_VER_OLDEST); }
+    void serializeSdVer(std::vector<uint8_t>& out) const {
+        putU32(out, uint32_t(sdVer_.size()));
+        for (auto& kv : sdVer_) { putU32(out, uint32_t(uint64_t(kv.first) >> 32)); putU32(out, uint32_t(uint64_t(kv.first) & 0xFFFFFFFFu)); out.push_back(kv.second); }
+    }
+    bool deserializeSdVer(const uint8_t*& p, const uint8_t* e) {
+        uint32_t n;
+        if (!getU32(p, e, n) || n > 4000000u) return false;
+        for (uint32_t i = 0; i < n; ++i) {
+            uint32_t hi, lo;
+            if (!getU32(p, e, hi) || !getU32(p, e, lo) || e - p < 1) return false;
+            const uint8_t v = *p++;
+            sdVer_[int64_t((uint64_t(hi) << 32) | lo)] = uint8_t(std::max(sulfur::SD_VER_OLDEST, std::min(sulfur::SD_VER_LATEST, int(v))));
+        }
+        return true;
+    }
+    std::unordered_map<int64_t, uint8_t> sdVer_;  // ab 1.85: Chunk -> Stand des Generators (nur Schwefeltiefe)
+private:
 
     // ab 1.54 alle acht Nachbarn: Licht (Himmel bis 8, Fackeln bis 14 Blöcke) reicht auch in die schräg angrenzenden Chunks.
     // Vorher wurden nur die vier direkten Nachbarn neu gemesht; ein Chunk, dessen schräger Nachbar erst später kam, behielt

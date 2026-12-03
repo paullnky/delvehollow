@@ -2,6 +2,34 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.85 – 03.12.2026
+
+### Neu
+- **Eigene Musik für die Schwefeltiefe:** Zehn düstere, ruhige Ambient-Stücke, die nur dort laufen: „Sudnebel“, „Basaltgrund“,
+  „Schwefelglut“, „Tiefes Echo“, „Dunstmeer“, „Sudstrom“, „Schluchtwind“, „Nebelgrotte“, „Kraterschlaf“ und „Aschenhall“. Sie
+  bleiben wie die Musik der Oberwelt leise im Hintergrund und haben kaum hohe Töne: langsame dunkle Flächen, tiefe Glocken und
+  Zupftöne, blubbernder Sud, Wind und ein ferner Chor ohne Worte. Die Stücke der Oberwelt spielen in der Schwefeltiefe nicht, die
+  der Schwefeltiefe nie in der Oberwelt.
+- **Musik „Normal“ oder „Immer“:** Neuer Schalter im Reiter Sound. Bei „Immer“ folgt nach jedem Stück nach 4 bis 8 Sekunden Pause
+  das nächste, ohne harten Übergang; bei „Normal“ kommt wie bisher etwa alle 10 Minuten ein Stück.
+
+### Geändert
+- **Musik beim Weltenwechsel:** Läuft beim Gang durch das Schwefelloch noch ein Stück der anderen Welt, blendet es in gut zwei
+  Sekunden aus. Das erste Stück der neuen Welt beginnt nach einer halben bis ganzen Minute (bei „Immer“ nach wenigen Sekunden).
+- **Höhere Brücken in der Schwefeltiefe:** Wo die Berge es hergeben, spannen sich die Brücken jetzt zufällig in verschiedenen
+  Höhen, von knapp über dem Tal bis zu etwa 20 Blöcken Luft darunter.
+- **Schwefelloch in der Schwefeltiefe frei stehend:** Keine Basaltkammer mehr, keine Wände und keine Decke: das Schwefelloch steht
+  offen auf der ebenen Fläche, auf einem Boden aus Basaltziegeln mit vier niedrigen Pfeilern und Schwefelkristallen. In
+  bestehenden Welten bekommt es die neue Form, solange dort nichts abgebaut oder gebaut wurde.
+- **Schneeblock aus 4 Schneebällen** statt aus 2.
+- **Erkundete Gebiete der Schwefeltiefe bleiben erhalten:** Ändert ein Update das Gelände der Schwefeltiefe, werden schon
+  erkundete Chunks nicht mehr neu erzeugt; sie bleiben, wie sie waren, nur neue Gebiete bekommen das neue Gelände. Das gilt ab
+  jetzt für jede künftige Version (in dieser Version schon für alles, was mit 1.84 erkundet wurde).
+
+### Behoben
+- Ein gesetzter grüner Grasblock (etwa aus dem Kreativmodus) und mit grünen Grassamen gesätes Gras wurden im Rubinwald rot und im
+  Azurwald blau; sie bleiben jetzt grün.
+
 ## 1.84 – 03.12.2026
 
 ### Neu

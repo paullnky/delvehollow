@@ -553,9 +553,10 @@ public:
 
     // Erzeugt den fertigen Chunk (Blöcke im Layout von Chunk: (y*16+z)*16+x)
     // biomeCols (optional, [z*16+x]): Biom jeder Spalte
-    void generate(int cx, int cz, uint8_t* out, uint8_t* biomeCols = nullptr, uint8_t* metaOut = nullptr) {  // metaOut ab 1.70 (Zustand, ab 1.73 ein Byte je Block wie im Chunk)
+    // sdVer (ab 1.85): Stand des Generators für Chunks der Schwefeltiefe (siehe sulfur::SD_VER_LATEST)
+    void generate(int cx, int cz, uint8_t* out, uint8_t* biomeCols = nullptr, uint8_t* metaOut = nullptr, int sdVer = sulfur::SD_VER_LATEST) {  // metaOut ab 1.70 (Zustand, ab 1.73 ein Byte je Block wie im Chunk)
         if (sulfur::inZoneChunk(cx) || sulfur::borderChunk(cx) || cx * 16 >= sulfur::SD_X1) {  // ab 1.81 Schwefeltiefe bzw. Grenze
-            generateSulfur(cx, cz, out, biomeCols, metaOut);
+            generateSulfur(cx, cz, out, biomeCols, metaOut, sdVer);
             return;
         }
         // Basis dieses Chunks und der 8 Nachbarn (Erze/Bäume reichen über Chunk-Grenzen)
@@ -696,7 +697,8 @@ public:
     // in der Mitte des Bodens eine Öffnung von 3 x 3, darunter 3 Blöcke Schwefelnebel; in den vier Ecken Schwefelkristalle.
     // set(lx, y, lz, block, meta) mit Koordinaten relativ zur Raummitte (0, Boden, 0); door: Seite des Durchgangs (-1 = keiner)
     template <class Set>
-    static void portalRoom(const Set& set, int fy, int door, bool sulfurSide = false) {
+    static void portalRoom(const Set& set, int fy, int door, bool sulfurSide = false, bool open = false) {
+        if (open) { portalOpen(set, fy, door); return; }  // ab 1.85 in der Schwefeltiefe frei stehend
         // ab 1.84 nach der Vorlage: eine Höhlenkammer mit rauen Basaltwänden und unebener Decke (mit leuchtenden Schwefeladern),
         // Boden aus Basaltziegeln, vier Ziegelpfeiler mit breiten Kapitellen und Kristallen, in der Mitte ein abgesenktes Becken mit
         // Ziegelrand und dem wirbelnden Nebel; ein paar Salzkrusten am Boden, eine Fackel am Eingang
@@ -743,6 +745,35 @@ public:
             // Fackel auf dem Boden neben dem Durchgang (innen); in der Schwefeltiefe eine Schwefelfackel
             const int tx = DX[door] != 0 ? 4 * DX[door] : 2, tz = DZ[door] != 0 ? 4 * DZ[door] : 2;
             set(tx, fy + 1, tz, sulfurSide ? uint8_t(SULFUR_TORCH_B) : uint8_t(TORCH), uint8_t(0));
+        }
+    }
+    // ab 1.85: das Schwefelloch der Schwefeltiefe steht frei auf der ebenen Fläche, ohne Kammer, Wände und Decke: ein Boden aus
+    // Basaltziegeln (Radius 4) mit dem abgesenkten Nebelbecken in der Mitte, vier niedrige Ziegelpfeiler mit je einem
+    // Schwefelkristall obenauf und eine Schwefelfackel. Darüber wird alles frei geräumt; das Gelände ringsum bleibt, wie es ist.
+    template <class Set>
+    static void portalOpen(const Set& set, int fy, int door) {
+        for (int x = -8; x <= 8; ++x)
+            for (int z = -8; z <= 8; ++z) {
+                const int ax = std::abs(x), az = std::abs(z), m = std::max(ax, az);
+                if (x * x + z * z <= 64) for (int y = fy + 1; y <= fy + 16; ++y) set(x, y, z, AIR, uint8_t(0));  // frei darüber
+                if (m > 4) continue;
+                set(x, fy, z, (ax <= 2 && az <= 2) ? uint8_t(AIR) : uint8_t(BASALT_BRICK_B), uint8_t(0));  // Ziegelboden, Becken offen
+                set(x, fy - 1, z, (ax <= 1 && az <= 1) ? uint8_t(SULFUR_MIST_B) : uint8_t(BASALT_BRICK_B), uint8_t(0));
+                if (m <= 2)
+                    for (int y = fy - 4; y <= fy - 2; ++y)
+                        set(x, y, z, (ax <= 1 && az <= 1 && y >= fy - 3) ? uint8_t(SULFUR_MIST_B) : uint8_t(BASALT_BRICK_B), uint8_t(0));
+            }
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2) {
+                const int px = 4 * sx, pz = 4 * sz;
+                for (int y = fy + 1; y <= fy + 3; ++y) set(px, y, pz, BASALT_BRICK_B, uint8_t(0));
+                set(px, fy + 4, pz, SULFUR_CRYSTAL_B, uint8_t(0));  // Kristall steht auf dem Pfeiler
+                set(px - sx, fy + 1, pz, PALM_PLANK_SLAB, uint8_t(SLAB_ALT_BIT)); set(px, fy + 1, pz - sz, PALM_PLANK_SLAB, uint8_t(SLAB_ALT_BIT));  // Sockel
+            }
+        if (door >= 0) {
+            static const int DX[4] = {0, 1, 0, -1}, DZ[4] = {-1, 0, 1, 0};
+            const int tx = DX[door] != 0 ? 4 * DX[door] : 2, tz = DZ[door] != 0 ? 4 * DZ[door] : 2;
+            set(tx, fy + 1, tz, SULFUR_TORCH_B, uint8_t(0));
         }
     }
     // Basalthöhle in der Oberwelt: in etwa jedem 90. Chunk wird eine versucht; mindestens 10 Blöcke unter der Oberfläche,
@@ -794,7 +825,7 @@ public:
         }
     }
     // Ein Chunk der Schwefeltiefe (oder Grundgestein an der Grenze, Basalt hinter dem Ostrand)
-    void generateSulfur(int cx, int cz, uint8_t* out, uint8_t* biomeCols, uint8_t* metaOut) const {
+    void generateSulfur(int cx, int cz, uint8_t* out, uint8_t* biomeCols, uint8_t* metaOut, int sdVer) const {
         std::memset(out, AIR, size_t(16) * 16 * H);
         if (biomeCols) std::memset(biomeCols, ASH_WASTE, 256);
         auto put = [&](int lx, int y, int lz, uint8_t b, uint8_t m = 0) {
@@ -825,9 +856,9 @@ public:
         static thread_local std::unordered_map<int64_t, BrC> brCache;
         if (brCache.size() > 8192) brCache.clear();
         auto bridgeAt = [&](bool alongZ, int line, int seg, sulfur::Gen::Bridge& br) {
-            const int64_t key = (int64_t(alongZ) << 62) ^ (int64_t(uint32_t(line)) << 24) ^ int64_t(uint32_t(seg) & 0xFFFFFFu) ^ (int64_t(g.s) << 40);
+            const int64_t key = (int64_t(alongZ) << 62) ^ (int64_t(uint32_t(line)) << 24) ^ int64_t(uint32_t(seg) & 0xFFFFFFu) ^ (int64_t(g.s) << 40) ^ (int64_t(sdVer >= 185) << 61);
             auto it = brCache.find(key);
-            if (it == brCache.end()) { BrC c; c.ok = g.bridgeOn(alongZ, line, seg, c.br); it = brCache.emplace(key, c).first; }
+            if (it == brCache.end()) { BrC c; c.ok = g.bridgeOn(alongZ, line, seg, c.br, sdVer); it = brCache.emplace(key, c).first; }
             br = it->second.br;
             return it->second.ok;
         };
@@ -1120,7 +1151,7 @@ public:
         lakeBridges(false);
         // das einzige Schwefelloch der Dimension (Raum auf dem Plateau, Durchgang nach Süden)
         if (std::abs(ox + 8 - sulfur::SD_PORTAL_X) < 24 && std::abs(oz + 8 - sulfur::SD_PORTAL_Z) < 24)
-            portalRoom([&](int x, int y, int z, uint8_t b, uint8_t m) { put(sulfur::SD_PORTAL_X + x - ox, y, sulfur::SD_PORTAL_Z + z - oz, b, m); }, sulfur::SD_PLATEAU, 2, true);
+            portalRoom([&](int x, int y, int z, uint8_t b, uint8_t m) { put(sulfur::SD_PORTAL_X + x - ox, y, sulfur::SD_PORTAL_Z + z - oz, b, m); }, sulfur::SD_PLATEAU, 2, true, sdVer >= 185);
         // Ostrand und Westrand: hohe Wand (durchgehend)
         for (int x = 0; x < 16; ++x)
             if (ox + x < sulfur::SD_X0 + sulfur::SD_WALL || ox + x >= sulfur::SD_X1 - sulfur::SD_WALL)

@@ -1308,6 +1308,7 @@ struct Game {
     int viewR = 8;
     int fullR() const { return viewR; }  // Radius der geladenen Chunks (= Sichtweite)
     int volumePct = 80;
+    bool musicAlways = false;    // ab 1.85: Musik immer an (nach jedem Stück nur ein paar Sekunden Pause)
     int musicPct = 30;           // ab 1.50: Musiklautstärke (eigener Regler); ab 1.82 Vorgabe 30 (vorher 60)
     int brightPct = 50;          // ab 1.55: Helligkeit (50 = normal)
     // Helligkeit -> Exponent fürs Licht im Shader: 0 -> 1,6 (dunkler), 50 -> 1, 100 -> 0,45 (dunkle Stellen deutlich heller)
@@ -1487,6 +1488,7 @@ struct Game {
                 if (std::sscanf(line, "keepinv=%d", &v) == 1) legacyKeepInv = v != 0;
                 if (std::sscanf(line, "coords=%d", &v) == 1) coordsSaved = v;
                 if (std::sscanf(line, "music=%d", &v) == 1) musicPct = std::max(0, std::min(100, v));
+                if (std::sscanf(line, "musicalways=%d", &v) == 1) musicAlways = v != 0;  // ab 1.85
                 if (std::sscanf(line, "bright=%d", &v) == 1) brightPct = std::max(0, std::min(100, v));
                 if (std::sscanf(line, "fps=%d", &v) == 1) fpsLimit = std::max(FPS_MIN, std::min(FPS_MAX, v));
                 if (std::sscanf(line, "autojump=%d", &v) == 1) autoJump = v != 0;
@@ -1521,6 +1523,7 @@ struct Game {
         for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
         std::fprintf(f, "render=%d\n", renderPct);
+        std::fprintf(f, "musicalways=%d\n", musicAlways ? 1 : 0);  // ab 1.85
         for (uint32_t fk : bookFavs) std::fprintf(f, "fav=%u\n", unsigned(fk));  // ab 1.74 Lieblingsrezepte
         std::fprintf(f, "view=%d\nvolume=%d\nkeepinv=%d\ncoords=%d\nfps=%d\nautojump=%d\nlang=%d\nmusic=%d\nbright=%d\n", viewR, volumePct, legacyKeepInv ? 1 : 0,
                      showCoords ? 1 : 0, fpsLimit, autoJump ? 1 : 0, lang::current(), musicPct, brightPct);
@@ -2083,6 +2086,7 @@ struct Game {
         d.clear(); serializeRafts(d); block('R', d);  // ab 1.74: Flöße
         d.clear(); serializeCave175(d); block('Q', d);
         d.clear(); for (int k = 0; k < 3; ++k) putU32(d, uint32_t(lastPortal[k])); block('Y', d);  // ab 1.81: Schwefelloch, durch das man in die Schwefeltiefe kam
+        d.clear(); world.serializeSdVer(d); block('V', d);  // ab 1.85: Stand des Generators je Chunk der Schwefeltiefe
         d.clear(); serializeFurnaces(d, crushers); block('Z', d);  // ab 1.76: Zerkleinerer  // ab 1.75: Spinnenkette, Nachtsicht, besiegte Spinnenköniginnen
     }
     bool loadExtraBlock(char tag, const uint8_t*& q, const uint8_t* e) {
@@ -2099,13 +2103,16 @@ struct Game {
         else if (tag == 'R') deserializeRafts(p, pe);  // ab 1.74
         else if (tag == 'Q') deserializeCave175(p, pe);  // ab 1.75
         else if (tag == 'Z') { FurnaceMap cm; if (deserializeFurnaces(p, pe, cm)) crushers = cm; }  // ab 1.76
+        else if (tag == 'V') { if (world.deserializeSdVer(p, pe)) loadedSdVer = true; }  // ab 1.85
         else if (tag == 'Y') { uint32_t a, b, c; if (getU32(p, pe, a) && getU32(p, pe, b) && getU32(p, pe, c)) lastPortal = {int(a), int(b), int(c)}; }  // ab 1.81
         else if (tag == 'W') wx.load([&](float& v) { return getF32(p, pe, v); }, [&](uint32_t& v) { return getU32(p, pe, v); });  // ab 1.73: Wetter
         return true;  // unbekannte Blöcke werden übersprungen
     }
+    bool loadedSdVer = false;   // ab 1.85: Spielstand kennt den Stand der Schwefeltiefe je Chunk (Block 'V')
     bool loadedScaled = false;  // ab 1.69: Spielstand hat schon zehnfache Leben/Mana (Block 'S'); sonst wird umgerechnet
     bool loadGame() {
         loadedScaled = false;
+        loadedSdVer = false;  // ab 1.85
         loadedRafts.clear(); loadedRaftRide = -1;  // ab 1.74
         loadedSpiderJewel = Stack(); nightVisionT = 0.f; queensDone.clear();  // ab 1.75
         soupT = 0.f;  // ab 1.78
@@ -2309,6 +2316,18 @@ struct Game {
         respawnCores = lcores;
         graves = lgraves;
         mobs = lmobs;
+        if (!loadedSdVer) {  // ab 1.85: Spielstand bis 1.84: was schon erkundet war, bleibt so, wie es mit 1.84 erzeugt wurde
+            auto old = [&](int64_t k) { world.forceSdVer(int(k >> 32), int(int32_t(uint32_t(uint64_t(k) & 0xFFFFFFFFu))), sulfur::SD_VER_OLDEST); };
+            world.markSavedSdOld();
+            for (const auto& kv : worldMap.tiles) old(kv.first);  // erkundete Chunks (Karte)
+            for (int64_t k : lspawned) old(k);                     // schon bevölkerte Chunks
+            // nur das Schwefelloch selbst bekommt die neue, frei stehende Form, wenn dort nichts verändert wurde
+            for (int cx = World::floorDiv(sulfur::SD_PORTAL_X - 9, CX); cx <= World::floorDiv(sulfur::SD_PORTAL_X + 9, CX); ++cx)
+                for (int cz = World::floorDiv(sulfur::SD_PORTAL_Z - 9, CZ); cz <= World::floorDiv(sulfur::SD_PORTAL_Z + 9, CZ); ++cz) {
+                    const Chunk* c = world.find(cx, cz);
+                    if (!c || !c->edited) world.forceSdVer(cx, cz, sulfur::SD_VER_LATEST);
+                }
+        }
         spawnedChunks = lspawned;  // die Einstellungen der Welt stehen in worldN.cfg (startSlot); das Flag-Byte bleibt für ältere Versionen
         worldTime = loadedTime;
         saplings = loadedSap;
@@ -2859,15 +2878,33 @@ struct Game {
         return "WELT WIRD AUFGEBAUT";
     }
 
-    // ----- Musik (ab 1.50): zehn Stücke als Ogg-Vorbis in den App-Assets (music/*.ogg). Etwa alle 10 Minuten Spielzeit beginnt
+    // ----- Musik (ab 1.50): Stücke als Ogg-Vorbis in den App-Assets (music/*.ogg). Etwa alle 10 Minuten Spielzeit beginnt
     // ein zufälliges Stück; nachts nur die fünf Nachtstücke, tagsüber die fünf Tagstücke, nie zweimal hintereinander dasselbe.
+    // ab 1.85: die Schwefeltiefe hat zehn eigene, düstere Stücke; dort laufen nur diese, in der Oberwelt nie.
     // Dekodiert wird im Spiel-Thread, immer nur so viel, dass gut eine Sekunde im Puffer des Mixers liegt. -----
-    struct Song { const char* file; bool night; };
-    static constexpr int NUM_SONGS = 10;
+    enum SongZone { SZ_DAY = 0, SZ_NIGHT = 1, SZ_SULFUR = 2 };
+    struct Song { const char* file; int zone; };
+    static constexpr int NUM_SONGS = 20;
     static const Song& song(int i) {
-        static const Song S[NUM_SONGS] = {{"laternenweg", true}, {"grubenlampe", true}, {"daemmerlicht", true}, {"mondsee", true}, {"schlummerblock", true},
-                                          {"kiesel", false}, {"fernes_dorf", false}, {"regenfenster", false}, {"uferwind", false}, {"werkbank", false}};
+        static const Song S[NUM_SONGS] = {{"laternenweg", SZ_NIGHT}, {"grubenlampe", SZ_NIGHT}, {"daemmerlicht", SZ_NIGHT}, {"mondsee", SZ_NIGHT},
+                                          {"schlummerblock", SZ_NIGHT}, {"kiesel", SZ_DAY}, {"fernes_dorf", SZ_DAY}, {"regenfenster", SZ_DAY},
+                                          {"uferwind", SZ_DAY}, {"werkbank", SZ_DAY},
+                                          {"sudnebel", SZ_SULFUR}, {"basaltgrund", SZ_SULFUR}, {"schwefelglut", SZ_SULFUR},
+                                          {"tiefes_echo", SZ_SULFUR}, {"dunstmeer", SZ_SULFUR}, {"sudstrom", SZ_SULFUR},
+                                          {"schluchtwind", SZ_SULFUR}, {"nebelgrotte", SZ_SULFUR}, {"kraterschlaf", SZ_SULFUR},
+                                          {"aschenhall", SZ_SULFUR}};  // ab 1.85 Schwefeltiefe
         return S[i];
+    }
+    int songZone = -1;            // ab 1.85: Zone des laufenden Stücks
+    int musicInDepth = -1;        // ab 1.85: war der Spieler beim letzten Bild in der Schwefeltiefe (-1 = noch unbekannt)
+    float musicZoneFade = 0.f;    // ab 1.85: > 0: Stück der anderen Welt blendet aus (Restsekunden)
+    static constexpr float ZONE_FADE = 2.5f;
+    // ab 1.85 Musik "immer": nach jedem Stück (und nach dem Ausblenden beim Weltenwechsel) nur 4 bis 8 Sekunden Pause
+    double musicQuietSince = 0.0;  // seit wann keine Musik mehr läuft
+    double musicPause = 6.0;       // Länge der Pause bis zum nächsten Stück
+    void setMusicAlways(bool on) {
+        musicAlways = on;
+        if (!on) nextSongAt = std::max(nextSongAt, musicClock + 540.0 + 120.0 * frand());  // wieder etwa alle 10 Minuten
     }
     AAsset* musicAsset = nullptr;
     stb_vorbis* musicVb = nullptr;
@@ -2912,11 +2949,14 @@ struct Game {
     void stopMusic() {  // Welt verlassen: Musik blendet schnell aus; das nächste Stück kommt wieder nach 1-2 Minuten Spielzeit
         closeSong();
         sfx.mixer.musicStop();
+        sfx.mixer.setMusicFade(1.f);
+        musicZoneFade = 0.f; musicInDepth = -1;
+        musicQuietSince = musicClock; musicPause = 4.0 + 4.0 * frand();  // ab 1.85
         nextSongAt = musicClock + 60.0 + 60.0 * frand();
     }
-    bool startSong(bool night) {
+    bool startSong(int zone) {
         int pick[NUM_SONGS], n = 0;
-        for (int i = 0; i < NUM_SONGS; ++i) if (song(i).night == night && i != lastSong) pick[n++] = i;
+        for (int i = 0; i < NUM_SONGS; ++i) if (song(i).zone == zone && i != lastSong) pick[n++] = i;
         if (n == 0) return false;
         const int s = pick[int(frand() * float(n)) % n];
         if (!app || !app->activity || !app->activity->assetManager) return false;
@@ -2932,16 +2972,41 @@ struct Game {
         closeSongLocked();
         musicAsset = a; musicVb = vb;
         lastSong = s;
+        songZone = zone;
         musicFill();  // gleich etwas vorlegen
         return true;
     }
     void updateMusic(float dt) {
         musicClock += dt;
         sfx.mixer.setMusicVolume(musicPct / 100.f);
-        if (songPlaying() || musicClock < nextSongAt || sfx.mixer.musicStopping() || sfx.mixer.musicBuffered() > 0) return;
-        const bool night = daynight::state(worldTime).night > 0.5f;
+        const bool depth = inSulfurNow();
+        // ab 1.85: Wechsel zwischen Oberwelt und Schwefeltiefe
+        if (musicInDepth >= 0 && (musicInDepth == 1) != depth) {
+            // ein Stück der anderen Welt blendet in gut zwei Sekunden aus
+            if ((songPlaying() || sfx.mixer.musicBuffered() > 0) && (songZone == SZ_SULFUR) != depth && musicZoneFade <= 0.f) musicZoneFade = ZONE_FADE;
+            // in der neuen Welt kommt das erste Stück nach einer halben bis ganzen Minute statt erst nach Minuten
+            if (nextSongAt - musicClock > 60.0) nextSongAt = musicClock + 30.0 + 30.0 * frand();
+        }
+        musicInDepth = depth ? 1 : 0;
+        if (musicZoneFade > 0.f) {
+            musicZoneFade -= dt;
+            sfx.mixer.setMusicFade(std::max(0.f, musicZoneFade / ZONE_FADE));
+            if (musicZoneFade > 0.f) return;
+            closeSong();
+            sfx.mixer.musicStop();
+            musicZoneFade = 0.f;
+            return;  // die Lautstärke kommt zurück, sobald der Mixer den Rest verworfen hat (siehe unten)
+        }
+        if (sfx.mixer.musicStopping()) return;
+        sfx.mixer.setMusicFade(1.f);
+        const bool active = songPlaying() || sfx.mixer.musicBuffered() > 0;
+        if (active) musicQuietSince = musicClock;
+        else if (musicAlways) nextSongAt = std::min(nextSongAt, musicQuietSince + musicPause);  // ab 1.85: gleich nach kurzer Pause
+        if (active || musicClock < nextSongAt) return;
+        const int zone = depth ? SZ_SULFUR : (daynight::state(worldTime).night > 0.5f ? SZ_NIGHT : SZ_DAY);
         nextSongAt = musicClock + 540.0 + 120.0 * frand();  // nächstes Stück 9-11 Minuten nach diesem Beginn
-        startSong(night);
+        musicPause = 4.0 + 4.0 * frand();
+        if (!startSong(zone)) musicQuietSince = musicClock;  // Stück nicht lesbar: nicht in jedem Bild neu versuchen
     }
 
     // ----- ab 1.70 Vorschaubild je Welt: quadratischer Ausschnitt aus der Bildmitte (ohne Bedienelemente), 96 x 96 Punkte -----
@@ -4042,15 +4107,16 @@ struct Game {
     };
 
     // Grassorte an einer Stelle (ab 1.52): eigene Grasblöcke direkt, natürliches Gras nach Biom (Rubin- und Azurwald färben es)
-    uint8_t grassKind(uint8_t b, int x, int z) const {
+    uint8_t grassKind(uint8_t b, int x, int z, uint8_t meta = 0) const {
         if (b != GRASS) return b;
+        if (meta & GRASS_GREEN) return GRASS;  // ab 1.85 gesetztes grünes Gras
         const Chunk* ch = world.find(int(std::floor(float(x) / CX)), int(std::floor(float(z) / CZ)));
         if (!ch) return GRASS;
         const uint8_t bio = ch->biome[(z - ch->cz * CZ) * CX + (x - ch->cx * CX)];
         return bio == wgen::RUBY_FOREST ? RUBY_GRASS : bio == wgen::AZURE_FOREST ? AZURE_GRASS : uint8_t(GRASS);
     }
-    uint8_t grassSeedFor(uint8_t b, int x, int z) const {
-        const uint8_t k = grassKind(b, x, z);
+    uint8_t grassSeedFor(uint8_t b, int x, int z, uint8_t meta = 0) const {
+        const uint8_t k = grassKind(b, x, z, meta);
         return k == RUBY_GRASS ? RUBY_GRASS_SEED : k == AZURE_GRASS ? AZURE_GRASS_SEED : k == YELLOW_GRASS ? YELLOW_GRASS_SEED : GRASS_SEED;
     }
     static uint8_t saplingFor(uint8_t leaves) {
@@ -4316,7 +4382,7 @@ struct Game {
             }
         }
         if (b == VIOLET_GRASS_B) { if (harvest && frand() < 0.5f) spawnDropStack(Stack{XITEM, 1, XI_VIOLET_SEEDS}, cx, cy, cz); }  // ab 1.75: 50 % violette Grassamen
-        else if (isGrassB(b) && frand() < 0.20f) spawnDrop(grassSeedFor(b, x, z), cx, cy, cz);  // ab 1.52: 20 % Grassamen derselben Sorte
+        else if (isGrassB(b) && frand() < 0.20f) spawnDrop(grassSeedFor(b, x, z, uint8_t(brokenMeta))  /* ab 1.85 */, cx, cy, cz);  // ab 1.52: 20 % Grassamen derselben Sorte
         if (b == MUSHROOM_B) spawnDropStack(Stack{XITEM, 1, XI_MUSHROOM}, cx, y + 0.3f, cz);  // ab 1.75 Leuchtpilz
         if (b == WILD_GRASS && harvest && frand() < 0.5f) spawnDrop(WILD_GRASS_SEED, cx, y + 0.3f, cz);  // ab 1.62: 50 % Wildgrassamen
         if (b == ASH && harvest && frand() < 0.20f) spawnDrop(ASH_ITEM, cx, cy, cz);  // ab 1.58: verbrannte Erde -> 20 % Asche
@@ -7337,7 +7403,8 @@ struct Game {
             const uint8_t above = world.get(h.x, h.y + 1, h.z);
             if (above != AIR && !isCrossPlant(above) && !isTorch(above) && !isSaplingB(above) && !isCotton(above)) return;  // bedeckte Erde nicht
             const uint8_t st = inv.slots[selected].type;
-            world.set(h.x, h.y, h.z, st == XITEM ? VIOLET_GRASS_B : st == RUBY_GRASS_SEED ? RUBY_GRASS : st == AZURE_GRASS_SEED ? AZURE_GRASS : st == YELLOW_GRASS_SEED ? YELLOW_GRASS : uint8_t(GRASS));
+            world.set(h.x, h.y, h.z, st == XITEM ? VIOLET_GRASS_B : st == RUBY_GRASS_SEED ? RUBY_GRASS : st == AZURE_GRASS_SEED ? AZURE_GRASS : st == YELLOW_GRASS_SEED ? YELLOW_GRASS : uint8_t(GRASS),
+                      uint8_t(st == GRASS_SEED ? GRASS_GREEN : 0));  // ab 1.85 gesätes grünes Gras bleibt grün
             spawnBreakParticles(h.x, h.y + 1, h.z, GRASS, 6);
             sfx.play(SM_GRASS, SK_PLACE, 0.8f);
             inv.consume(selected);
@@ -7492,6 +7559,7 @@ struct Game {
             const uint8_t here = world.get(bx, by, bz);
             if (here != AIR && !isLiquid(here)) return;
         }
+        if (place == GRASS) meta = GRASS_GREEN;  // ab 1.85: gesetzter Grasblock bleibt grün, auch im Rubin- und Azurwald
         world.set(bx, by, bz, place, meta);  // ersetzt auch Wasser oder Lava in dieser Zelle
         ++stats.placed; ++stats.placedBy[st.type];
         if (place == RESPAWN_CORE) respawnCores.push_back({bx, by, bz});
@@ -7671,7 +7739,9 @@ struct Game {
             Chunk* cp = world.findMut(cx, cz);
             if (!cp) {
                 if (!pendingGen.count(k) && genFlight < GEN_MAX) {
-                    workers.pushGen(GenJob{cx, cz, world.seed(), genEpoch, world.terrain()});
+                    const int sv = world.sdVerFor(cx, cz);  // ab 1.85: Stand der Schwefeltiefe für diesen Chunk
+                    workers.pushGen(GenJob{cx, cz, world.seed(), genEpoch, world.terrain(), sv});
+                    world.noteSdVer(cx, cz, sv);
                     pendingGen.insert(k);
                     ++genFlight;
                 }
@@ -10225,7 +10295,7 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 16, OPT_TOGGLES = 8, OPT_TABS = 3;  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 16, OPT_TOGGLES = 9, OPT_TABS = 3;  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
@@ -10233,11 +10303,11 @@ struct Game {
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7}, {3, 5, 6}, {}};
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7}, {3, 5, 6}, {8}};
         return T[t];
     }
     struct OptGeo {
-        float x0, w, rowY[OPT_SLIDERS], trackY, trackH, btn, togX[OPT_TOGGLES], togYs[OPT_TOGGLES], togW, togH;
+        float x0, w, rowY[OPT_SLIDERS], trackY, trackH, btn, togX[OPT_TOGGLES], togYs[OPT_TOGGLES], togW, togH, k = 1.f;  // k ab 1.85: Größe der Regler
         bool sVis[OPT_SLIDERS], tVis[OPT_TOGGLES];
         float tabX[OPT_TABS], tabY, tabW, tabH;
     };
@@ -10252,14 +10322,23 @@ struct Game {
         for (float& v : g.togX) v = 0.f;
         for (float& v : g.togYs) v = 0.f;
         const auto& S = tabSliders(optTab);
-        const float y0 = H * 0.175f, step = std::min(H * 0.098f, (H * 0.925f - y0) / float(std::max<size_t>(1, S.size())));  // ab 1.73: 9 Regler im Sound-Reiter
-        for (size_t k = 0; k < S.size(); ++k) { g.rowY[S[k]] = y0 + float(k) * step; g.sVis[S[k]] = true; }
+        const auto& T = tabToggles(optTab);
         const float gap = H * 0.022f;
         g.togW = (g.w - 2.f * gap) / 3.f; g.togH = H * 0.090f;  // Reihen zu je drei Schaltern unter den Reglern
+        // ab 1.85: Platz für die Schalter freihalten (im Sound-Reiter stehen 9 Regler und ein Schalter); werden die Reihen dadurch
+        // enger, werden die Regler im selben Verhältnis kleiner
+        const size_t togRows = (T.size() + 2) / 3;
+        const float togArea = T.empty() ? 0.f : H * 0.035f + float(togRows) * g.togH + float(togRows - 1) * H * 0.025f;
+        const float y0 = H * 0.175f, nS = float(std::max<size_t>(1, S.size()));
+        const float stepFree = std::min(H * 0.098f, (H * 0.925f - y0) / nS);  // ab 1.73: 9 Regler im Sound-Reiter
+        const float step = std::min(stepFree, (H * 0.925f - togArea - y0) / nS);
+        g.k = std::max(0.6f, step / stepFree);
+        g.trackY *= g.k; g.trackH *= g.k; g.btn *= g.k;
+        for (size_t k = 0; k < S.size(); ++k) { g.rowY[S[k]] = y0 + float(k) * step; g.sVis[S[k]] = true; }
         const float ty0 = S.empty() ? y0 : y0 + float(S.size()) * step + H * 0.035f;
-        const auto& T = tabToggles(optTab);
+        const float togX0 = T.size() == 1 ? g.x0 + g.togW + gap : g.x0;  // ein einzelner Schalter steht in der Mitte
         for (size_t k = 0; k < T.size(); ++k) {
-            g.togX[T[k]] = g.x0 + float(k % 3) * (g.togW + gap);
+            g.togX[T[k]] = togX0 + float(k % 3) * (g.togW + gap);
             g.togYs[T[k]] = ty0 + float(k / 3) * (g.togH + H * 0.025f);
             g.tVis[T[k]] = true;
         }
@@ -10320,12 +10399,13 @@ struct Game {
         else if (i == 4) { name = "UHR"; value = showClock ? "AN" : "AUS"; }
         else if (i == 5) { name = "LEISTUNGSMODUS"; value = lowPerf ? "AN" : "AUS"; }
         else if (i == 6) { name = "TEXTURDREHUNG"; value = texRotate ? "AN" : "AUS"; }
+        else if (i == 8) { name = "MUSIK"; value = musicAlways ? "IMMER" : "NORMAL"; }  // ab 1.85
         else { name = "BLICK UMKEHREN"; value = invertLook ? "AN" : "AUS"; }
     }
     bool optToggleOn(int i) const {
         switch (i) {
             case 0: return showCoords; case 1: return true; case 2: return autoJump; case 3: return showFps;
-            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; default: return invertLook;
+            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; default: return invertLook;
         }
     }
     // ab 1.48: feste Schriftgröße für eine Gruppe von Knöpfen. gen(out) liefert alle Texte, die dort je stehen können
@@ -10363,18 +10443,19 @@ struct Game {
         const float lp = stablePx([&](std::vector<std::string>& o) {  // größte Werte: längste Texte (in allen Rubriken gleich groß)
             for (int i = 0; i < OPT_SLIDERS; ++i) { const OptRange r = optRange(i); o.push_back(fmt1(r.fmt, unsigned(r.hi))); }
         }, g.w, std::floor(H * 0.0060f));
+        const float lpS = g.k < 1.f ? std::max(1.f, std::floor(lp * g.k + 0.25f)) : lp;  // ab 1.85: engere Reihen, kleinere Schrift
         for (int i = 0; i < OPT_SLIDERS; ++i) {
             if (!g.sVis[i]) continue;
             const OptRange r = optRange(i);
             char buf[64];
             std::snprintf(buf, sizeof buf, lang::tr(r.fmt), *r.v);
-            drawTextShadowC(buf, W * 0.5f, g.rowY[i], lp, 1.f, 1.f, 1.f);
+            drawTextShadowC(buf, W * 0.5f, g.rowY[i], lpS, 1.f, 1.f, 1.f);
             float tx, tw, ty;
             optTrack(g, i, tx, tw, ty);
             const float f = optFrac(i);
             bevel(tx, ty + g.btn * 0.5f - g.trackH * 0.5f, tw, g.trackH, 0.12f, 0.12f, 0.13f, 1.f);
             rect(tx + 3, ty + g.btn * 0.5f - g.trackH * 0.5f + 3, (tw - 6) * f, g.trackH - 6, 0.55f, 0.55f, 0.60f, 1.f);
-            const float kw = H * 0.035f;
+            const float kw = H * 0.035f * g.k;
             bevel(tx + tw * f - kw * 0.5f, ty, kw, g.btn, 0.62f, 0.62f, 0.66f, 1.f);  // Schieber
             const float bxm = g.x0, bxp = g.x0 + g.w - g.btn;
             bevel(bxm, ty, g.btn, g.btn, 0.42f, 0.42f, 0.45f, 1.f);
@@ -10386,7 +10467,7 @@ struct Game {
         }
         const float togPx = stablePx([&](std::vector<std::string>& o) {  // alle Namen und alle möglichen Werte
             for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN",
-                                  "AN", "AUS", "DEUTSCH", "ENGLISCH"}) o.push_back(lang::tr(s));
+                                  "AN", "AUS", "DEUTSCH", "ENGLISCH", "MUSIK", "NORMAL", "IMMER"}) o.push_back(lang::tr(s));
         }, g.togW * 0.88f, std::floor(H * 0.0072f));
         for (int i = 0; i < OPT_TOGGLES; ++i) {  // Schalter (grün = an; Sprache ist immer "an" mit der gewählten Sprache)
             if (!g.tVis[i]) continue;
@@ -10421,6 +10502,7 @@ struct Game {
                 else if (i == 4) showClock = !showClock;
                 else if (i == 5) { lowPerf = !lowPerf; applyOptions(); world.markAllChunks(); }  // Blätter anders: alles neu bauen
                 else if (i == 6) { texRotate = !texRotate; applyOptions(); world.markAllChunks(); }  // ab 1.67: Kacheln anders: alles neu bauen
+                else if (i == 8) setMusicAlways(!musicAlways);  // ab 1.85
                 else invertLook = !invertLook;  // ab 1.68
                 saveOptions();
                 sfx.playFx(FX_CLICK, 0.6f);

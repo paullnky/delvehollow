@@ -129,7 +129,7 @@ private:
     std::thread th_;
 };
 
-struct GenJob { int cx = 0, cz = 0; uint32_t seed = 0, epoch = 0; int terrain = wgen::Gen::TERRAIN_LATEST; };  // Geländestand ab 1.64 (vorher erzeugte der Thread immer mit Bergen)
+struct GenJob { int cx = 0, cz = 0; uint32_t seed = 0, epoch = 0; int terrain = wgen::Gen::TERRAIN_LATEST; int sdVer = sulfur::SD_VER_LATEST; };  // sdVer ab 1.85  // Geländestand ab 1.64 (vorher erzeugte der Thread immer mit Bergen)
 struct GenResult { uint32_t epoch = 0; std::unique_ptr<Chunk> chunk; };
 struct MeshJob { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; std::unique_ptr<MeshSource> src; uint8_t mask = 0xFF; };  // mask ab 1.65: nur diese Abschnitte
 struct MeshResult { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; Mesh mesh; };
@@ -171,7 +171,7 @@ private:
             g.gen->setTerrain(j.terrain);
         }
         auto c = std::make_unique<Chunk>(j.cx, j.cz);
-        g.gen->generate(j.cx, j.cz, c->raw(), c->biome.data(), c->rawMeta());
+        g.gen->generate(j.cx, j.cz, c->raw(), c->biome.data(), c->rawMeta(), j.sdVer);
         c->scanLights();  // ab 1.71 mit Fackeln (Räume)
         c->markAll();
         r.epoch = j.epoch;
