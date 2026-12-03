@@ -25,8 +25,8 @@ constexpr int SD_X0 = 36864, SD_X1 = 65536;    // Schwefeltiefe (x), z unbegrenz
 constexpr int SD_WALL = 48;                    // an den Rändern eine hohe Basaltwand
 constexpr int SD_PORTAL_X = 49152, SD_PORTAL_Z = 8;  // Mitte des einzigen Schwefellochs der Dimension
 constexpr int SD_POOL_Y = 40;                  // ab 1.82 Sudspiegel (Flüsse, Seen, Höhlen unten)
-constexpr int SD_PLATEAU = 60;                 // ab 1.82 Boden des Raums mit dem Schwefelloch (eine Terrassenhöhe)
-constexpr int SD_VALLEY = 42;                  // Talboden
+constexpr int SD_PLATEAU = 58;                 // ab 1.82 Boden des Raums mit dem Schwefelloch (eine Terrassenhöhe; ab 1.83 58)
+constexpr int SD_VALLEY = 40;                  // Ufer und Grund der Terrassen (ab 1.83 eben mit dem Sud)
 constexpr int SD_STEP = 6;                     // Terrassenhöhe
 constexpr int H = 128;
 
@@ -77,68 +77,86 @@ struct Gen {
         const float wx = x + 40.f * (fbm(x / 90.f, z / 90.f, s + 11u, 2) - 0.5f), wz = z + 40.f * (fbm(x / 90.f + 40.f, z / 90.f, s + 12u, 2) - 0.5f);
         return std::fabs(fbm(wx / 170.f, wz / 170.f, s + 1u, 3) - 0.5f) * 2.f;
     }
-    float lake(int x, int z) const { return fbm(x / 130.f - 50.f, z / 130.f, s + 4u, 3); }  // klein = See
-    float ramp(int x, int z) const { return fbm(x / 60.f + 300.f, z / 60.f, s + 3u, 2); }    // > 0.68: Hang mit Treppen
-    // Höhe der Tafelberge 0..1 (vor den Terrassen)
+    float lake(int x, int z) const { return fbm(x / 150.f - 50.f, z / 150.f, s + 4u, 3); }  // klein = See
+    static constexpr float LAKE_T = 0.47f;  // darunter Sudsee (etwa ein Drittel der Fläche)
+    float ramp(int x, int z) const { return fbm(x / 60.f + 300.f, z / 60.f, s + 3u, 2); }    // > 0.72: Hang mit Treppen
+    // Höhe der Tafelberge 0..1 (vor den Terrassen); zu Flüssen und Seen hin niedriger
     float mesa(int x, int z) const {
-        const float m = fbm(x / 115.f - 200.f, z / 115.f, s + 5u, 3);
-        float e = std::min(1.f, std::max(0.f, (m - 0.38f) / 0.30f));
+        const float m = fbm(x / 110.f - 200.f, z / 110.f, s + 5u, 3);
+        float e = std::min(1.f, std::max(0.f, (m - 0.30f) / 0.36f));
         const float r = river(x, z), l = lake(x, z);
-        e *= smooth(std::min(1.f, std::max(0.f, (r - 0.035f) / 0.16f)));   // zum Fluss hin niedriger
-        e *= smooth(std::min(1.f, std::max(0.f, (l - 0.30f) / 0.14f)));    // zum See hin niedriger
+        // ab 1.83 (2): zu Flüssen und Seen hin bis auf Uferhöhe hinab (sanft, ohne Mindesthöhe)
+        e = 0.12f + 0.88f * e;
+        e *= smooth(std::min(1.f, std::max(0.f, (r - 0.05f) / 0.16f)));
+        e *= smooth(std::min(1.f, std::max(0.f, (l - LAKE_T) / 0.10f)));
         return e;
     }
-    // Felssäule in der Zelle (Raster 36): Mitte, Radius, Spitze
-    bool needle(int gx, int gz, float& nx, float& nz, float& r, int& top) const {
-        if (hf(gx, gz, s + 20u) > 0.30f) return false;
-        nx = gx * 36.f + 6.f + 24.f * hf(gx, gz, s + 21u);
-        nz = gz * 36.f + 6.f + 24.f * hf(gx, gz, s + 22u);
-        r = 1.8f + 2.6f * hf(gx, gz, s + 23u);
-        top = 70 + int(34.f * hf(gx, gz, s + 24u));
-        return true;
+    // Felsnadel-Gruppe in der Zelle (Raster 44): eine große Nadel, dazu bis zu drei kleinere ringsum
+    struct Spire { float x, z, r; int top; };
+    int spires(int gx, int gz, Spire out[4]) const {
+        if (hf(gx, gz, s + 20u) > 0.42f) return 0;
+        Spire m;
+        m.x = gx * 44.f + 8.f + 28.f * hf(gx, gz, s + 21u);
+        m.z = gz * 44.f + 8.f + 28.f * hf(gx, gz, s + 22u);
+        if (portalDist(int(m.x), int(m.z)) < 34.f) return 0;
+        m.r = 3.f + 3.5f * hf(gx, gz, s + 23u);
+        m.top = 78 + int(36.f * hf(gx, gz, s + 24u));
+        out[0] = m;
+        const int n = 1 + int(hf(gx, gz, s + 26u) * 3.99f);
+        for (int k = 1; k < n; ++k) {
+            const float a = hf(gx, gz, s + 30u + uint32_t(k)) * 6.2831853f, d = m.r * (1.3f + 0.9f * hf(gx, gz, s + 34u + uint32_t(k)));
+            out[k] = {m.x + std::cos(a) * d, m.z + std::sin(a) * d, m.r * (0.35f + 0.25f * hf(gx, gz, s + 38u + uint32_t(k))),
+                      SD_POOL_Y + int(float(m.top - SD_POOL_Y) * (0.45f + 0.3f * hf(gx, gz, s + 42u + uint32_t(k))))};
+        }
+        return n;
     }
     static float portalDist(int x, int z) { const float dx = float(x - SD_PORTAL_X), dz = float(z - SD_PORTAL_Z); return std::sqrt(dx * dx + dz * dz); }
     // Höhe der Oberfläche (oberster fester Block) ohne Brücken, Becken und Höhlen
     int height(int x, int z) const {
         if (x < SD_X0 + SD_WALL || x >= SD_X1 - SD_WALL) return H - 2;
-        const float r = river(x, z), l = lake(x, z);
-        // Talboden, Flussbett und Seegrund
-        float base = float(SD_VALLEY) + 2.f * fbm(x / 23.f, z / 23.f, s + 7u, 2);
-        if (r < 0.05f) base = std::min(base, float(SD_POOL_Y) - 3.f + 3.f * smooth(r / 0.05f) + 0.5f);
-        if (l < 0.34f) {
-            const float t = std::min(1.f, (0.34f - l) / 0.06f);
-            base = base + (float(SD_POOL_Y) - 3.5f - base) * t;
-            if (fbm(x / 9.f, z / 9.f, s + 8u, 2) > 0.66f) base = float(SD_POOL_Y) + 1.f + 2.f * hf(x >> 1, z >> 1, s + 9u);  // Basaltinseln
-        }
-        int h = int(std::floor(base));
-        // Tafelberge in Terrassen; die Kanten säulig zerfranst (Zellen von 2 x 2 Blöcken springen eine Stufe vor oder zurück)
-        float e = mesa(x, z);
-        const float pd = portalDist(x, z);
-        if (pd < 44.f) {  // um das Schwefelloch eine ebene Terrasse auf SD_PLATEAU
-            const float want = float(SD_PLATEAU - SD_VALLEY) / float(SD_STEP) / 6.f + 0.5f / 6.f;
-            const float k = pd < 26.f ? 1.f : 1.f - (pd - 26.f) / 18.f;
-            e = e + (want - e) * k;
-        }
-        if (pd >= 30.f && ramp(x, z) > 0.72f) {  // Hang: gleichmäßig statt in Stufen (dort Treppen)
-            const float hc = float(SD_VALLEY) + e * 6.f * SD_STEP;
-            h = std::max(h, int(hc));
+        const float r = river(x, z), pd = portalDist(x, z);
+        float l = lake(x, z);
+        if (pd < 40.f) l = std::max(l, LAKE_T + 0.2f * (1.f - pd / 40.f));  // kein See am Schwefelloch
+        int h;
+        if (l < LAKE_T) {  // Sudsee: Grund 34..37, darin kleine Basaltinseln
+            h = 34 + int(3.f * fbm(x / 13.f, z / 13.f, s + 7u, 2));
+            const float isl = fbm(x / 10.f, z / 10.f, s + 8u, 2);
+            if (isl > 0.67f && l > LAKE_T - 0.16f) h = SD_POOL_Y + int((isl - 0.67f) * 14.f);  // Rand eben mit dem Sud
+        } else if (r < 0.04f) {  // Fluss
+            h = SD_POOL_Y - 3 + int(3.f * smooth(r / 0.04f));
         } else {
-            const float jit = 0.22f * (hf(x >> 1, z >> 1, s + 10u) - 0.5f);
-            const int level = int(std::floor(e * 6.f + (pd < 26.f ? 0.f : jit)));
-            if (level > 0) h = std::max(h, SD_VALLEY + level * SD_STEP);
+            // ab 1.83 (2): Ufer eben mit dem Sud (y = SD_POOL_Y), dahinter steigt das Land fließend an. Die Terrassen sind teils weich
+            // (flache Stufen mit sanftem Hang dazwischen), teils harte Klippen mit säulig zerfransten Kanten (Zellen von 2 x 2 Blöcken)
+            float e = mesa(x, z);
+            float hc = float(SD_POOL_Y) + e * 44.f + 1.5f * (fbm(x / 19.f, z / 19.f, s + 7u, 2) - 0.5f) * e;
+            if (pd < 34.f) {  // um das Schwefelloch eine ebene Fläche auf SD_PLATEAU
+                const float k = pd < 18.f ? 1.f : 1.f - (pd - 18.f) / 16.f;
+                hc = hc + (float(SD_PLATEAU) + 0.5f - hc) * k;
+            }
+            const float t = std::max(0.f, hc - float(SD_POOL_Y)) / float(SD_STEP);
+            const float lvl = std::floor(t), f = t - lvl;
+            const float cliff = smooth(std::min(1.f, std::max(0.f, (fbm(x / 70.f + 90.f, z / 70.f, s + 15u, 2) - 0.46f) / 0.14f)));
+            const float soft = smooth(std::min(1.f, std::max(0.f, (f - 0.40f) / 0.60f)));
+            const float jit = 0.30f * (hf(x >> 1, z >> 1, s + 10u) - 0.5f);
+            const float hard = (f + jit > 0.80f) ? 1.f : 0.f;
+            float fr = soft + (hard - soft) * cliff;
+            if (pd < 18.f) fr = 0.f;
+            h = SD_POOL_Y + int(std::lround((lvl + fr) * float(SD_STEP)));
         }
-        // Felssäulen
-        const int gx = int(std::floor(x / 36.f)), gz = int(std::floor(z / 36.f));
+        // Felsnadeln: unten breit, nach oben in Absätzen schmaler
+        const int gx = int(std::floor(x / 44.f)), gz = int(std::floor(z / 44.f));
         for (int i = gx - 1; i <= gx + 1; ++i)
             for (int j = gz - 1; j <= gz + 1; ++j) {
-                float nx, nz, rr; int ntop;
-                if (!needle(i, j, nx, nz, rr, ntop)) continue;
-                if (portalDist(int(nx), int(nz)) < 30.f) continue;
-                const float d = std::sqrt((x + 0.5f - nx) * (x + 0.5f - nx) + (z + 0.5f - nz) * (z + 0.5f - nz));
-                const float rj = rr + 0.6f * (hf(x, z, s + 25u) - 0.5f);
-                if (d >= rj) continue;
-                const float q = std::min(1.f, 1.6f * (1.f - d / rj));
-                h = std::max(h, SD_VALLEY + int(float(ntop - SD_VALLEY) * (0.55f + 0.45f * q)));
+                Spire sp[4];
+                const int n = spires(i, j, sp);
+                for (int k = 0; k < n; ++k) {
+                    const float d = std::sqrt((x + 0.5f - sp[k].x) * (x + 0.5f - sp[k].x) + (z + 0.5f - sp[k].z) * (z + 0.5f - sp[k].z));
+                    const float rj = sp[k].r + 0.7f * (hf(x, z, s + 25u) - 0.5f);
+                    if (d >= rj) continue;
+                    const float q = d / rj;  // 0 Mitte .. 1 Rand
+                    const float tier = std::floor(q * 4.f) / 4.f;  // vier Absätze
+                    h = std::max(h, SD_POOL_Y + int(float(sp[k].top - SD_POOL_Y) * std::pow(1.f - tier, 0.9f) * (0.92f + 0.08f * (1.f - q))));
+                }
             }
         return std::min(h, H - 4);
     }
@@ -168,7 +186,7 @@ struct Gen {
         // oder eine Stufe höher (dort führt die Brücke in einen Einschnitt)
         for (int a = a0; a < a0 + 40; ++a) {
             const int ha = hAt(a);
-            if (ha < SD_VALLEY + 2 * SD_STEP || (ha - SD_VALLEY) % SD_STEP != 0 || hAt(a + 1) >= ha) continue;
+            if (ha < SD_POOL_Y + 2 * SD_STEP || (ha - SD_POOL_Y) % SD_STEP != 0 || hAt(a + 1) >= ha) continue;
             int lowest = ha;
             for (int b = a + 2; b <= a + 70; ++b) {
                 const int hb = hAt(b);

@@ -72,6 +72,8 @@ struct WorldMap {
                     int d = 0;
                     while (y - d > 0 && c.get(x, y - d, z) == b) ++d;
                     h = uint8_t(std::min(d, 255));
+                } else if (isShaped(b) && shapeAltMat(b) != AIR && (c.getMeta(x, y, z) & shapeAltBit(b))) {
+                    b = shapeAltMat(b);  // ab 1.82 Treppen und Stufen aus zweitem Material in dessen Farbe (Basalttreppe wie Basalt)
                 } else if (b == GRASS) {  // Gras in der Farbe seines Bioms (wie im Spiel)
                     const uint8_t bio = c.biome[z * CX + x];
                     if (bio == wgen::RUBY_FOREST) b = RUBY_GRASS;

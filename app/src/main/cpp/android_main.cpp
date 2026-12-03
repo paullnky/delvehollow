@@ -1465,7 +1465,7 @@ struct Game {
     // grün und dichter als in der Oberwelt, unten in den Schluchten am dichtesten (über den Sudbecken).
     bool sulfurView = false;
     static void sulfurSky(daynight::State& ds) {
-        const float sky[3] = {0.56f, 0.82f, 0.13f}, zen[3] = {0.36f, 0.62f, 0.06f}, amb[3] = {0.80f, 0.92f, 0.60f};  // ab 1.82 giftgrün
+        const float sky[3] = {0.56f, 0.82f, 0.13f}, zen[3] = {0.36f, 0.62f, 0.06f}, amb[3] = {0.84f, 0.88f, 0.74f};  // ab 1.82 giftgrün (Licht fast neutral: Salz bleibt cremeweiß)
         for (int i = 0; i < 3; ++i) { ds.sky[i] = sky[i]; ds.zenith[i] = zen[i]; ds.amb[i] = amb[i]; ds.glow[i] = sky[i]; }
         ds.dl = 0.85f; ds.night = 0.15f; ds.glowAmt = 0.f;
     }
@@ -5165,6 +5165,7 @@ struct Game {
     // Treffer auf ein Tier (Schlag oder ab 1.61 Stein der Steinschleuder): Schaden, Rückstoß, Flucht bzw. Gegenwehr
     void hitMob(size_t best, float dmg, V3 d, bool swordHit) {  // dmg in alten Einheiten (Schwerttabelle usw.), ab 1.69 x10
         dmg *= HP_SCALE * soupBoost();  // ab 1.78 Gemüsesuppe: 15 % mehr Schaden
+        if (sulfurMob(mobs[best].type)) dmg *= SULFUR_HIT_MUL;  // ab 1.82: Schluchtgänger und Dunstauge nehmen nur halben Schaden
         Mob& m = mobs[best];
         {   const MobInfo& ni = mobInfo(m.type); addDmgNum(m.x, m.y + ni.height * ni.scale + 0.2f, m.z, dmg); }  // ab 1.67 Schadenszahl
         stats.dmgDealt += std::min(dmg, std::max(0.f, m.hp));
@@ -5764,8 +5765,10 @@ struct Game {
     std::array<int, 3> lastPortal{{0, -1, 0}};  // Schwefelloch der Oberwelt, durch das man zuletzt hinein ist (y < 0: keins bekannt)
     float portalFade = 0.f, portalCd = 0.f;     // grüner Übergang; Sperre nach einem Wechsel
     float sulfurSpawnT = 0.f, sudMistT = 0.f;
-    static constexpr float WALKER_HP = MOB_MAX_HP * 2.f, EYE_HP = MOB_MAX_HP * 0.8f;
-    static constexpr float WALKER_DMG = 6.f, ORB_DMG = 3.f;  // alte Einheiten: 60 bzw. 30 HP
+    // ab 1.82 (Zutritt nur mit Schattenrüstung): viel zäher und stärker; Treffer gegen sie zählen nur halb
+    static constexpr float WALKER_HP = MOB_MAX_HP * 8.f, EYE_HP = MOB_MAX_HP * 3.2f;
+    static constexpr float WALKER_DMG = 30.f, ORB_DMG = 16.f;  // alte Einheiten: 300 bzw. 160 HP vor der Rüstung (Schattenrüstung: 45 bzw. 24)
+    static constexpr float SULFUR_HIT_MUL = 0.5f;
     struct MistOrb { V3 p, v; float life; };
     std::vector<MistOrb> mistOrbs;
     bool inSulfurNow() const { return sulfur::inZoneX(int(std::floor(pos.x))); }
@@ -5787,12 +5790,19 @@ struct Game {
     // Springt man ins Schwefelloch und versinkt bis zur Brust im Nebel, geht es in die andere Welt
     void checkPortal(float dt) {
         portalFade = std::max(0.f, portalFade - dt * 1.2f);
+        portalMsgT = std::max(0.f, portalMsgT - dt);
         portalCd = std::max(0.f, portalCd - dt);
         if (dead || noclip || portalCd > 0.f || riding >= 0) return;
         const int px = (int)std::floor(pos.x), pz = (int)std::floor(pos.z);
         if (world.get(px, (int)std::floor(pos.y + 1.0f), pz) != SULFUR_MIST_B || world.get(px, (int)std::floor(pos.y + 0.1f), pz) != SULFUR_MIST_B) return;
         int cx, fy, cz;
         if (!portalAt(px, (int)std::floor(pos.y + 0.1f), pz, cx, fy, cz)) return;
+        if (!sulfur::inZoneX(cx) && !fullShadowArmor()) {  // ab 1.82: hinein nur mit vollständiger Schattenrüstung (zurück immer)
+            if (portalMsgT <= 0.f) sfx.playFx(FX_CLICK, 0.6f);
+            portalMsgT = 3.f;
+            pos.y = float(fy + 1); vy = std::max(vy, 7.f); onGround = false;  // der Nebel stößt einen wieder hinaus
+            return;
+        }
         travelPortal(cx, fy, cz);
     }
     void travelPortal(int hx, int fy, int hz) {
@@ -6531,12 +6541,13 @@ struct Game {
         raftPoint(b, 0.f, -0.52f, wx, wz);
         return {wx, b.y + RAFT_DECK + raftBob(b), wz};
     }
+    static bool raftLiquid(uint8_t b) { return b == WATER || b == SUD; }  // ab 1.82 schwimmt das Floß auch auf Schwefelsud
     // Wasseroberfläche (Quelle 0,9 hoch) in der Spalte bei (x, z) nahe der Höhe y; -1 = kein Wasser
     float waterTopAt(float x, float y, float z) const {
         const int ix = (int)std::floor(x), iz = (int)std::floor(z), iy = (int)std::floor(y);
         for (int yy = iy + 1; yy >= iy - 2; --yy) {
             if (yy < 0 || yy + 1 >= CY) continue;
-            if (world.get(ix, yy, iz) == WATER && world.get(ix, yy + 1, iz) != WATER) return float(yy) + 0.9f;
+            if (raftLiquid(world.get(ix, yy, iz)) && !raftLiquid(world.get(ix, yy + 1, iz))) return float(yy) + 0.9f;
         }
         return -1.f;
     }
@@ -6548,7 +6559,7 @@ struct Game {
             float wx, wz;
             raftPoint(t, p[0], p[1], wx, wz);
             const int ix = (int)std::floor(wx), iz = (int)std::floor(wz);
-            if (world.get(ix, wy, iz) != WATER) return false;                  // Land oder Ufer
+            if (!raftLiquid(world.get(ix, wy, iz))) return false;                  // Land oder Ufer
             if (solid(ix, wy + 1, iz) || solid(ix, wy + 2, iz)) return false;   // Brücke, Steg, Felsen über dem Wasser
         }
         return true;
@@ -6629,7 +6640,7 @@ struct Game {
             const int x = (int)std::floor(e.x + d.x * t), y = (int)std::floor(e.y + d.y * t), z = (int)std::floor(e.z + d.z * t);
             if (y < 0 || y + 1 >= CY) break;
             const uint8_t bl = world.get(x, y, z);
-            if (bl == WATER) { int top = y; while (top + 1 < CY && world.get(x, top + 1, z) == WATER) ++top; wx = x; wy = top; wz = z; break; }
+            if (raftLiquid(bl)) { int top = y; while (top + 1 < CY && raftLiquid(world.get(x, top + 1, z))) ++top; wx = x; wy = top; wz = z; break; }
             if (solid(x, y, z)) break;
         }
         if (wy < 0) { sfx.playFx(FX_CLICK, 0.25f); return false; }
@@ -8392,7 +8403,20 @@ struct Game {
         }
         return best;
     }
+    // ab 1.82: Hinweis am Schwefelloch, wenn die Schattenrüstung fehlt
+    float portalMsgT = 0.f;
+    void drawPortalMsg() {
+        if (portalMsgT <= 0.f) return;
+        const float a = std::min(1.f, portalMsgT);
+        const float tp = std::max(2.f, std::floor(H * 0.0042f));
+        drawTextShadowC("NUR MIT VOLLSTAENDIGER SCHATTENRUESTUNG", W * 0.5f, H * 0.30f, tp, 0.75f * a + 0.25f, 1.f * a, 0.45f * a);
+    }
+    bool fullShadowArmor() const {
+        for (int i = 0; i < 4; ++i) if (inv.armor[i].empty() || inv.armor[i].type != uint8_t(SHADOW_HELMET + i)) return false;
+        return true;
+    }
     void drawBossBar() {
+        drawPortalMsg();
         const Mob* q = bossNear();
         if (!q) return;
         const float w = W * 0.34f, h = H * 0.022f, x = W * 0.5f - w * 0.5f, y = H * 0.085f;
@@ -10937,7 +10961,19 @@ struct Game {
                 drawTextShadowC(lb, sx, sy + ms * 1.4f, lp, 1.f, 0.75f, 0.75f);
             }
         }
-        {   // Startpunkt: rotes Quadrat mit weißem Rand und Beschriftung
+        {   // ab 1.82 Schwefelloch: in der Schwefeltiefe immer das eine (dort statt des Startpunkts), in der Oberwelt das zuletzt benutzte
+            const bool inDim = inSulfurNow();
+            const float qx = inDim ? sulfur::SD_PORTAL_X + 0.5f : lastPortal[0] + 0.5f, qz = inDim ? sulfur::SD_PORTAL_Z + 0.5f : lastPortal[2] + 0.5f;
+            if (inDim || lastPortal[1] >= 0) {
+                float sx, sy;
+                const bool in = toScreen(qx, qz, sx, sy, ms * 1.2f);
+                rect(sx - ms * 1.1f, sy - ms * 1.1f, ms * 2.2f, ms * 2.2f, 0.06f, 0.08f, 0.05f, 1.f);
+                rect(sx - ms * 0.8f, sy - ms * 0.8f, ms * 1.6f, ms * 1.6f, 0.45f, 0.85f, 0.12f, 1.f);
+                rect(sx - ms * 0.35f, sy - ms * 0.35f, ms * 0.7f, ms * 0.7f, 0.80f, 1.f, 0.40f, 1.f);
+                if (in) drawTextShadowC(lang::tr("SCHWEFELLOCH"), sx, sy + ms * 1.4f, std::max(1.f, std::floor(H * 0.0032f)), 0.75f, 1.f, 0.45f);
+            }
+        }
+        if (!inSulfurNow()) {   // Startpunkt: rotes Quadrat mit weißem Rand und Beschriftung (ab 1.82 nicht in der Schwefeltiefe)
             float sx, sy;
             const bool in = toScreen(spawnX, spawnZ, sx, sy, ms * 1.2f);
             rect(sx - ms * 1.1f, sy - ms * 1.1f, ms * 2.2f, ms * 2.2f, 1.f, 1.f, 1.f, 1.f);
@@ -12151,6 +12187,7 @@ struct Game {
     double ashSkyNext = 0.0;
     bool ashSkyInit = false;
     void updateAshSky(float dt) {
+        if (sulfur::inSulfur(pos.x)) { ashSky = ashSkyTarget = 0.f; return; }  // ab 1.82: in der Schwefeltiefe kein grauer Aschehimmel
         if (clockT >= ashSkyNext || !ashSkyInit) {
             ashSkyNext = clockT + 0.3;
             const int x = (int)std::floor(pos.x), z = (int)std::floor(pos.z);
@@ -12207,9 +12244,10 @@ struct Game {
         sulfurView = sulfur::inSulfur(pos.x);
         if (sulfurView) sulfurSky(ds);  // ab 1.81 Schwefeltiefe: grüner Himmel, kein Tag und keine Nacht
         // ab 1.72 Wetter: Himmel und Nebel grauer bzw. staubig, Nebel näher, etwas dunkler; Sonne, Mond und Sterne verblassen
-        weather::applySky(wx.local, ds.sky, ds.zenith, wxFogMul, wxLight, wxCloud);
+        if (sulfurView) { wxFogMul = wxLight = wxCloud = 1.f; }  // ab 1.82: dort kein Wetter, das den Himmel grau färbt
+        else weather::applySky(wx.local, ds.sky, ds.zenith, wxFogMul, wxLight, wxCloud);
         for (int i = 0; i < 3; ++i) ds.amb[i] *= wxLight;
-        wxHide = wx.strongest();
+        wxHide = sulfurView ? 0.f : wx.strongest();
         ds.glowAmt *= 1.f - wxHide;
         float skyC[3] = {ds.sky[0], ds.sky[1], ds.sky[2]};
         if (ashSky > 0.001f) {  // Richtung Grau, nachts entsprechend dunkler (Helligkeit des normalen Himmels bleibt die Grundlage)

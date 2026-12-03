@@ -822,7 +822,7 @@ public:
                 for (int y = 1; y <= top && y < H - 1; ++y) {
                     uint8_t b = BASALT_B;
                     if (y < top - 2 && F3(0, x, y, z) > 0.80f) b = MARBLE;                 // Salzadern (unter der Oberfläche)
-                    else if (F3(1, x, y, z) > 0.815f) b = SULFUR_BLOCK_B;                  // Schwefeladern (auch an der Oberfläche)
+                    else if (F3(1, x, y, z) > (y < top - 3 ? 0.815f : 0.86f)) b = SULFUR_BLOCK_B;  // Schwefeladern (selten auch an der Oberfläche)
                     put(x, y, z, b);
                 }
                 for (int y = top + 1; y <= P; ++y) put(x, y, z, SUD);
@@ -834,13 +834,19 @@ public:
                 if (top >= P - 1 && top <= P + 2 && lowN2 < P && cn > 0.30f) {          // Salz am Ufer (auch Inselränder)
                     put(x, top, z, MARBLE);
                     if (cn > 0.55f) put(x, top - 1, z, MARBLE);
-                } else if (top - lowN >= 4) {                                           // Klippenkante: Salzkappe, darunter Schwefel
-                    if (cn > 0.32f) {
-                        const int salt = 1 + int(sulfur::hf(wx, wz, g.s + 44u) * 2.f);
-                        const int drip = salt + int(sulfur::hf(wx, wz, g.s + 41u) * 7.f);
-                        for (int y = top, k = 0; y > top - drip && y > lowN; --y, ++k) put(x, y, z, k < salt ? uint8_t(MARBLE) : uint8_t(SULFUR_BLOCK_B));
+                } else if (top - lowN >= 4) {                                           // Klippenkante: Salzkappe, darunter Salzzapfen
+                    if (cn > 0.30f) {
+                        const float hv = sulfur::hf(wx, wz, g.s + 41u);
+                        const int drip = 1 + (hv < 0.72f ? 0 : 1 + int((hv - 0.72f) * 14.f));  // dünne Kappe, einzelne Zapfen hängen herab
+                        for (int y = top, k = 0; k < drip && y > lowN; --y, ++k) put(x, y, z, MARBLE);
                     }
                 } else if (top > P + 2 && cn > 0.84f) put(x, top, z, MARBLE);           // Salzflecken auf den Terrassen
+                // Spitzen der Felsnadeln: leuchtend gelbgrün (Schwefel, obenauf ein Kristall)
+                if (top >= 70) {
+                    bool peak = true; int same = 0;
+                    for (int dx = -1; dx <= 1 && peak; ++dx) for (int dz = -1; dz <= 1 && peak; ++dz) if (dx || dz) { const int hn = HT(x + dx, z + dz); if (hn > top) peak = false; else if (hn == top) ++same; }
+                    if (peak && same <= 3 && top - lowN2 >= 6) { put(x, top, z, SULFUR_BLOCK_B); put(x, top - 1, z, SULFUR_BLOCK_B); put(x, top + 1, z, SULFUR_CRYSTAL_B, 0); }
+                }
                 // Kristalle: selten am Ufer und auf Terrassen
                 if (get(x, top, z) != SUD && top + 1 > P && sulfur::hf(wx, wz, g.s + 42u) < (lowN2 < P ? 0.02f : 0.0015f)) put(x, top + 1, z, SULFUR_CRYSTAL_B);
                 // Treppen an Hängen: eine Stufe höher daneben -> Basalttreppe mit der hohen Seite dorthin
@@ -973,6 +979,67 @@ public:
         };
         bridges(true);
         bridges(false);
+        // ab 1.83 lange, flache Brücken aus Basaltziegeln quer über die großen Sudseen (zum Wandern): Linien alle 96 Blöcke; eine Brücke
+        // überspannt einen ganzen See von Ufer zu Ufer, Deck 4 über dem Sud, 3 breit mit Brüstung, Pfeiler alle 8 Blöcke mit Bögen
+        // dazwischen; an beiden Enden führen Treppen vom Ufer hinauf
+        auto lakeBridges = [&](bool alongZ) {
+            const int vLo = alongZ ? ox - 2 : oz - 2, vHi = alongZ ? ox + 17 : oz + 17;
+            const int tLo = alongZ ? oz : ox, tHi = tLo + 15;
+            const int first = int(std::floor((vLo - 16 - 2) / 96.f)) * 96 + 16;
+            for (int line = first; line <= vHi + 2; line += 96) {
+                if (line + 2 < vLo || line - 2 > vHi) continue;
+                auto isLake = [&](int t) { const int wx = alongZ ? line : t, wz = alongZ ? t : line; return g.lake(wx, wz) < sulfur::Gen::LAKE_T && sulfur::Gen::portalDist(wx, wz) > 40.f; };
+                // See, der in diesen Chunk (mit Rampen) hineinreicht: von einer Stelle im Chunk nach beiden Seiten bis zum Ufer
+                int seed = -1;
+                for (int t = tLo - 4; t <= tHi + 4; ++t) if (isLake(t)) { seed = t; break; }
+                if (seed < 0) {
+                    // nur Rampe im Chunk: ein See kann gleich dahinter beginnen
+                    for (int t = tLo - 5; t <= tHi + 5; t += 1) if (isLake(t)) { seed = t; break; }
+                    if (seed < 0) continue;
+                }
+                int a = seed, b = seed;
+                while (a > seed - 320 && isLake(a - 1)) --a;
+                while (b < seed + 320 && isLake(b + 1)) ++b;
+                if (!isLake(a - 1) && !isLake(b + 1)) {} else continue;  // zu lang
+                if (b - a < 20 || a <= seed - 320 || b >= seed + 320) continue;
+                if (sulfur::hf(line, a, g.s + 120u) > 0.6f) continue;  // nicht über jeden See
+                const int deck = P + 4;
+                for (int t = std::max(a - 4, tLo); t <= std::min(b + 4, tHi); ++t)
+                    for (int q = -2; q <= 2; ++q) {
+                        const int wx = alongZ ? line + q : t, wz = alongZ ? t : line + q;
+                        const int lx = wx - ox, lz = wz - oz;
+                        if (lx < 0 || lx > 15 || lz < 0 || lz > 15) continue;
+                        const bool edge = q == -2 || q == 2;
+                        if (t < a || t > b) {  // Rampe am Ufer
+                            const int k = t < a ? (t - (a - 5)) : ((b + 5) - t);  // 1..4
+                            const int y = P + k;
+                            for (int yy = y - 1; yy >= 1; --yy) { const uint8_t q2 = get(lx, yy, lz); if (q2 != AIR && q2 != SUD) break; put(lx, yy, lz, BASALT_BRICK_B); }
+                            for (int yy = y + (edge ? 2 : 1); yy <= y + 3; ++yy) put(lx, yy, lz, AIR);
+                            if (edge) { put(lx, y, lz, BASALT_BRICK_B); put(lx, y + 1, lz, PALM_PLANK_SLAB, uint8_t(SLAB_ALT_BIT)); }
+                            else {
+                                const int dir = alongZ ? (t < a ? 2 : 0) : (t < a ? 1 : 3);  // hohe Seite zum See
+                                put(lx, y, lz, SPRUCE_STAIRS, uint8_t(dir | STAIR_ALT_BIT));
+                            }
+                            continue;
+                        }
+                        put(lx, deck, lz, BASALT_BRICK_B);
+                        for (int y = deck + 1; y <= deck + 4; ++y) put(lx, y, lz, AIR);
+                        if (edge) put(lx, deck + 1, lz, PALM_PLANK_SLAB, uint8_t(SLAB_ALT_BIT));
+                        const int rel = t - a, k = rel % 8;
+                        const bool pillar = k <= 1;
+                        const float u = float(k - 1) / 7.f;
+                        const int under = pillar ? 0 : deck - 1 - int(0.5f + 1.6f * (1.f - std::sin(3.14159265f * std::min(1.f, std::max(0.f, u)))));
+                        for (int y = deck - 1; y >= 1; --y) {
+                            if (!pillar && y < under) break;
+                            const uint8_t q2 = get(lx, y, lz);
+                            if (q2 != AIR && q2 != SUD && q2 != SULFUR_CRYSTAL_B) break;
+                            put(lx, y, lz, BASALT_BRICK_B);
+                        }
+                    }
+            }
+        };
+        lakeBridges(true);
+        lakeBridges(false);
         // das einzige Schwefelloch der Dimension (Raum auf dem Plateau, Durchgang nach Süden)
         if (std::abs(ox + 8 - sulfur::SD_PORTAL_X) < 24 && std::abs(oz + 8 - sulfur::SD_PORTAL_Z) < 24)
             portalRoom([&](int x, int y, int z, uint8_t b, uint8_t m) { put(sulfur::SD_PORTAL_X + x - ox, y, sulfur::SD_PORTAL_Z + z - oz, b, m); }, sulfur::SD_PLATEAU, 2);

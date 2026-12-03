@@ -2,6 +2,30 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.83 – 03.12.2026
+
+### Neu
+- **Zutritt zur Schwefeltiefe nur mit vollständiger Schattenrüstung:** Ohne alle vier Teile stößt der Nebel des Schwefellochs einen
+  wieder hinaus, und ein Hinweis erscheint. Zurück in die Oberwelt geht es immer.
+- **Schwefelloch auf der Karte:** In der Schwefeltiefe ist das Schwefelloch immer markiert (statt des Startpunkts), in der Oberwelt
+  das zuletzt benutzte.
+- **Floß auf Schwefelsud:** Das Floß schwimmt auch auf Schwefelsud; so lassen sich die großen Sudseen überqueren.
+
+### Geändert
+- **Landschaft der Schwefeltiefe neu:** Große Sudseen mit kleinen Basaltinseln und gewundene Sudflüsse; gleich hinter schmalen
+  Salzufern steigen Tafelberge in Terrassen an, mit dünner Salzkappe und einzelnen herabhängenden Salzzapfen statt großer
+  Schwefelflächen. Gruppen hoher Felsnadeln, nach oben in Absätzen schmaler, tragen leuchtend gelbgrüne Spitzen. Flacher Talboden
+  kommt kaum noch vor. Die Ufer liegen eben mit dem Sud, so steigt man leicht heraus; das Land steigt dahinter fließend an, teils
+  in weichen Stufen mit sanften Hängen, teils in Klippen. Die Fläche ums Schwefelloch ist kleiner. Bereits erkundete Gebiete der
+  Schwefeltiefe werden einmalig neu erzeugt.
+- **Seebrücken:** Über viele der großen Sudseen führen lange, flache Brücken aus Basaltziegeln von Ufer zu Ufer, mit Brüstung,
+  Pfeilern und Bögen und mit Treppen an beiden Enden.
+- **Himmel der Schwefeltiefe jetzt tatsächlich giftgrün:** Der graue Aschehimmel der Ascheöde und Wetter aus der Oberwelt färben ihn
+  nicht mehr. Das Licht dort ist fast neutral, damit Salz cremeweiß und Basalt schwarz bleiben.
+- **Schluchtgänger und Dunstauge deutlich stärker:** Schluchtgänger 1600 HP, Schlag 300 HP vor der Rüstung (mit Schattenrüstung 45);
+  Dunstauge 640 HP, Nebelkugel 160 HP vor der Rüstung (mit Schattenrüstung 24). Treffer gegen beide zählen nur halb.
+- **Karte:** Treppen und Stufen aus einem zweiten Material erscheinen in dessen Farbe, Basalttreppen also wie Basalt statt braun.
+
 ## 1.82 – 03.12.2026
 
 ### Neu
