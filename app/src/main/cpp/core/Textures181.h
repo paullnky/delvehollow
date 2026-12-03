@@ -144,9 +144,15 @@ inline void makeAtlas181Mobs(std::vector<uint8_t>& px) {
     for (int y = 0; y < 16; ++y)
         for (int x = 0; x < 16; ++x) {
             for (int t = 0; t < 10; ++t) skin(W0 + t, x, y, t == 5 ? 0.85f : 1.f);
-            // Gesicht: tief liegende grüne Augen
-            if ((y == 7 || y == 8) && ((x >= 3 && x <= 5) || (x >= 10 && x <= 12))) put(px, W0 + 0, x, y, 150, 255, 60);
-            if (y == 6 && ((x >= 2 && x <= 6) || (x >= 9 && x <= 13))) put(px, W0 + 0, x, y, 26, 26, 28);
+            // Gesicht (ab 1.82 deutlicher): Brauenwulst, tief liegende grüne Augen, Nasenrücken, glühender Mundspalt
+            if (y >= 3 && y <= 4 && x >= 2 && x <= 13) put(px, W0 + 0, x, y, 64, 64, 66);
+            if (y == 5 && ((x >= 2 && x <= 6) || (x >= 9 && x <= 13))) put(px, W0 + 0, x, y, 22, 22, 24);
+            if ((y == 6 || y == 7) && ((x >= 3 && x <= 5) || (x >= 10 && x <= 12))) put(px, W0 + 0, x, y, 150, 255, 60);
+            if ((y == 6 || y == 7) && (x == 2 || x == 6 || x == 9 || x == 13)) put(px, W0 + 0, x, y, 22, 22, 24);
+            if (y >= 6 && y <= 9 && (x == 7 || x == 8)) put(px, W0 + 0, x, y, 70, 70, 72);
+            if (y == 11 && x >= 4 && x <= 11) put(px, W0 + 0, x, y, 20, 20, 22);
+            if (y == 12 && x >= 5 && x <= 10) put(px, W0 + 0, x, y, (x == 5 || x == 10) ? 20.f : 120.f, (x == 5 || x == 10) ? 20.f : 230.f, (x == 5 || x == 10) ? 22.f : 50.f);
+            if (y == 13 && x >= 5 && x <= 10) put(px, W0 + 0, x, y, 20, 20, 22);
             // Brust: drei dünne grüne Spalten zwischen den Rippen
             if ((y == 5 || y == 8 || y == 11) && x >= 3 && x <= 12 && x != 7 && x != 8) put(px, W0 + 2, x, y, 140 + 60 * hf(x, y, 73), 240, 50);
             if ((y == 4 || y == 7 || y == 10) && x >= 3 && x <= 12) put(px, W0 + 2, x, y, 30, 30, 32);

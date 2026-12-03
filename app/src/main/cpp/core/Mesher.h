@@ -83,12 +83,15 @@ inline int tileFor(uint8_t b, int face, int meta = 0) {
         return rel == 0 && (meta & 4) ? int(TILE_POLY_LIT) : T[rel];
     }
     if (b == OIL) return TILE_OIL;                                   // ab 1.69
-    if (b == BASALT_B) return (meta & BASALT_CRUST) ? TILE_BASALT_CRUST : TILE_BASALT;  // ab 1.81 Schwefeltiefe
+    if (b == BASALT_B) return TILE_BASALT;  // ab 1.81 Schwefeltiefe (ab 1.82 ohne Schwefelkruste)
     if (b == BASALT_BRICK_B) return TILE_BASALT_BRICKS;
     if (b == SULFUR_MIST_B) return TILE_SULFUR_MIST;
     if (b == SUD) return TILE_SUD;
     if (b == SULFUR_CRYSTAL_B) return TILE_SULFUR_CRYSTAL;
-    if (b == BLEACH_SALT_B) return TILE_BLEACH_SALT;
+    if (b == BLEACH_SALT_B) return TILE_MARBLE;                      // (1.81, wird beim Laden zu Salz)
+    if (b == SULFUR_BLOCK_B) return TILE_SULFUR_BLOCK;               // ab 1.82
+    if (b == SULFUR_BRICK_B) return TILE_SULFUR_BRICKS;
+    if (b == SULFUR_TORCH_B) return TILE_SULFUR_TORCH;
     if (b == STONE_BRICKS_B) return TILE_STONE_BRICKS;               // ab 1.70
     if (b == SNOW_BRICKS_B) return TILE_SNOW_BRICKS;                 // ab 1.72
     if (isFreePane(b)) return TILE_PANE_EDGE;
@@ -414,14 +417,15 @@ inline bool computeTorchLight(const Chunk& c, const std::vector<uint8_t>& blk, c
         if (xi < 0 || xi >= RW || zi < 0 || zi >= RW || t[1] < 0 || t[1] >= CY) continue;
         int idx = (xi * RW + zi) * CY + t[1];
         const uint8_t lb181 = blk[size_t(idx)];
-        if (lamp && lampCol && (isPlasticLamp(lb181) || lb181 == MUSHROOM_B || lb181 == SULFUR_CRYSTAL_B || lb181 == SULFUR_MIST_B)) {  // ab 1.74 Kunststofflampe: Licht in ihrer Farbe; ab 1.75 Leuchtpilz; ab 1.81 Kristall, Schwefelloch
+        if (lamp && lampCol && (isPlasticLamp(lb181) || lb181 == MUSHROOM_B || lb181 == SULFUR_CRYSTAL_B || lb181 == SULFUR_MIST_B || lb181 == SULFUR_TORCH_B)) {  // ab 1.74 Kunststofflampe: Licht in ihrer Farbe; ab 1.75 Leuchtpilz; ab 1.81 Kristall, Schwefelloch
             if (ql.empty()) { lamp->above = 0; lamp->lvl.assign(size_t(RW) * RW * CY, 0); lampCol->assign(size_t(RW) * RW * CY, 0); }
             const int ccx = World::floorDiv(t[0], CX) - c.cx, ccz = World::floorDiv(t[2], CZ) - c.cz;
             const Chunk* lc = (ccx >= -1 && ccx <= 1 && ccz >= -1 && ccz <= 1) ? nbc[ccx + 1][ccz + 1] : nullptr;
             const bool mush = lb181 == MUSHROOM_B;  // schwächer (12 statt 14), weiches Violett (Farbe 14)
             const bool sulf = lb181 == SULFUR_CRYSTAL_B || lb181 == SULFUR_MIST_B;  // ab 1.81: 11, Gelb (16) bzw. Gelbgrün (15)
-            const int col = mush ? 14 : (sulf ? (lb181 == SULFUR_MIST_B ? 15 : 16) : (lc ? lampLightIndex(lc->getMeta(t[0] - lc->cx * CX, t[1], t[2] - lc->cz * CZ)) : 0));
-            lamp->lvl[size_t(idx)] = uint8_t(mush ? 12 : (sulf ? 11 : 14));
+            const bool storch = lb181 == SULFUR_TORCH_B;  // ab 1.82 Schwefelfackel: so hell wie eine Fackel, hellgrün
+            const int col = mush ? 14 : (storch ? 16 : (sulf ? (lb181 == SULFUR_MIST_B ? 15 : 16) : (lc ? lampLightIndex(lc->getMeta(t[0] - lc->cx * CX, t[1], t[2] - lc->cz * CZ)) : 0)));
+            lamp->lvl[size_t(idx)] = uint8_t(mush ? 12 : (storch ? 14 : (sulf ? 11 : 14)));
             (*lampCol)[size_t(idx)] = uint8_t(col);
             ql.push_back(idx);
             continue;
@@ -481,6 +485,7 @@ inline bool rotatableTile(int t) {
         case TILE_AZURE_GRASS_TOP: case TILE_AZURE_LEAVES: case TILE_AZURE_LOG_TOP: case TILE_AZURITE_ORE:
         case TILE_YELLOW_GRASS_TOP: case TILE_GOLD_LEAVES: case TILE_GOLD_LOG_TOP:
         case TILE_FLUORITE: case TILE_RHYOLITE: case TILE_LIMONITE: case TILE_MARBLE: case TILE_BLUESCHIST:
+        case TILE_BASALT: case TILE_SULFUR_BLOCK:  // ab 1.82
             return true;
         default: return false;
     }
@@ -502,7 +507,7 @@ inline bool tileMayGlow(int t) {
         std::vector<uint8_t> v(size_t(ATLAS_N) * ATLAS_N, 0);
         auto mark = [&](uint8_t b) { for (int f = 0; f < 6; ++f) { const int tt = tileFor(b, f); if (tt >= 0 && tt < int(v.size())) v[size_t(tt)] = 1; } };
         // Lava nicht: sie ist durch ihr eigenes Licht ohnehin hell (spart in Lavahöhlen die meisten Lesezugriffe)
-        for (int b = 0; b < 256; ++b) if (isOreB(uint8_t(b)) && b != COAL_ORE) mark(uint8_t(b));  // ab 1.80 Kohle nicht (dunkle Adern leuchten nicht)
+        for (int b = 0; b < 256; ++b) if (isOreB(uint8_t(b))) mark(uint8_t(b));  // ab 1.82 wieder mit Kohle
         mark(MUSHROOM_B); mark(MUSH_CAP_B);
         mark(SULFUR_MIST_B); mark(SULFUR_CRYSTAL_B);  // ab 1.81
         return v;
@@ -765,7 +770,8 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                 }
                 if (isTorch(b)) {  // Fackel: dünner Stab (2x2 Pixel, 10 Pixel hoch), strahlt mit voller Helligkeit
                     // Stehend mittig auf dem Boden; an der Wand um 22,5 Grad von der Wand weg geneigt, der Fuß 0,22 über dem Boden an der Wand
-                    const int ttile = b == PHANTOM_TORCH ? TILE_PHANTOM_TORCH : TILE_TORCH;
+                    const int ttile = b == PHANTOM_TORCH ? TILE_PHANTOM_TORCH : (b == SULFUR_TORCH_B ? TILE_SULFUR_TORCH : TILE_TORCH);  // ab 1.82 Schwefelfackel
+                    const size_t tv0 = m.vertices.size();
                     const int wallDir = torchWallDir(b, c.getMeta(x, y, z));
                     const float tx = float(ttile % ATLAS_N), ty = float(ttile / ATLAS_N);
                     auto U = [&](float px) { return (tx + px / 16.f) * inv; };
@@ -822,6 +828,8 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         m.vertices.push_back({c3.x, c3.y, c3.z, uL, bv0, 1.f, b == PHANTOM_TORCH ? 0.f : 1.f, 1.f, b == PHANTOM_TORCH ? 1.f : 0.f});
                         m.indices.insert(m.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
                     }
+                    if (b == SULFUR_TORCH_B)  // ab 1.82: leuchtet hellgrün statt warm
+                        for (size_t k = tv0; k < m.vertices.size(); ++k) { m.vertices[k].torch = 0.f; m.vertices[k].lamp = 1.f; m.vertices[k].lampC = 16.f; }
                     continue;
                 }
                 if (isCrossPlant(b)) {  // Setzling / verbrannter Busch: zwei gekreuzte Flächen, von beiden Seiten sichtbar
@@ -861,7 +869,23 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     plane(wx + p0, wz + p0, wx + p1, wz + p1);
                     plane(wx + p1, wz + p0, wx + p0, wz + p1);
                     if (b == MUSHROOM_B) for (size_t k = v0i; k < m.vertices.size(); ++k) { m.vertices[k].lamp = 0.85f; m.vertices[k].lampC = 14.f; }  // ab 1.75 leuchtet von selbst
-                    if (b == SULFUR_CRYSTAL_B) for (size_t k = v0i; k < m.vertices.size(); ++k) { m.vertices[k].lamp = 0.9f; m.vertices[k].lampC = 16.f; }  // ab 1.81 ebenso
+                    if (b == SULFUR_CRYSTAL_B) {  // ab 1.81 ebenso; ab 1.82 auch an der Decke (hängend) und an Wänden (waagerecht aus der Wand)
+                        const int face = crystalFace(c.getMeta(x, y, z));
+                        for (size_t k = v0i; k < m.vertices.size(); ++k) {
+                            Vertex& v = m.vertices[k];
+                            v.lamp = 0.9f; v.lampC = 16.f;
+                            if (face == 1) v.y = 2.f * y0 + 1.f - v.y;
+                            else if (face >= 2) {
+                                int wdx, wdz; wallDirOffset(face - 2, wdx, wdz);
+                                const float lx = v.x - (wx + 0.5f), ly = v.y - y0, lz = v.z - (wz + 0.5f);
+                                const float bx = wx + 0.5f + 0.5f * wdx, by = y0 + 0.5f, bz = wz + 0.5f + 0.5f * wdz;
+                                // nach oben wird "weg von der Wand"; x der Pflanze waagerecht entlang der Wand, z senkrecht
+                                v.x = bx - wdx * ly + wdz * lx;
+                                v.z = bz - wdz * ly - wdx * lx;
+                                v.y = by + lz;
+                            }
+                        }
+                    }
                     continue;
                 }
                 if (isLadder(b)) {  // Leiter: dünne Platte dicht vor der Wand, von beiden Seiten sichtbar

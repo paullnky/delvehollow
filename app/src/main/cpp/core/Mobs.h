@@ -288,7 +288,7 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
     roll = 0.f;
     glow = 0.f;
     if (m.type == MOB_WALKER) {  // ab 1.81 Schluchtgänger: aufrecht, breite Schultern, lange Arme, grüne Spalten im Brustkorb
-        // m.mode: 0 gehen, 1 Ausholen (rechter Arm zurück), 2 Schritt und Seitschlag, 3 Erholen; m.modeT läuft in jedem Abschnitt von 0 an
+        // m.mode: 0 gehen, 1 Ausholen (rechter Arm zurück), 2 Schritt und Schlag nach vorn (ab 1.82), 3 Erholen; m.modeT je Abschnitt ab 0
         auto bx = [&](Box b, int t, float px = 0, float py = 0, float pz = 0, int axis = -1, float ang = 0.f) { MobPart p = part(b, t, px, py, pz, axis, ang); p.texel = 16.f; return p; };
         const float legA = sw * 0.9f;
         const int T = TILE_WALKER0;
@@ -299,25 +299,25 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
         MobPart chest = bx({-0.28f, 0.92f, -0.15f, 0.28f, 1.56f, 0.15f}, T + 3);           // Rumpf, vorn die Spalten
         chest.tile[5] = T + 2;
         P.push_back(chest);
-        MobPart shL = bx({-0.48f, 1.38f, -0.17f, -0.26f, 1.62f, 0.17f}, T + 6), shR = bx({0.26f, 1.38f, -0.17f, 0.48f, 1.62f, 0.17f}, T + 6);
-        P.push_back(shL); P.push_back(shR);                                                // Schultern mit Schwefelkruste
-        MobPart head = bx({-0.12f, 1.52f, -0.24f, 0.12f, 1.78f, 0.02f}, T + 1);           // kleiner Kopf, nach vorn gebeugt
+        // Kopf mit Gesicht (ganze Kachel auf der Vorderseite): grüne Augen, Brauenwulst, glühender Mundspalt
+        MobPart head = bx({-0.17f, 1.50f, -0.26f, 0.17f, 1.84f, 0.06f}, T + 1);
+        head.texel = 0.f;
         head.tile[5] = T + 0;
         P.push_back(head);
-        // Arme: hängen lang herab und pendeln beim Gehen. Ausholen: rechter Arm nach hinten und außen. Schlag: Arm waagerecht
-        // nach vorn, dann von rechts quer vor dem Körper vorbei (Drehung um die senkrechte Achse durch die Schulter).
-        float aL = -legA * 0.7f, aR = legA * 0.7f, yawR = 0.f, outR = 0.f;
-        if (m.mode == 1) { const float k = std::min(1.f, m.modeT / 0.55f); aR = -1.1f * k; outR = 0.45f * k; }
-        else if (m.mode == 2) { const float k = std::min(1.f, m.modeT / 0.32f); aR = -1.1f + 2.6f * std::min(1.f, k * 1.6f); yawR = 1.0f - 2.4f * k; outR = 0.45f * (1.f - k); }
-        else if (m.mode == 3) { const float k = std::min(1.f, m.modeT / 0.6f); aR = 1.5f * (1.f - k); }
-        P.push_back(bx({-0.46f, 0.36f, -0.08f, -0.30f, 1.46f, 0.08f}, T + 4, -0.38f, 1.46f, 0.f, 0, aL));
-        P.push_back(bx({-0.49f, 0.24f, -0.11f, -0.27f, 0.44f, 0.11f}, T + 7, -0.38f, 1.46f, 0.f, 0, aL));  // Faust
-        MobPart armR = bx({0.30f, 0.36f, -0.08f, 0.46f, 1.46f, 0.08f}, T + 4, 0.38f, 1.46f, 0.f, 0, aR);
-        MobPart fistR = bx({0.27f, 0.24f, -0.11f, 0.49f, 0.44f, 0.11f}, T + 7, 0.38f, 1.46f, 0.f, 0, aR);
-        for (MobPart* q : {&armR, &fistR}) {
-            q->yaw2 = yawR + outR; q->qx = 0.38f; q->qz = 0.f;
-        }
-        P.push_back(armR); P.push_back(fistR);
+        // Arme: hängen lang herab und pendeln beim Gehen. Ausholen: rechter Arm weit nach hinten; Schlag: in einem Zug nach vorn
+        // bis über die Waagerechte; danach sinkt er zurück. Die Schulterkruste sitzt auf dem Arm und dreht mit (kein Versatz).
+        float aL = -legA * 0.7f, aR = legA * 0.7f;
+        auto ease = [](float t) { t = std::min(1.f, std::max(0.f, t)); return t * t * (3.f - 2.f * t); };
+        if (m.mode == 1) aR = -1.25f * ease(m.modeT / 0.55f);
+        else if (m.mode == 2) aR = -1.25f + 3.0f * ease(m.modeT / 0.2f);
+        else if (m.mode == 3) aR = 1.75f * (1.f - ease(m.modeT / 0.7f));
+        const float SX = 0.38f, SY = 1.44f;  // Schultergelenk
+        P.push_back(bx({-0.46f, 0.36f, -0.08f, -0.30f, 1.44f, 0.08f}, T + 4, -SX, SY, 0.f, 0, aL));
+        P.push_back(bx({-0.49f, 0.24f, -0.11f, -0.27f, 0.44f, 0.11f}, T + 7, -SX, SY, 0.f, 0, aL));  // Faust
+        P.push_back(bx({-0.50f, 1.32f, -0.16f, -0.26f, 1.60f, 0.16f}, T + 6, -SX, SY, 0.f, 0, aL));  // Schulter
+        P.push_back(bx({0.30f, 0.36f, -0.08f, 0.46f, 1.44f, 0.08f}, T + 4, SX, SY, 0.f, 0, aR));
+        P.push_back(bx({0.27f, 0.24f, -0.11f, 0.49f, 0.44f, 0.11f}, T + 7, SX, SY, 0.f, 0, aR));
+        P.push_back(bx({0.26f, 1.32f, -0.16f, 0.50f, 1.60f, 0.16f}, T + 6, SX, SY, 0.f, 0, aR));
         glow = 0.f;
     } else if (m.type == MOB_EYE) {  // ab 1.81 Dunstauge: grüner Kern mit Pupille (vorn), drei Scherben kreisen; vor dem Schuss eng am Kern
         const float c = 0.62f, r = 0.24f;

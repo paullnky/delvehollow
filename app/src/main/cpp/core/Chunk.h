@@ -60,9 +60,14 @@ constexpr uint8_t VEG_B = 127;
 // ab 1.81 Schwefeltiefe (auf den Gegenstands-IDs der Rubinwerkzeuge und des Rubinhelms 133..137, die nie in der Welt liegen):
 // Basalt (Zustand 1 = mit Schwefelkruste), Basaltziegel, Schwefelnebel (das Schwefelloch, Tor in die Schwefeltiefe),
 // Schwefelsud (giftige grüne Flüssigkeit, fließt wie Wasser, Zustand = Fließstufe) und Schwefelkristall (leuchtet gelbgrün)
-constexpr uint8_t BASALT_B = 133, BASALT_BRICK_B = 134, SULFUR_MIST_B = 135, SUD = 136, SULFUR_CRYSTAL_B = 137, BLEACH_SALT_B = 138;  // 138: Bleichsalz (weiß)
-constexpr uint8_t BASALT_CRUST = 1;  // Zustand des Basalts: Schwefelkruste (Bild), sonst wie Basalt
-inline bool isSulfurBlock181(uint8_t b) { return b >= BASALT_B && b <= BLEACH_SALT_B; }
+constexpr uint8_t BASALT_B = 133, BASALT_BRICK_B = 134, SULFUR_MIST_B = 135, SUD = 136, SULFUR_CRYSTAL_B = 137, BLEACH_SALT_B = 138;  // 138: Bleichsalz aus 1.81 (wird beim Laden zu Salz, ID 156)
+constexpr uint8_t BASALT_CRUST = 1;  // nur in 1.81: Basalt mit Schwefelkruste (wird beim Laden zu Basalt)
+// ab 1.82 (auf den Gegenstands-IDs Rubinleggings 139, Chitin 140 und Chitinverband 141): Schwefelblock, Schwefelziegel, Schwefelfackel
+// (Zustand der Fackel: 0 stehend, 1..4 an der Wand im Norden, Osten, Süden, Westen; leuchtet hellgrün)
+constexpr uint8_t SULFUR_BLOCK_B = 139, SULFUR_BRICK_B = 140, SULFUR_TORCH_B = 141;
+inline bool isSulfurBlock181(uint8_t b) { return (b >= BASALT_B && b <= BLEACH_SALT_B) || (b >= SULFUR_BLOCK_B && b <= SULFUR_TORCH_B); }
+// ab 1.82 Schwefelkristall: Zustand = Fläche, an der er wächst (0 Boden, 1 Decke, 2..5 Wand im Norden, Osten, Süden, Westen)
+inline int crystalFace(int meta) { return std::min(5, meta & 7); }
 constexpr uint8_t DIRT_WET = 1;  // ab 1.80 Blockzustand der Erde: gegossen oder beregnet (Beet, Gemüse wächst 30 % schneller)
 inline int vegCropOf(uint8_t meta) { return std::min(4, meta & 7); }
 inline int vegStageOf(uint8_t meta) { return std::min(2, (meta >> 3) & 3); }
@@ -274,7 +279,7 @@ inline uint8_t stairAltMat(uint8_t b) {
         case PLANK_STAIRS: return SNOW_BRICKS_B;    // ab 1.72 Schneeziegeltreppe
         case GOLD_STAIRS: return PLASTIC_B;         // ab 1.73 Kunststofftreppe (Farbe im Zustand)
         case PALM_STAIRS: return BASALT_B;          // ab 1.81 Basalttreppe
-        case RUBY_STAIRS: return BLEACH_SALT_B;     // ab 1.81 Bleichsalztreppe
+        case AZURE_STAIRS: return SULFUR_BRICK_B;   // ab 1.82 Schwefelziegeltreppe (die Salztreppe ist die zweite Form der Salzziegeltreppe)
         case SPRUCE_STAIRS: return BASALT_BRICK_B;  // ab 1.81 Basaltziegeltreppe
         default: return AIR;
     }
@@ -282,7 +287,7 @@ inline uint8_t stairAltMat(uint8_t b) {
 constexpr int STAIR_ALT_BIT = 4;
 // ab 1.70 auch Stufen mit zweitem Material (Bit 3 im Zustand, die Seite steht in Bit 0-2): Bruchsteinstufe -> Steinziegelstufe
 constexpr int SLAB_ALT_BIT = 8;
-inline uint8_t slabAltMat(uint8_t b) { return b == COBBLE_SLAB ? STONE_BRICKS_B : (b == STONE_SLAB ? SNOW_BRICKS_B : (b == GOLD_PLANK_SLAB ? PLASTIC_B : (b == RUBY_PLANK_SLAB ? BASALT_B : (b == PALM_PLANK_SLAB ? BASALT_BRICK_B : (b == SPRUCE_PLANK_SLAB ? BLEACH_SALT_B : uint8_t(AIR)))))); }  // ab 1.81 Basalt- und Basaltziegelstufe  // ab 1.72 Schneeziegelstufe, ab 1.73 Kunststoffstufe
+inline uint8_t slabAltMat(uint8_t b) { return b == COBBLE_SLAB ? STONE_BRICKS_B : (b == STONE_SLAB ? SNOW_BRICKS_B : (b == GOLD_PLANK_SLAB ? PLASTIC_B : (b == RUBY_PLANK_SLAB ? BASALT_B : (b == PALM_PLANK_SLAB ? BASALT_BRICK_B : (b == AZURE_PLANK_SLAB ? SULFUR_BRICK_B : uint8_t(AIR)))))); }  // ab 1.81 Basalt- und Basaltziegelstufe, ab 1.82 Schwefelziegelstufe  // ab 1.72 Schneeziegelstufe, ab 1.73 Kunststoffstufe
 inline uint8_t shapeAltMat(uint8_t b) { return isStairs(b) ? stairAltMat(b) : (isSlab(b) ? slabAltMat(b) : uint8_t(AIR)); }
 inline int shapeAltBit(uint8_t b) { return isStairs(b) ? STAIR_ALT_BIT : SLAB_ALT_BIT; }
 inline uint8_t shapeMatM(uint8_t b, int meta) {  // Material eines Formblocks samt zweitem Treppenmaterial
@@ -315,12 +320,12 @@ inline void ladderWall(uint8_t b, int& dx, int& dz) {
 }
 // Fackeln: stehend (TORCH) oder schräg an einer Wand (TORCH_N..TORCH_W); im Inventar gibt es nur TORCH
 inline bool isWallTorch(uint8_t b) { return b >= TORCH_N && b <= TORCH_W; }
-inline bool isTorch(uint8_t b) { return b == TORCH || isWallTorch(b) || b == PHANTOM_TORCH || b == GLOWSTICK_B; }  // ab 1.67 auch der liegende Leuchtstab
+inline bool isTorch(uint8_t b) { return b == TORCH || isWallTorch(b) || b == PHANTOM_TORCH || b == GLOWSTICK_B || b == SULFUR_TORCH_B; }  // ab 1.67 auch der liegende Leuchtstab, ab 1.82 die Schwefelfackel
 inline bool isBlueLight(uint8_t b) { return b == PHANTOM_TORCH || b == GLOWSTICK_B; }  // hellblaues Licht
 // Wand der Fackel: -1 = stehend, sonst 0 Norden (-Z), 1 Osten, 2 Süden, 3 Westen. Normale Fackel über die ID, Phantomfackel über den Zustand
 inline int torchWallDir(uint8_t b, int meta) {
     if (isWallTorch(b)) return b - TORCH_N;
-    if (b == PHANTOM_TORCH && meta >= 1 && meta <= 4) return meta - 1;
+    if ((b == PHANTOM_TORCH || b == SULFUR_TORCH_B) && meta >= 1 && meta <= 4) return meta - 1;  // ab 1.82 auch die Schwefelfackel
     return -1;
 }
 inline void wallDirOffset(int dir, int& dx, int& dz) { static const int W[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}}; dx = W[dir & 3][0]; dz = W[dir & 3][1]; }

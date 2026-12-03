@@ -2,6 +2,46 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.82 – 03.12.2026
+
+### Neu
+- **Schwefeltiefe neu gestaltet:** Statt sehr hoher Plateaus und tiefer Schluchten liegen jetzt Täler knapp über dem Sudspiegel,
+  durch die sich Sudflüsse winden, und weite Sudseen mit kleinen Basaltinseln und Salzrand. Darüber steigen Tafelberge in
+  Terrassen auf, mit säulig zerklüfteten Klippen, weißen Salzkappen und Schwefeladern, die die Wände hinablaufen; dazwischen
+  einzelne hohe Felssäulen. Auf den Terrassen liegen runde Sudbecken mit erhöhtem Salzrand, Brücken mit Bögen und Pfeilern
+  verbinden gleich hohe Terrassen, an Hängen führen Basalttreppen hinauf. Bereits erkundete Gebiete der Schwefeltiefe werden
+  einmalig neu erzeugt.
+- **Höhlen in der Schwefeltiefe:** Gewundene Gänge und Hallen im Basalt, manche münden am Fuß der Klippen. Schwefelkristalle
+  wachsen an Boden, Wänden und Decken.
+- **Schwefelseen:** Ganz unten in der Schwefeltiefe liegen Seen aus Schwefelsud in flachen Hallen, aufgebaut wie die Lavaseen der
+  Oberwelt (Oberfläche auf Höhe 6), mit Salzrand und Kristallen am Ufer. Im Untergrund liegen Salzadern und Schwefeladern; Schwefeladern
+  reichen auch bis an die Oberfläche.
+- **Schwefelkristalle an Wand und Decke:** Kristalle lassen sich auf den Boden, an die Decke und an jede Wand setzen und fallen
+  ab, wenn ihr Halt abgebaut wird.
+- **Schwefelblock und Schwefelziegel:** 4 Schwefelkristalle ergeben einen Schwefelblock, 4 Schwefelblöcke 4 Schwefelziegel,
+  daraus Schwefelziegeltreppen und Schwefelziegelstufen.
+- **Schwefelfackel:** Aus einem Stock und einem Schwefelkristall entstehen 4 Schwefelfackeln. Sie leuchten so hell wie Fackeln,
+  aber hellgrün, stehen auf dem Boden oder hängen an Wänden und leuchten auch aus der Zweithand.
+- **Salz:** Das Bleichsalz heißt jetzt Salz und ersetzt den weißen Marmor vollständig. Aus Salz entstehen Salzziegel, Salztreppen
+  und Salzstufen, aus den Ziegeln Salzziegeltreppen und Salzziegelstufen. Marmor in bestehenden Welten und im Inventar wird zu Salz.
+
+### Geändert
+- **Einheitliches Ziegelbild:** Steinziegel, Schneeziegel, Basaltziegel sowie die neuen Salz- und Schwefelziegel haben dasselbe
+  Ziegelmuster wie die übrigen Gesteinsziegel; ihre Treppen und Stufen ebenso.
+- **Erze leuchten wieder vollständig:** Auch Kohle und einzelne Adernpixel leuchten. Helle Gesteinspixel leuchten weiterhin nicht.
+- **Beete:** Nach der Ernte eines reifen Gemüses ist die Erde wieder trocken.
+- **Himmel der Schwefeltiefe** ist giftgrün; der Nebel dort ist etwas weniger dicht.
+- **Kein gelber Krustenblock** mehr in der Schwefeltiefe.
+- **Basalt** wird wie Salz und andere Gesteine zufällig gedreht dargestellt.
+- **Schluchtgänger:** Die Schulterkruste bewegt sich mit dem Arm, der Schlag geht als einfacher, flüssiger Hieb gerade nach vorn
+  (der Rückstoß damit nach hinten), und er hat jetzt ein Gesicht mit grünen Augen und glühendem Mundspalt.
+- **Standardlautstärken:** Musik 30, Wetter 20. Wer die bisherigen Vorgaben nie geändert hat, erhält die neuen.
+- Weißer Marmor entsteht nicht mehr in der Oberwelt.
+
+### Behoben
+- **Abbau-Risse und Zielmarkierung weit vom Ursprung:** Die Welt wird relativ zu einem Bezugspunkt nahe der Kamera gezeichnet. Damit
+  flimmern die Risse beim Abbauen und die Umrandung in der Schwefeltiefe nicht mehr.
+
 ## 1.81 – 03.12.2026
 
 ### Neu

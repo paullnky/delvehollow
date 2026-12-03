@@ -76,11 +76,27 @@ constexpr uint8_t XITEM = 242;
 // ab 1.78 Gemüse: je Sorte (Brokkoli, Bohnen, Blumenkohl, Karotte, Tomate) ein Samen (7-11) und das Gemüse (12-16), dazu die Suppe (17)
 enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET_SEEDS, XI_MUSHROOM, XI_CRUSHER,
                             XI_SEED0 = 7, XI_VEG0 = 12, XI_SOUP = 17, XI_CAN = 18 /* ab 1.80 Gießkanne */,
-                            XI_BASALT = 19, XI_BASALT_BRICKS = 20, XI_SUD_BUCKET = 21, XI_CRYSTAL = 22, XI_SALT = 23 /* ab 1.81 Schwefeltiefe */, XI_END = 24 };
+                            XI_BASALT = 19, XI_BASALT_BRICKS = 20, XI_SUD_BUCKET = 21, XI_CRYSTAL = 22, XI_SALT = 23 /* ab 1.81 Schwefeltiefe */,
+                            XI_SULFUR_BLOCK = 24, XI_SULFUR_BRICKS = 25, XI_SULFUR_TORCH = 26 /* ab 1.82 */, XI_END = 27 };
+// ab 1.82 ist Salz ein eigener Block (der frühere weiße Marmor, ID 156): das Bleichsalz aus 1.81 (XI_SALT) wird beim Laden dazu
 // ab 1.81: Sorten, die als Block gesetzt werden (AIR = keine)
 inline bool xitemCube(uint16_t d);
-inline uint8_t xitemBlock(uint16_t d) { return d == XI_CRUSHER ? uint8_t(119) : d == XI_BASALT ? BASALT_B : d == XI_BASALT_BRICKS ? BASALT_BRICK_B : d == XI_CRYSTAL ? SULFUR_CRYSTAL_B : d == XI_SALT ? BLEACH_SALT_B : uint8_t(AIR); }
-inline bool xitemCube(uint16_t d) { return d == XI_CRUSHER || d == XI_BASALT || d == XI_BASALT_BRICKS || d == XI_SALT; }  // als Würfel in der Hand
+inline uint8_t xitemBlock(uint16_t d) {
+    switch (d) {
+        case XI_CRUSHER: return uint8_t(119);
+        case XI_BASALT: return BASALT_B; case XI_BASALT_BRICKS: return BASALT_BRICK_B; case XI_CRYSTAL: return SULFUR_CRYSTAL_B;
+        case XI_SULFUR_BLOCK: return SULFUR_BLOCK_B; case XI_SULFUR_BRICKS: return SULFUR_BRICK_B; case XI_SULFUR_TORCH: return SULFUR_TORCH_B;  // ab 1.82
+        default: return uint8_t(AIR);
+    }
+}
+inline bool xitemCube(uint16_t d) { return d == XI_CRUSHER || d == XI_BASALT || d == XI_BASALT_BRICKS || d == XI_SULFUR_BLOCK || d == XI_SULFUR_BRICKS; }  // als Würfel in der Hand
+inline uint16_t xitemOfBlock(uint8_t b) {  // ab 1.82: Gegenstand, den ein Block der Schwefeltiefe fallen lässt (0 = keiner)
+    switch (b) {
+        case BASALT_B: return XI_BASALT; case BASALT_BRICK_B: return XI_BASALT_BRICKS; case SULFUR_CRYSTAL_B: return XI_CRYSTAL;
+        case SULFUR_BLOCK_B: return XI_SULFUR_BLOCK; case SULFUR_BRICK_B: return XI_SULFUR_BRICKS; case SULFUR_TORCH_B: return XI_SULFUR_TORCH;
+        default: return 0;
+    }
+}
 constexpr int VEG_KINDS = 5;
 inline bool validXDmg(uint16_t d) { return d >= XI_HEART && d < XI_END; }
 // ab 1.67: Voltarit (Edelstein aus dem Voltariterz), Feuer-, Frost- und Blitzkern, Voltaritrüstung. 247..250 sind gedrehte Truhen,
@@ -200,7 +216,10 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == XITEM && dmg == XI_BASALT_BRICKS) return TILE_BASALT_BRICKS;
     if (t == XITEM && dmg == XI_SUD_BUCKET) return TILE_SUD_BUCKET;
     if (t == XITEM && dmg == XI_CRYSTAL) return TILE_SULFUR_CRYSTAL;
-    if (t == XITEM && dmg == XI_SALT) return TILE_BLEACH_SALT;
+    if (t == XITEM && dmg == XI_SALT) return TILE_MARBLE;
+    if (t == XITEM && dmg == XI_SULFUR_BLOCK) return TILE_SULFUR_BLOCK;  // ab 1.82
+    if (t == XITEM && dmg == XI_SULFUR_BRICKS) return TILE_SULFUR_BRICKS;
+    if (t == XITEM && dmg == XI_SULFUR_TORCH) return TILE_SULFUR_TORCH_ICON;
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
     if (isBucket(t)) return TILE_ITEM0 + 144 + (t == EMPTY_BUCKET ? 0 : t == WATER_BUCKET ? 1 : t == LAVA_BUCKET ? 2 : 3);  // 144-147 Eimer
     if (isVoltariteTool(t)) return TILE_ITEM0 + (t == VOLTARITE_PICK ? 140 : t == VOLTARITE_AXE ? 141 : t == VOLTARITE_SHOVEL ? 142 : 143);  // 140-143 Voltaritwerkzeuge
@@ -245,14 +264,14 @@ inline const char* itemName(uint8_t t) {
         case FLUORITE_SLAB: return "FLUORITSTUFE";
         case RHYOLITE_SLAB: return "RHYOLITHSTUFE";
         case LIMONITE_SLAB: return "LIMONITSTUFE";
-        case MARBLE_SLAB: return "MARMORSTUFE";
+        case MARBLE_SLAB: return "SALZSTUFE";
         case BLUESCHIST_SLAB: return "BLAUSCHIEFERSTUFE";
         case SERP_BRICK_SLAB: return "SERPENTINITZIEGELSTUFE";
         case GNEISS_BRICK_SLAB: return "GNEISZIEGELSTUFE";
         case FLUORITE_BRICK_SLAB: return "FLUORITZIEGELSTUFE";
         case RHYOLITE_BRICK_SLAB: return "RHYOLITHZIEGELSTUFE";
         case LIMONITE_BRICK_SLAB: return "LIMONITZIEGELSTUFE";
-        case MARBLE_BRICK_SLAB: return "MARMORZIEGELSTUFE";
+        case MARBLE_BRICK_SLAB: return "SALZZIEGELSTUFE";
         case BLUESCHIST_BRICK_SLAB: return "BLAUSCHIEFERZIEGELSTUFE";
         case AZURITE_ORE: return "AZURITERZ"; case AZURITE: return "AZURIT";
         case AZURITE_PICK: return "AZURIT-SPITZHACKE"; case AZURITE_AXE: return "AZURIT-AXT"; case AZURITE_SHOVEL: return "AZURIT-SCHAUFEL";
@@ -267,7 +286,7 @@ inline const char* itemName(uint8_t t) {
         case FLUORITE: return "FLUORIT"; case FLUORITE_BRICKS: return "FLUORITZIEGEL"; case FLUORITE_STAIRS: return "FLUORITZIEGELTREPPE";
         case RHYOLITE: return "RHYOLITH"; case RHYOLITE_BRICKS: return "RHYOLITHZIEGEL"; case RHYOLITE_STAIRS: return "RHYOLITHZIEGELTREPPE";
         case LIMONITE: return "LIMONIT"; case LIMONITE_BRICKS: return "LIMONITZIEGEL"; case LIMONITE_STAIRS: return "LIMONITZIEGELTREPPE";
-        case MARBLE: return "WEISSER MARMOR"; case MARBLE_BRICKS: return "MARMORZIEGEL"; case MARBLE_STAIRS: return "MARMORZIEGELTREPPE";
+        case MARBLE: return "SALZ"; case MARBLE_BRICKS: return "SALZZIEGEL"; case MARBLE_STAIRS: return "SALZZIEGELTREPPE";  /* ab 1.82 Salz statt weißem Marmor */
         case BLUESCHIST: return "BLAUSCHIEFER"; case BLUESCHIST_BRICKS: return "BLAUSCHIEFERZIEGEL"; case BLUESCHIST_STAIRS: return "BLAUSCHIEFERZIEGELTREPPE";          case GLASS: return "GLAS";
         case CHEST: return "TRUHE";              case TORCH: return "FACKEL";          case PHANTOM_TORCH: return "PHANTOMFACKEL"; case PHANTOM_CHEST: return "PHANTOMTRUHE"; case ECTOPLASM: return "EKTOPLASMA"; case FEATHER: return "FEDER"; case FEATHER_NECKLACE: return "FEDERKETTE"; case SLINGSHOT: return "STEINSCHLEUDER"; case PEBBLE: return "KLEINER STEIN"; case CLOTH: return "STOFF"; case WILD_GRASS_SEED: return "WILDGRASSAMEN"; case JELLY_GOO: return "QUALLENGELEE"; case XITEM: return "LEUCHTPILZ";
         case STONE_BRICKS_ITEM: return "STEINZIEGEL";  // ab 1.70 (vor der Baumwolle: gleiche ID)
@@ -388,7 +407,8 @@ inline const char* stackName(const Stack& s) {
         static const char* N[XI_END] = {"LEUCHTPILZ", "LEUCHTPILZ", "SPINNENHERZ", "SPINNENKETTE", "VIOLETTE GRASSAMEN", "LEUCHTPILZ", "ZERKLEINERER",  // ab 1.76
                                         "BROKKOLISAMEN", "BOHNENSAMEN", "BLUMENKOHLSAMEN", "KAROTTENSAMEN", "TOMATENSAMEN",            // ab 1.78
                                         "BROKKOLI", "BOHNEN", "BLUMENKOHL", "KAROTTE", "TOMATE", "GEMUESESUPPE", "GIESSKANNE",
-                                        "BASALT", "BASALTZIEGEL", "SCHWEFELSUDEIMER", "SCHWEFELKRISTALL", "BLEICHSALZ"};  // ab 1.81
+                                        "BASALT", "BASALTZIEGEL", "SCHWEFELSUDEIMER", "SCHWEFELKRISTALL", "SALZ",  // ab 1.81
+                                        "SCHWEFELBLOCK", "SCHWEFELZIEGEL", "SCHWEFELFACKEL"};  // ab 1.82
         return N[s.dmg < XI_END ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -398,13 +418,13 @@ inline const char* stackName(const Stack& s) {
     if (isStairs(s.type) && s.dmg == 1) {
         switch (s.type) {
             case SERP_STAIRS: return "SERPENTINITTREPPE"; case GNEISS_STAIRS: return "GNEISTREPPE"; case FLUORITE_STAIRS: return "FLUORITTREPPE";
-            case RHYOLITE_STAIRS: return "RHYOLITHTREPPE"; case LIMONITE_STAIRS: return "LIMONITTREPPE"; case MARBLE_STAIRS: return "MARMORTREPPE";
+            case RHYOLITE_STAIRS: return "RHYOLITHTREPPE"; case LIMONITE_STAIRS: return "LIMONITTREPPE"; case MARBLE_STAIRS: return "SALZTREPPE";
             case BLUESCHIST_STAIRS: return "BLAUSCHIEFERTREPPE"; case STONE_STAIRS: return "SANDSTEINTREPPE";
             case COBBLE_STAIRS: return "STEINZIEGELTREPPE";  // ab 1.70
             case PLANK_STAIRS: return "SCHNEEZIEGELTREPPE";  // ab 1.72
             case PALM_STAIRS: return "BASALTTREPPE";         // ab 1.81
             case SPRUCE_STAIRS: return "BASALTZIEGELTREPPE";
-            case RUBY_STAIRS: return "BLEICHSALZTREPPE";
+            case AZURE_STAIRS: return "SCHWEFELZIEGELTREPPE";  // ab 1.82
             default: break;
         }
     }
@@ -412,7 +432,7 @@ inline const char* stackName(const Stack& s) {
     if (s.type == STONE_SLAB && s.dmg == 1) return "SCHNEEZIEGELSTUFE";  // ab 1.72
     if (s.type == RUBY_PLANK_SLAB && s.dmg == 1) return "BASALTSTUFE";        // ab 1.81
     if (s.type == PALM_PLANK_SLAB && s.dmg == 1) return "BASALTZIEGELSTUFE";
-    if (s.type == SPRUCE_PLANK_SLAB && s.dmg == 1) return "BLEICHSALZSTUFE";
+    if (s.type == AZURE_PLANK_SLAB && s.dmg == 1) return "SCHWEFELZIEGELSTUFE";  // ab 1.82
     return itemName(s.type);
 }
 // Material, das ein Stapel als Block zeigt (Symbol, Hand): Formblöcke nach ihrem Material
@@ -526,7 +546,8 @@ inline BlockProps blockProps(uint8_t b) {
     if (b == POLY_B || b == CRUSHER_B) return {3.5f, TC_PICK, true, 0};
     if (b == BASALT_B || b == BASALT_BRICK_B) return {2.2f, TC_PICK, true, 0};  // ab 1.81 Basalt: etwas härter als Stein
     if (b == SULFUR_CRYSTAL_B) return {0.4f, TC_NONE, false, 0};
-    if (b == BLEACH_SALT_B) return {1.0f, TC_PICK, false, 0};  // Bleichsalz: weich, mit der Spitzhacke am schnellsten
+    if (b == SULFUR_BLOCK_B || b == SULFUR_BRICK_B) return {1.2f, TC_PICK, true, 0};  // ab 1.82 Schwefel: weicher als Stein
+    if (b == SULFUR_TORCH_B) return {0.0f, TC_NONE, false, 0};
     if (b == SULFUR_MIST_B) return {-1.0f, TC_NONE, false, 0};  // das Schwefelloch ist unzerstörbar  // ab 1.73 Polymerisator wie der Ofen, ab 1.76 auch der Zerkleinerer
     if (b == SAWTABLE_B) return {2.5f, TC_AXE, false, 0};  // Sägetisch wie die Werkbank
     if (isFreePane(b)) return {0.3f, TC_NONE, false, 0};  // freie Glasscheiben
@@ -608,7 +629,7 @@ inline uint8_t dropFor(uint8_t b, bool harvest) {
     if (isCaveBlock175(b)) return b == VIOLET_GRASS_B ? DIRT : AIR;    // ab 1.75: Seide, Pilze und Samen legt das Spiel dazu
     if (b == POLY_B) return POLYMERIZER_ITEM;
     if (b == CRUSHER_B) return XITEM;  // ab 1.76: die Sorte (XI_CRUSHER) setzt das Spiel als dmg dazu
-    if (b == BASALT_B || b == BASALT_BRICK_B || b == SULFUR_CRYSTAL_B || b == BLEACH_SALT_B) return XITEM;  // ab 1.81 ebenso (Basalt, Ziegel, Kristall)
+    if (xitemOfBlock(b)) return XITEM;  // ab 1.81 ebenso (Basalt, Ziegel, Kristall; ab 1.82 Schwefelblock, -ziegel, -fackel)
     if (b == SULFUR_MIST_B) return AIR;
     if (b == VEG_B) return AIR;        // ab 1.78: Gemüse und Samen verteilt das Spiel
     if (isFurnB(b) || b == SAWTABLE_B) return FURNITURE;  // ab 1.69: Art und Holz setzt das Spiel als dmg dazu
@@ -786,9 +807,14 @@ inline const std::vector<Recipe>& recipes() {
             add(RUBY_PLANK_SLAB, 6, {B3}, T, 1);
             add(SPRUCE_STAIRS, 4, {K6}, T, 1);
             add(PALM_PLANK_SLAB, 6, {K3}, T, 1);
-            const Ing S6{XITEM, 6, XI_SALT}, S3{XITEM, 3, XI_SALT};  // Bleichsalz: Treppe (Rubinholztreppe) und Stufe (Nadelholzstufe)
-            add(RUBY_STAIRS, 4, {S6}, T, 1);
-            add(SPRUCE_PLANK_SLAB, 6, {S3}, T, 1);
+        }
+        {   // ab 1.82 Schwefel: 4 Kristalle -> 1 Schwefelblock, 4 Blöcke -> 4 Ziegel; Treppe und Stufe aus den Ziegeln (zweites Material der
+            // Azurholztreppe bzw. -stufe); Schwefelfackel aus Stock und Kristall (leuchtet grün)
+            add(XITEM, 1, {{XITEM, 4, XI_CRYSTAL}}, false, XI_SULFUR_BLOCK);
+            add(XITEM, 4, {{XITEM, 4, XI_SULFUR_BLOCK}}, false, XI_SULFUR_BRICKS);
+            add(AZURE_STAIRS, 4, {{XITEM, 6, XI_SULFUR_BRICKS}}, T, 1);
+            add(AZURE_PLANK_SLAB, 6, {{XITEM, 3, XI_SULFUR_BRICKS}}, T, 1);
+            add(XITEM, 4, {{STICK, 1}, {XITEM, 1, XI_CRYSTAL}}, false, XI_SULFUR_TORCH);
         }
         {
             const uint16_t W = plasticDmg(PF_GRANULATE, 0);

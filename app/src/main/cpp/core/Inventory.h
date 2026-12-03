@@ -44,6 +44,10 @@ inline bool getStack(const uint8_t*& p, const uint8_t* e, Stack& s) {
     if (t.type == PLASTIC && (t.dmg >> 4) == PF_PHLAMP) t.dmg = plasticDmg(PF_LAMP, t.dmg & 15);  // ab 1.75: Phantomlampen werden normale Lampen
     if (t.type == XITEM && t.dmg == 0) t = Stack();  // ab 1.75: die Kletterkrallen gibt es nicht mehr
     if (t.type == XITEM && t.dmg == XI_SILK) t = Stack{CHITIN, t.count, 0};  // ab 1.76: aus Spinnenseide wird Chitin
+    // ab 1.82: das Bleichsalz aus 1.81 ist jetzt Salz (früher weißer Marmor); seine Treppe und Stufe die Salztreppe bzw. -stufe
+    if (t.type == XITEM && t.dmg == XI_SALT) t = Stack{MARBLE, t.count, 0};
+    if (t.type == RUBY_STAIRS && t.dmg == 1) t = Stack{MARBLE_STAIRS, t.count, 1};
+    if (t.type == SPRUCE_PLANK_SLAB && t.dmg == 1) t = Stack{MARBLE_SLAB, t.count, 0};
     // bis 1.68 verschwanden hier Kakteen (ID 18); ab 1.69 trägt die 18 die Möbel
     // ab 1.59 tragen 116 (früher Goldschwert) und 128/129 (Pinguinfleisch aus 1.29) Glasscheibe, Zaun und Zauntor
     if (!validStack(t)) return false;
@@ -90,8 +94,9 @@ struct Inventory {
     void allToBag() { moveAll(slots + HOTBAR_N, INV_SLOTS - HOTBAR_N, bag, BAG_SLOTS); }
     void allFromBag() { moveAll(bag, BAG_SLOTS, slots + HOTBAR_N, INV_SLOTS - HOTBAR_N); }
     // Zweithand: Fackel (warmes Licht) oder ab 1.55 Phantomfackel (hellblaues Licht)
-    bool handLight() const { return !offhand.empty() && (offhand.type == TORCH || offhand.type == PHANTOM_TORCH); }
-    float handLightKind() const { return !handLight() ? 0.f : (offhand.type == PHANTOM_TORCH ? 2.f : 1.f); }  // für u_hand.w
+    static bool offhandOk(const Stack& st) { return st.type == TORCH || st.type == PHANTOM_TORCH || (st.type == XITEM && st.dmg == XI_SULFUR_TORCH); }  // ab 1.82 auch die Schwefelfackel
+    bool handLight() const { return !offhand.empty() && offhandOk(offhand); }
+    float handLightKind() const { return !handLight() ? 0.f : (offhand.type == PHANTOM_TORCH ? 2.f : (offhand.type == XITEM ? 3.f : 1.f)); }  // für u_hand.w (3: hellgrün)
 
     int armorPoints() const {
         int p = 0;

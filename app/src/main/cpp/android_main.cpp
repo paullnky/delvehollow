@@ -197,7 +197,8 @@ void main() {
     float hl = clamp((13.0 - distance(p, u_hand.xyz)) / 14.0, 0.0, 1.0);
     float handL = u_hand.w > 0.5 ? pow(hl, 1.8) : 0.0;
     float torch = max(a_torch, u_hand.w < 1.5 ? handL : 0.0);
-    float gb = u_hand.w > 1.5 ? handL : 0.0;  // Phantomfackel: hellblau
+    float gb = (u_hand.w > 1.5 && u_hand.w < 2.5) ? handL : 0.0;  // Phantomfackel: hellblau
+    float gh = u_hand.w > 2.5 ? handL : 0.0;  // ab 1.82 Schwefelfackel: hellgrün
     for (int i = 0; i < 8; ++i) gb += u_ghost[i].w * pow(clamp((6.0 - distance(p, u_ghost[i].xyz)) / 6.0, 0.0, 1.0), 1.6);
     float blue = max(a_blue, min(gb, 1.0));
     // ab 1.56: Licht = Grundlicht (wie ganz ohne Himmel, 0,17) + Himmelsanteil darüber; nur der Himmelsanteil folgt Tag und
@@ -208,7 +209,8 @@ void main() {
     vec3 l = ratio * (vec3(BASE) + max(a_sky - BASE, 0.0) * u_amb);
     // Himmels- und Fackellicht weich überlagern ("Screen"): kein harter Rand, wo das Fackellicht schwächer als das Tageslicht wird
     vec3 tw = min(vec3(1.0), torch * vec3(1.0, 0.70, 0.42) + blue * vec3(0.45, 0.78, 1.0) +  // Fackellicht warm, Phantomlicht hellblau,
-                  (a_lamp.x / 255.0) * u_lampCol[int(clamp(mod(a_lamp.y, 32.0), 0.0, 27.0) + 0.5)]);       // Lampenlicht in seiner Farbe
+                  (a_lamp.x / 255.0) * u_lampCol[int(clamp(mod(a_lamp.y, 32.0), 0.0, 27.0) + 0.5)] +       // Lampenlicht in seiner Farbe,
+                  gh * vec3(0.70, 1.0, 0.32));                                                                // Schwefelfackel in der Hand
     v_light = pow(clamp(l + tw * (1.0 - l), 0.0, 1.0), vec3(u_gamma));
     v_light = max(v_light, vec3(0.80, 0.78, 0.84) * u_nv * min(1.0, a_shade / max(a_sky, 0.05)));  // Nachtsicht: hell, die Flächen behalten ihre Schattierung
     v_light *= mix(1.0, 0.50, d);  // ab 1.79 tiefes Wasser dunkler
@@ -727,6 +729,10 @@ struct Game {
     static constexpr float MAX_HP = 20.f * HP_SCALE;  // ab 1.69 200 Lebenspunkte (gleich viele Treffer wie vorher bei 20)
     float hp = MAX_HP;
     float frameMvp[16] = {0};  // ab 1.67: Welt -> Bildschirm (Schadenszahlen, Wegpunkte)
+    // ab 1.82 Bezugspunkt der Welt beim Zeichnen (ganzzahlig, nahe der Kamera): alles wird relativ dazu gerechnet, damit es auch
+    // weit vom Ursprung (Schwefeltiefe bei x um 49000) genau bleibt (sonst flimmern die Abbau-Risse und die Zielmarkierung)
+    float rOrg[3] = {0.f, 0.f, 0.f};
+    void posOffWorld() { glUniform3f(uPosOff, -rOrg[0], 0.f, -rOrg[2]); }
     // ab 1.67: Bewegung mit Blitzkette (Doppelsprung) und Voltaritrüstung (Gleiten)
     bool jumpPrev = false, airJumpUsed = false, gliding = false;
     static constexpr float GLIDE_SINK = 2.0f, GLIDE_SPEED = 6.0f;  // Sinken und Vorwärtsfahrt beim Gleiten (Blöcke/s)
@@ -1302,7 +1308,7 @@ struct Game {
     int viewR = 8;
     int fullR() const { return viewR; }  // Radius der geladenen Chunks (= Sichtweite)
     int volumePct = 80;
-    int musicPct = 60;           // ab 1.50: Musiklautstärke (eigener Regler)
+    int musicPct = 30;           // ab 1.50: Musiklautstärke (eigener Regler); ab 1.82 Vorgabe 30 (vorher 60)
     int brightPct = 50;          // ab 1.55: Helligkeit (50 = normal)
     // Helligkeit -> Exponent fürs Licht im Shader: 0 -> 1,6 (dunkler), 50 -> 1, 100 -> 0,45 (dunkle Stellen deutlich heller)
     float brightGamma() const { const float b = brightPct / 100.f; return b <= 0.5f ? 1.6f - 1.2f * b : 1.f - 1.1f * (b - 0.5f); }
@@ -1321,7 +1327,7 @@ struct Game {
     int uiTransPct = 0;         // ab 1.69: Transparenz der Oberfläche (0 = deckend wie bisher, 100 = sehr durchsichtig)
     static constexpr int RENDER_MIN = 50;  // ab 1.79 Renderqualität: 50..100 % (siehe renderPct)
     static constexpr int SND_CATS = SoundSystem::CATS;  // ab 1.68: Lautstärke je Geräuschart (siehe Sound.h)
-    int sndPct[SND_CATS] = {100, 100, 100, 100, 100, 100, 70};  // ab 1.73 Wetter (70 %)
+    int sndPct[SND_CATS] = {100, 100, 100, 100, 100, 100, 20};  // ab 1.73 Wetter (ab 1.82 Vorgabe 20 %, vorher 70 %)
     bool showCoords = false;     // ab 1.61 standardmäßig aus; Option: Koordinaten oben links anzeigen  // früherer globaler Schalter (bis 1.22): Vorgabe für Welten, die noch keine eigene Einstellung haben
     // Einstellungen je Welt (beim Erstellen gewählt, später übers Zahnrad im Startmenü änderbar):
     //  godCraft    = alle Rohstoffe: das Rezeptbuch wird zum Katalog aller Blöcke und Items, alles gratis
@@ -1333,6 +1339,7 @@ struct Game {
     float handLightKind() const {
         const Stack& h = inv.slots[selected];
         if (!h.empty() && h.type == PHANTOM_TORCH) return 2.f;
+        if (!h.empty() && h.type == XITEM && h.dmg == XI_SULFUR_TORCH) return 3.f;  // ab 1.82 Schwefelfackel: hellgrün
         if (!h.empty() && h.type == TORCH) return std::max(1.f, inv.handLightKind());
         return inv.handLightKind();
     }  // ab 1.76: auch wer unsterblich ist, wird nicht angegriffen
@@ -1458,13 +1465,13 @@ struct Game {
     // grün und dichter als in der Oberwelt, unten in den Schluchten am dichtesten (über den Sudbecken).
     bool sulfurView = false;
     static void sulfurSky(daynight::State& ds) {
-        const float sky[3] = {0.40f, 0.56f, 0.20f}, zen[3] = {0.20f, 0.33f, 0.10f}, amb[3] = {0.78f, 0.90f, 0.62f};
+        const float sky[3] = {0.56f, 0.82f, 0.13f}, zen[3] = {0.36f, 0.62f, 0.06f}, amb[3] = {0.80f, 0.92f, 0.60f};  // ab 1.82 giftgrün
         for (int i = 0; i < 3; ++i) { ds.sky[i] = sky[i]; ds.zenith[i] = zen[i]; ds.amb[i] = amb[i]; ds.glow[i] = sky[i]; }
         ds.dl = 0.85f; ds.night = 0.15f; ds.glowAmt = 0.f;
     }
     static float sulfurFogMul(float camY) {
-        const float k = std::min(1.f, std::max(0.f, (camY - 40.f) / 55.f));
-        return 0.48f + 0.37f * k;
+        const float k = std::min(1.f, std::max(0.f, (camY - 42.f) / 40.f));  // ab 1.82: Talboden um 40, Tafelberge bis etwa 85
+        return 0.68f + 0.30f * k;
     }
     std::string optionsPath() const { return dataDir() + "/options.cfg"; }
     void loadOptions() {
@@ -1501,13 +1508,15 @@ struct Game {
             fclose(f);
             // ab 1.61 sind die Koordinaten standardmäßig aus: eine ältere Einstellung (ohne optver) zählt nicht mehr
             if (optVer >= 161 && coordsSaved >= 0) showCoords = coordsSaved != 0;
+            // ab 1.82 neue Vorgaben für Musik (30) und Wetter (20): wer die alten Vorgaben (60, 70) nie geändert hat, bekommt die neuen
+            if (optVer < 182) { if (musicPct == 60) musicPct = 30; if (sndPct[SoundSystem::SC_WEATHER] == 70) sndPct[SoundSystem::SC_WEATHER] = 20; }
         }
         applyOptions();
     }
     void saveOptions() {
         FILE* f = fopen(optionsPath().c_str(), "w");
         if (!f) return;
-        std::fprintf(f, "optver=161\nshowfps=%d\nfov=%d\n", showFps ? 1 : 0, fovDeg);
+        std::fprintf(f, "optver=182\nshowfps=%d\nfov=%d\n", showFps ? 1 : 0, fovDeg);
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, lowPerf ? 1 : 0, texRotate ? 1 : 0, invertLook ? 1 : 0);
         for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
@@ -2181,7 +2190,7 @@ struct Game {
                     Stack oh;  // ab 1.19: Zweithand (nur Fackeln)
                     if (e - q >= 4 && std::memcmp(q, "FCX4", 4) == 0) {
                         q += 4;
-                        if (getStack(q, e, oh) && (oh.empty() || oh.type == TORCH || oh.type == PHANTOM_TORCH)) loaded.offhand = oh;
+                        if (getStack(q, e, oh) && (oh.empty() || Inventory::offhandOk(oh))) loaded.offhand = oh;
                         if (e - q >= 5 && std::memcmp(q, "FCX5", 4) == 0) {  // ab 1.21: Gottmodus dieser Welt
                             lgod = q[4];
                             q += 5;
@@ -4254,6 +4263,7 @@ struct Game {
             removeSaplingAt(x, y, z);
             const int crop = vegCropOf(brokenMeta);
             if (vegStageOf(brokenMeta) >= 2) {
+                if (soilWet(x, y - 1, z)) world.set(x, y - 1, z, DIRT);  // ab 1.82: nach der Ernte ist das Beet wieder trocken
                 spawnDropStack(Stack{XITEM, 1, uint16_t(XI_VEG0 + crop)}, cx, cy, cz);
                 const int ns = 1 + int(frand() * 2.f) % 2;
                 for (int k = 0; k < ns; ++k) spawnDropStack(Stack{XITEM, 1, uint16_t(XI_SEED0 + crop)}, cx, cy, cz);
@@ -4282,10 +4292,7 @@ struct Game {
         else if (drop != AIR) spawnDrop(drop, cx, cy, cz);
         if (drop != AIR && !plasticShape && isShaped(b) && (brokenMeta & shapeAltBit(b)) && shapeAltMat(b) != AIR) drops.back().dmg = 1;  // ab 1.67 (ab 1.70 auch Stufen)
         if (drop == XITEM && b == CRUSHER_B) drops.back().dmg = XI_CRUSHER;  // ab 1.76
-        if (drop == XITEM && b == BASALT_B) drops.back().dmg = XI_BASALT;  // ab 1.81
-        if (drop == XITEM && b == BASALT_BRICK_B) drops.back().dmg = XI_BASALT_BRICKS;
-        if (drop == XITEM && b == SULFUR_CRYSTAL_B) drops.back().dmg = XI_CRYSTAL;
-        if (drop == XITEM && b == BLEACH_SALT_B) drops.back().dmg = XI_SALT;
+        if (drop == XITEM && xitemOfBlock(b)) drops.back().dmg = xitemOfBlock(b);  // ab 1.81 Basalt, Ziegel, Kristall (ab 1.82 Schwefelblock, -ziegel, -fackel)
         if (drop == FURNITURE) drops.back().dmg = furnDmgOfBlock(b, brokenMeta);  // ab 1.69: Möbel behält Art und Holz (ab 1.73 Kunststoff: Farbe)
         if (drop == PLASTIC && b == PLASTIC_B) drops.back().dmg = plasticDmg(PF_BLOCK, plasticColorOf(brokenMeta));  // ab 1.73
         if (drop == PLASTIC && b == PLAMP_B) drops.back().dmg = plasticDmg(PF_LAMP, plasticColorOf(brokenMeta));  // ab 1.74
@@ -4325,9 +4332,12 @@ struct Game {
             world.set(x, y + 1, z, AIR);
             removeSaplingAt(x, y + 1, z);
             spawnDrop(dropFor(above, true), cx, y + 1.3f, cz);  // Baumwollspross: Samen zurück
-        } else if (above == TORCH || (above == PHANTOM_TORCH && world.getMeta(x, y + 1, z) == 0)) {  // eine Fackel auf dem Block fällt ab
+        } else if (above == TORCH || ((above == PHANTOM_TORCH || above == SULFUR_TORCH_B) && world.getMeta(x, y + 1, z) == 0)) {  // eine Fackel auf dem Block fällt ab
             world.set(x, y + 1, z, AIR);
-            spawnDrop(above, cx, y + 1.3f, cz);
+            if (above == SULFUR_TORCH_B) spawnDropStack(Stack{XITEM, 1, XI_SULFUR_TORCH}, cx, y + 1.3f, cz);  // ab 1.82
+            else spawnDrop(above, cx, y + 1.3f, cz);
+        } else if (above == SULFUR_CRYSTAL_B && crystalFace(world.getMeta(x, y + 1, z)) == 0) {  // ab 1.82 ein Kristall darauf bricht ab
+            removeBlockWithDrops(x, y + 1, z, above, true, false);
         } else if (above == GLOWSTICK_B) {  // ab 1.67: ein liegender Leuchtstab fällt mit herunter
             world.set(x, y + 1, z, AIR);
             spawnDrop(GLOWSTICK, cx, y + 1.3f, cz);
@@ -4352,7 +4362,20 @@ struct Game {
             wallDirOffset(wdir, wdx, wdz);
             if (tx + wdx != x || tz + wdz != z) continue;
             world.set(tx, y, tz, AIR);
-            spawnDrop(tb == PHANTOM_TORCH ? uint8_t(PHANTOM_TORCH) : uint8_t(TORCH), tx + 0.5f, y + 0.5f, tz + 0.5f);
+            if (tb == SULFUR_TORCH_B) spawnDropStack(Stack{XITEM, 1, XI_SULFUR_TORCH}, tx + 0.5f, y + 0.5f, tz + 0.5f);  // ab 1.82
+            else spawnDrop(tb == PHANTOM_TORCH ? uint8_t(PHANTOM_TORCH) : uint8_t(TORCH), tx + 0.5f, y + 0.5f, tz + 0.5f);
+        }
+        {   // ab 1.82: Schwefelkristalle, die an diesem Block hingen (an der Decke darunter oder an der Wand daneben), brechen ab
+            if (world.get(x, y - 1, z) == SULFUR_CRYSTAL_B && crystalFace(world.getMeta(x, y - 1, z)) == 1) removeBlockWithDrops(x, y - 1, z, SULFUR_CRYSTAL_B, true, false);
+            static const int D4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (int k = 0; k < 4; ++k) {
+                const int tx = x + D4[k][0], tz = z + D4[k][1];
+                if (world.get(tx, y, tz) != SULFUR_CRYSTAL_B) continue;
+                const int f = crystalFace(world.getMeta(tx, y, tz));
+                if (f < 2) continue;
+                int wdx, wdz; wallDirOffset(f - 2, wdx, wdz);
+                if (tx + wdx == x && tz + wdz == z) removeBlockWithDrops(tx, y, tz, SULFUR_CRYSTAL_B, true, false);
+            }
         }
         for (int k = 0; k < 4; ++k) {  // Leitern, die an diesem Block hingen, fallen ab
             static const int D4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -5804,7 +5827,7 @@ struct Game {
         loadOrderYaw = 1e9f;
     }
     // ----- Schluchtgänger: läuft langsam; bemerkt er den Spieler, geht er auf ihn zu. Nah genug bleibt er stehen und holt mit dem
-    // rechten Arm aus (0,6 s), dann ein langer Schritt nach vorn und ein Seitschlag (60 HP, starker Rückstoß zur Seite), danach
+    // rechten Arm aus (0,6 s), dann ein langer Schritt und (ab 1.82) ein Schlag gerade nach vorn (60 HP, starker Rückstoß), danach
     // erholt er sich kurz.
     template <class S, class L, class Wt, class A>
     void updateWalker(Mob& m, float dt, const S& solidF, const L& liquidF, const Wt& waterF, const A& lavaF) {
@@ -5841,11 +5864,9 @@ struct Game {
                 const float fwx = std::sin(m.yaw), fwz = -std::cos(m.yaw);
                 if (!dead && ed < 3.4f && (ed < 0.8f || (ex * fwx + ez * fwz) / ed > 0.1f) && std::fabs(pos.y - m.y) < 2.8f) {
                     hurt(WALKER_DMG);
-                    // Rückstoß: vor allem zur Seite (der Schlag geht von seiner rechten zur linken Seite), etwas weg und nach oben
-                    const float lx = -fwz * -1.f, lz = fwx * -1.f;  // seine linke Seite
-                    float kx = lx * 0.8f + (ed > 0.01f ? ex / ed : fwx) * 0.6f, kz = lz * 0.8f + (ed > 0.01f ? ez / ed : fwz) * 0.6f;
-                    const float kl = std::sqrt(kx * kx + kz * kz) + 1e-5f;
-                    kbX = kx / kl * 11.f; kbZ = kz / kl * 11.f;
+                    // ab 1.82 Rückstoß nach vorn (vom Schluchtgänger weg) und etwas nach oben
+                    const float kx = ed > 0.01f ? ex / ed : fwx, kz = ed > 0.01f ? ez / ed : fwz;
+                    kbX = kx * 11.f; kbZ = kz * 11.f;
                     vy = std::max(vy, 6.5f); onGround = false;
                     sfx.play(SM_STONE, SK_HIT, 0.9f);
                 }
@@ -7351,14 +7372,19 @@ struct Game {
         } else if (isSaplingB(st.type)) {  // Setzling: freier Platz, Gras oder Erde darunter (Palme auch Sand, Nadelholz auch Schnee)
             const uint8_t below = world.get(bx, by - 1, bz);
             if (!saplingSoil(st.type, below) || world.get(bx, by, bz) != AIR) return;
-        } else if (st.type == TORCH || st.type == PHANTOM_TORCH) {
+        } else if (place == SULFUR_CRYSTAL_B) {  // ab 1.82 Schwefelkristall: auf dem Boden, an der Decke oder an einer Wand
+            if (world.get(bx, by, bz) != AIR || !h.hit || !fullWall(world.get(h.x, h.y, h.z))) return;
+            if (h.ny > 0) meta = 0;
+            else if (h.ny < 0) meta = 1;
+            else { const int wdx = -h.nx, wdz = -h.nz; meta = uint8_t(2 + (wdz < 0 ? 0 : (wdx > 0 ? 1 : (wdz > 0 ? 2 : 3)))); }
+        } else if (st.type == TORCH || st.type == PHANTOM_TORCH || place == SULFUR_TORCH_B) {
             if (world.get(bx, by, bz) != AIR) return;
             if (h.hit && h.ny == 0 && (h.nx != 0 || h.nz != 0) && fullWall(world.get(h.x, h.y, h.z))) {
                 // Seite eines ganzen Blocks angetippt: Fackel schräg an die Wand
                 const int wdx = -h.nx, wdz = -h.nz;  // Richtung zur Wand
                 const int wd = wdz < 0 ? 0 : (wdx > 0 ? 1 : (wdz > 0 ? 2 : 3));
                 if (st.type == TORCH) place = uint8_t(TORCH_N + wd);
-                else meta = uint8_t(1 + wd);  // Phantomfackel (ab 1.54): Wand im Blockzustand
+                else meta = uint8_t(1 + wd);  // Phantomfackel (ab 1.54), Schwefelfackel (ab 1.82): Wand im Blockzustand
             } else {  // sonst stehend: fester Boden darunter
                 uint8_t below = world.get(bx, by - 1, bz);
                 bool ground = below != AIR && !isLiquid(below) && !isTorch(below) && !isLeaves(below) && (!isFurniture(below) || furnTop(below));  // ab 1.69: auf Tisch und Kommode
@@ -7820,6 +7846,7 @@ struct Game {
             glUniform1f(uGamma, brightGamma()); glUniform1f(uNv, nightVision());
             glUniform1f(uFade, 1.f);
             glUniformMatrix4fv(uMvp, 1, GL_FALSE, proj);
+            glUniform3f(uPosOff, 0.f, 0.f, 0.f);
             glUniform3f(uCam, 0.f, 0.f, 0.f);
             glUniform3f(uTint, 1.f, 1.f, 1.f);
             glUniform4f(uHand, 0.f, 0.f, 0.f, 0.f);
@@ -7927,6 +7954,7 @@ struct Game {
             glUniform1f(uGamma, brightGamma()); glUniform1f(uNv, nightVision());
             glUniform1f(uFade, 1.f);
             glUniformMatrix4fv(uMvp, 1, GL_FALSE, proj);
+            glUniform3f(uPosOff, 0.f, 0.f, 0.f);
             glUniform3f(uCam, 0.f, 0.f, 0.f);
             glUniform3f(uTint, 1.f, 1.f, 1.f);
             glUniform4f(uHand, 0.f, 0.f, 0.f, 0.f);
@@ -7950,6 +7978,7 @@ struct Game {
         glUniform1f(uGamma, brightGamma()); glUniform1f(uNv, nightVision());
         glUniform1f(uFade, 1.f);
         glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp);
+        glUniform3f(uPosOff, 0.f, 0.f, 0.f);
         glUniform3f(uCam, 0.5f, 0.5f, 0.f);                         // kein Nebel auf dem Gegenstand
         glUniform3f(uTint, 1.f, 1.f, 1.f);
         glUniform4f(uHand, 0.5f, 0.5f, 0.3f, handLightKind());  // Handfackel beleuchtet ihn mit
@@ -9830,6 +9859,7 @@ struct Game {
             for (uint8_t t : T) {
                 if (t == XITEM) {  // ab 1.75 Höhlenfunde: je Sorte ein Eintrag
                     for (int k = XI_HEART; k < XI_END; ++k) {  // ab 1.76 ohne Spinnenseide
+                        if (k == XI_SALT) continue;  // ab 1.82: wird beim Laden zu Salz
                         HbItem h;
                         h.item = t; h.dmg = uint16_t(k);
                         h.title = title(t, h.dmg, nullptr, nullptr);
@@ -11115,19 +11145,25 @@ struct Game {
             return 500100 + row * 100 + (furnDmgIsPlastic(d) ? 20 + (d & 15) : furnDmgWood(d));
         }
         if ((k = idx(t, {STICK, TORCH, PHANTOM_TORCH, CRAFTING_TABLE, FURNACE, CHEST, PHANTOM_CHEST, RECYCLER, POLYMERIZER_ITEM, ANVIL, RESPAWN_CORE,
-                         EMPTY_BUCKET, WATER_BUCKET, LAVA_BUCKET, OIL_BUCKET})) >= 0) return 100000 + k;  // Grundlagen und Arbeitsplätze
+                         EMPTY_BUCKET, WATER_BUCKET, LAVA_BUCKET, OIL_BUCKET})) >= 0) return 100000 + k * 10;  // Grundlagen und Arbeitsplätze (ab 1.82 mit Lücken)
         // Natur (Katalog): Böden, Sand und Gestein, Erze, Stämme, Laub, Setzlinge, Pflanzen
         if ((k = idx(t, {GRASS, RUBY_GRASS, AZURE_GRASS, YELLOW_GRASS, DIRT, SNOW, ASH, SAND, GRAVEL, SANDSTONE, STONE, COBBLE,
-                         SERPENTINITE, GNEISS, FLUORITE, RHYOLITE, LIMONITE, MARBLE, BLUESCHIST, BEDROCK})) >= 0) return 200000 + k;
+                         SERPENTINITE, GNEISS, FLUORITE, RHYOLITE, LIMONITE, BLUESCHIST, BEDROCK})) >= 0) return 200000 + k;
+        if (t == MARBLE) return 200021;  // ab 1.82 Salz: hinter dem Basalt
         if ((k = idx(t, {COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, OBSIDIANITE_ORE, GLASIT_ORE, FROSTIUM_ORE, RUBY_ORE, AZURITE_ORE})) >= 0) return 201000 + k;
         if ((k = idx(t, {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG})) >= 0) return 202000 + k;
         if ((k = idx(t, {LEAVES, RUBY_LEAVES, PALM_LEAVES, SPRUCE_LEAVES, AZURE_LEAVES, GOLD_LEAVES})) >= 0) return 203000 + k;
         if ((k = idx(t, {SAPLING, RUBY_SAPLING, PALM_SAPLING, SPRUCE_SAPLING, AZURE_SAPLING, GOLD_SAPLING, CACTUS, BURNT_BUSH})) >= 0) return 204000 + k;
         // Bauen: Bretter, Ziegel, Treppen, Stufen, Glas, Türen und Zäune
         if ((k = idx(t, {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS})) >= 0) return 300000 + k;
-        if ((k = idx(t, {STONE_BRICKS_ITEM, SNOW_BRICKS_ITEM, SERP_BRICKS, GNEISS_BRICKS, FLUORITE_BRICKS, RHYOLITE_BRICKS, LIMONITE_BRICKS, MARBLE_BRICKS, BLUESCHIST_BRICKS})) >= 0) return 301000 + k;
-        if ((t == PALM_STAIRS || t == SPRUCE_STAIRS || t == RUBY_STAIRS) && (d & 1)) return 302040 + (t == SPRUCE_STAIRS ? 1 : (t == RUBY_STAIRS ? 2 : 0));  // ab 1.81 Basalt-, Basaltziegel- und Bleichsalztreppe
-        if ((t == RUBY_PLANK_SLAB || t == PALM_PLANK_SLAB || t == SPRUCE_PLANK_SLAB) && (d & 1)) return 303060 + (t == PALM_PLANK_SLAB ? 1 : (t == SPRUCE_PLANK_SLAB ? 2 : 0));  // ab 1.81 Basalt-, Basaltziegel- und Bleichsalzstufe
+        if ((k = idx(t, {STONE_BRICKS_ITEM, SNOW_BRICKS_ITEM, SERP_BRICKS, GNEISS_BRICKS, FLUORITE_BRICKS, RHYOLITE_BRICKS, LIMONITE_BRICKS, BLUESCHIST_BRICKS})) >= 0) return 301000 + k;
+        if (t == MARBLE_BRICKS) return 301010;  // ab 1.82 Salzziegel: hinter den Basaltziegeln
+        // ab 1.81 Treppen und Stufen der Schwefeltiefe am Ende: Basalt, Basaltziegel, (ab 1.82) Salz, Salzziegel, Schwefelziegel
+        if ((t == PALM_STAIRS || t == SPRUCE_STAIRS || t == AZURE_STAIRS) && (d & 1)) return 302040 + (t == SPRUCE_STAIRS ? 1 : (t == AZURE_STAIRS ? 4 : 0));
+        if (t == MARBLE_STAIRS) return 302042 + ((d & 1) ? 0 : 1);
+        if ((t == RUBY_PLANK_SLAB || t == PALM_PLANK_SLAB || t == AZURE_PLANK_SLAB) && (d & 1)) return 303060 + (t == PALM_PLANK_SLAB ? 1 : (t == AZURE_PLANK_SLAB ? 4 : 0));
+        if (t == MARBLE_SLAB) return 303062;
+        if (t == MARBLE_BRICK_SLAB) return 303063;
         if ((k = idx(t, {PLANK_STAIRS, RUBY_STAIRS, PALM_STAIRS, SPRUCE_STAIRS, AZURE_STAIRS, GOLD_STAIRS, STONE_STAIRS, COBBLE_STAIRS,
                          SERP_STAIRS, GNEISS_STAIRS, FLUORITE_STAIRS, RHYOLITE_STAIRS, LIMONITE_STAIRS, MARBLE_STAIRS, BLUESCHIST_STAIRS})) >= 0)
             return 302000 + ((d & 1) ? (k < 6 ? 15 : k * 2 + 1) : k * 2);  // zweites Material (z. B. Schneeziegel) nach Bruchstein bzw. hinter seiner Grundform
@@ -11157,10 +11193,12 @@ struct Game {
         if (t == XITEM && d == XI_CAN) return 600510;      // ab 1.80 Gießkanne: bei den Werkzeugen, hinter Angel, Schleuder und Zauberstäben
         if (t == XITEM && d == XI_BASALT) return 200020;          // ab 1.81 Basalt: beim Gestein, hinter dem Grundgestein
         if (t == XITEM && d == XI_BASALT_BRICKS) return 301009;   // Basaltziegel: hinter den übrigen Ziegeln
-        if (t == XITEM && d == XI_SUD_BUCKET) return 100015;      // Schwefelsudeimer: bei den Eimern
+        if (t == XITEM && d == XI_SUD_BUCKET) return 100145;      // Schwefelsudeimer: bei den Eimern
+        if (t == XITEM && d == XI_SULFUR_TORCH) return 100025;    // ab 1.82 Schwefelfackel: hinter der Phantomfackel
+        if (t == XITEM && d == XI_SULFUR_BLOCK) return 200022;    // Schwefelblock: hinter dem Salz
+        if (t == XITEM && d == XI_SULFUR_BRICKS) return 301011;   // Schwefelziegel: hinter den Salzziegeln
         if (t == XITEM && d == XI_CRYSTAL) return 201009;         // Schwefelkristall: hinter den Erzen
-        if (t == XITEM && d == XI_SALT) return 200021;            // Bleichsalz: hinter dem Basalt
-        if (t == XITEM && d == XI_CRUSHER) return 100008;  // ab 1.76 Zerkleinerer: bei den Arbeitsplätzen, gleich hinter dem Polymerisator
+        if (t == XITEM && d == XI_CRUSHER) return 100085;  // ab 1.76 Zerkleinerer: bei den Arbeitsplätzen, gleich hinter dem Polymerisator
         if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 800004 : (d == XI_MUSHROOM ? 950004 : 905000 + d);  // ab 1.75 Höhlenfunde
         if (!isItem(t)) return 210000 + t;  // übrige Blöcke (Katalog)
         return 910000 + int(t) * 10;  // Rohstoffe und Sonstiges (ab 1.78 mit Platz für Sorten dazwischen)
@@ -11546,7 +11584,7 @@ struct Game {
     bool specialSlot(const Stack* p) const { return (p >= inv.armor && p < inv.armor + 4) || p == &inv.offhand; }
     bool fitsArmorSlot(const Stack& st, const Stack& slot) const {
         if (st.empty()) return true;
-        if (&slot == &inv.offhand) return st.type == TORCH || st.type == PHANTOM_TORCH;
+        if (&slot == &inv.offhand) return Inventory::offhandOk(st);
         if (&slot == &inv.backpack) return st.type == BACKPACK;
         if (&slot == &inv.jewel || &slot == &inv.jewel2 || &slot == &inv.jewel3 || &slot == &inv.jewel4) return isNecklace(st.type);
         if (&slot == &inv.spiderJewel) return isX(st, XI_SPIDER_NECKLACE);  // ab 1.75
@@ -11607,7 +11645,7 @@ struct Game {
             if (st.empty()) continue;
             ArmorInfo ai;
             if (armorInfo(st.type, ai) && inv.armor[ai.slot].empty()) { inv.armor[ai.slot] = st; st = Stack(); continue; }
-            if ((st.type == TORCH || st.type == PHANTOM_TORCH) && inv.offhand.empty()) { inv.offhand = st; st = Stack(); continue; }
+            if (Inventory::offhandOk(st) && inv.offhand.empty()) { inv.offhand = st; st = Stack(); continue; }
             if (maxDurability(st.type) > 0) { if (inv.addStack(st)) st = Stack(); continue; }  // Werkzeug/Rüstung: ganz oder gar nicht
             const int rest = inv.add(st.type, st.count);  // Stapel: so viel wie passt
             if (rest == 0) st = Stack(); else st.count = uint8_t(rest);
@@ -11708,7 +11746,7 @@ struct Game {
             cloudCount = GLsizei(cloudV.size());
         }
         if (cloudCount == 0) return;
-        glUniform3f(uPosOff, float(double(cloudCi) * clouds::CELL + wind), clouds::BASE_Y, float(cloudCj) * clouds::CELL);
+        glUniform3f(uPosOff, float(double(cloudCi) * clouds::CELL + wind - rOrg[0]), clouds::BASE_Y, float(double(cloudCj) * clouds::CELL - rOrg[2]));
         glUniform4f(uHand, 0.f, 0.f, 0.f, 0.f);
         glDisable(GL_CULL_FACE);
         glBindVertexArray(0);
@@ -11739,9 +11777,9 @@ struct Game {
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glUniform1f(uAlpha, 1.f);
         glDisable(GL_BLEND);
-        glUniform3f(uPosOff, 0.f, 0.f, 0.f);
-        glUniform3f(uCam, cam.x, cam.y, cam.z);
-        glUniform4f(uHand, pos.x, pos.y + 1.2f, pos.z, !dead ? handLightKind() : 0.f);
+        posOffWorld();
+        glUniform3f(uCam, cam.x - rOrg[0], cam.y, cam.z - rOrg[2]);
+        glUniform4f(uHand, pos.x - rOrg[0], pos.y + 1.2f, pos.z - rOrg[2], !dead ? handLightKind() : 0.f);
     }
 
     // ab 1.54: die (höchstens 4) nächsten Geister leuchten schwach hellblau in ihre Umgebung (wie eine schwache Phantomfackel)
@@ -11761,7 +11799,7 @@ struct Game {
                 d2[k] = dd;
                 const float fade = m.vanish >= 0.f ? std::max(0.f, 1.f - m.vanish / 1.85f) : 1.f;
                 const bool jelly = m.type == MOB_JELLY;
-                g[k * 4 + 0] = m.x; g[k * 4 + 1] = m.y + (jelly ? 0.7f : 1.1f); g[k * 4 + 2] = m.z; g[k * 4 + 3] = (jelly ? 0.40f : 0.45f) * fade;
+                g[k * 4 + 0] = m.x - rOrg[0]; g[k * 4 + 1] = m.y + (jelly ? 0.7f : 1.1f); g[k * 4 + 2] = m.z - rOrg[2]; g[k * 4 + 3] = (jelly ? 0.40f : 0.45f) * fade;
             }
         }
         glUniform4fv(uGhost, NL, g);
@@ -11835,7 +11873,7 @@ struct Game {
             if (!q.n || !(secMask >> s & 1) || !fr.box(x0, s * 16.f - 0.5f, z0, x0 + 16.f, s * 16.f + 16.5f, z0 + 16.f)) continue;
             if (first) {
                 first = false;
-                glUniform3f(uPosOff, x0 - PV_OFF, -PV_OFF, z0 - PV_OFF);
+                glUniform3f(uPosOff, x0 - rOrg[0] - PV_OFF, -PV_OFF, z0 - rOrg[2] - PV_OFF);
                 // ab 1.55: neuer Chunk blendet in 0,7 s aus der Himmelsfarbe ein, statt hart aufzuploppen
                 const float fade = g.born < 0 ? 1.f : float(std::min(1.0, (now() - g.born) / 0.7));
                 glUniform1f(uFade, fade * fade * (3.f - 2.f * fade));
@@ -11852,7 +11890,7 @@ struct Game {
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
         glUniform1f(uPosScale, 1.f);
-        glUniform3f(uPosOff, 0.f, 0.f, 0.f);
+        posOffWorld();
         glUniform1f(uFade, 1.f);
     }
 
@@ -12211,6 +12249,11 @@ struct Game {
         mul(mvp, proj, view);
         if (!underW) drawSky(ds, proj, look, up, cam.y);
         std::copy(mvp, mvp + 16, frameMvp);  // ab 1.67: für Schadenszahlen und Wegpunkte in der Oberfläche
+        // ab 1.82: gezeichnet wird relativ zu einem Bezugspunkt nahe der Kamera (genau auch weit vom Ursprung)
+        rOrg[0] = std::floor(cam.x / 16.f) * 16.f; rOrg[2] = std::floor(cam.z / 16.f) * 16.f;
+        const V3 camR{cam.x - rOrg[0], cam.y, cam.z - rOrg[2]};
+        float mvpR[16];
+        { float viewR[16]; lookAt(viewR, camR, camR + look, up); mul(mvpR, proj, viewR); }
 
         // Welt
         glEnable(GL_DEPTH_TEST);
@@ -12219,10 +12262,11 @@ struct Game {
         glUseProgram(progWorld);
         glUniform1f(uGamma, brightGamma()); glUniform1f(uNv, nightVision());
         glUniform1f(uFade, 1.f);
-        glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp);
-        glUniform3f(uCam, cam.x, cam.y, cam.z);
+        glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvpR);
+        posOffWorld();
+        glUniform3f(uCam, camR.x, camR.y, camR.z);
         glUniform3f(uTint, 1.f, 1.f, 1.f);
-        glUniform4f(uHand, pos.x, pos.y + 1.2f, pos.z, !dead ? handLightKind() : 0.f);
+        glUniform4f(uHand, pos.x - rOrg[0], pos.y + 1.2f, pos.z - rOrg[2], !dead ? handLightKind() : 0.f);
         setGhostLights(true);
         glUniform1f(uFog, fogEnd() * wxFogMul * (sulfurView ? sulfurFogMul(cam.y) : 1.f));  // ab 1.72 Wetter: Nebel näher (Sandsturm sehr nah); ab 1.81 Schwefeltiefe dichter, unten am dichtesten
         glUniform3f(uSky, sky[0], sky[1], sky[2]);
@@ -12371,7 +12415,9 @@ struct Game {
             const float e = 0.003f;
             Box sb{0.f, 0.f, 0.f, 1.f, 1.f, 1.f};  // Risse nur auf der Form kleiner Blöcke
             world.shapeAt(mbx, mby, mbz, world.get(mbx, mby, mbz), sb);
-            float xs[2] = {mbx + sb.x0 - e, mbx + sb.x1 + e}, ys[2] = {mby + sb.y0 - e, mby + sb.y1 + e}, zs[2] = {mbz + sb.z0 - e, mbz + sb.z1 + e};
+            const float rx = float(mbx) - rOrg[0], rz = float(mbz) - rOrg[2];  // ab 1.82 relativ zum Bezugspunkt (posOff 0)
+            float xs[2] = {rx + sb.x0 - e, rx + sb.x1 + e}, ys[2] = {mby + sb.y0 - e, mby + sb.y1 + e}, zs[2] = {rz + sb.z0 - e, rz + sb.z1 + e};
+            glUniform3f(uPosOff, 0.f, 0.f, 0.f);
             static const int quad[6][4] = {{0, 2, 6, 4}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 5, 7, 6}};
             const float cu[4] = {u0, u1, u1, u0}, cv[4] = {v0, v0, v1, v1};
             pv.clear();
@@ -12397,6 +12443,7 @@ struct Game {
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)pv.size());
             glUniform1f(uAlpha, 1.f);
             glDepthMask(GL_TRUE);
+            posOffWorld();
         }
 
         // Zielmarkierung: Block, auf den das Fadenkreuz zeigt (wichtig, da Abbauen/Setzen nur per Button geht)
@@ -12411,7 +12458,8 @@ struct Game {
                 const float e = 0.004f;
                 Box sb{0.f, 0.f, 0.f, 1.f, 1.f, 1.f};  // kleine Blöcke (Fackel, Setzling, Leiter ...): Rahmen nur um ihre Form
                 if (hh.hit) world.shapeAt(hh.x, hh.y, hh.z, world.get(hh.x, hh.y, hh.z), sb);
-                float x0 = hh.x + sb.x0 - e, x1 = hh.x + sb.x1 + e, y0 = hh.y + sb.y0 - e, y1 = hh.y + sb.y1 + e, z0 = hh.z + sb.z0 - e, z1 = hh.z + sb.z1 + e;
+                const float rx = float(hh.x) - rOrg[0], rz = float(hh.z) - rOrg[2];  // ab 1.82 relativ zum Bezugspunkt
+                float x0 = rx + sb.x0 - e, x1 = rx + sb.x1 + e, y0 = hh.y + sb.y0 - e, y1 = hh.y + sb.y1 + e, z0 = rz + sb.z0 - e, z1 = rz + sb.z1 + e;
                 float cv[24];
                 for (int i = 0; i < 8; ++i) {
                     cv[i * 3] = (i & 1) ? x1 : x0;
@@ -12422,7 +12470,7 @@ struct Game {
                                                    2,3,7, 2,7,6, 0,1,3, 0,3,2, 4,5,7, 4,7,6};
                 static const uint16_t edges[24] = {0,1, 2,3, 4,5, 6,7, 0,2, 1,3, 4,6, 5,7, 0,4, 1,5, 2,6, 3,7};
                 glUseProgram(progLine);
-                glUniformMatrix4fv(uLMvp, 1, GL_FALSE, mvp);
+                glUniformMatrix4fv(uLMvp, 1, GL_FALSE, mvpR);
                 glEnable(GL_BLEND);
                 glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
                 glDisable(GL_CULL_FACE);
@@ -12786,7 +12834,7 @@ struct Game {
         else if (offhandAt(x, y)) {  // Zweithand antippen: mit dem gewählten Hotbar-Platz tauschen (nur Fackeln passen hinein)
             t->role = Touch::BAR;
             Stack& hs = inv.slots[selected];
-            if (hs.empty() || hs.type == TORCH || hs.type == PHANTOM_TORCH) { std::swap(hs, inv.offhand); sfx.playFx(FX_CLICK, 0.5f); needsSave = true; }
+            if (hs.empty() || Inventory::offhandOk(hs)) { std::swap(hs, inv.offhand); sfx.playFx(FX_CLICK, 0.5f); needsSave = true; }
             else sfx.playFx(FX_CLICK, 0.2f);
         }
         else if (x < W * 0.4f) t->role = Touch::MOVE;

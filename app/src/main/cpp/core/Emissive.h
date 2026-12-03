@@ -77,8 +77,7 @@ inline void eyes(const std::vector<uint8_t>& a, std::vector<uint8_t>& e, int t, 
     }
 }
 
-// ab 1.80: bei Erzen leuchten nur zusammenhängende Adern: kein Pixel am Kachelrand (dort lag der helle Punkt an der Blockkante)
-// und kein einzelnes Pixel ohne leuchtenden Nachbarn
+// ab 1.80 (ab 1.82 nicht mehr benutzt): nur zusammenhängende Adern, kein Pixel am Kachelrand
 inline void cleanOre(std::vector<uint8_t>& e, int t) {
     bool on[TILE_PX][TILE_PX];
     for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) on[y][x] = em(e, t, x, y) > 0;
@@ -125,10 +124,10 @@ inline void build(const std::vector<uint8_t>& atlas, std::vector<uint8_t>& e) {
             else
                 for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) {
                     const uint8_t* q = px(atlas, t, x, y);
-                    if (q[3] < 128 || dist(q, px(atlas, stoneT, x, y)) < 60 || val(q) < 80) continue;
+                    if (q[3] < 128 || dist(q, px(atlas, stoneT, x, y)) < 60) continue;  // ab 1.82 auch dunkle Adern (Kohle)
                     em(e, t, x, y) = std::max(em(e, t, x, y), uint8_t(150));
                 }
-            cleanOre(e, t);
+            // ab 1.82 leuchten alle Adernpixel wieder, auch einzelne (der helle Punkt am Rand kam vom Vergleich mit der Grundfarbe)
         }
     }
     { const int t = tileFor(MUSHROOM_B, 0); if (once(t)) spots(atlas, e, t, 235, 40, 90); }

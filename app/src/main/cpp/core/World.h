@@ -225,6 +225,18 @@ public:
     // gedrehten Treppen-IDs beim Laden in Grundform + Zustand umgerechnet.
     static constexpr uint32_t META_FLAG = 0x80000000u, ORIENT_FLAG = 0x40000000u;  // ab 1.60: Werkbank/Recycler-Richtung im Zustand
     static constexpr uint32_t META8_FLAG = 0x20000000u;  // ab 1.73: ein Byte Zustand je Block (vorher 4 Bit)
+    static constexpr uint32_t SD182_FLAG = 0x10000000u;  // ab 1.82: Schwefeltiefe mit dem neuen Gelände (ältere Chunks dort werden neu erzeugt)
+    // ab 1.82: Bleichsalz (138) -> Salz (156); Bleichsalztreppe/-stufe (zweites Material der Rubinholztreppe bzw. Nadelholzstufe) ->
+    // Salztreppe/-stufe; Basalt mit Schwefelkruste -> Basalt
+    static void migrate182(uint8_t* d, uint8_t* m) {
+        for (int i = 0; i < Chunk::SIZE; ++i) {
+            const uint8_t b = d[i];
+            if (b == BLEACH_SALT_B) { d[i] = MARBLE; m[i] = 0; }
+            else if (b == RUBY_STAIRS && (m[i] & STAIR_ALT_BIT)) d[i] = MARBLE_STAIRS;
+            else if (b == SPRUCE_PLANK_SLAB && (m[i] & SLAB_ALT_BIT)) { d[i] = MARBLE_SLAB; m[i] = uint8_t(m[i] & ~SLAB_ALT_BIT); }
+            else if (b == BASALT_B) m[i] = 0;
+        }
+    }
     // ab 1.66: jeder Chunk wird nur neu kodiert, wenn er sich seit dem letzten Speichern geändert hat (modSeq);
     // sonst kommt sein fertiger Block aus dem Zwischenspeicher. Format unverändert.
     struct SaveBlob { uint32_t uid = 0, seq = 0; std::vector<uint8_t> data; };
@@ -268,7 +280,7 @@ public:
             bytes += b.data.size();
         }
         out.reserve(out.size() + bytes + 4);
-        putU32(out, n | META_FLAG | ORIENT_FLAG | META8_FLAG);
+        putU32(out, n | META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG);
         for (auto& kv : chunks_) {
             if (!kv.second->edited) continue;
             const auto& d = saveCache_[kv.first].data;
@@ -285,7 +297,8 @@ public:
         const bool withMeta = (n & META_FLAG) != 0;  // ab 1.53
         const bool orientMeta = (n & ORIENT_FLAG) != 0;  // ab 1.60
         const bool meta8 = (n & META8_FLAG) != 0;  // ab 1.73
-        n &= ~(META_FLAG | ORIENT_FLAG | META8_FLAG);
+        const bool sd182 = (n & SD182_FLAG) != 0;  // ab 1.82
+        n &= ~(META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG);
         if (n > 100000) return false;
         for (uint32_t k = 0; k < n; ++k) {
             uint32_t ucx, ucz, rc;
@@ -340,6 +353,7 @@ public:
                 for (int i = 0; i < Chunk::SIZE; ++i) m8[size_t(i)] = uint8_t((s.meta[size_t(i >> 1)] >> ((i & 1) * 4)) & 15);
                 s.meta.swap(m8);
             }
+            if (!sd182 && int(s.cx) * CX >= sulfur::OW_EDGE) continue;  // ab 1.82: Schwefeltiefe aus 1.81 neu erzeugen
             list.push_back(std::move(s));
         }
         for (auto& s : list) {
@@ -348,6 +362,7 @@ public:
             std::memcpy(c.rawMeta(), s.meta.data(), Chunk::META_BYTES);
             for (int i = 0; i < Chunk::SIZE; ++i)  // entfernte Blöcke (Eisenblock aus 1.24) verschwinden
                 if (c.raw()[i] == CACTUS) c.raw()[i] = AIR;  // ab 1.48 Kakteen (die frühere Eisenblock-ID ist ab 1.63 der Geleeblock)
+            migrate182(c.raw(), c.rawMeta());
             c.torches.clear();  // Fackelliste aus den geladenen Blöcken neu aufbauen
             for (int y = 0; y < CY; ++y)
                 for (int z = 0; z < CZ; ++z)

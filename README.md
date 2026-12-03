@@ -9,7 +9,7 @@ Alle Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Die aktuelle
 ## Spielinhalt
 - **Welt:** Wald, Sonnenheide, Wüste, Rubinwald, Azurwald, Winterwald, Ascheöde und fliegende Inseln; Berge, Flüsse und Meere;
   Höhlen mit unterirdischen Seen, Erdöl, Lavaseen in der Tiefe und versteckten Räumen; Pilzhöhlen und Spinnenhöhlen.
-- **Schwefeltiefe:** eine zweite Welt aus Basaltschluchten, Brücken und giftigem Schwefelsud, erreichbar durch ein seltenes Schwefelloch tief unter der Erde.
+- **Schwefeltiefe:** eine zweite Welt aus Basalt mit Sudflüssen und -seen, Tafelbergen in Terrassen, Brücken, Höhlen und Kristallen, erreichbar durch ein seltenes Schwefelloch tief unter der Erde.
 - **Tag und Nacht, Wetter:** Abendrot, Polarlichter, Regen, Schnee und Sandsturm; Schmetterlinge, Glühwürmchen und Vogelschwärme.
 - **Abbauen und Herstellen:** Werkzeuge, Waffen und Rüstung aus vielen Erzen, Amboss, Ofen, Zerkleinerer, Recycler, Sägetisch, Polymerisator;
   hergestellt wird über eine Rezeptliste mit Rubriken und Lieblingsrezepten.

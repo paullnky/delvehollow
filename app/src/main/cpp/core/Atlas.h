@@ -100,11 +100,12 @@ inline void makeAtlas178(std::vector<uint8_t>& px);
 inline void makeAtlas179(std::vector<uint8_t>& px);
 inline void makeAtlas180(std::vector<uint8_t>& px);
 inline void makeAtlas181(std::vector<uint8_t>& px);
+inline void makeAtlas182(std::vector<uint8_t>& px);
 inline void makeAtlas181Mobs(std::vector<uint8_t>& px);
 inline void makeAtlas(std::vector<uint8_t>& px) {
     using namespace atlas_detail;
     px.assign(size_t(ATLAS_PX) * ATLAS_PX * 4, 255);
-    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
+    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
 
     // Paletten, jeweils dunkel -> hell
     static const Col STONE_P[5] = {{0.38f, 0.39f, 0.42f}, {0.46f, 0.47f, 0.50f}, {0.53f, 0.54f, 0.57f}, {0.60f, 0.61f, 0.64f}, {0.68f, 0.69f, 0.71f}};
@@ -1515,6 +1516,10 @@ constexpr int TILE_BASALT = TILE_C180_END, TILE_BASALT_CRUST = TILE_BASALT + 1, 
               TILE_BLEACH_SALT = TILE_EYE0 + 4,  // Bleichsalz
               TILE_C181_END = TILE_EYE0 + 5;
 static_assert(TILE_C181_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.82 Schwefelblock, Schwefelziegel, Schwefelfackel (das Symbol ist die Fackel selbst)
+constexpr int TILE_SULFUR_BLOCK = TILE_C181_END, TILE_SULFUR_BRICKS = TILE_SULFUR_BLOCK + 1, TILE_SULFUR_TORCH = TILE_SULFUR_BLOCK + 2,
+              TILE_SULFUR_TORCH_ICON = TILE_SULFUR_TORCH, TILE_C182_END = TILE_SULFUR_BLOCK + 3;
+static_assert(TILE_C182_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // Farben des Kunststoffs (0 Naturweiß, 1 Schwarz, 2 Rot, 3 Zitronengelb, 4 Grün, 5 Blau, 6 Türkis, 7 Pink, 8 Hellblau, 9 Hellgrün,
 // 10 Mint, 11 Orange, 12 Violett, 13 Magenta)
 inline const uint8_t* plasticRGB(int c) {
@@ -1969,4 +1974,5 @@ inline void makeAtlasExtras169(std::vector<uint8_t>& px) {
 #include "Textures176.h"
 #include "Textures180.h"
 #include "Textures181.h"
+#include "Textures182.h"
 #include "CaveTextures.h"
