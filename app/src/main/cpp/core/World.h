@@ -117,7 +117,7 @@ public:
                     uint8_t b = c->get(lx, y, lz);
                     if (b == EGG_SAC_B) { c->set(lx, y, lz, AIR); b = AIR; }  // ab 1.77 gibt es keine Eiersäcke mehr (alte Spielstände)
                     const int wx = X0 + lx, wz = Z0 + lz;
-                    if (b == WATER || b == OIL) {
+                    if (isFlowLiquid(b)) {  // ab 1.81 auch Schwefelsud
                         bool open = waterCanFill(c->get(lx, y - 1, lz));
                         for (auto& d : D4) {
                             if (open) break;
@@ -130,7 +130,7 @@ public:
                             const int nx = wx + d[0], nz = wz + d[1];
                             if (floorDiv(nx, CX) == cx && floorDiv(nz, CZ) == cz) continue;
                             const uint8_t n = get(nx, y, nz);
-                            if (n == WATER || n == OIL) waterNext_.push_back({nx, y, nz});
+                            if (isFlowLiquid(n)) waterNext_.push_back({nx, y, nz});
                         }
                     }
                 }
@@ -194,7 +194,7 @@ public:
         for (auto& d : N7) {
             const uint8_t nb = get(x + d[0], y + d[1], z + d[2]);
             if (isLava(nb)) lavaNext_.push_back({x + d[0], y + d[1], z + d[2]});
-            else if (nb == WATER || nb == OIL) waterNext_.push_back({x + d[0], y + d[1], z + d[2]});  // ab 1.68: Wasser fließt ebenso, ab 1.69 Erdöl
+            else if (isFlowLiquid(nb)) waterNext_.push_back({x + d[0], y + d[1], z + d[2]});  // ab 1.68: Wasser fließt ebenso, ab 1.69 Erdöl
         }
         // Licht reicht bis zu 14 Blöcke weit: Nachbar-Chunks neu meshen, wenn eine Fackel oder Lava im Spiel ist
         // Himmelslicht (ab 1.32) breitet sich ebenfalls bis zu 14 Blöcke seitlich aus: ändert sich, ob die Zelle Licht durchlässt,
@@ -445,7 +445,7 @@ public:
                     (ax0 == 0 ? nx : ax0 == 1 ? ny : nz) = dv[ax0] > 0 ? -1 : 1;
                 }
             }
-            if (hb != AIR && !isLiquid(hb)) {  // Wasser und Lava sind nicht anwählbar
+            if (hb != AIR && !isLiquid(hb) && hb != SULFUR_MIST_B) {  // Wasser und Lava sind nicht anwählbar (ab 1.81 auch das Schwefelloch)
                 if (!shapeAt(x, y, z, hb, sb)) r.fy = std::min(1.f, std::max(0.f, oy + dy * t - float(y)));
                 r.hit = true; r.x = x; r.y = y; r.z = z;
                 r.nx = nx; r.ny = ny; r.nz = nz;
@@ -648,6 +648,7 @@ private:
                 return true;
             }
             if (below == WATER || below == OIL) { set(x, y - 1, z, STONE); return true; }
+            if (below == SUD) { set(x, y - 1, z, BASALT_B); return true; }  // ab 1.81: Lava auf Schwefelsud wird Basalt
             if (isTorch(below) || isSaplingB(below)) { set(x, y - 1, z, LAVA_FLOW1); return true; }  // verbrennt
             if (isLava(below)) return changed;  // liegt auf Lava: nicht zur Seite ausbreiten
         }
@@ -661,8 +662,8 @@ private:
             if (n == AIR || isTorch(n) || isSaplingB(n) || (isLava(n) && lavaLevel(n) > lv + 1)) {
                 set(nx, y, nz, next);
                 changed = true;
-            } else if (n == WATER || n == OIL) {
-                set(nx, y, nz, STONE);
+            } else if (n == WATER || n == OIL || n == SUD) {
+                set(nx, y, nz, n == SUD ? uint8_t(BASALT_B) : uint8_t(STONE));  // ab 1.81 Schwefelsud: Basalt
                 changed = true;
             }
         }
@@ -676,7 +677,7 @@ private:
     // Wasser und (ab 1.69) Erdöl: gleiche Regeln. Treffen sie auf Lava, wird daraus Stein; untereinander mischen sie sich nicht.
     bool waterStep(int x, int y, int z) {
         const uint8_t f = get(x, y, z);
-        if ((f != WATER && f != OIL) || !loaded(x, z)) return false;
+        if (!isFlowLiquid(f) || !loaded(x, z)) return false;  // ab 1.81 auch Schwefelsud
         bool changed = false;
         static const int H4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         int lv = getMeta(x, y, z);
@@ -694,8 +695,8 @@ private:
             const uint8_t below = get(x, y - 1, z);
             const int bl = fluidLevel(f, x, y - 1, z);
             if (waterCanFill(below) || bl > 1) { setFluid(f, x, y - 1, z, 1); return true; }
-            if (isLava(below)) { set(x, y - 1, z, STONE); return true; }
-            if (bl >= 0 || below == WATER || below == OIL) return changed;  // liegt auf Flüssigkeit: nicht zur Seite ausbreiten
+            if (isLava(below)) { set(x, y - 1, z, f == SUD ? uint8_t(BASALT_B) : uint8_t(STONE)); return true; }
+            if (bl >= 0 || isFlowLiquid(below)) return changed;  // liegt auf Flüssigkeit: nicht zur Seite ausbreiten
         }
         if (lv >= WATER_MAX) return changed;
         for (auto& d : H4) {
@@ -704,7 +705,7 @@ private:
             const uint8_t n = get(nx, y, nz);
             const int nl = fluidLevel(f, nx, y, nz);
             if (waterCanFill(n) || nl > lv + 1) { setFluid(f, nx, y, nz, lv + 1); changed = true; }
-            else if (isLava(n)) { set(nx, y, nz, STONE); changed = true; }
+            else if (isLava(n)) { set(nx, y, nz, f == SUD ? uint8_t(BASALT_B) : uint8_t(STONE)); changed = true; }
         }
         return changed;
     }

@@ -75,7 +75,12 @@ constexpr uint8_t XITEM = 242;
 // ab 1.76: die Spinnenseide (dmg 1) gibt es nicht mehr; sie wird beim Laden zu Chitin (siehe getStack). dmg 6 ist der Zerkleinerer.
 // ab 1.78 Gemüse: je Sorte (Brokkoli, Bohnen, Blumenkohl, Karotte, Tomate) ein Samen (7-11) und das Gemüse (12-16), dazu die Suppe (17)
 enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET_SEEDS, XI_MUSHROOM, XI_CRUSHER,
-                            XI_SEED0 = 7, XI_VEG0 = 12, XI_SOUP = 17, XI_CAN = 18 /* ab 1.80 Gießkanne */, XI_END = 19 };
+                            XI_SEED0 = 7, XI_VEG0 = 12, XI_SOUP = 17, XI_CAN = 18 /* ab 1.80 Gießkanne */,
+                            XI_BASALT = 19, XI_BASALT_BRICKS = 20, XI_SUD_BUCKET = 21, XI_CRYSTAL = 22, XI_SALT = 23 /* ab 1.81 Schwefeltiefe */, XI_END = 24 };
+// ab 1.81: Sorten, die als Block gesetzt werden (AIR = keine)
+inline bool xitemCube(uint16_t d);
+inline uint8_t xitemBlock(uint16_t d) { return d == XI_CRUSHER ? uint8_t(119) : d == XI_BASALT ? BASALT_B : d == XI_BASALT_BRICKS ? BASALT_BRICK_B : d == XI_CRYSTAL ? SULFUR_CRYSTAL_B : d == XI_SALT ? BLEACH_SALT_B : uint8_t(AIR); }
+inline bool xitemCube(uint16_t d) { return d == XI_CRUSHER || d == XI_BASALT || d == XI_BASALT_BRICKS || d == XI_SALT; }  // als Würfel in der Hand
 constexpr int VEG_KINDS = 5;
 inline bool validXDmg(uint16_t d) { return d >= XI_HEART && d < XI_END; }
 // ab 1.67: Voltarit (Edelstein aus dem Voltariterz), Feuer-, Frost- und Blitzkern, Voltaritrüstung. 247..250 sind gedrehte Truhen,
@@ -191,6 +196,11 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == XITEM && dmg >= XI_VEG0 && dmg < XI_VEG0 + VEG_KINDS) return TILE_VEG0 + int(dmg - XI_VEG0) * 5;        // Gemüse
     if (t == XITEM && dmg == XI_SOUP) return TILE_SOUP;
     if (t == XITEM && dmg == XI_CAN) return TILE_CAN;  // ab 1.80
+    if (t == XITEM && dmg == XI_BASALT) return TILE_BASALT;  // ab 1.81
+    if (t == XITEM && dmg == XI_BASALT_BRICKS) return TILE_BASALT_BRICKS;
+    if (t == XITEM && dmg == XI_SUD_BUCKET) return TILE_SUD_BUCKET;
+    if (t == XITEM && dmg == XI_CRYSTAL) return TILE_SULFUR_CRYSTAL;
+    if (t == XITEM && dmg == XI_SALT) return TILE_BLEACH_SALT;
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
     if (isBucket(t)) return TILE_ITEM0 + 144 + (t == EMPTY_BUCKET ? 0 : t == WATER_BUCKET ? 1 : t == LAVA_BUCKET ? 2 : 3);  // 144-147 Eimer
     if (isVoltariteTool(t)) return TILE_ITEM0 + (t == VOLTARITE_PICK ? 140 : t == VOLTARITE_AXE ? 141 : t == VOLTARITE_SHOVEL ? 142 : 143);  // 140-143 Voltaritwerkzeuge
@@ -377,7 +387,8 @@ inline const char* stackName(const Stack& s) {
     if (s.type == XITEM) {  // ab 1.75
         static const char* N[XI_END] = {"LEUCHTPILZ", "LEUCHTPILZ", "SPINNENHERZ", "SPINNENKETTE", "VIOLETTE GRASSAMEN", "LEUCHTPILZ", "ZERKLEINERER",  // ab 1.76
                                         "BROKKOLISAMEN", "BOHNENSAMEN", "BLUMENKOHLSAMEN", "KAROTTENSAMEN", "TOMATENSAMEN",            // ab 1.78
-                                        "BROKKOLI", "BOHNEN", "BLUMENKOHL", "KAROTTE", "TOMATE", "GEMUESESUPPE", "GIESSKANNE"};
+                                        "BROKKOLI", "BOHNEN", "BLUMENKOHL", "KAROTTE", "TOMATE", "GEMUESESUPPE", "GIESSKANNE",
+                                        "BASALT", "BASALTZIEGEL", "SCHWEFELSUDEIMER", "SCHWEFELKRISTALL", "BLEICHSALZ"};  // ab 1.81
         return N[s.dmg < XI_END ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -391,11 +402,17 @@ inline const char* stackName(const Stack& s) {
             case BLUESCHIST_STAIRS: return "BLAUSCHIEFERTREPPE"; case STONE_STAIRS: return "SANDSTEINTREPPE";
             case COBBLE_STAIRS: return "STEINZIEGELTREPPE";  // ab 1.70
             case PLANK_STAIRS: return "SCHNEEZIEGELTREPPE";  // ab 1.72
+            case PALM_STAIRS: return "BASALTTREPPE";         // ab 1.81
+            case SPRUCE_STAIRS: return "BASALTZIEGELTREPPE";
+            case RUBY_STAIRS: return "BLEICHSALZTREPPE";
             default: break;
         }
     }
     if (s.type == COBBLE_SLAB && s.dmg == 1) return "STEINZIEGELSTUFE";  // ab 1.70
     if (s.type == STONE_SLAB && s.dmg == 1) return "SCHNEEZIEGELSTUFE";  // ab 1.72
+    if (s.type == RUBY_PLANK_SLAB && s.dmg == 1) return "BASALTSTUFE";        // ab 1.81
+    if (s.type == PALM_PLANK_SLAB && s.dmg == 1) return "BASALTZIEGELSTUFE";
+    if (s.type == SPRUCE_PLANK_SLAB && s.dmg == 1) return "BLEICHSALZSTUFE";
     return itemName(s.type);
 }
 // Material, das ein Stapel als Block zeigt (Symbol, Hand): Formblöcke nach ihrem Material
@@ -482,7 +499,7 @@ inline int maxDurability(uint8_t t) {
 inline bool isNecklace(uint8_t t) { return t == AMBER_NECKLACE || t == CROSS_NECKLACE || t == FEATHER_NECKLACE || t == BOLT_NECKLACE; }
 constexpr int STACK_MAX = 128;  // ab 1.61 (vorher 64)
 inline int stackMax(uint8_t t, uint16_t d = 0) {  // ab 1.75 mit dmg: die Spinnenkette einzeln
-    if (t == XITEM) return d == XI_SPIDER_NECKLACE || d == XI_CAN ? 1 : STACK_MAX;  // ab 1.80 auch die Gießkanne einzeln  // (der Zerkleinerer stapelt wie Öfen)
+    if (t == XITEM) return d == XI_SPIDER_NECKLACE || d == XI_CAN || d == XI_SUD_BUCKET ? 1 : STACK_MAX;  // ab 1.80 auch die Gießkanne einzeln  // (der Zerkleinerer stapelt wie Öfen)
     return t == EMPTY_BUCKET ? 16 : (maxDurability(t) > 0 || t == BACKPACK || isNecklace(t) || t == SLINGSHOT || t == BALLOON || isWand(t) || isFullBucket(t)) ? 1 : STACK_MAX;
 }  // ab 1.69 Eimer: leer 16, voll einzeln
 
@@ -506,7 +523,11 @@ inline BlockProps blockProps(uint8_t b) {
     if (b == COBWEB_B) return {0.2f, TC_NONE, false, 0};
     if (b == EGG_SAC_B) return {0.3f, TC_NONE, false, 0};
     if (b == VEG_B) return {0.0f, TC_NONE, false, 0};  // ab 1.78 Gemüse: bricht sofort (die Ernte verteilt das Spiel)
-    if (b == POLY_B || b == CRUSHER_B) return {3.5f, TC_PICK, true, 0};  // ab 1.73 Polymerisator wie der Ofen, ab 1.76 auch der Zerkleinerer
+    if (b == POLY_B || b == CRUSHER_B) return {3.5f, TC_PICK, true, 0};
+    if (b == BASALT_B || b == BASALT_BRICK_B) return {2.2f, TC_PICK, true, 0};  // ab 1.81 Basalt: etwas härter als Stein
+    if (b == SULFUR_CRYSTAL_B) return {0.4f, TC_NONE, false, 0};
+    if (b == BLEACH_SALT_B) return {1.0f, TC_PICK, false, 0};  // Bleichsalz: weich, mit der Spitzhacke am schnellsten
+    if (b == SULFUR_MIST_B) return {-1.0f, TC_NONE, false, 0};  // das Schwefelloch ist unzerstörbar  // ab 1.73 Polymerisator wie der Ofen, ab 1.76 auch der Zerkleinerer
     if (b == SAWTABLE_B) return {2.5f, TC_AXE, false, 0};  // Sägetisch wie die Werkbank
     if (isFreePane(b)) return {0.3f, TC_NONE, false, 0};  // freie Glasscheiben
     if (const reg::BlockDef* d = reg::def(b)) return {d->hardness, d->tool, d->needsTool, d->minTier};  // ab 1.55 aus blocks.json
@@ -587,6 +608,8 @@ inline uint8_t dropFor(uint8_t b, bool harvest) {
     if (isCaveBlock175(b)) return b == VIOLET_GRASS_B ? DIRT : AIR;    // ab 1.75: Seide, Pilze und Samen legt das Spiel dazu
     if (b == POLY_B) return POLYMERIZER_ITEM;
     if (b == CRUSHER_B) return XITEM;  // ab 1.76: die Sorte (XI_CRUSHER) setzt das Spiel als dmg dazu
+    if (b == BASALT_B || b == BASALT_BRICK_B || b == SULFUR_CRYSTAL_B || b == BLEACH_SALT_B) return XITEM;  // ab 1.81 ebenso (Basalt, Ziegel, Kristall)
+    if (b == SULFUR_MIST_B) return AIR;
     if (b == VEG_B) return AIR;        // ab 1.78: Gemüse und Samen verteilt das Spiel
     if (isFurnB(b) || b == SAWTABLE_B) return FURNITURE;  // ab 1.69: Art und Holz setzt das Spiel als dmg dazu
     if (isFreePane(b)) return GLASS_PANE;  // so viele Scheiben, wie im Block stehen (zählt das Spiel)
@@ -756,6 +779,17 @@ inline const std::vector<Recipe>& recipes() {
         add(POLYMERIZER_ITEM, 1, {{IRON_INGOT, 8}}, T);
         add(XITEM, 1, {{IRON_INGOT, 6}, {COBBLE, 8}}, T, XI_CRUSHER);  // ab 1.76 Zerkleinerer
         add(XITEM, 1, {{EMPTY_BUCKET, 1}, {IRON_INGOT, 2}}, T, XI_CAN);  // ab 1.80 Gießkanne
+        {   // ab 1.81 Basalt: Ziegel, Treppen und Stufen (zweites Material der Palmen- und Nadelholztreppe bzw. Rubin- und Palmenholzstufe)
+            const Ing B6{XITEM, 6, XI_BASALT}, B3{XITEM, 3, XI_BASALT}, Z4{XITEM, 4, XI_BASALT}, K6{XITEM, 6, XI_BASALT_BRICKS}, K3{XITEM, 3, XI_BASALT_BRICKS};
+            add(XITEM, 4, {Z4}, false, XI_BASALT_BRICKS);
+            add(PALM_STAIRS, 4, {B6}, T, 1);
+            add(RUBY_PLANK_SLAB, 6, {B3}, T, 1);
+            add(SPRUCE_STAIRS, 4, {K6}, T, 1);
+            add(PALM_PLANK_SLAB, 6, {K3}, T, 1);
+            const Ing S6{XITEM, 6, XI_SALT}, S3{XITEM, 3, XI_SALT};  // Bleichsalz: Treppe (Rubinholztreppe) und Stufe (Nadelholzstufe)
+            add(RUBY_STAIRS, 4, {S6}, T, 1);
+            add(SPRUCE_PLANK_SLAB, 6, {S3}, T, 1);
+        }
         {
             const uint16_t W = plasticDmg(PF_GRANULATE, 0);
             struct Dye { uint8_t t; int c; };

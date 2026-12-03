@@ -83,6 +83,12 @@ inline int tileFor(uint8_t b, int face, int meta = 0) {
         return rel == 0 && (meta & 4) ? int(TILE_POLY_LIT) : T[rel];
     }
     if (b == OIL) return TILE_OIL;                                   // ab 1.69
+    if (b == BASALT_B) return (meta & BASALT_CRUST) ? TILE_BASALT_CRUST : TILE_BASALT;  // ab 1.81 Schwefeltiefe
+    if (b == BASALT_BRICK_B) return TILE_BASALT_BRICKS;
+    if (b == SULFUR_MIST_B) return TILE_SULFUR_MIST;
+    if (b == SUD) return TILE_SUD;
+    if (b == SULFUR_CRYSTAL_B) return TILE_SULFUR_CRYSTAL;
+    if (b == BLEACH_SALT_B) return TILE_BLEACH_SALT;
     if (b == STONE_BRICKS_B) return TILE_STONE_BRICKS;               // ab 1.70
     if (b == SNOW_BRICKS_B) return TILE_SNOW_BRICKS;                 // ab 1.72
     if (isFreePane(b)) return TILE_PANE_EDGE;
@@ -237,9 +243,9 @@ struct BlockTables {
             const uint8_t b = uint8_t(i);
             opaque[i] = b != AIR && b != WATER && !isLava(b) && !isShaped(b) && b != ANVIL && b != RESPAWN_CORE && b != GRAVE && !isDoor(b) &&
                         !isLadder(b) && !isLeaves(b) && b != GLASS && b != DGLASS_B && b != JELLY_BLOCK && !isTorch(b) && !isCrossPlant(b) && !isConnBlock(b) &&
-                        b != OIL && !isFurniture(b);  // ab 1.69 Erdöl, Möbel
+                        b != OIL && b != SUD && !isFurniture(b);  // ab 1.69 Erdöl, Möbel, ab 1.81 Schwefelsud
             see[i] = b == AIR || b == WATER || isLeaves(b) || b == GLASS || b == DGLASS_B || b == JELLY_BLOCK || isTorch(b) || isCrossPlant(b) || isShaped(b) || isLadder(b) ||
-                     b == ANVIL || b == RESPAWN_CORE || b == GRAVE || isDoor(b) || isConnBlock(b) || b == OIL || isFurniture(b);
+                     b == ANVIL || b == RESPAWN_CORE || b == GRAVE || isDoor(b) || isConnBlock(b) || b == OIL || b == SUD || isFurniture(b);
             thin[i] = b == AIR || isTorch(b) || isCrossPlant(b) || isShaped(b) || isLadder(b) || isConnBlock(b) || isFurniture(b);
         }
     }
@@ -247,7 +253,7 @@ struct BlockTables {
 inline const BlockTables& blockTables() { static const BlockTables T; return T; }
 inline bool blocksLight(uint8_t b) { return blockTables().opaque[b] != 0; }
 // Wie viel Himmelslicht eine (durchlässige) Zelle zusätzlich schluckt
-inline int skyAbsorb(uint8_t b) { return isLeaves(b) ? 2 : (b == WATER ? 1 : (isLava(b) ? 1 : (b == OIL ? 3 : 0))); }
+inline int skyAbsorb(uint8_t b) { return isLeaves(b) ? 2 : (b == WATER ? 1 : (isLava(b) ? 1 : (b == OIL ? 3 : (b == SUD ? 1 : 0)))); }
 
 // Blöcke der Region (Chunk + R Rand) in ein flaches Feld kopieren. Fehlende Nachbarn zählen ab 1.54 als Stein: als Luft
 // strömte von dort Himmelslicht seitlich in die Höhlen (Licht ohne Fackel und Lava). Kommt der Nachbar, wird neu gemesht.
@@ -407,13 +413,15 @@ inline bool computeTorchLight(const Chunk& c, const std::vector<uint8_t>& blk, c
         int xi = t[0] - ox + R, zi = t[2] - oz + R;
         if (xi < 0 || xi >= RW || zi < 0 || zi >= RW || t[1] < 0 || t[1] >= CY) continue;
         int idx = (xi * RW + zi) * CY + t[1];
-        if (lamp && lampCol && (isPlasticLamp(blk[size_t(idx)]) || blk[size_t(idx)] == MUSHROOM_B)) {  // ab 1.74 Kunststofflampe: Licht in ihrer Farbe; ab 1.75 Leuchtpilz
+        const uint8_t lb181 = blk[size_t(idx)];
+        if (lamp && lampCol && (isPlasticLamp(lb181) || lb181 == MUSHROOM_B || lb181 == SULFUR_CRYSTAL_B || lb181 == SULFUR_MIST_B)) {  // ab 1.74 Kunststofflampe: Licht in ihrer Farbe; ab 1.75 Leuchtpilz; ab 1.81 Kristall, Schwefelloch
             if (ql.empty()) { lamp->above = 0; lamp->lvl.assign(size_t(RW) * RW * CY, 0); lampCol->assign(size_t(RW) * RW * CY, 0); }
             const int ccx = World::floorDiv(t[0], CX) - c.cx, ccz = World::floorDiv(t[2], CZ) - c.cz;
             const Chunk* lc = (ccx >= -1 && ccx <= 1 && ccz >= -1 && ccz <= 1) ? nbc[ccx + 1][ccz + 1] : nullptr;
-            const bool mush = blk[size_t(idx)] == MUSHROOM_B;  // schwächer (12 statt 14), weiches Violett (Farbe 14)
-            const int col = mush ? 14 : (lc ? lampLightIndex(lc->getMeta(t[0] - lc->cx * CX, t[1], t[2] - lc->cz * CZ)) : 0);
-            lamp->lvl[size_t(idx)] = uint8_t(mush ? 12 : 14);
+            const bool mush = lb181 == MUSHROOM_B;  // schwächer (12 statt 14), weiches Violett (Farbe 14)
+            const bool sulf = lb181 == SULFUR_CRYSTAL_B || lb181 == SULFUR_MIST_B;  // ab 1.81: 11, Gelb (16) bzw. Gelbgrün (15)
+            const int col = mush ? 14 : (sulf ? (lb181 == SULFUR_MIST_B ? 15 : 16) : (lc ? lampLightIndex(lc->getMeta(t[0] - lc->cx * CX, t[1], t[2] - lc->cz * CZ)) : 0));
+            lamp->lvl[size_t(idx)] = uint8_t(mush ? 12 : (sulf ? 11 : 14));
             (*lampCol)[size_t(idx)] = uint8_t(col);
             ql.push_back(idx);
             continue;
@@ -496,6 +504,7 @@ inline bool tileMayGlow(int t) {
         // Lava nicht: sie ist durch ihr eigenes Licht ohnehin hell (spart in Lavahöhlen die meisten Lesezugriffe)
         for (int b = 0; b < 256; ++b) if (isOreB(uint8_t(b)) && b != COAL_ORE) mark(uint8_t(b));  // ab 1.80 Kohle nicht (dunkle Adern leuchten nicht)
         mark(MUSHROOM_B); mark(MUSH_CAP_B);
+        mark(SULFUR_MIST_B); mark(SULFUR_CRYSTAL_B);  // ab 1.81
         return v;
     }();
     return t >= 0 && t < int(T.size()) && T[size_t(t)] != 0;
@@ -638,7 +647,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     auto emit = [&](std::vector<Vertex>& V, std::vector<uint32_t>& I, int f, uint8_t b,
                     int wx, int y, int wz, float drop, const float* sl, const int* ao, const float* tl) {
         uint32_t base = (uint32_t)V.size();
-        int t = tileFor(b, f, (isOriented(b) || b == PLASTIC_B || b == POLY_B || b == CRUSHER_B || b == PLAMP_B || b == DGLASS_B) ? c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) : 0);  // ab 1.60 Richtung im Zustand, ab 1.73 Farbe
+        int t = tileFor(b, f, (isOriented(b) || b == PLASTIC_B || b == POLY_B || b == CRUSHER_B || b == PLAMP_B || b == DGLASS_B || b == BASALT_B) ? c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) : 0);  // ab 1.60 Richtung im Zustand, ab 1.73 Farbe
         bool logTurn = false;  // ab 1.56 liegende Stämme: Achse im Blockzustand (0 senkrecht, 1 entlang X, 2 entlang Z)
         if (isLog(b)) {
             const int ax = (c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) & 3) % 3;  // (Bit 4: vom Spieler gesetzt)
@@ -852,6 +861,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     plane(wx + p0, wz + p0, wx + p1, wz + p1);
                     plane(wx + p1, wz + p0, wx + p0, wz + p1);
                     if (b == MUSHROOM_B) for (size_t k = v0i; k < m.vertices.size(); ++k) { m.vertices[k].lamp = 0.85f; m.vertices[k].lampC = 14.f; }  // ab 1.75 leuchtet von selbst
+                    if (b == SULFUR_CRYSTAL_B) for (size_t k = v0i; k < m.vertices.size(); ++k) { m.vertices[k].lamp = 0.9f; m.vertices[k].lampC = 16.f; }  // ab 1.81 ebenso
                     continue;
                 }
                 if (isLadder(b)) {  // Leiter: dünne Platte dicht vor der Wand, von beiden Seiten sichtbar
@@ -1145,26 +1155,49 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         const float dark = skyAt(x + D[f][0], y + D[f][1], z + D[f][2]);
                         const float tv = torchAt(x + D[f][0], y + D[f][1], z + D[f][2]);  // Fackellicht vor der Fläche
                         const float drop = 1.f - waterH(x, y, z);  // ab 1.68 je nach Fließstufe
-                        int dep = 0;  // 0 = kein Wasser (Erdöl), sonst 1 + Blöcke Wasser darunter (höchstens 6)
-                        if (b == WATER) { dep = 1; while (dep < 7 && y - dep >= 0 && P(x, y - dep, z) == WATER) ++dep; }
+                        // 0 = kein Wasser (Erdöl), sonst 1 + Blöcke Wasser darunter (höchstens 6); ab 1.81 Schwefelsud: durchsichtig
+                        // wie Wasser, nur etwas dichter (eine Stufe tiefer gerechnet)
+                        auto colDep = [&](int xx, int zz) -> int {
+                            if (b == WATER) { int n = 1; while (n < 7 && y - n >= 0 && P(xx, y - n, zz) == WATER) ++n; return n; }
+                            if (b == SUD) { int n = 1; while (n < 5 && y - n >= 0 && P(xx, y - n, zz) == SUD) ++n; return std::min(7, n + 1); }
+                            return 0;
+                        };
+                        const int dep = colDep(x, z);
                         wdep.resize(m.wvertices.size(), 0);
-                        if (b == WATER && f != 3 && waterMeta(x, y, z) > 0) {  // ab 1.80 fließendes Wasser sichtbar bewegt
-                            if (f != 2) tileOverride = TILE_WATER_FALL;  // Seiten: fällt nach unten
-                            else if (P(x, y + 1, z) != WATER) {          // Oberfläche: zum niedrigsten Nachbarn hin
+                        if ((b == WATER || b == SUD) && f != 3 && waterMeta(x, y, z) > 0) {  // ab 1.80 fließendes Wasser sichtbar bewegt (ab 1.81 auch Sud)
+                            if (f != 2) tileOverride = b == SUD ? TILE_SUD_FALL : TILE_WATER_FALL;  // Seiten: fällt nach unten
+                            else if (P(x, y + 1, z) != b) {          // Oberfläche: zum niedrigsten Nachbarn hin
                                 const float hh = waterH(x, y, z);
                                 static const int ND[4][3] = {{1, 0, 1}, {-1, 0, 2}, {0, 1, 3}, {0, -1, 4}};
                                 float best = hh - 0.01f;
                                 for (const auto& nd : ND) {
                                     const uint8_t q = P(x + nd[0], y, z + nd[1]);
-                                    const float nh = q == WATER ? waterH(x + nd[0], y, z + nd[1]) : (q == AIR ? 0.f : 99.f);
+                                    const float nh = q == b ? waterH(x + nd[0], y, z + nd[1]) : (q == AIR ? 0.f : 99.f);
                                     if (nh < best) { best = nh; flowDir = nd[2]; }
                                 }
-                                if (flowDir) tileOverride = TILE_WATER_FLOW;
+                                if (flowDir) tileOverride = b == SUD ? TILE_SUD_FLOW : TILE_WATER_FLOW;
                             }
                         }
+                        const size_t sv0 = m.wvertices.size();
                         emitFlat(m.wvertices, m.windices, f, b, wx, y, wz, drop, dark, tv);
                         tileOverride = -1; flowDir = 0;
+                        if (b == SUD) for (size_t k = sv0; k < m.wvertices.size(); ++k) { m.wvertices[k].lamp = std::max(m.wvertices[k].lamp, 0.3f); m.wvertices[k].lampC = 15.f; }  // ab 1.81 Sud leuchtet schwach von selbst
                         wdep.resize(m.wvertices.size(), uint8_t(dep));
+                        if (dep > 0 && f == 2 && P(x, y + 1, z) != b) {
+                            // ab 1.81 Oberfläche: Tiefe je Ecke aus den (bis zu) vier angrenzenden Wassersäulen gemittelt, damit die Farbe
+                            // zwischen seichtem und tiefem Wasser fließend übergeht statt an der Blockkante zu springen
+                            for (size_t k = sv0; k < m.wvertices.size(); ++k) {
+                                const int ox = m.wvertices[k].x - float(wx) > 0.5f ? 0 : -1, oz = m.wvertices[k].z - float(wz) > 0.5f ? 0 : -1;
+                                int sum = 0, n = 0;
+                                for (int a = 0; a <= 1; ++a)
+                                    for (int c2 = 0; c2 <= 1; ++c2) {
+                                        const int xx = x + ox + a, zz = z + oz + c2;
+                                        if (P(xx, y, zz) != b || P(xx, y + 1, zz) == b) continue;
+                                        sum += colDep(xx, zz); ++n;
+                                    }
+                                if (n > 0) wdep[k] = uint8_t(std::max(1, std::min(7, (sum + n / 2) / n)));
+                            }
+                        }
                         addBack(m.windices);
                         continue;
                     }

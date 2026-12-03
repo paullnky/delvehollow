@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <vector>
 
-enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_SPIDER = 14 /* ab 1.75 Spinne (Spinnenhöhle) */, MOB_QUEEN = 15 /* ab 1.75 Spinnenkönigin */, MOB_COUNT };
+enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_SPIDER = 14 /* ab 1.75 Spinne (Spinnenhöhle) */, MOB_QUEEN = 15 /* ab 1.75 Spinnenkönigin */, MOB_WALKER = 16 /* ab 1.81 Schluchtgänger */, MOB_EYE = 17 /* ab 1.81 Dunstauge */, MOB_COUNT };
+// ab 1.81 Wesen der Schwefeltiefe (eigenes Verhalten im Spiel: Ausholen und Seitschlag bzw. Schweben und Nebelkugeln)
+inline bool sulfurMob(int t) { return t == 16 || t == 17; }
 // ab 1.72: Gruftschreiter und Mumie jagen den Spieler von sich aus und verhalten sich gleich; ab 1.73 auch Troll und Yeti
 inline bool mobHunts(int t) { return t == 4 /* MOB_CRYPT */ || t == 11 /* MOB_MUMMY */ || t == 12 /* MOB_TROLL */ || t == 13 /* MOB_YETI */ || t == 14 || t == 15 /* ab 1.75 Spinnen */; }
 // ab 1.75: Spinnen klettern Wände hoch (auch um den Spieler zu verfolgen) und gehen ohne Zögern über Kanten
@@ -44,10 +46,12 @@ inline const MobInfo& mobInfo(int t) {
         {0.40f, 2.00f, 0.48f, 4.5f, 1.25f},   // Yeti (ab 1.73; ab 1.74 so groß wie der Troll): etwas schneller als der Troll
         {0.40f, 0.55f, 1.15f, 13.f, 1.0f},    // Spinne (ab 1.75): klein und flink (jagt mit etwa 3 Blöcken/s), klettert
         {0.90f, 1.25f, 0.62f, 6.f, 2.2f},     // Spinnenkönigin (ab 1.75): dasselbe Modell 2,2-mal so groß, langsamer, klettert auch
+        {0.34f, 2.00f, 0.55f, 3.2f, 2.0f},    // Schluchtgänger (ab 1.81): etwa 4 Blöcke hoch, lange Beine, läuft langsam
+        {0.40f, 1.10f, 1.8f, 0.f, 1.0f},      // Dunstauge (ab 1.81): schwebt (Kern und kreisende Scherben)
     };
     return I[t];
 }
-inline float mobColH(int t) { return (t == MOB_TROLL || t == MOB_YETI) ? 2.4f : mobInfo(t).height; }  // ab 1.73 Troll (ab 1.74 auch Yeti) passen nicht durch zwei Blöcke hohe Türen
+inline float mobColH(int t) { return (t == MOB_TROLL || t == MOB_YETI) ? 2.4f : (t == MOB_WALKER ? 3.8f : mobInfo(t).height); }  // ab 1.81 Schluchtgänger: 3,8 Blöcke  // ab 1.73 Troll (ab 1.74 auch Yeti) passen nicht durch zwei Blöcke hohe Türen
 // ab 1.69: alle Lebens-, Schadens-, Heil- und Manawerte sind zehnmal so groß (gleiche Zahl an Treffern, nur größere Zahlen).
 // Die Tabellen (Schwerter, Essen, Schaden der Tiere ...) bleiben in den alten Einheiten; umgerechnet wird beim Anwenden.
 constexpr float HP_SCALE = 10.f;
@@ -283,7 +287,54 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
     P.clear();
     roll = 0.f;
     glow = 0.f;
-    if (m.type == MOB_BOAR) {  // Wildschwein nach der Vorlage: Texturen je Seite von Kopf und Körper, Rüssel, Hauer, Borstenkamm
+    if (m.type == MOB_WALKER) {  // ab 1.81 Schluchtgänger: aufrecht, breite Schultern, lange Arme, grüne Spalten im Brustkorb
+        // m.mode: 0 gehen, 1 Ausholen (rechter Arm zurück), 2 Schritt und Seitschlag, 3 Erholen; m.modeT läuft in jedem Abschnitt von 0 an
+        auto bx = [&](Box b, int t, float px = 0, float py = 0, float pz = 0, int axis = -1, float ang = 0.f) { MobPart p = part(b, t, px, py, pz, axis, ang); p.texel = 16.f; return p; };
+        const float legA = sw * 0.9f;
+        const int T = TILE_WALKER0;
+        MobPart legL = bx({-0.19f, 0.f, -0.08f, -0.03f, 0.80f, 0.08f}, T + 5, -0.11f, 0.80f, 0.f, 0, legA);
+        MobPart legR = bx({0.03f, 0.f, -0.08f, 0.19f, 0.80f, 0.08f}, T + 5, 0.11f, 0.80f, 0.f, 0, -legA);
+        P.push_back(legL); P.push_back(legR);
+        P.push_back(bx({-0.20f, 0.78f, -0.11f, 0.20f, 0.94f, 0.11f}, T + 3));               // Becken
+        MobPart chest = bx({-0.28f, 0.92f, -0.15f, 0.28f, 1.56f, 0.15f}, T + 3);           // Rumpf, vorn die Spalten
+        chest.tile[5] = T + 2;
+        P.push_back(chest);
+        MobPart shL = bx({-0.48f, 1.38f, -0.17f, -0.26f, 1.62f, 0.17f}, T + 6), shR = bx({0.26f, 1.38f, -0.17f, 0.48f, 1.62f, 0.17f}, T + 6);
+        P.push_back(shL); P.push_back(shR);                                                // Schultern mit Schwefelkruste
+        MobPart head = bx({-0.12f, 1.52f, -0.24f, 0.12f, 1.78f, 0.02f}, T + 1);           // kleiner Kopf, nach vorn gebeugt
+        head.tile[5] = T + 0;
+        P.push_back(head);
+        // Arme: hängen lang herab und pendeln beim Gehen. Ausholen: rechter Arm nach hinten und außen. Schlag: Arm waagerecht
+        // nach vorn, dann von rechts quer vor dem Körper vorbei (Drehung um die senkrechte Achse durch die Schulter).
+        float aL = -legA * 0.7f, aR = legA * 0.7f, yawR = 0.f, outR = 0.f;
+        if (m.mode == 1) { const float k = std::min(1.f, m.modeT / 0.55f); aR = -1.1f * k; outR = 0.45f * k; }
+        else if (m.mode == 2) { const float k = std::min(1.f, m.modeT / 0.32f); aR = -1.1f + 2.6f * std::min(1.f, k * 1.6f); yawR = 1.0f - 2.4f * k; outR = 0.45f * (1.f - k); }
+        else if (m.mode == 3) { const float k = std::min(1.f, m.modeT / 0.6f); aR = 1.5f * (1.f - k); }
+        P.push_back(bx({-0.46f, 0.36f, -0.08f, -0.30f, 1.46f, 0.08f}, T + 4, -0.38f, 1.46f, 0.f, 0, aL));
+        P.push_back(bx({-0.49f, 0.24f, -0.11f, -0.27f, 0.44f, 0.11f}, T + 7, -0.38f, 1.46f, 0.f, 0, aL));  // Faust
+        MobPart armR = bx({0.30f, 0.36f, -0.08f, 0.46f, 1.46f, 0.08f}, T + 4, 0.38f, 1.46f, 0.f, 0, aR);
+        MobPart fistR = bx({0.27f, 0.24f, -0.11f, 0.49f, 0.44f, 0.11f}, T + 7, 0.38f, 1.46f, 0.f, 0, aR);
+        for (MobPart* q : {&armR, &fistR}) {
+            q->yaw2 = yawR + outR; q->qx = 0.38f; q->qz = 0.f;
+        }
+        P.push_back(armR); P.push_back(fistR);
+        glow = 0.f;
+    } else if (m.type == MOB_EYE) {  // ab 1.81 Dunstauge: grüner Kern mit Pupille (vorn), drei Scherben kreisen; vor dem Schuss eng am Kern
+        const float c = 0.62f, r = 0.24f;
+        MobPart core = part({-r, c - r, -r, r, c + r, r}, TILE_EYE0 + 1);
+        core.tile[5] = TILE_EYE0 + 0;
+        P.push_back(core);
+        const float tight = m.mode == 1 ? std::min(1.f, m.modeT / 0.5f) : 0.f;
+        const float rad = 0.62f - 0.30f * tight, spin = time * (1.6f + 3.f * tight) + m.phase;
+        for (int k = 0; k < 3; ++k) {
+            const float a = spin + float(k) * 2.0943951f;
+            const float sx = std::cos(a) * rad, sy = c + std::sin(a) * rad;
+            MobPart sh = part({sx - 0.17f, sy - 0.09f, -0.06f, sx + 0.17f, sy + 0.09f, 0.06f}, TILE_EYE0 + 2, sx, sy, 0.f, 2, a + 1.5707963f);
+            sh.texel = 32.f;
+            P.push_back(sh);
+        }
+        glow = 0.35f;
+    } else if (m.type == MOB_BOAR) {  // Wildschwein nach der Vorlage: Texturen je Seite von Kopf und Körper, Rüssel, Hauer, Borstenkamm
         MobPart body = part({-0.30f, 0.36f, -0.50f, 0.30f, 0.92f, 0.50f}, TILE_BR_SIDE);
         body.tile[0] = TILE_BR_SIDE2;
         body.tile[2] = TILE_BR_TOP;

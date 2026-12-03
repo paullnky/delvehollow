@@ -57,6 +57,12 @@ constexpr uint8_t CRUSHER_B = 119;
 // ab 1.78 Gemüsepflanze (auf der Gegenstands-ID 127): Sorte in Bit 0-2 (Brokkoli, Bohnen, Blumenkohl, Karotte, Tomate),
 // Wachstum in Bit 3-4 (0 Spross, 1 jung, 2 reif)
 constexpr uint8_t VEG_B = 127;
+// ab 1.81 Schwefeltiefe (auf den Gegenstands-IDs der Rubinwerkzeuge und des Rubinhelms 133..137, die nie in der Welt liegen):
+// Basalt (Zustand 1 = mit Schwefelkruste), Basaltziegel, Schwefelnebel (das Schwefelloch, Tor in die Schwefeltiefe),
+// Schwefelsud (giftige grüne Flüssigkeit, fließt wie Wasser, Zustand = Fließstufe) und Schwefelkristall (leuchtet gelbgrün)
+constexpr uint8_t BASALT_B = 133, BASALT_BRICK_B = 134, SULFUR_MIST_B = 135, SUD = 136, SULFUR_CRYSTAL_B = 137, BLEACH_SALT_B = 138;  // 138: Bleichsalz (weiß)
+constexpr uint8_t BASALT_CRUST = 1;  // Zustand des Basalts: Schwefelkruste (Bild), sonst wie Basalt
+inline bool isSulfurBlock181(uint8_t b) { return b >= BASALT_B && b <= BLEACH_SALT_B; }
 constexpr uint8_t DIRT_WET = 1;  // ab 1.80 Blockzustand der Erde: gegossen oder beregnet (Beet, Gemüse wächst 30 % schneller)
 inline int vegCropOf(uint8_t meta) { return std::min(4, meta & 7); }
 inline int vegStageOf(uint8_t meta) { return std::min(2, (meta >> 3) & 3); }
@@ -119,7 +125,7 @@ inline bool isPlanks(uint8_t b) { return b == PLANKS || b == RUBY_PLANKS || b ==
 inline bool isSaplingB(uint8_t b) { return b == SAPLING || b == RUBY_SAPLING || b == COTTON_SPROUT || b == PALM_SAPLING || b == SPRUCE_SAPLING || b == AZURE_SAPLING || b == GOLD_SAPLING; }  // wächst mit der Zeit
 // Pflanzen aus zwei gekreuzten Flächen (durchlässig, nicht fest): Setzlinge, Baumwolle, verbrannter Busch
 inline bool isCrossPlant(uint8_t b) { return isSaplingB(b) || isCotton(b) || b == BURNT_BUSH || b == 255 /* WILD_GRASS */ ||
-                                            b == MUSHROOM_B || b == COBWEB_B || b == VIOLET_VINE_B || b == VEG_B; }  // ab 1.75 Höhlenpflanzen, ab 1.78 Gemüse
+                                            b == MUSHROOM_B || b == COBWEB_B || b == VIOLET_VINE_B || b == VEG_B || b == SULFUR_CRYSTAL_B; }  // ab 1.75 Höhlenpflanzen, ab 1.78 Gemüse, ab 1.81 Schwefelkristall
 
 // Holztür: braucht 16 Zustände (unten/oben, offen/zu, 4 Richtungen) und liegt deshalb oberhalb der Items (200..215);
 // im Inventar gibt es nur das Item WOOD_DOOR.
@@ -197,13 +203,14 @@ inline bool gateAlongX(int meta) { return (meta & 1) == 0; }  // geschlossene Pl
 constexpr uint8_t GLOWSTICK_B = 148, VOLTARITE_ORE = 149;
 inline bool isStairs(uint8_t b);
 inline bool isSlab(uint8_t b);
-inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B || b == VEG_B) ; }
+inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B || b == VEG_B || isSulfurBlock181(b)) ; }
 
 inline bool isLava(uint8_t b) { return b >= LAVA && b <= LAVA_FLOW3; }
 inline int lavaLevel(uint8_t b) { return b - LAVA; }  // 0 = Quelle, 1..3 = fließend
 // Flüssigkeiten: man läuft hindurch, sie sind nicht anwählbar
-inline bool isLiquid(uint8_t b) { return b == WATER || isLava(b) || b == OIL; }  // ab 1.69 auch Erdöl
-inline bool isWaterLike(uint8_t b) { return b == WATER || b == OIL; }  // ab 1.69: schwimmen, halbdurchsichtig gezeichnet
+inline bool isLiquid(uint8_t b) { return b == WATER || isLava(b) || b == OIL || b == SUD; }  // ab 1.69 auch Erdöl, ab 1.81 Schwefelsud
+inline bool isWaterLike(uint8_t b) { return b == WATER || b == OIL || b == SUD; }  // ab 1.69: schwimmen, halbdurchsichtig gezeichnet
+inline bool isFlowLiquid(uint8_t b) { return b == WATER || b == OIL || b == SUD; }  // ab 1.81: fließt mit Fließstufe im Zustand
 
 // ---------- Treppen und Stufen ----------
 // Ab 1.53 hat jeder Block zusätzlich 4 Bit Zustand (Chunk::getMeta). Treppen und Stufen brauchen dadurch nur noch eine
@@ -266,13 +273,16 @@ inline uint8_t stairAltMat(uint8_t b) {
         case COBBLE_STAIRS: return STONE_BRICKS_B;  // ab 1.70 Steinziegeltreppe
         case PLANK_STAIRS: return SNOW_BRICKS_B;    // ab 1.72 Schneeziegeltreppe
         case GOLD_STAIRS: return PLASTIC_B;         // ab 1.73 Kunststofftreppe (Farbe im Zustand)
+        case PALM_STAIRS: return BASALT_B;          // ab 1.81 Basalttreppe
+        case RUBY_STAIRS: return BLEACH_SALT_B;     // ab 1.81 Bleichsalztreppe
+        case SPRUCE_STAIRS: return BASALT_BRICK_B;  // ab 1.81 Basaltziegeltreppe
         default: return AIR;
     }
 }
 constexpr int STAIR_ALT_BIT = 4;
 // ab 1.70 auch Stufen mit zweitem Material (Bit 3 im Zustand, die Seite steht in Bit 0-2): Bruchsteinstufe -> Steinziegelstufe
 constexpr int SLAB_ALT_BIT = 8;
-inline uint8_t slabAltMat(uint8_t b) { return b == COBBLE_SLAB ? STONE_BRICKS_B : (b == STONE_SLAB ? SNOW_BRICKS_B : (b == GOLD_PLANK_SLAB ? PLASTIC_B : uint8_t(AIR))); }  // ab 1.72 Schneeziegelstufe, ab 1.73 Kunststoffstufe
+inline uint8_t slabAltMat(uint8_t b) { return b == COBBLE_SLAB ? STONE_BRICKS_B : (b == STONE_SLAB ? SNOW_BRICKS_B : (b == GOLD_PLANK_SLAB ? PLASTIC_B : (b == RUBY_PLANK_SLAB ? BASALT_B : (b == PALM_PLANK_SLAB ? BASALT_BRICK_B : (b == SPRUCE_PLANK_SLAB ? BLEACH_SALT_B : uint8_t(AIR)))))); }  // ab 1.81 Basalt- und Basaltziegelstufe  // ab 1.72 Schneeziegelstufe, ab 1.73 Kunststoffstufe
 inline uint8_t shapeAltMat(uint8_t b) { return isStairs(b) ? stairAltMat(b) : (isSlab(b) ? slabAltMat(b) : uint8_t(AIR)); }
 inline int shapeAltBit(uint8_t b) { return isStairs(b) ? STAIR_ALT_BIT : SLAB_ALT_BIT; }
 inline uint8_t shapeMatM(uint8_t b, int meta) {  // Material eines Formblocks samt zweitem Treppenmaterial
@@ -314,7 +324,7 @@ inline int torchWallDir(uint8_t b, int meta) {
     return -1;
 }
 inline void wallDirOffset(int dir, int& dx, int& dz) { static const int W[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}}; dx = W[dir & 3][0]; dz = W[dir & 3][1]; }
-inline bool isLightBlock(uint8_t b) { return isTorch(b) || b == FURNACE_LIT || b == PLAMP_B || b == MUSHROOM_B; }  // ab 1.74 auch die Kunststofflampe, ab 1.75 der Leuchtpilz
+inline bool isLightBlock(uint8_t b) { return isTorch(b) || b == FURNACE_LIT || b == PLAMP_B || b == MUSHROOM_B || b == SULFUR_CRYSTAL_B || b == SULFUR_MIST_B; }  // ab 1.81 Schwefelkristall und Schwefelloch  // ab 1.74 auch die Kunststofflampe, ab 1.75 der Leuchtpilz
 inline int wallTorchDir(uint8_t b) { return b - TORCH_N; }
 inline void wallTorchWall(uint8_t b, int& dx, int& dz) {  // Versatz von der Fackelzelle zur Wand
     static const int W[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
@@ -481,7 +491,7 @@ inline bool fullCube(uint8_t b) {
     return b != AIR && !isLiquid(b) && !isShaped(b) && !isDoor(b) && !isLadder(b) && !isTorch(b) && b != 18 /* CACTUS */ &&
            b != SAPLING && b != BURNT_BUSH && b != 255 && b != COTTON_LOWER && b != COTTON_UPPER && b != COTTON_SPROUT && b != RUBY_SAPLING &&
            b != PALM_SAPLING && b != SPRUCE_SAPLING && b != AZURE_SAPLING && b != GOLD_SAPLING && !isLeaves(b) && b != ANVIL && b != RESPAWN_CORE &&
-           b != GRAVE && !isConnBlock(b) && b != PALM_LEAVES;
+           b != GRAVE && !isConnBlock(b) && b != PALM_LEAVES && b != SULFUR_MIST_B && b != SULFUR_CRYSTAL_B;
 }
 enum : int { CONN_N = 1, CONN_E = 2, CONN_S = 4, CONN_W = 8 };
 // Verbindungen eines Zauns bzw. einer Scheibe zu den vier Nachbarn. get(x,y,z) -> Block, meta(x,y,z) -> Zustand (Weltkoordinaten)

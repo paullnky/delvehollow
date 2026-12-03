@@ -96,7 +96,7 @@ inline void cleanOre(std::vector<uint8_t>& e, int t) {
 
 inline bool hostileForEyes(int type) {
     return type == MOB_SCORPION || type == MOB_CROC || type == MOB_CRYPT || type == MOB_GHOST || type == MOB_MUMMY || type == MOB_TROLL ||
-           type == MOB_YETI || type == MOB_SPIDER || type == MOB_QUEEN;
+           type == MOB_YETI || type == MOB_SPIDER || type == MOB_QUEEN || type == MOB_WALKER || type == MOB_EYE;
 }
 // Kacheln, auf denen die Augen eines Gegners liegen (alle Flächen aller Teile seines Modells)
 inline void mobTiles(int type, std::vector<int>& out) {
@@ -135,6 +135,18 @@ inline void build(const std::vector<uint8_t>& atlas, std::vector<uint8_t>& e) {
     if (once(TILE_FIREFLY)) whole(atlas, e, TILE_FIREFLY, 255);  // ab 1.79 Glühwürmchen
     if (once(TILE_SPORE)) whole(atlas, e, TILE_SPORE, 255);      // ab 1.79 Sporen
     for (int f = 0; f < 6; ++f) { const int t = tileFor(MUSH_CAP_B, f); if (once(t)) spots(atlas, e, t, 130, 90, 120); }
+    // ab 1.81 Schwefeltiefe: Schwefelloch und Kristall ganz, Schluchtgänger und Dunstauge nur ihr Grün
+    if (once(TILE_SULFUR_MIST)) whole(atlas, e, TILE_SULFUR_MIST, 170);
+    if (once(TILE_SULFUR_CRYSTAL)) whole(atlas, e, TILE_SULFUR_CRYSTAL, 255);
+    if (once(TILE_MIST_ORB)) whole(atlas, e, TILE_MIST_ORB, 255);
+    if (once(TILE_MIST_PUFF)) whole(atlas, e, TILE_MIST_PUFF, 200);
+    for (int t = TILE_WALKER0; t < TILE_C181_END; ++t) {
+        if (!once(t)) continue;
+        for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) {
+            const uint8_t* q = px(atlas, t, x, y);
+            if (q[1] > 190 && q[1] > q[0] + 20 && q[1] > q[2] + 80) em(e, t, x, y) = 255;
+        }
+    }
     for (int type = 0; type < MOB_COUNT; ++type) {
         if (!hostileForEyes(type)) continue;
         std::vector<int> tiles; mobTiles(type, tiles);

@@ -7,7 +7,8 @@
 #include <vector>
 
 struct GameStats {
-    static constexpr int MOBS = 16;            // Platz für weitere Tierarten
+    static constexpr int MOBS = 20;            // Platz für weitere Tierarten (die ersten 16 stehen an der alten Stelle der Datei)
+    static constexpr int MOBS_OLD = 16;
     double playTime = 0;                       // Sekunden im Spiel (ohne Menü und Todesbildschirm)
     double walked = 0, swum = 0;               // Blöcke
     double ballooned = 0, climbed = 0;         // ab 1.66: mit dem Ballon geflogen (waagerecht), geklettert (Höhe, Leiter und Krallen)
@@ -30,11 +31,12 @@ struct GameStats {
         o.insert(o.end(), {'F', 'C', 'S', '1'});
         f64(playTime); f64(walked); f64(swum); f64(dmgTaken); f64(dmgDealt);
         u32(mined); u32(placed); u32(crafted); u32(deaths); u32(jumps); u32(fish); u32(meals);
-        for (uint32_t k : kills) u32(k);
+        for (int i = 0; i < MOBS_OLD; ++i) u32(kills[i]);
         for (uint32_t k : placedBy) u32(k);
         f64(ballooned); f64(climbed);  // ab 1.66 (ältere Dateien enden davor)
         f64(10.0);  // ab 1.69: Schadenswerte zehnfach (ältere Dateien enden davor und werden umgerechnet)
         f64(rafted);  // ab 1.74 (ältere Dateien enden davor)
+        for (int i = MOBS_OLD; i < MOBS; ++i) u32(kills[i]);  // ab 1.81 weitere Tierarten
     }
     bool deserialize(const std::vector<uint8_t>& d) {
         size_t p = 0;
@@ -45,13 +47,14 @@ struct GameStats {
         GameStats s;
         bool ok = f64(s.playTime) && f64(s.walked) && f64(s.swum) && f64(s.dmgTaken) && f64(s.dmgDealt) && u32(s.mined) && u32(s.placed) &&
                   u32(s.crafted) && u32(s.deaths) && u32(s.jumps) && u32(s.fish) && u32(s.meals);
-        for (uint32_t& k : s.kills) ok = ok && u32(k);
+        for (int i = 0; i < MOBS_OLD; ++i) ok = ok && u32(s.kills[i]);
         for (uint32_t& k : s.placedBy) ok = ok && u32(k);
         if (!ok) return false;
         if (p + 16 <= d.size()) { f64(s.ballooned); f64(s.climbed); }
         double scale = 1.0;
         if (p + 8 <= d.size()) f64(scale);
         if (p + 8 <= d.size()) f64(s.rafted);  // ab 1.74
+        for (int i = MOBS_OLD; i < MOBS; ++i) if (p + 4 <= d.size()) u32(s.kills[i]);  // ab 1.81
         if (scale < 5.0) { s.dmgTaken *= 10.0; s.dmgDealt *= 10.0; }  // ab 1.69 zehnfache Einheiten
         *this = s;
         return true;

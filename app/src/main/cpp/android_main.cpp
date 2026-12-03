@@ -236,17 +236,21 @@ uniform vec3 u_caveFog;  // ab 1.79 Nebelfarbe unter der Erde
 uniform vec3 u_waterFog; // ab 1.79 Nebelfarbe unter Wasser
 uniform vec4 u_flowCells; // ab 1.80 Atlas-Zellen des fallenden (xy) und fließenden (zw) Wassers
 uniform float u_water;    // (auch im Vertex-Shader) 1 = Wasser-Durchgang
+uniform vec4 u_flowCells2; // ab 1.81 dasselbe für den Schwefelsud
+uniform vec2 u_mistCell;   // ab 1.81 Schwefelnebel: wirbelt langsam (nur im festen Durchgang)
 out vec4 o_color;
 void main() {
     vec4 t;
     vec2 cell = floor(v_uv * 64.0);
     float sp = 0.0;
+    bool mist = false;
     if (u_water > 0.5) {
-        if (all(equal(cell, u_flowCells.xy))) sp = 1.7;
-        else if (all(equal(cell, u_flowCells.zw))) sp = 0.6;
-    }
+        if (all(equal(cell, u_flowCells.xy)) || all(equal(cell, u_flowCells2.xy))) sp = 1.7;
+        else if (all(equal(cell, u_flowCells.zw)) || all(equal(cell, u_flowCells2.zw))) sp = 0.6;
+    } else if (all(equal(cell, u_mistCell))) { sp = 0.25; mist = true; }
     if (sp > 0.0) {  // ab 1.80 fließendes Wasser: Bild innerhalb der Kachel in Fließrichtung (Bild-unten) verschieben
         vec2 l = v_uv * 64.0 - cell;
+        if (mist) l.x = fract(l.x + 0.12 * sin(u_time * 0.9 + l.y * 6.2831853));  // ab 1.81 Nebel wirbelt
         l.y = fract(l.y - u_time * sp);
         t = textureGrad(u_tex, (cell + clamp(l, 0.004, 0.996)) / 64.0, dFdx(v_uv), dFdy(v_uv));
     } else t = texture(u_tex, v_uv);
@@ -518,6 +522,7 @@ struct Game {
     GLint uHand = -1, uTexAlpha = -1, uTexTint = -1, uTint = -1, uGhost = -1, uGamma = -1, uFade = -1, uNv = -1;
     GLint uTime = -1, uCaveFog = -1, uWaterFog = -1, uUnder = -1, uWater = -1, uEmit = -1, uEmitAll = -1, uCamOpen = -1, uCut = -1;  // ab 1.79
     GLint uFlowCells = -1;  // ab 1.80
+    GLint uFlowCells2 = -1, uMistCell = -1;  // ab 1.81
     GLint uPosScale = -1, uPosOff = -1;  // ab 1.65
     GLint uMvp = -1, uCam = -1, uFog = -1, uSky = -1, uAmb = -1, uRes = -1, uColor = -1;
     GLint uTexW = -1, uTexU = -1, uUseTex = -1, uAlpha = -1, uLMvp = -1, uLColor = -1;
@@ -1448,6 +1453,19 @@ struct Game {
         std::stable_sort(loadOrder.begin(), loadOrder.end(), [&](const auto& a, const auto& b) { return score(a) < score(b); });
     }
     float fogEnd() const { return viewR * 16.f - 6.f; }  // Nebel verdeckt das Ende der geladenen Chunks
+    // ----- ab 1.81 Schwefeltiefe: Himmel und Nebel -----
+    // Grüner, dunstiger Himmel ohne Sonne, Mond, Sterne und Wolken; immer gleich hell (kein Tag und keine Nacht). Der Nebel ist
+    // grün und dichter als in der Oberwelt, unten in den Schluchten am dichtesten (über den Sudbecken).
+    bool sulfurView = false;
+    static void sulfurSky(daynight::State& ds) {
+        const float sky[3] = {0.40f, 0.56f, 0.20f}, zen[3] = {0.20f, 0.33f, 0.10f}, amb[3] = {0.78f, 0.90f, 0.62f};
+        for (int i = 0; i < 3; ++i) { ds.sky[i] = sky[i]; ds.zenith[i] = zen[i]; ds.amb[i] = amb[i]; ds.glow[i] = sky[i]; }
+        ds.dl = 0.85f; ds.night = 0.15f; ds.glowAmt = 0.f;
+    }
+    static float sulfurFogMul(float camY) {
+        const float k = std::min(1.f, std::max(0.f, (camY - 40.f) / 55.f));
+        return 0.48f + 0.37f * k;
+    }
     std::string optionsPath() const { return dataDir() + "/options.cfg"; }
     void loadOptions() {
         FILE* f = fopen(optionsPath().c_str(), "r");
@@ -1597,6 +1615,7 @@ struct Game {
         uNv = glGetUniformLocation(progWorld, "u_nv");  // ab 1.75
         uTime = glGetUniformLocation(progWorld, "u_time");  // ab 1.79
         uFlowCells = glGetUniformLocation(progWorld, "u_flowCells");  // ab 1.80
+        uFlowCells2 = glGetUniformLocation(progWorld, "u_flowCells2"); uMistCell = glGetUniformLocation(progWorld, "u_mistCell");  // ab 1.81
         uCaveFog = glGetUniformLocation(progWorld, "u_caveFog");
         uWaterFog = glGetUniformLocation(progWorld, "u_waterFog");
         uUnder = glGetUniformLocation(progWorld, "u_under");
@@ -1609,6 +1628,8 @@ struct Game {
         glUniform1f(uCut, 0.5f); glUniform1f(uEmitAll, 1.f); glUniform1f(uCamOpen, 1.f);
         glUniform1f(uUnder, 0.f); glUniform1f(uWater, 0.f); glUniform1f(uTime, 0.f);
         glUniform4f(uFlowCells, float(TILE_WATER_FALL % ATLAS_N), float(TILE_WATER_FALL / ATLAS_N), float(TILE_WATER_FLOW % ATLAS_N), float(TILE_WATER_FLOW / ATLAS_N));  // ab 1.80
+        glUniform4f(uFlowCells2, float(TILE_SUD_FALL % ATLAS_N), float(TILE_SUD_FALL / ATLAS_N), float(TILE_SUD_FLOW % ATLAS_N), float(TILE_SUD_FLOW / ATLAS_N));  // ab 1.81
+        glUniform2f(uMistCell, float(TILE_SULFUR_MIST % ATLAS_N), float(TILE_SULFUR_MIST / ATLAS_N));
         glUniform3f(uCaveFog, 0.032f, 0.027f, 0.024f); glUniform3f(uWaterFog, 0.045f, 0.18f, 0.27f);
         {   // ab 1.74 Lichtfarben der Kunststofflampen (fest)
             float lc[LAMP_LIGHTS * 3];
@@ -2052,6 +2073,7 @@ struct Game {
         d.clear(); serializeFurnaces(d, polymers); block('P', d);  // ab 1.73: Polymerisatoren
         d.clear(); serializeRafts(d); block('R', d);  // ab 1.74: Flöße
         d.clear(); serializeCave175(d); block('Q', d);
+        d.clear(); for (int k = 0; k < 3; ++k) putU32(d, uint32_t(lastPortal[k])); block('Y', d);  // ab 1.81: Schwefelloch, durch das man in die Schwefeltiefe kam
         d.clear(); serializeFurnaces(d, crushers); block('Z', d);  // ab 1.76: Zerkleinerer  // ab 1.75: Spinnenkette, Nachtsicht, besiegte Spinnenköniginnen
     }
     bool loadExtraBlock(char tag, const uint8_t*& q, const uint8_t* e) {
@@ -2068,6 +2090,7 @@ struct Game {
         else if (tag == 'R') deserializeRafts(p, pe);  // ab 1.74
         else if (tag == 'Q') deserializeCave175(p, pe);  // ab 1.75
         else if (tag == 'Z') { FurnaceMap cm; if (deserializeFurnaces(p, pe, cm)) crushers = cm; }  // ab 1.76
+        else if (tag == 'Y') { uint32_t a, b, c; if (getU32(p, pe, a) && getU32(p, pe, b) && getU32(p, pe, c)) lastPortal = {int(a), int(b), int(c)}; }  // ab 1.81
         else if (tag == 'W') wx.load([&](float& v) { return getF32(p, pe, v); }, [&](uint32_t& v) { return getU32(p, pe, v); });  // ab 1.73: Wetter
         return true;  // unbekannte Blöcke werden übersprungen
     }
@@ -2687,7 +2710,7 @@ struct Game {
         recyclers.clear();
         ashSkyInit = false; butterflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
         particles.clear();
-        drops.clear(); saplings.clear(); respawnCores.clear(); graves.clear(); lastDeath = {0, -1, 0}; waypoints.clear(); glowLife.clear(); glowProj.clear(); spells.clear(); bolts.clear(); dmgNums.clear(); mana = MANA_MAX; wandCd[0] = wandCd[1] = wandCd[2] = 0.f; wpEdit = -1; kbOpen = false; mobs.clear(); balloons.clear(); riding = -1; seated = false; balVert = 0.f; balBreak = -1; balProg = 0.f; pebbles.clear(); lastShotT = -10.0; eagleSpawnT = 0.f; jellySpawnT = 0.f; spawnedChunks.clear(); mobSpawnT = 0.f; leafQ = decltype(leafQ)(); leafQueued.clear(); leafScanned.clear();
+        drops.clear(); saplings.clear(); respawnCores.clear(); lastPortal = {0, -1, 0}; mistOrbs.clear(); portalFade = portalCd = 0.f; kbX = kbZ = 0.f; graves.clear(); lastDeath = {0, -1, 0}; waypoints.clear(); glowLife.clear(); glowProj.clear(); spells.clear(); bolts.clear(); dmgNums.clear(); mana = MANA_MAX; wandCd[0] = wandCd[1] = wandCd[2] = 0.f; wpEdit = -1; kbOpen = false; mobs.clear(); balloons.clear(); riding = -1; seated = false; balVert = 0.f; balBreak = -1; balProg = 0.f; pebbles.clear(); lastShotT = -10.0; eagleSpawnT = 0.f; jellySpawnT = 0.f; spawnedChunks.clear(); mobSpawnT = 0.f; leafQ = decltype(leafQ)(); leafQueued.clear(); leafScanned.clear();
         thumbNextT = 0.0; menuAfterThumb = false; thumbUnsaved = false;  // ab 1.70
         worldTime = 120.f; clockT = 0; bobPhase = bobAmp = landDip = 0.f;
         // ab 1.50: alle Zeitpunkte, die an clockT hängen, zurücksetzen (sonst blieb nach dem erneuten Öffnen einer Welt z.B. der
@@ -3127,7 +3150,7 @@ struct Game {
         uint8_t b = c->get(x - c->cx * CX, y, z - c->cz * CZ);
         if (isDoor(b)) return true;  // Tür: nur ihre dünne Platte ist fest (siehe collides)
         if (isGate(b)) return !gateOpen(c->getMeta(x - c->cx * CX, y, z - c->cz * CZ));  // ab 1.59: offenes Zauntor kann man durchlaufen
-        return b != AIR && !isLiquid(b) && !isTorch(b) && !isCrossPlant(b) && !isLadder(b);  // Wasser, Lava, Fackeln, Pflanzen, Leitern kann man durchlaufen
+        return b != AIR && !isLiquid(b) && !isTorch(b) && !isCrossPlant(b) && !isLadder(b) && b != SULFUR_MIST_B;  // Wasser, Lava, Fackeln, Pflanzen, Leitern kann man durchlaufen (ab 1.81 auch den Schwefelnebel)
     }
 
     // ab 1.59 für Tiere: über Zaun und geschlossenem Zauntor ist die Zelle ebenfalls fest (sie springen nicht darüber)
@@ -3221,6 +3244,9 @@ struct Game {
         updateEating(dt);  // ab 1.76
         updateWatering(dt);  // ab 1.80
         updateRainSoil(dt);
+        checkPortal(dt);     // ab 1.81 Schwefelloch
+        updateMistOrbs(dt);
+        updateSudMist(dt);
         updateAurora(dt);  // ab 1.69 Polarlichter im Winterwald
         updateFishing();
         tickAcc += dt;
@@ -3429,6 +3455,9 @@ struct Game {
         air = AIR_MAX; drownT = 1.f; burnT = 0.f; lavaDmgT = 0.f;
     }
     float physAcc = 0.f;
+    float sudDmgT = 0.f;                     // ab 1.81 Schwefelsud: Zeit bis zum nächsten Giftschaden
+    static constexpr float SUD_DMG = 1.f;    // ein halbes Herz je Sekunde (alte Einheiten)
+    float kbX = 0.f, kbZ = 0.f;              // ab 1.81 Rückstoß (Schluchtgänger), Blöcke/s, klingt ab
     void movePlayer(float dt) {
         const uint8_t bodyB = world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.5f), (int)std::floor(pos.z));
         const bool inLava = isLava(bodyB) || isLava(world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.05f), (int)std::floor(pos.z)));
@@ -3442,6 +3471,12 @@ struct Game {
         float fwd = -moveY, str = moveX;
         float vx = (std::sin(yaw) * fwd + std::cos(yaw) * str) * speed;
         float vz = (-std::cos(yaw) * fwd + std::sin(yaw) * str) * speed;
+        if (kbX != 0.f || kbZ != 0.f) {  // ab 1.81 Rückstoß: schiebt mit, klingt in etwa 0,4 s ab
+            vx += kbX; vz += kbZ;
+            const float k = std::exp(-dt * (onGround ? 7.f : 2.5f));
+            kbX *= k; kbZ *= k;
+            if (std::fabs(kbX) + std::fabs(kbZ) < 0.05f) kbX = kbZ = 0.f;
+        }
         const float px0 = pos.x, py0 = pos.y, pz0 = pos.z;  // für die Schrittgeräusche
         const float vyIn = vy;
         const bool startGround = onGround;  // ab 1.67: Doppelsprung erst nach dem Absprung
@@ -3596,10 +3631,15 @@ struct Game {
                 if (burnTickT <= 0.f) { hurt(1.f); burnTickT = 1.f; }
             }
         }
-        // Luft: Kopf unter Wasser zehrt 10 s lang, danach Ertrinken
+        // ab 1.81 Schwefelsud ist giftig: solange man darin steht oder schwimmt, jede Sekunde ein halbes Herz (durch jede Rüstung)
         const uint8_t headB = world.get((int)std::floor(pos.x), (int)std::floor(pos.y + EYE_H), (int)std::floor(pos.z));
+        if ((bodyB == SUD || headB == SUD || world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.05f), (int)std::floor(pos.z)) == SUD) && !dead) {
+            sudDmgT -= dt;
+            if (sudDmgT <= 0.f) { hurt(SUD_DMG, true); sudDmgT = 1.f; }
+        } else sudDmgT = 0.f;
+        // Luft: Kopf unter Wasser zehrt 10 s lang, danach Ertrinken
         const bool gills = fullArmorSet(inv.armor, ARMOR_AZURITE);  // ab 1.52: volle Azurit- (oder Schatten-)Rüstung atmet unter Wasser
-        if (((headB == WATER && !gills) || headB == OIL) && !dead) {  // ab 1.69: in Erdöl hilft auch die Azuritrüstung nicht
+        if (((headB == WATER && !gills) || headB == OIL || headB == SUD) && !dead) {  // ab 1.69: in Erdöl hilft auch die Azuritrüstung nicht (ab 1.81 ebenso im Sud)
             air = std::max(0.f, air - dt);
             if (air <= 0.f) {
                 drownT -= dt;
@@ -3743,6 +3783,7 @@ struct Game {
             case MOB_BOAR: return AV_BOAR;
             case MOB_CRYPT: case MOB_MUMMY: case MOB_YETI: return AV_CRYPT;  // ab 1.72 die Mumie mit der Stimme des Gruftschreiters, ab 1.73 der Yeti tiefer
             case MOB_TROLL: return AV_BOAR;  // ab 1.73: tiefes Grunzen
+            case MOB_WALKER: return AV_BOAR;  // ab 1.81: noch tiefer
             default: return -1;
         }
     }
@@ -3764,7 +3805,7 @@ struct Game {
         const float vol = std::max(0.f, 1.f - d / MOB_SOUND_R) * (kind ? 0.9f : 0.7f);
         if (vol <= 0.02f) return;
         if (kind == 0) { if (clockT - lastCallT < 1.2) return; lastCallT = clockT; }  // nie mehrere Rufe übereinander
-        sfx.playAnimal(AnimalVoice(v), kind, vol, m.type == MOB_TROLL ? 0.62f : (m.type == MOB_YETI ? 0.74f : 1.f));
+        sfx.playAnimal(AnimalVoice(v), kind, vol, m.type == MOB_WALKER ? 0.45f : (m.type == MOB_TROLL ? 0.62f : (m.type == MOB_YETI ? 0.74f : 1.f)));
     }
     void spawnBreakParticles(int bx, int by, int bz, uint8_t block, int count = 16) {
         if (lowPerf) count = std::max(1, count / 3);  // ab 1.67 Leistungsmodus: weniger Partikel
@@ -4241,6 +4282,10 @@ struct Game {
         else if (drop != AIR) spawnDrop(drop, cx, cy, cz);
         if (drop != AIR && !plasticShape && isShaped(b) && (brokenMeta & shapeAltBit(b)) && shapeAltMat(b) != AIR) drops.back().dmg = 1;  // ab 1.67 (ab 1.70 auch Stufen)
         if (drop == XITEM && b == CRUSHER_B) drops.back().dmg = XI_CRUSHER;  // ab 1.76
+        if (drop == XITEM && b == BASALT_B) drops.back().dmg = XI_BASALT;  // ab 1.81
+        if (drop == XITEM && b == BASALT_BRICK_B) drops.back().dmg = XI_BASALT_BRICKS;
+        if (drop == XITEM && b == SULFUR_CRYSTAL_B) drops.back().dmg = XI_CRYSTAL;
+        if (drop == XITEM && b == BLEACH_SALT_B) drops.back().dmg = XI_SALT;
         if (drop == FURNITURE) drops.back().dmg = furnDmgOfBlock(b, brokenMeta);  // ab 1.69: Möbel behält Art und Holz (ab 1.73 Kunststoff: Farbe)
         if (drop == PLASTIC && b == PLASTIC_B) drops.back().dmg = plasticDmg(PF_BLOCK, plasticColorOf(brokenMeta));  // ab 1.73
         if (drop == PLASTIC && b == PLAMP_B) drops.back().dmg = plasticDmg(PF_LAMP, plasticColorOf(brokenMeta));  // ab 1.74
@@ -4437,7 +4482,7 @@ struct Game {
 
     // Taugt dieser Block als Wand für eine Leiter? (ganzer, fester Würfel)
     static bool fullWall(uint8_t b) {
-        return b != AIR && !isLiquid(b) && !isTorch(b) && !isCrossPlant(b) && !isLadder(b) && !isShaped(b) && b != ANVIL && b != RESPAWN_CORE && b != GRAVE && !isDoor(b) && !isLeaves(b) && b != CACTUS && !isConnBlock(b);
+        return b != AIR && !isLiquid(b) && !isTorch(b) && !isCrossPlant(b) && !isLadder(b) && !isShaped(b) && b != ANVIL && b != RESPAWN_CORE && b != GRAVE && b != SULFUR_MIST_B && !isDoor(b) && !isLeaves(b) && b != CACTUS && !isConnBlock(b);
     }
     // Spieler berührt eine Leiter (Füße oder Körper)?
     bool onLadder() const {
@@ -4534,7 +4579,7 @@ struct Game {
     }
     // Gruppe von 2-4 Tieren in diesem Chunk (nur passender Boden, 2 freie Blöcke darüber)
     void spawnPack(int cx, int cz) {
-        if (mobs.size() >= 300) return;
+        if (mobs.size() >= 300 || sulfur::inSulfur(float(cx * 16))) return;  // ab 1.81 keine Tiere der Oberwelt in der Schwefeltiefe
         uint8_t ground = AIR;
         const int type = chunkMobType(cx, cz, ground);
         if (type < 0) return;
@@ -4758,13 +4803,16 @@ struct Game {
                 if (cheb >= 2 && cheb <= MOB_CHUNKS && world.find(pcx + o.first, pcz + o.second)) spawnPack(pcx + o.first, pcz + o.second);
             }
         }
-        spawnRats(dt);
-        spawnGhosts(dt);
-        spawnMummies(dt);  // ab 1.72
-        spawnTrollsYetis(dt);  // ab 1.73
-        spawnEagles(dt);
-        spawnJellies(dt);
-        updateFeatureCaves(dt);  // ab 1.75 Spinnen, Königin, Quallen der Pilzhöhle
+        if (sulfur::inSulfur(pos.x)) spawnSulfurMobs(dt);  // ab 1.81: in der Schwefeltiefe nur ihre eigenen Wesen
+        else {
+            spawnRats(dt);
+            spawnGhosts(dt);
+            spawnMummies(dt);  // ab 1.72
+            spawnTrollsYetis(dt);  // ab 1.73
+            spawnEagles(dt);
+            spawnJellies(dt);
+            updateFeatureCaves(dt);  // ab 1.75 Spinnen, Königin, Quallen der Pilzhöhle
+        }
         const bool ghostDay = daynight::daylightAt(worldTime) > 0.f;
         auto solidF = [&](int x, int y, int z) { return mobSolid(x, y, z); };
         auto liquidF = [&](int x, int y, int z) { return isLiquid(world.get(x, y, z)); };
@@ -4806,6 +4854,18 @@ struct Game {
                 if (std::fabs(m.x - pos.x) > 96.f || std::fabs(m.z - pos.z) > 96.f) { mobs[i] = mobs.back(); mobs.pop_back(); continue; }
                 if (std::fabs(m.x - pos.x) < MOB_RANGE && std::fabs(m.z - pos.z) < MOB_RANGE && world.loaded((int)std::floor(m.x), (int)std::floor(m.z)))
                     { if (!stunned) updateJelly(m, dt * effMul); }
+                if (m.y < -20.f) m.hp = 0.f;
+                if (m.hp <= 0.f) { killMob(i); continue; }
+                ++i;
+                continue;
+            }
+            if (sulfurMob(m.type)) {  // ab 1.81 Schluchtgänger und Dunstauge: eigenes Verhalten, nur in der Schwefeltiefe
+                if (!sulfur::inSulfur(pos.x) || std::fabs(m.x - pos.x) > 96.f || std::fabs(m.z - pos.z) > 96.f) { mobs[i] = mobs.back(); mobs.pop_back(); continue; }
+                if (std::fabs(m.x - pos.x) < MOB_RANGE && std::fabs(m.z - pos.z) < MOB_RANGE && world.loaded((int)std::floor(m.x), (int)std::floor(m.z))) {
+                    if (stunned) { m.speed = 0.f; m.mode = 0; }
+                    else if (m.type == MOB_WALKER) updateWalker(m, dt * effMul, solidF, liquidF, waterF, lavaF);
+                    else updateEye(m, dt * effMul);
+                }
                 if (m.y < -20.f) m.hp = 0.f;
                 if (m.hp <= 0.f) { killMob(i); continue; }
                 ++i;
@@ -5065,6 +5125,11 @@ struct Game {
             spawnDropStack(Stack{XITEM, 1, XI_HEART}, m.x, y + 0.8f, m.z);
             queensDone.insert(nestKey(int(m.tx), int(m.tz)));
         }
+        else if (m.type == MOB_WALKER) {  // ab 1.81: 1-3 Basalt, zur Hälfte ein Schwefelkristall
+            const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDropStack(Stack{XITEM, 1, XI_BASALT}, m.x, y + 0.8f, m.z);
+            if (mrnd() < 0.5f) spawnDropStack(Stack{XITEM, 1, XI_CRYSTAL}, m.x, y + 1.f, m.z);
+        }
+        else if (m.type == MOB_EYE) { const int n = 1 + int(mrnd() * 2.f) % 2; for (int k = 0; k < n; ++k) spawnDropStack(Stack{XITEM, 1, XI_CRYSTAL}, m.x, y + 0.4f, m.z); }  // ab 1.81: 1-2 Schwefelkristalle
         else if (m.type == MOB_EAGLE) { if (mrnd() < 0.5f) spawnDrop(FEATHER, m.x, y + 0.3f, m.z); }  // ab 1.61: 0 oder 1 Feder  // Gruftschreiter: ab 1.50 nur zu 25 % sein Eisenschwert
         else { const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(MEAT, m.x, y, m.z); }  // 1-3 Fleisch
         if (m.type == MOB_BOAR || m.type == MOB_FOX || m.type == MOB_LYNX) {  // Wildschwein, Fuchs und Luchs: zusätzlich 1-3 Leder
@@ -5086,7 +5151,7 @@ struct Game {
             const MobInfo& bi = mobInfo(m.type);
             spawnBlood(m.x, m.y + bi.height * bi.scale * 0.6f, m.z, 10);
         }
-        m.panicT = (mobHunts(m.type) || m.type == MOB_GHOST || mobDefends(m.type)) ? 0.f : 5.f;  // Gruftschreiter greift weiter an, andere wehren sich, der Pinguin flieht
+        m.panicT = (mobHunts(m.type) || m.type == MOB_GHOST || mobDefends(m.type) || sulfurMob(m.type)) ? 0.f : 5.f;  // ab 1.81 Wesen der Schwefeltiefe fliehen nicht  // Gruftschreiter greift weiter an, andere wehren sich, der Pinguin flieht
         if (calmMobs()) m.panicT = 5.f;  // friedlich (ab 1.48, ab 1.76 auch unsterblich): angreifen geht, aber getroffene Mobs fliehen nur und schlagen nie zurück
         if (mobDefends(m.type)) { m.aggroT = 30.f; m.burrowT = 0.f; }
         m.vy = 4.f;  // kleiner Rückstoß
@@ -5411,7 +5476,7 @@ struct Game {
     // Schmetterlinge am Tag über Gras in Wald, Sonnenheide, Rubin- und Azurwald; Glühwürmchen nachts in den Wäldern;
     // ab und zu ein Vogelschwarm knapp unter den Wolken
     struct Butterfly { V3 p, anchor, target; float yaw = 0, ph = 0, retarget = 0; int col = 0; };
-    struct Firefly { V3 p, v; float ph = 0, w = 1, life = 0; bool spore = false; };  // spore: Spore der Pilzhöhle (leuchtet ruhig)
+    struct Firefly { V3 p, v; float ph = 0, w = 1, life = 0; bool spore = false; uint8_t kind = 0; };  // spore: Spore der Pilzhöhle (leuchtet ruhig); kind 2 (ab 1.81): Nebelschwade über dem Sud
     struct Bird { V3 p; float ph = 0; };
     struct Flock { std::vector<Bird> birds; V3 dir; float speed = 9.f, travelled = 0.f, length = 260.f; };
     std::vector<Butterfly> butterflies;
@@ -5529,6 +5594,7 @@ struct Game {
         }
     }
     std::vector<Vertex> critterV;
+    std::vector<Vertex> puffV;  // ab 1.81 Nebelschwaden (halbdurchsichtig)
     int critterQuads = 0;  // (für Tests: im letzten Bild)
     void buildCritters(const V3& sR, const V3& uU) {
         critterV.clear();
@@ -5538,7 +5604,23 @@ struct Game {
             const float flap = 0.15f + 1.15f * std::fabs(std::sin(t * 11.f + b.ph));  // schnelles Flattern
             wingPair(critterV, b.p, b.yaw, flap, 0.08f, 0.2f, TILE_BUTTERFLY0 + b.col, lt, tl);
         }
+        puffV.clear();
         for (const auto& f : fireflies) {
+            if (f.kind == 2) {  // ab 1.81 Nebelschwade: wächst auf, löst sich am Ende auf (eigener, halbdurchsichtiger Durchgang)
+                const float k = std::min(1.f, std::min(f.life / 1.5f, (7.f - f.life) / 2.f));
+                const float sz = 0.6f + 1.25f * std::max(0.f, k) + 0.12f * std::sin(t * f.w + f.ph);
+                if (sz < 0.05f) continue;
+                const int tile = TILE_MIST_PUFF;
+                const float invN = 1.f / ATLAS_N, e = 0.02f;
+                const float u0 = ((tile % ATLAS_N) + e) * invN, u1 = ((tile % ATLAS_N) + 1 - e) * invN;
+                const float v0 = ((tile / ATLAS_N) + e) * invN, v1 = ((tile / ATLAS_N) + 1 - e) * invN;
+                const V3 a = sR * sz, b = uU * sz;
+                const V3 c0 = f.p - a - b, c1 = f.p + a - b, c2 = f.p + a + b, c3 = f.p - a + b;
+                Vertex q0{c0.x, c0.y, c0.z, u0, v1, 1.f, 0.f, 1.f}, q1{c1.x, c1.y, c1.z, u1, v1, 1.f, 0.f, 1.f},
+                       q2{c2.x, c2.y, c2.z, u1, v0, 1.f, 0.f, 1.f}, q3{c3.x, c3.y, c3.z, u0, v0, 1.f, 0.f, 1.f};
+                puffV.insert(puffV.end(), {q0, q1, q2, q0, q2, q3});
+                continue;
+            }
             const float glow = f.spore ? 0.55f + 0.35f * std::sin(t * f.w + f.ph) : std::pow(std::max(0.f, std::sin(t * f.w + f.ph)), 2.f);
             const float sz = f.spore ? 0.016f + 0.012f * glow : 0.018f + 0.03f * glow;
             if (glow < 0.05f) continue;  // aus
@@ -5655,6 +5737,272 @@ struct Game {
         }
     }
     // Goldadler erscheinen bei Inseln in der Nähe (höchstens so viele wie Inseln, insgesamt 3), sitzend auf ihrer Insel
+    // ===== ab 1.81 Schwefeltiefe: Schwefelloch, Schluchtgänger, Dunstauge, Nebelkugeln, Nebel über dem Sud =====
+    std::array<int, 3> lastPortal{{0, -1, 0}};  // Schwefelloch der Oberwelt, durch das man zuletzt hinein ist (y < 0: keins bekannt)
+    float portalFade = 0.f, portalCd = 0.f;     // grüner Übergang; Sperre nach einem Wechsel
+    float sulfurSpawnT = 0.f, sudMistT = 0.f;
+    static constexpr float WALKER_HP = MOB_MAX_HP * 2.f, EYE_HP = MOB_MAX_HP * 0.8f;
+    static constexpr float WALKER_DMG = 6.f, ORB_DMG = 3.f;  // alte Einheiten: 60 bzw. 30 HP
+    struct MistOrb { V3 p, v; float life; };
+    std::vector<MistOrb> mistOrbs;
+    bool inSulfurNow() const { return sulfur::inZoneX(int(std::floor(pos.x))); }
+    // Mitte der 3 x 3 Öffnung und Bodenhöhe des Schwefellochs, in dessen Nebel die Zelle liegt
+    bool portalAt(int x, int y, int z, int& cx, int& fy, int& cz) const {
+        if (world.get(x, y, z) != SULFUR_MIST_B) return false;
+        int ty = y;
+        while (ty + 1 < CY && world.get(x, ty + 1, z) == SULFUR_MIST_B) ++ty;
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dz = -1; dz <= 1; ++dz) {
+                bool all = true;
+                for (int a = -1; a <= 1 && all; ++a)
+                    for (int b = -1; b <= 1 && all; ++b) all = world.get(x + dx + a, ty, z + dz + b) == SULFUR_MIST_B;
+                if (all) { cx = x + dx; cz = z + dz; fy = ty; return true; }
+            }
+        cx = x; cz = z; fy = ty;
+        return true;
+    }
+    // Springt man ins Schwefelloch und versinkt bis zur Brust im Nebel, geht es in die andere Welt
+    void checkPortal(float dt) {
+        portalFade = std::max(0.f, portalFade - dt * 1.2f);
+        portalCd = std::max(0.f, portalCd - dt);
+        if (dead || noclip || portalCd > 0.f || riding >= 0) return;
+        const int px = (int)std::floor(pos.x), pz = (int)std::floor(pos.z);
+        if (world.get(px, (int)std::floor(pos.y + 1.0f), pz) != SULFUR_MIST_B || world.get(px, (int)std::floor(pos.y + 0.1f), pz) != SULFUR_MIST_B) return;
+        int cx, fy, cz;
+        if (!portalAt(px, (int)std::floor(pos.y + 0.1f), pz, cx, fy, cz)) return;
+        travelPortal(cx, fy, cz);
+    }
+    void travelPortal(int hx, int fy, int hz) {
+        const bool toDim = !sulfur::inZoneX(hx);
+        int tx, ty, tz;
+        if (toDim) { lastPortal = {hx, fy, hz}; tx = sulfur::SD_PORTAL_X; ty = sulfur::SD_PLATEAU; tz = sulfur::SD_PORTAL_Z; }
+        else if (lastPortal[1] >= 0) { tx = lastPortal[0]; ty = lastPortal[1]; tz = lastPortal[2]; }
+        else { tx = (int)std::floor(spawnX); ty = (int)std::floor(spawnY) - 1; tz = (int)std::floor(spawnZ); }
+        const int ccx = World::floorDiv(tx, CX), ccz = World::floorDiv(tz, CZ);
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dz = -1; dz <= 1; ++dz) world.chunk(ccx + dx, ccz + dz);
+        // neben der Öffnung auf den Boden des Raums (3 Blöcke von der Mitte); ist dort kein Schwefelloch mehr, auf den Startpunkt
+        V3 np{tx + 0.5f, float(ty + 1), tz + 3.5f};
+        if (world.get(tx, ty, tz) != SULFUR_MIST_B) {
+            if (!toDim) { np = {spawnX, spawnY, spawnZ}; lastPortal = {0, -1, 0}; }
+        } else {
+            static const int CAND[4][2] = {{0, 3}, {0, -3}, {3, 0}, {-3, 0}};
+            for (const auto& c : CAND) {
+                const float qx = tx + c[0] + 0.5f, qz = tz + c[1] + 0.5f;
+                if (!collides(qx, float(ty + 1), qz) && collides(qx, float(ty), qz)) { np = {qx, float(ty + 1), qz}; break; }
+            }
+        }
+        pos = np;
+        while (pos.y < CY && collides(pos.x, pos.y, pos.z)) pos.y += 1.f;
+        vy = 0.f; fallPeak = pos.y; kbX = kbZ = 0.f;
+        yaw = std::atan2(tx + 0.5f - pos.x, -(tz + 0.5f - pos.z)) + 3.14159265f;  // mit dem Rücken zur Öffnung
+        seated = false;
+        portalFade = 1.f; portalCd = 2.5f;
+        mistOrbs.clear();
+        sfx.play(SM_WATER, SK_LAND, 0.9f);
+        needsSave = true;
+        loadOrderYaw = 1e9f;
+    }
+    // ----- Schluchtgänger: läuft langsam; bemerkt er den Spieler, geht er auf ihn zu. Nah genug bleibt er stehen und holt mit dem
+    // rechten Arm aus (0,6 s), dann ein langer Schritt nach vorn und ein Seitschlag (60 HP, starker Rückstoß zur Seite), danach
+    // erholt er sich kurz.
+    template <class S, class L, class Wt, class A>
+    void updateWalker(Mob& m, float dt, const S& solidF, const L& liquidF, const Wt& waterF, const A& lavaF) {
+        const float dx = pos.x - m.x, dz = pos.z - m.z, dy = pos.y - m.y, hd = std::sqrt(dx * dx + dz * dz);
+        const bool sees = !dead && !calmMobs() && hd < 20.f && std::fabs(dy) < 8.f;
+        m.modeT += dt;
+        m.attackCD = std::max(0.f, m.attackCD - dt);
+        if (m.mode == 0) {
+            if (sees) {
+                m.chaseT = 0.3f; m.idleT = 0.f;
+                m.targetYaw = std::atan2(dx, -dz);
+                if (hd < 4.4f && std::fabs(dy) < 2.6f && m.attackCD <= 0.f) { m.mode = 1; m.modeT = 0.f; m.chaseT = 0.f; m.idleT = 2.f; }
+            }
+            mobUpdate(m, dt, solidF, liquidF, waterF, lavaF);
+            return;
+        }
+        m.chaseT = 0.f; m.panicT = 0.f; m.idleT = 2.f;  // steht (mobUpdate: nur drehen und fallen)
+        if (m.mode == 1) {
+            m.targetYaw = std::atan2(dx, -dz);
+            mobUpdate(m, dt, solidF, liquidF, waterF, lavaF);
+            if (m.modeT >= 0.6f) { m.mode = 2; m.modeT = 0.f; m.ty = 0.f; mobSound(m, 0); }
+        } else if (m.mode == 2) {
+            mobUpdate(m, dt, solidF, liquidF, waterF, lavaF);
+            const MobInfo& mi = mobInfo(m.type);
+            const float st = 7.5f * dt, fx = std::sin(m.yaw) * st, fz = -std::cos(m.yaw) * st;  // langer Schritt nach vorn
+            if (m.modeT < 0.3f) {
+                if (!mobBlocked(solidF, m.x + fx, m.y + 0.01f, m.z, mi.radius, mobColH(m.type))) m.x += fx;
+                if (!mobBlocked(solidF, m.x, m.y + 0.01f, m.z + fz, mi.radius, mobColH(m.type))) m.z += fz;
+                m.phase += st * mi.stride;
+            }
+            if (m.ty < 0.5f && m.modeT >= 0.18f) {  // Treffer: vor ihm, bis 3,4 Blöcke
+                m.ty = 1.f;
+                const float ex = pos.x - m.x, ez = pos.z - m.z, ed = std::sqrt(ex * ex + ez * ez);
+                const float fwx = std::sin(m.yaw), fwz = -std::cos(m.yaw);
+                if (!dead && ed < 3.4f && (ed < 0.8f || (ex * fwx + ez * fwz) / ed > 0.1f) && std::fabs(pos.y - m.y) < 2.8f) {
+                    hurt(WALKER_DMG);
+                    // Rückstoß: vor allem zur Seite (der Schlag geht von seiner rechten zur linken Seite), etwas weg und nach oben
+                    const float lx = -fwz * -1.f, lz = fwx * -1.f;  // seine linke Seite
+                    float kx = lx * 0.8f + (ed > 0.01f ? ex / ed : fwx) * 0.6f, kz = lz * 0.8f + (ed > 0.01f ? ez / ed : fwz) * 0.6f;
+                    const float kl = std::sqrt(kx * kx + kz * kz) + 1e-5f;
+                    kbX = kx / kl * 11.f; kbZ = kz / kl * 11.f;
+                    vy = std::max(vy, 6.5f); onGround = false;
+                    sfx.play(SM_STONE, SK_HIT, 0.9f);
+                }
+            }
+            if (m.modeT >= 0.34f) { m.mode = 3; m.modeT = 0.f; }
+        } else {
+            mobUpdate(m, dt, solidF, liquidF, waterF, lavaF);
+            if (m.modeT >= 0.9f) { m.mode = 0; m.modeT = 0.f; m.attackCD = 0.6f; }
+        }
+    }
+    // ----- Dunstauge: schwebt einige Blöcke über dem Boden und hält Abstand. Sieht es den Spieler, ziehen sich die Scherben eng um
+    // den Kern zusammen (0,7 s), dann fliegt eine Nebelkugel auf ihn zu (30 HP).
+    bool lineOfSight(const V3& a, const V3& b) const {
+        const V3 d = b - a;
+        const float len = std::sqrt(dot(d, d));
+        if (len < 0.01f) return true;
+        const RayHit h = world.raycast(a.x, a.y, a.z, d.x / len, d.y / len, d.z / len, len);
+        if (!h.hit) return true;
+        const float hx = h.x + 0.5f - a.x, hy = h.y + 0.5f - a.y, hz = h.z + 0.5f - a.z;
+        return std::sqrt(hx * hx + hy * hy + hz * hz) > len - 0.8f;
+    }
+    void updateEye(Mob& m, float dt) {
+        m.hurt = std::max(0.f, m.hurt - dt);
+        m.modeT += dt;
+        m.attackCD = std::max(0.f, m.attackCD - dt);
+        m.phase += dt * 0.4f;
+        const float dx = pos.x - m.x, dz = pos.z - m.z, hd = std::sqrt(dx * dx + dz * dz);
+        const V3 core{m.x, m.y + 0.62f, m.z}, chest{pos.x, pos.y + 1.1f, pos.z};
+        const bool sees = !dead && !calmMobs() && hd < 26.f && std::fabs(pos.y - m.y) < 18.f && lineOfSight(core, chest);
+        // Ziel: über dem Boden schweben, beim Spieler auf etwa 9 Blöcke Abstand kreisen, sonst langsam treiben
+        int gy = (int)std::floor(m.y);
+        while (gy > 1 && !mobSolid((int)std::floor(m.x), gy - 1, (int)std::floor(m.z)) && !isLiquid(world.get((int)std::floor(m.x), gy - 1, (int)std::floor(m.z))) && (int)std::floor(m.y) - gy < 24) --gy;
+        float tx = m.x + std::sin(m.targetYaw) * 3.f, tz = m.z - std::cos(m.targetYaw) * 3.f;
+        if (sees || hd < 26.f) {
+            const float a = std::atan2(-dx, -dz) + 0.6f * std::sin(m.phase);
+            tx = pos.x + std::sin(a) * 9.f; tz = pos.z + std::cos(a) * 9.f;
+            m.yaw = std::atan2(dx, -dz);
+        } else if (m.rnd() < dt * 0.3f) m.targetYaw = m.rnd() * 6.2831853f;
+        const float ty = float(gy) + 5.f + 1.2f * std::sin(float(clockT) * 0.9f + m.tx);
+        const MobInfo& mi = mobInfo(m.type);
+        auto solidF = [&](int x, int y, int z) { return mobSolid(x, y, z) || isLiquid(world.get(x, y, z)); };
+        auto step = [&](float vx, float vy2, float vz) {
+            const float nx = m.x + vx * dt, ny = m.y + vy2 * dt, nz = m.z + vz * dt;
+            if (!mobBlocked(solidF, nx, m.y, m.z, mi.radius, mi.height)) m.x = nx;
+            if (!mobBlocked(solidF, m.x, m.y, nz, mi.radius, mi.height)) m.z = nz;
+            if (!mobBlocked(solidF, m.x, ny, m.z, mi.radius, mi.height)) m.y = ny;
+        };
+        float vx = tx - m.x, vz = tz - m.z;
+        const float vl = std::sqrt(vx * vx + vz * vz);
+        const float sp = std::min(mi.speed, vl * 0.8f);
+        if (vl > 0.01f) { vx = vx / vl * sp; vz = vz / vl * sp; }
+        step(vx, std::max(-1.5f, std::min(1.5f, (ty - m.y) * 0.8f)), vz);
+        if (m.mode == 0 && sees && m.attackCD <= 0.f && hd < 24.f) { m.mode = 1; m.modeT = 0.f; }
+        if (m.mode == 1 && m.modeT >= 0.7f) {
+            m.mode = 0; m.modeT = 0.f; m.attackCD = 2.6f + 1.5f * m.rnd();
+            if (sees) {
+                const V3 d = chest - core;
+                const float l = std::sqrt(dot(d, d)) + 1e-4f;
+                mistOrbs.push_back(MistOrb{core + d * (0.5f / l), d * (9.f / l), 4.f});
+                sfx.play(SM_WATER, SK_STEP, 0.6f);
+            }
+        }
+    }
+    void updateMistOrbs(float dt) {
+        for (size_t i = 0; i < mistOrbs.size();) {
+            MistOrb& o = mistOrbs[i];
+            bool gone = false;
+            o.life -= dt;
+            const int sub = 3;
+            for (int s = 0; s < sub && !gone; ++s) {
+                const float h = dt / sub;
+                o.p = o.p + o.v * h;
+                // Spieler: Abstand zur Körperachse
+                const float cy = std::max(pos.y + 0.2f, std::min(pos.y + 1.6f, o.p.y));
+                const float ddx = o.p.x - pos.x, ddy = o.p.y - cy, ddz = o.p.z - pos.z;
+                if (!dead && ddx * ddx + ddy * ddy + ddz * ddz < 0.55f * 0.55f) {
+                    hurt(ORB_DMG);
+                    spawnTileParticles(o.p.x, o.p.y, o.p.z, TILE_EYE0 + 1, 12, 0.4f, 1.2f, 0.6f, -0.5f, 0.07f);
+                    gone = true;
+                } else if (mobSolid((int)std::floor(o.p.x), (int)std::floor(o.p.y), (int)std::floor(o.p.z))) {
+                    spawnTileParticles(o.p.x, o.p.y, o.p.z, TILE_EYE0 + 1, 10, 0.4f, 1.0f, 0.6f, -0.5f, 0.07f);
+                    gone = true;
+                }
+            }
+            if (!gone && frand() < 0.6f) spawnTileParticles(o.p.x, o.p.y, o.p.z, TILE_EYE0 + 1, 1, 0.12f, 0.2f, 0.4f, -0.4f, 0.05f);  // Schweif
+            if (gone || o.life <= 0.f) { mistOrbs[i] = mistOrbs.back(); mistOrbs.pop_back(); } else ++i;
+        }
+    }
+    void spawnSulfurMobs(float dt) {
+        sulfurSpawnT += dt;
+        if (sulfurSpawnT < 2.f) return;
+        sulfurSpawnT = 0.f;
+        if (dead || mobs.size() >= 300 || peaceful) return;
+        int walkers = 0, eyes = 0;
+        for (const Mob& m : mobs) {
+            if (std::fabs(m.x - pos.x) > 80.f || std::fabs(m.z - pos.z) > 80.f) continue;
+            if (m.type == MOB_WALKER) ++walkers; else if (m.type == MOB_EYE) ++eyes;
+        }
+        const bool wantWalker = walkers < 3 && mrnd() < 0.45f, wantEye = eyes < 2 && mrnd() < 0.30f;
+        if (!wantWalker && !wantEye) return;
+        const bool walker = wantWalker && (!wantEye || mrnd() < 0.6f);
+        for (int tries = 0; tries < 8; ++tries) {
+            const float a = mrnd() * 6.2831853f, d = 22.f + 24.f * mrnd();
+            const int x = (int)std::floor(pos.x + std::cos(a) * d), z = (int)std::floor(pos.z + std::sin(a) * d);
+            if (!world.loaded(x, z) || !sulfur::inZoneX(x)) continue;
+            const int h = world.surfaceHeight(x, z);
+            if (h <= sulfur::SD_POOL_Y || h >= CY - 8 || isLiquid(world.get(x, h, z))) continue;
+            Mob m;
+            m.rng = uint32_t(mrnd() * 4e9f) | 1u;
+            m.yaw = mrnd() * 6.2831853f; m.targetYaw = m.yaw;
+            if (walker) {
+                bool free = true;
+                for (int k = 1; k <= 4 && free; ++k) free = !mobSolid(x, h + k, z);
+                if (!free) continue;
+                m.type = MOB_WALKER; m.hp = WALKER_HP;
+                m.x = x + 0.5f; m.y = float(h + 1); m.z = z + 0.5f;
+            } else {
+                const int y = h + 6;
+                bool free = true;
+                for (int k = 0; k <= 2 && free; ++k) free = !mobSolid(x, y + k, z);
+                if (!free) continue;
+                m.type = MOB_EYE; m.hp = EYE_HP;
+                m.x = x + 0.5f; m.y = float(y); m.z = z + 0.5f; m.tx = mrnd() * 6.f;
+                m.attackCD = 2.f;
+            }
+            mobs.push_back(m);
+            return;
+        }
+    }
+    // Nebel über dem Schwefelsud (auch über ausgegossenem in der Oberwelt): grüne Schwaden steigen auf, über weiten Becken dichter
+    void updateSudMist(float dt) {
+        sudMistT += dt * (lowPerf ? 24.f : 70.f);  // viele Versuche: die meisten treffen keinen Sud
+        const int px = (int)std::floor(pos.x), pz = (int)std::floor(pos.z);
+        int tries = 0;
+        int puffs = 0;
+        for (const auto& f : fireflies) puffs += f.kind == 2;
+        while (sudMistT >= 1.f && tries < 80) {
+            sudMistT -= 1.f; ++tries;
+            const float a = frand() * 6.2831853f, d = 1.f + 19.f * frand();  // nah dichter als fern
+            const int x = px + int(std::cos(a) * d), z = pz + int(std::sin(a) * d);
+            if (!world.loaded(x, z)) continue;
+            int y = std::min(CY - 2, (int)std::floor(pos.y) + 10);
+            const int lo = std::max(1, (int)std::floor(pos.y) - 30);
+            while (y > lo && world.get(x, y, z) == AIR) --y;
+            if (world.get(x, y, z) != SUD || world.get(x, y + 1, z) != AIR) continue;
+            if (puffs >= (lowPerf ? 90 : 220) || fireflies.size() > 320) break;
+            ++puffs;
+            Firefly q;
+            q.p = {x + frand(), y + 0.9f + frand() * 0.5f, z + frand()};
+            q.v = {(frand() - 0.5f) * 0.25f, 0.25f + 0.25f * frand(), (frand() - 0.5f) * 0.25f};
+            q.life = 5.f + 2.f * frand();
+            q.ph = frand() * 6.28f; q.w = 0.9f + 0.8f * frand(); q.kind = 2; q.spore = true;
+            fireflies.push_back(q);
+        }
+        sudMistT = std::min(sudMistT, 3.f);
+    }
+
     void spawnEagles(float dt) {
         eagleSpawnT += dt;
         if (eagleSpawnT < 10.f) return;
@@ -5939,6 +6287,7 @@ struct Game {
             addGlowCube(V, sp.x, sp.y, sp.z, pulse, kindTile(sp.kind), sp.kind == 0 ? 1.f : 0.f, sp.kind == 1 ? 1.f : 0.f);
         }
         for (const GlowProj& g : glowProj) addGlowCube(V, g.x, g.y, g.z, 0.07f, TILE_ITEM0 + 128, 0.f, 1.f);
+        for (const MistOrb& o : mistOrbs) addGlowCube(V, o.p.x, o.p.y, o.p.z, 0.17f + 0.02f * std::sin(float(clockT) * 20.f), TILE_EYE0 + 1, 0.6f, 0.f);  // ab 1.81 Nebelkugeln
         for (const BoltFx& b : bolts) {  // Zickzack aus kleinen Würfeln, flackert (jedes Bild neu verschoben)
             const V3 d = b.b - b.a;
             const float len = std::sqrt(dot(d, d));
@@ -6395,7 +6744,7 @@ struct Game {
                 const uint8_t t = held.type;
                 ToolInfo ti; SwordInfo si;
                 const bool tool = toolInfo(t, ti) || swordInfo(t, si) || t == FISHING_ROD || isWand(t) || t == GLOWSTICK;  // ab 1.67 auch Zauberstäbe/Leuchtstab
-                const bool block = ((t == PLASTIC && plasticIsBlock(held.dmg)) || t == POLYMERIZER_ITEM || isX(held, XI_CRUSHER)) ||
+                const bool block = ((t == PLASTIC && plasticIsBlock(held.dmg)) || t == POLYMERIZER_ITEM || (t == XITEM && xitemCube(held.dmg))) ||
                                    ((isBlockType(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t)));
                 if (isX(held, XI_CAN)) {  // ab 1.80 Gießkanne: beim Gießen um den Henkel gekippt
                     static std::vector<Vertex> CT;
@@ -6645,16 +6994,18 @@ struct Game {
     // Eimer: leer nimmt er die erste Quelle (Wasser, Erdöl, Lava) im Blick auf; voll gießt er eine Quelle aus
     bool useBucket(const RayHit& h) {
         Stack& st = inv.slots[selected];
-        if (st.empty() || !isBucket(st.type)) return false;
+        const bool sudBucket = isX(st, XI_SUD_BUCKET);  // ab 1.81 Schwefelsud im Eimer
+        if (st.empty() || (!isBucket(st.type) && !sudBucket)) return false;
         if (st.type == EMPTY_BUCKET) {
             for (int i = 0; i < h.nliq; ++i) {
                 const int x = h.liq[i][0], y = h.liq[i][1], z = h.liq[i][2];
                 const uint8_t b = world.get(x, y, z);
-                if (!(((b == WATER || b == OIL) && world.getMeta(x, y, z) == 0) || b == LAVA)) continue;  // nur Quellen
+                if (!((isFlowLiquid(b) && world.getMeta(x, y, z) == 0) || b == LAVA)) continue;  // nur Quellen (ab 1.81 auch Schwefelsud)
                 world.set(x, y, z, AIR);
                 const uint8_t full = b == WATER ? WATER_BUCKET : (b == OIL ? OIL_BUCKET : LAVA_BUCKET);
-                if (st.count <= 1) st = Stack{full, 1, 0};
-                else { --st.count; if (!inv.addStack(Stack{full, 1, 0})) spawnDrop(full, pos.x, pos.y + 1.f, pos.z); }
+                const Stack fullS = b == SUD ? Stack{XITEM, 1, XI_SUD_BUCKET} : Stack{full, 1, 0};
+                if (st.count <= 1) st = fullS;
+                else { --st.count; if (!inv.addStack(fullS)) spawnDropStack(fullS, pos.x, pos.y + 1.f, pos.z); }
                 splash(x + 0.5f, y + 0.8f, z + 0.5f, 4);
                 sfx.play(SM_SAND, SK_PLACE, 0.6f);
                 swingPh = 0.f;
@@ -6666,9 +7017,9 @@ struct Game {
         int bx, by, bz;
         if (!placeTarget(h, bx, by, bz) || by < 0 || by >= CY) return false;
         const uint8_t here = world.get(bx, by, bz);
-        const bool src = ((here == WATER || here == OIL) && world.getMeta(bx, by, bz) == 0) || here == LAVA;
+        const bool src = (isFlowLiquid(here) && world.getMeta(bx, by, bz) == 0) || here == LAVA;
         if (!(here == AIR || here == WILD_GRASS || (isLiquid(here) && !src))) return false;
-        const uint8_t f = st.type == WATER_BUCKET ? uint8_t(WATER) : (st.type == OIL_BUCKET ? OIL : uint8_t(LAVA));
+        const uint8_t f = sudBucket ? uint8_t(SUD) : (st.type == WATER_BUCKET ? uint8_t(WATER) : (st.type == OIL_BUCKET ? OIL : uint8_t(LAVA)));
         world.set(bx, by, bz, f, 0);
         st = Stack{EMPTY_BUCKET, 1, 0};
         splash(bx + 0.5f, by + 0.5f, bz + 0.5f, 4);
@@ -6733,7 +7084,7 @@ struct Game {
         }
         V3 e{pos.x, pos.y + EYE_H, pos.z}, d = forward();
         RayHit h = world.raycast(e.x, e.y, e.z, d.x, d.y, d.z, 6.f);
-        if (!inv.slots[selected].empty() && isBucket(inv.slots[selected].type)) {  // ab 1.69 Eimer: Quelle aufnehmen bzw. ausgießen
+        if (!inv.slots[selected].empty() && (isBucket(inv.slots[selected].type) || isX(inv.slots[selected], XI_SUD_BUCKET))) {  // ab 1.69 Eimer: Quelle aufnehmen bzw. ausgießen (ab 1.81 auch Schwefelsud)
             const uint8_t t0 = h.hit ? world.get(h.x, h.y, h.z) : uint8_t(AIR);
             const bool ui = isCraftTable(t0) || isRecycler(t0) || t0 == FURNACE || t0 == FURNACE_LIT || t0 == POLY_B || t0 == CRUSHER_B || isChest(t0) || t0 == PHANTOM_CHEST || t0 == ANVIL || t0 == GRAVE || t0 == SAWTABLE_B;
             if (!ui && useBucket(h)) return;
@@ -6933,7 +7284,7 @@ struct Game {
         // Hält die Hand keinen Block (leer, Werkzeug, Item), wird eine Fackel aus der Zweithand gesetzt
         // ab 1.70 Steinziegel, ab 1.72 Schneeziegel, ab 1.73 Polymerisator und Kunststoff (außer Granulat)
         auto blockStack = [](const Stack& q) { return isBlockType(q.type) || q.type == STONE_BRICKS_ITEM || q.type == SNOW_BRICKS_ITEM || q.type == POLYMERIZER_ITEM ||
-                                                      (q.type == PLASTIC && plasticIsBlock(q.dmg)) || isX(q, XI_CRUSHER); };  // ab 1.76 Zerkleinerer
+                                                      (q.type == PLASTIC && plasticIsBlock(q.dmg)) || (q.type == XITEM && xitemBlock(q.dmg) != AIR); };  // ab 1.76 Zerkleinerer, ab 1.81 Basalt
         const bool fromOff = (inv.slots[selected].empty() || !blockStack(inv.slots[selected])) && inv.handLight();
         Stack& st = fromOff ? inv.offhand : inv.slots[selected];
         if (st.empty() || !blockStack(st)) return;  // leer oder kein Block (z.B. Werkzeug)
@@ -6953,6 +7304,7 @@ struct Game {
         }
         if (st.type == POLYMERIZER_ITEM) { place = POLY_B; meta = uint8_t((stairFacing() + 2) % 4); }  // Vorderseite zum Spieler
         if (isX(st, XI_CRUSHER)) { place = CRUSHER_B; meta = uint8_t((stairFacing() + 2) % 4); }       // ab 1.76 ebenso
+        else if (st.type == XITEM && xitemBlock(st.dmg) != AIR) place = xitemBlock(st.dmg);           // ab 1.81 Basalt, Basaltziegel, Schwefelkristall
         if (isStairs(place)) {
             meta = uint8_t(stairFacing() | (((st.dmg == 1 && st.type != PLASTIC) || plAlt) && stairAltMat(place) != AIR ? STAIR_ALT_BIT : 0) | colorBits);
             // ab 1.73 umgedreht: an die Unterseite eines Blocks oder in die obere Hälfte einer Seitenfläche gesetzt
@@ -7362,7 +7714,7 @@ struct Game {
             const Vertex C{c[0], c[1], c[2], u1, v1, sh, 0.f, 1.f}, D{d[0], d[1], d[2], u0, v1, sh, 0.f, 1.f};
             V.insert(V.end(), {A, B, C, A, C, D});
         };
-        const bool plasticBlock = (t == PLASTIC && plasticIsBlock(variant)) || t == POLYMERIZER_ITEM || (t == XITEM && variant == XI_CRUSHER);  // ab 1.73 (ab 1.74 ohne Scheiben), ab 1.76 Zerkleinerer
+        const bool plasticBlock = (t == PLASTIC && plasticIsBlock(variant)) || t == POLYMERIZER_ITEM || (t == XITEM && xitemCube(variant));  // ab 1.73 (ab 1.74 ohne Scheiben), ab 1.76 Zerkleinerer
         const bool block = plasticBlock || (isBlockType(t) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t)));
         if (block) {  // Würfel 0..1
             uint8_t m = volt ? uint8_t(VOLTARITE_ORE) : (alt ? shapeAltMat(t) : (t == STONE_BRICKS_ITEM ? STONE_BRICKS_B : (t == SNOW_BRICKS_ITEM ? SNOW_BRICKS_B : (isShaped(t) ? shapeMat(t) : t))));
@@ -7373,7 +7725,7 @@ struct Game {
                 mmeta = plasticColor(variant) << 4;
             }
             if (t == POLYMERIZER_ITEM) { m = POLY_B; mmeta = 2; }  // Vorderseite nach Süden (zum Betrachter)
-            if (t == XITEM) { m = CRUSHER_B; mmeta = 2; }
+            if (t == XITEM) { m = xitemBlock(variant); mmeta = m == CRUSHER_B ? 2 : 0; }  // ab 1.81 auch Basalt und Basaltziegel
             const bool slabLike = isSlab(t) || (t == PLASTIC && plasticForm(variant) == PF_SLAB);
             static const float F[6][4][3] = {
                 {{1,1,1},{1,1,0},{1,0,0},{1,0,1}}, {{0,1,0},{0,1,1},{0,0,1},{0,0,0}}, {{0,1,0},{1,1,0},{1,1,1},{0,1,1}},
@@ -7446,7 +7798,7 @@ struct Game {
         // ab 1.50 wieder in der Hand: Werkzeuge, Schwerter und die Angel, mit eigener Schlag-/Abbau-Bewegung (nach der Vorlage)
         const bool can = has && isX(st, XI_CAN);  // ab 1.80 Gießkanne: wie ein Werkzeug in der Faust, aufrecht, Ausguss links
         const bool tool = has && (can || toolInfo(t, ti) || swordInfo(t, si) || t == FISHING_ROD || t == SLINGSHOT || isWand(t) || t == GLOWSTICK);  // ab 1.67 auch Zauberstäbe und Leuchtstab  // ab 1.61 auch die Steinschleuder
-        const bool block = has && (((t == PLASTIC && plasticIsBlock(st.dmg)) || t == POLYMERIZER_ITEM || isX(st, XI_CRUSHER)) ||
+        const bool block = has && (((t == PLASTIC && plasticIsBlock(st.dmg)) || t == POLYMERIZER_ITEM || (t == XITEM && xitemCube(st.dmg))) ||
                                    (isBlockType(t) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t))));
         const float k = std::sin(3.14159265f * std::min(1.f, swingPh));  // 0 -> 1 -> 0 während eines Schlags
         const float bob = std::sin(bobPhase) * bobAmp * 0.03f;
@@ -8874,7 +9226,7 @@ struct Game {
         drawTitle(H * 0.035f, std::max(2.f, std::floor(m.titlePx * 0.55f)));
         const float hp0 = std::floor(H * 0.0085f);
         drawTextShadowC("STATISTIKEN", W * 0.5f, H * 0.125f, fitPx("STATISTIKEN", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);
-        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN"};
+        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN", "SCHLUCHTGAENGER", "DUNSTAUGE"};
         struct Row { std::string k, v; };
         std::vector<Row> L, R;
         char b[48];
@@ -9538,7 +9890,7 @@ struct Game {
                 h.tile = hb::mobIconTile(m);
                 h.title = en ? mt.nameEn : mt.nameDe;
                 char b[64];
-                const float mhp = m == MOB_SPIDER ? SPIDER_HP : m == MOB_QUEEN ? QUEEN_HP : (m == MOB_TROLL || m == MOB_YETI) ? MOB_MAX_HP * 1.5f : MOB_MAX_HP;  // ab 1.73 (ab 1.74 Yeti wie Troll, ab 1.75 Spinnen)
+                const float mhp = m == MOB_SPIDER ? SPIDER_HP : m == MOB_QUEEN ? QUEEN_HP : (m == MOB_TROLL || m == MOB_YETI) ? MOB_MAX_HP * 1.5f : m == MOB_WALKER ? WALKER_HP : m == MOB_EYE ? EYE_HP : MOB_MAX_HP;  // ab 1.73 (ab 1.74 Yeti wie Troll, ab 1.75 Spinnen, ab 1.81 Schwefeltiefe)
                 std::snprintf(b, sizeof b, en ? "\nHEALTH: %d HP." : "\nLEBEN: %d HP.", int(mhp));
                 h.body = std::string(en ? mt.en : mt.de) + b;
                 L.push_back(h);
@@ -10644,7 +10996,7 @@ struct Game {
         if (toolInfo(t, ti) || swordInfo(t, si) || armorInfo(t, ai) || t == FISHING_ROD || t == SLINGSHOT || isWand(t)) return 1;
         if (t == FURNITURE) return 3;
         if (t == PLASTIC) return plasticForm(rc.outDmg) == PF_GRANULATE ? 4 : 2;
-        if (isBlockType(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM || t == POLYMERIZER_ITEM || t == WOOD_DOOR || (t == XITEM && rc.outDmg == XI_CRUSHER)) return 2;
+        if (isBlockType(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM || t == POLYMERIZER_ITEM || t == WOOD_DOOR || (t == XITEM && xitemBlock(rc.outDmg) != AIR)) return 2;
         return 4;
     }
     // ab 1.73: Kunststoff-Rezepte einer Farbe zeigt die Liste "alle" nur, wenn man Kunststoff dieser Farbe hat (weiß immer)
@@ -10774,6 +11126,8 @@ struct Game {
         // Bauen: Bretter, Ziegel, Treppen, Stufen, Glas, Türen und Zäune
         if ((k = idx(t, {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS})) >= 0) return 300000 + k;
         if ((k = idx(t, {STONE_BRICKS_ITEM, SNOW_BRICKS_ITEM, SERP_BRICKS, GNEISS_BRICKS, FLUORITE_BRICKS, RHYOLITE_BRICKS, LIMONITE_BRICKS, MARBLE_BRICKS, BLUESCHIST_BRICKS})) >= 0) return 301000 + k;
+        if ((t == PALM_STAIRS || t == SPRUCE_STAIRS || t == RUBY_STAIRS) && (d & 1)) return 302040 + (t == SPRUCE_STAIRS ? 1 : (t == RUBY_STAIRS ? 2 : 0));  // ab 1.81 Basalt-, Basaltziegel- und Bleichsalztreppe
+        if ((t == RUBY_PLANK_SLAB || t == PALM_PLANK_SLAB || t == SPRUCE_PLANK_SLAB) && (d & 1)) return 303060 + (t == PALM_PLANK_SLAB ? 1 : (t == SPRUCE_PLANK_SLAB ? 2 : 0));  // ab 1.81 Basalt-, Basaltziegel- und Bleichsalzstufe
         if ((k = idx(t, {PLANK_STAIRS, RUBY_STAIRS, PALM_STAIRS, SPRUCE_STAIRS, AZURE_STAIRS, GOLD_STAIRS, STONE_STAIRS, COBBLE_STAIRS,
                          SERP_STAIRS, GNEISS_STAIRS, FLUORITE_STAIRS, RHYOLITE_STAIRS, LIMONITE_STAIRS, MARBLE_STAIRS, BLUESCHIST_STAIRS})) >= 0)
             return 302000 + ((d & 1) ? (k < 6 ? 15 : k * 2 + 1) : k * 2);  // zweites Material (z. B. Schneeziegel) nach Bruchstein bzw. hinter seiner Grundform
@@ -10801,6 +11155,11 @@ struct Game {
         if (t == XITEM && d >= XI_VEG0 && d < XI_VEG0 + VEG_KINDS) return 950005 + (d - XI_VEG0);   // ab 1.78 beim Essen
         if (t == XITEM && d == XI_SOUP) return 950010;
         if (t == XITEM && d == XI_CAN) return 600510;      // ab 1.80 Gießkanne: bei den Werkzeugen, hinter Angel, Schleuder und Zauberstäben
+        if (t == XITEM && d == XI_BASALT) return 200020;          // ab 1.81 Basalt: beim Gestein, hinter dem Grundgestein
+        if (t == XITEM && d == XI_BASALT_BRICKS) return 301009;   // Basaltziegel: hinter den übrigen Ziegeln
+        if (t == XITEM && d == XI_SUD_BUCKET) return 100015;      // Schwefelsudeimer: bei den Eimern
+        if (t == XITEM && d == XI_CRYSTAL) return 201009;         // Schwefelkristall: hinter den Erzen
+        if (t == XITEM && d == XI_SALT) return 200021;            // Bleichsalz: hinter dem Basalt
         if (t == XITEM && d == XI_CRUSHER) return 100008;  // ab 1.76 Zerkleinerer: bei den Arbeitsplätzen, gleich hinter dem Polymerisator
         if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 800004 : (d == XI_MUSHROOM ? 950004 : 905000 + d);  // ab 1.75 Höhlenfunde
         if (!isItem(t)) return 210000 + t;  // übrige Blöcke (Katalog)
@@ -11536,6 +11895,7 @@ struct Game {
     }
     void drawSky(const daynight::State& ds, const float* proj, V3 fwd, V3 up, float camY) {
         drawSkyGradient(ds, fwd, up);
+        if (sulfurView) return;  // ab 1.81 Schwefeltiefe: keine Sonne, kein Mond, keine Sterne
         float view0[16], m0[16];
         lookAt(view0, V3{0, 0, 0}, fwd, up);
         mul(m0, proj, view0);
@@ -11685,7 +12045,7 @@ struct Game {
 
     // ab 1.72 Wetter: Zeitplan, Höhen der Spalten (kein Regen unter Dächern), Geräusche (Regen, Sandsturm; Schnee und Asche still)
     int weatherHere() const {
-        if (noclip || pos.y < 0.f) return -1;
+        if (noclip || pos.y < 0.f || sulfur::inSulfur(pos.x)) return -1;  // ab 1.81 in der Schwefeltiefe kein Wetter
         return weather::kindForBiome(int(world.biomeAt(int(std::floor(pos.x)), int(std::floor(pos.z)))));
     }
     // ab 1.75: Hall in Höhlen. Alle 0,3 s: über dem Kopf und an vier Stellen ringsum nach oben schauen. Ist überall eine Decke und
@@ -11806,6 +12166,8 @@ struct Game {
         glViewport(insL, insB, W, H);  // ab 1.73 sicherer Bereich
         beginWorldTarget();  // ab 1.79 Renderqualität
         daynight::State ds = daynight::state(worldTime);
+        sulfurView = sulfur::inSulfur(pos.x);
+        if (sulfurView) sulfurSky(ds);  // ab 1.81 Schwefeltiefe: grüner Himmel, kein Tag und keine Nacht
         // ab 1.72 Wetter: Himmel und Nebel grauer bzw. staubig, Nebel näher, etwas dunkler; Sonne, Mond und Sterne verblassen
         weather::applySky(wx.local, ds.sky, ds.zenith, wxFogMul, wxLight, wxCloud);
         for (int i = 0; i < 3; ++i) ds.amb[i] *= wxLight;
@@ -11862,7 +12224,7 @@ struct Game {
         glUniform3f(uTint, 1.f, 1.f, 1.f);
         glUniform4f(uHand, pos.x, pos.y + 1.2f, pos.z, !dead ? handLightKind() : 0.f);
         setGhostLights(true);
-        glUniform1f(uFog, fogEnd() * wxFogMul);  // ab 1.72 Wetter: Nebel näher (Sandsturm sehr nah)
+        glUniform1f(uFog, fogEnd() * wxFogMul * (sulfurView ? sulfurFogMul(cam.y) : 1.f));  // ab 1.72 Wetter: Nebel näher (Sandsturm sehr nah); ab 1.81 Schwefeltiefe dichter, unten am dichtesten
         glUniform3f(uSky, sky[0], sky[1], sky[2]);
         glUniform3f(uAmb, ds.amb[0], ds.amb[1], ds.amb[2]);
         glUniform1f(uAlpha, 1.f);
@@ -11974,6 +12336,28 @@ struct Game {
                 glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &critterV[0].sky);
                 glDrawArrays(GL_TRIANGLES, 0, (GLsizei)critterV.size());
             }
+            if (!puffV.empty()) {  // ab 1.81 Nebel über dem Sud: weich überblendet, ohne Tiefe zu schreiben
+                glDisable(GL_CULL_FACE);
+                glBindVertexArray(0);
+                glBindBuffer(GL_ARRAY_BUFFER, 0);
+                for (int i = 0; i < 5; ++i) glEnableVertexAttribArray(GLuint(i));
+                glDisableVertexAttribArray(5); glDisableVertexAttribArray(6);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glDepthMask(GL_FALSE);
+                glUniform1f(uCut, 0.01f);
+                glUniform1f(uAlpha, 0.45f);
+                glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &puffV[0].x);
+                glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &puffV[0].u);
+                glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &puffV[0].shade);
+                glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &puffV[0].torch);
+                glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &puffV[0].sky);
+                glDrawArrays(GL_TRIANGLES, 0, (GLsizei)puffV.size());
+                glUniform1f(uAlpha, 1.f);
+                glUniform1f(uCut, 0.5f);
+                glDepthMask(GL_TRUE);
+                glDisable(GL_BLEND);
+            }
         }
         drawWeather(cam, look, up);  // ab 1.72
 
@@ -12059,7 +12443,7 @@ struct Game {
         }
 
         drawMobs(frustum);  // Tiere (vor dem Wasser, damit es sie überdeckt)
-        if (!lowPerf) drawClouds(mvp, cam);  // Wolken (eine Schicht) an der Baugrenze (ab 1.67 nicht im Leistungsmodus)
+        if (!lowPerf && !sulfurView) drawClouds(mvp, cam);  // ab 1.81 nicht in der Schwefeltiefe  // Wolken (eine Schicht) an der Baugrenze (ab 1.67 nicht im Leistungsmodus)
 
         // Wasser: halbtransparent, von fern nach nah, ohne Tiefenschreiben; ab 1.66 mit Rückseiten-Culling
         // (jede Wasserfläche hat ihre Rückseite als eigene Dreiecke: Oberfläche von oben, Unterseite von unten)
@@ -12112,7 +12496,10 @@ struct Game {
             const uint8_t eyeB = world.get((int)std::floor(eye.x), (int)std::floor(eye.y), (int)std::floor(eye.z));
             if (eyeB == WATER) rect(0, 0, (float)W, (float)H, 0.1f, 0.3f, 0.7f, 0.12f);   // Unterwasser-Tönung (ab 1.79 schwächer: der Nebel macht den Rest)
             else if (eyeB == OIL) rect(0, 0, (float)W, (float)H, 0.03f, 0.02f, 0.04f, 0.88f);  // ab 1.69 im Erdöl: fast schwarz
+            else if (eyeB == SUD) rect(0, 0, (float)W, (float)H, 0.42f, 0.70f, 0.08f, 0.72f);  // ab 1.81 im Schwefelsud: giftgrün
+            else if (eyeB == SULFUR_MIST_B) rect(0, 0, (float)W, (float)H, 0.30f, 0.52f, 0.10f, 0.92f);  // ab 1.81 im Schwefelloch: dichter Nebel
             else if (isLava(eyeB)) rect(0, 0, (float)W, (float)H, 0.95f, 0.35f, 0.05f, 0.85f);  // in der Lava: fast nur noch Glut
+            if (portalFade > 0.f) rect(0, 0, (float)W, (float)H, 0.30f, 0.52f, 0.10f, std::min(1.f, portalFade * 1.3f));  // ab 1.81 Übergang durchs Schwefelloch
         }
         if (burnT > 0.f && !dead) {  // man brennt: flackernder Glutrand unten
             const float fl = 0.22f + 0.08f * std::sin(float(clockT) * 17.f);

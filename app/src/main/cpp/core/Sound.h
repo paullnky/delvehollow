@@ -23,7 +23,7 @@ inline SoundMat soundMat(uint8_t b) {
     if (isCraftTable(b) || isChest(b)) return SM_WOOD;
     if (isFurniture(b) || b == 18 /* Möbel-Gegenstand */) return SM_WOOD;  // ab 1.69 Möbel
     if (isFreePane(b)) return SM_GLASS;
-    if (b == OIL) return SM_WATER;
+    if (b == OIL || b == SUD) return SM_WATER;  // ab 1.81 Schwefelsud
     if (b == 117 /* violettes Gras */) return SM_GRASS;  // ab 1.75
     if (b == 120 || b == 121) return SM_WOOD;          // Großpilz
     if (b == 122 || b == 123 || b == 124 || b == 126) return SM_LEAVES;  // Leuchtpilz, Spinnwebe, Eiersack, Ranke

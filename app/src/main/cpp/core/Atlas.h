@@ -99,10 +99,12 @@ inline void makeAtlas176(std::vector<uint8_t>& px);
 inline void makeAtlas178(std::vector<uint8_t>& px);
 inline void makeAtlas179(std::vector<uint8_t>& px);
 inline void makeAtlas180(std::vector<uint8_t>& px);
+inline void makeAtlas181(std::vector<uint8_t>& px);
+inline void makeAtlas181Mobs(std::vector<uint8_t>& px);
 inline void makeAtlas(std::vector<uint8_t>& px) {
     using namespace atlas_detail;
     px.assign(size_t(ATLAS_PX) * ATLAS_PX * 4, 255);
-    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
+    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
 
     // Paletten, jeweils dunkel -> hell
     static const Col STONE_P[5] = {{0.38f, 0.39f, 0.42f}, {0.46f, 0.47f, 0.50f}, {0.53f, 0.54f, 0.57f}, {0.60f, 0.61f, 0.64f}, {0.68f, 0.69f, 0.71f}};
@@ -1503,6 +1505,16 @@ static_assert(TILE_C179_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 constexpr int TILE_CAN = TILE_C179_END, TILE_WET_DIRT = TILE_CAN + 1, TILE_WATER_FALL = TILE_CAN + 2, TILE_WATER_FLOW = TILE_CAN + 3,
               TILE_C180_END = TILE_CAN + 4;
 static_assert(TILE_C180_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.81 Schwefeltiefe
+constexpr int TILE_BASALT = TILE_C180_END, TILE_BASALT_CRUST = TILE_BASALT + 1, TILE_BASALT_BRICKS = TILE_BASALT + 2,
+              TILE_SULFUR_MIST = TILE_BASALT + 3, TILE_SUD = TILE_BASALT + 4, TILE_SUD_FALL = TILE_BASALT + 5, TILE_SUD_FLOW = TILE_BASALT + 6,
+              TILE_SULFUR_CRYSTAL = TILE_BASALT + 7, TILE_SUD_BUCKET = TILE_BASALT + 8, TILE_MIST_ORB = TILE_BASALT + 9,
+              TILE_WALKER0 = TILE_BASALT + 10,  // Schluchtgänger: 10 Kacheln (Kopf, Rumpf, Arm, Bein je vorn/Seite, Schulter)
+              TILE_EYE0 = TILE_WALKER0 + 10,    // Dunstauge: Kern vorn (Auge), Kern Seite, Scherbe
+              TILE_MIST_PUFF = TILE_EYE0 + 3,   // Nebelschwade über dem Sud (weich, halbdurchsichtig)
+              TILE_BLEACH_SALT = TILE_EYE0 + 4,  // Bleichsalz
+              TILE_C181_END = TILE_EYE0 + 5;
+static_assert(TILE_C181_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // Farben des Kunststoffs (0 Naturweiß, 1 Schwarz, 2 Rot, 3 Zitronengelb, 4 Grün, 5 Blau, 6 Türkis, 7 Pink, 8 Hellblau, 9 Hellgrün,
 // 10 Mint, 11 Orange, 12 Violett, 13 Magenta)
 inline const uint8_t* plasticRGB(int c) {
@@ -1515,6 +1527,8 @@ inline const uint8_t* plasticRGB(int c) {
 // die schwarze Lampe als violettes Schwarzlicht (schwarzes Licht wäre keins)
 inline void lampLightRGB(int i, float out[3]) {
     if (i == 14) { out[0] = 0.78f; out[1] = 0.58f; out[2] = 1.0f; return; }  // ab 1.75 Leuchtpilze und Großpilze: weiches Violett
+    if (i == 15) { out[0] = 0.62f; out[1] = 1.0f; out[2] = 0.22f; return; }  // ab 1.81 Schwefelsud und Schwefelloch: Gelbgrün
+    if (i == 16) { out[0] = 0.70f; out[1] = 1.0f; out[2] = 0.32f; return; }  // ab 1.81 Schwefelkristall: Hellgrün
     const int c = i >= 14 ? i - 14 : i;
     if (c == 1) { out[0] = 0.55f; out[1] = 0.30f; out[2] = 1.0f; return; }
     const uint8_t* p = plasticRGB(c);
@@ -1954,4 +1968,5 @@ inline void makeAtlasExtras169(std::vector<uint8_t>& px) {
 }
 #include "Textures176.h"
 #include "Textures180.h"
+#include "Textures181.h"
 #include "CaveTextures.h"

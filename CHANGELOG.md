@@ -2,6 +2,36 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.81 – 03.12.2026
+
+### Neu
+- **Schwefeltiefe:** Eine eigene Welt aus schwarzem Basalt – endlose Schluchten zwischen hohen Plateaus, Felsnadeln, die im grünen
+  Dunst verblassen, und alte Basaltziegelbrücken mit Brüstung zwischen den Klippen. Oben führen Wege über offene Plateaus und
+  Treppen aus Basalt; weiter unten gibt es kurze Durchgänge durch den Fels und Becken aus Schwefelsud. Der Himmel ist grün, es gibt
+  weder Sonne noch Mond noch Wetter. Kanten tragen eine gelbe Schwefelkruste und weißes Bleichsalz, an den Ufern wachsen
+  leuchtende Schwefelkristalle.
+- **Schwefelloch und Basalthöhle:** Selten liegt tief unter der Erde ein kleiner, mit Basaltziegeln ausgekleideter Raum mit einem
+  kurzen Gang zur nächsten Höhle. In der Mitte des Bodens öffnet sich ein quadratisches Loch voll wirbelndem grünem Nebel; wer
+  hineinspringt und darin versinkt, landet in einem ebensolchen Raum auf einem Plateau der Schwefeltiefe. Dort gibt es nur dieses
+  eine Schwefelloch; es führt zurück zu dem Loch, durch das man gekommen ist.
+- **Schwefelsud:** Grüne Flüssigkeit, die wie Wasser fließt und fast so durchsichtig ist, nur etwas dichter. Sie schimmert schwach,
+  über ihr steigen grüne Nebelschwaden auf, und sie ist giftig: 10 HP je Sekunde, durch jede Rüstung. Mit einem leeren Eimer lässt
+  sich eine Quelle schöpfen (Schwefelsudeimer) und auch in der Oberwelt ausgießen. Lava und Schwefelsud ergeben Basalt.
+- **Schluchtgänger:** Etwa vier Blöcke großer, aufrechter Basaltriese mit breiten Schultern, langen Armen und grün glühenden
+  Schlitzen in der Brust. Er geht langsam über Plateaus und Brücken; hat er den Spieler bemerkt, bleibt er kurz stehen, holt mit
+  einem Arm aus, macht einen langen Schritt und schlägt seitlich zu (60 HP). Der Schlag stößt weit zur Seite – auf schmalen
+  Brücken besonders gefährlich.
+- **Dunstauge:** Schwebt einige Blöcke über dem Boden und kreist auf Abstand. Drei dunkle Steinscherben umkreisen einen grünen Kern;
+  kurz vor dem Schuss ziehen sie sich eng zusammen, dann fliegt eine Nebelkugel auf den Spieler (30 HP).
+- **Neue Blöcke:** Basalt, Basaltziegel (4 Basalt ergeben 4 Ziegel), Bleichsalz und Schwefelkristall (leuchtet hellgrün). Aus
+  Basalt, Basaltziegeln und Bleichsalz lassen sich jeweils Treppen (6 ergeben 4) und Stufen (3 ergeben 6) herstellen. Alle stehen
+  an passender Stelle im Rezeptbuch.
+- **Handbuch:** Einträge zur Schwefeltiefe, zum Schwefelloch, zum Schwefelsud und zu den beiden neuen Gegnern.
+
+### Geändert
+- **Wasserfarbe:** Der Farbübergang zwischen seichtem und tiefem Wasser verläuft jetzt fließend über die Fläche, statt an den
+  Blockkanten in Stufen zu springen.
+
 ## 1.80 – 03.12.2026
 
 ### Neu

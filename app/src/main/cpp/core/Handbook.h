@@ -315,6 +315,27 @@ inline const std::vector<Entry>& basics() {
          "During the day butterflies flutter above the grass in forest, sunheath, ruby forest and azure forest, but not in the rain. At night fireflies glow close to the ground in the forests.\n"
          "Now and then during the day a flock of birds crosses the sky just below the clouds. In the mushroom cave glowing spores float through the air.\n"
          "They are only part of the scenery: they cannot be caught and do no harm."},
+        {0, 0, TILE_SULFUR_MIST, "DIE SCHWEFELTIEFE", "THE SULFUR DEPTHS",
+         "Eine endlose Schluchtenwelt aus schwarzem Basalt unter gruenem Himmel. Oben fuehren Wege ueber offene Plateaus, alte Bruecken aus Basaltziegeln verbinden die Klippen. An flachen Haengen fuehren Basalttreppen hinab. Tief unten liegen Becken aus leuchtendem Schwefelsud, darueber steigt gruener Nebel auf, und hier und da ragen Felsnadeln in den Dunst. Kurze Durchgaenge fuehren durch den Fels.\n"
+         "Weisses Bleichsalz und gelbe Schwefelkruste ueberziehen Kanten und Klippen, an den Ufern wachsen Schwefelkristalle. Es gibt keinen Tag und keine Nacht und kein Wetter.\n"
+         "Hier leben der Schluchtgaenger und das Dunstauge. Auf schmalen Bruecken ist der Schluchtgaenger besonders gefaehrlich, weil sein Schlag weit zur Seite stoesst.\n"
+         "Zurueck geht es nur durch das Schwefelloch, durch das du gekommen bist: Es gibt in der Schwefeltiefe nur dieses eine. Stirbst du dort, wachst du wie sonst in der Oberwelt auf.",
+         "An endless canyon world of black basalt under a green sky. Up top, paths lead across open plateaus, and old bridges of basalt bricks link the cliffs. On gentle slopes basalt stairs lead down. Deep below lie pools of glowing sulfur brew with green mist rising above them, and here and there rock needles reach into the haze. Short passages lead through the rock.\n"
+         "White bleach salt and yellow sulfur crust cover edges and cliffs, and sulfur crystals grow on the shores. There is no day, no night and no weather.\n"
+         "The canyon strider and the haze eye live here. On narrow bridges the canyon strider is especially dangerous because its blow knocks you far to the side.\n"
+         "The only way back is the sulfur hole you came through: there is just this one in the sulfur depths. If you die there, you wake up in the overworld as usual."},
+        {0, 0, TILE_BASALT, "SCHWEFELLOCH UND BASALTHOEHLE", "SULFUR HOLE AND BASALT CAVE",
+         "Selten liegt tief unter der Erde, zwischen etwa y 16 und y 50, eine Basalthoehle: ein kleiner Raum, ganz mit Basaltziegeln ausgekleidet, mit einem kurzen Gang zur naechsten Hoehle. Schwefelkristalle in den Ecken leuchten hellgruen.\n"
+         "In der Mitte des Bodens ist das Schwefelloch, eine quadratische Oeffnung voll undurchsichtigem gruenem Nebel. Spring hinein: Sobald du im Nebel versinkst, kommst du in die Schwefeltiefe, in einen ebensolchen Raum auf einem Plateau. Jedes Schwefelloch der Oberwelt fuehrt dorthin.\n"
+         "Springst du dort wieder hinein, landest du am Schwefelloch, durch das du gekommen bist. Das Schwefelloch selbst laesst sich nicht abbauen.",
+         "Rarely, deep underground between about y 16 and y 50, lies a basalt cave: a small room lined entirely with basalt bricks, with a short passage to the nearest cave. Sulfur crystals in the corners glow light green.\n"
+         "In the middle of the floor is the sulfur hole, a square opening full of opaque green mist. Jump in: as soon as you sink into the mist you arrive in the sulfur depths, in the same kind of room on a plateau. Every sulfur hole of the overworld leads there.\n"
+         "Jump in there again and you land at the sulfur hole you came through. The sulfur hole itself cannot be mined."},
+        {0, 0, TILE_SUD, "SCHWEFELSUD", "SULFUR BREW",
+         "Die gruene Fluessigkeit der Schwefeltiefe. Sie schimmert schwach, ist fast so durchsichtig wie Wasser, fliesst wie Wasser und ist giftig: Wer darin steht oder schwimmt, verliert jede Sekunde 10 HP, durch jede Ruestung, und unter der Oberflaeche geht die Luft aus. Ueber dem Sud steigt gruener Nebel auf.\n"
+         "Mit einem leeren Eimer laesst sich eine Quelle schoepfen und in der Oberwelt wieder ausgiessen. Trifft Lava auf Schwefelsud, wird daraus Basalt.",
+         "The green liquid of the sulfur depths. It glows faintly, is almost as clear as water, flows like water and is poisonous: standing or swimming in it costs 10 HP every second, through any armour, and below the surface you run out of air. Green mist rises above the brew.\n"
+         "An empty bucket scoops up a source, and it can be poured out again in the overworld. Where lava meets sulfur brew, basalt forms."},
         {XITEM, XI_VEG0 + 4, -1, "GEMUESE", "VEGETABLES",
          "Fuenf Gemuesesorten: Brokkoli, Bohnen, Blumenkohl, Karotten und Tomaten. Ihre Samen findet man in den Truhen der unterirdischen Raeume, jeweils von ein oder zwei Sorten.\n"
          "Samen saet man auf jede Erde und jedes Gras, aus Gras wird dabei Erde. Die Pflanze waechst in 20 bis 30 Stunden Spielzeit, erst als Spross, dann jung, dann reif. Das geht nur, solange die Gegend geladen ist. Reif geerntet gibt sie 1 Gemuese und 1 bis 2 Samen, vorher nur den Samen zurueck.\n"
@@ -494,7 +515,9 @@ inline int mobIconTile(int m) {
         case MOB_CRAB: return TILE_CB_FRONT; case MOB_LYNX: return TILE_LX_FACE; case MOB_GHOST: return TILE_GH_HF;
         case MOB_EAGLE: return TILE_EG_HEADF; case MOB_MUMMY: return TILE_MM_HEAD_F;
         case MOB_TROLL: return TILE_TR0 + SKN_HEAD_F; case MOB_YETI: return TILE_YT0 + SKN_HEAD_F;
-        case MOB_SPIDER: return TILE_SPIDER_HEAD; case MOB_QUEEN: return TILE_QUEEN_HEAD; default: return TILE_JF_SIDE;  // ab 1.75
+        case MOB_SPIDER: return TILE_SPIDER_HEAD; case MOB_QUEEN: return TILE_QUEEN_HEAD;
+        case MOB_WALKER: return TILE_WALKER0; case MOB_EYE: return TILE_EYE0;  // ab 1.81
+        default: return TILE_JF_SIDE;  // ab 1.75
     }
 }
 struct MobText { const char* nameDe; const char* nameEn; const char* de; const char* en; };
@@ -532,6 +555,10 @@ inline const MobText& mobText(int m) {
          "Lives in the spider cave, a few of them around the queen. Attacks you at once and climbs walls to follow you. Quick but weak: 60 HP of health, a bite costs 20 HP. Drops 1 to 3 chitin."},
         {"SPINNENKOENIGIN", "SPIDER QUEEN", "Bewacht ihr Nest tief in der Spinnenhoehle. Ein Gegner wie ein Boss: 800 HP Leben, ein Biss kostet 80 HP, sie klettert und hat ein paar kleine Spinnen bei sich. Oben zeigt eine Leiste ihr Leben. Laesst 3 bis 5 Chitin und das violette Spinnenherz fallen. Jedes Nest hat nur eine Koenigin.",
          "Guards her nest deep in the spider cave. A boss-like enemy: 800 HP of health, a bite costs 80 HP, she climbs and keeps a few small spiders around her. A bar at the top shows her health. Drops 3 to 5 chitin and the violet spider heart. Each nest has only one queen."},
+        {"SCHLUCHTGAENGER", "CANYON STRIDER", "Lebt nur in der Schwefeltiefe: ein aufrechter Riese, etwa vier Bloecke hoch, mit breiten Schultern, langen Armen und gruenen Spalten im Brustkorb. Er geht langsam ueber Plateaus und Bruecken. Bemerkt er dich, kommt er naeher, bleibt kurz stehen und holt mit dem rechten Arm aus. Dann macht er einen langen Schritt nach vorn und schlaegt seitlich zu: 60 HP und ein starker Rueckstoss zur Seite, auf einer schmalen Bruecke oft toedlich. Weiche zurueck, sobald er ausholt. Laesst 1 bis 3 Basalt und zur Haelfte einen Schwefelkristall fallen.",
+         "Lives only in the sulfur depths: an upright giant about four blocks tall, with broad shoulders, long arms and green slits in its chest. It walks slowly across plateaus and bridges. When it notices you it comes closer, stops for a moment and draws back its right arm. Then it takes a long step forward and strikes sideways: 60 HP and a strong knockback to the side, often deadly on a narrow bridge. Back off as soon as it draws back. Drops 1 to 3 basalt and half of the time a sulfur crystal."},
+        {"DUNSTAUGE", "HAZE EYE", "Schwebt in der Schwefeltiefe ein paar Bloecke ueber dem Boden: ein gruener Kern mit dunkler Pupille, um den drei Steinscherben kreisen. Es haelt Abstand. Kurz bevor es eine Nebelkugel abschiesst, ziehen sich die Scherben eng um den Kern zusammen, dann fliegt die Kugel auf dich zu: 30 HP. Hinter Felsen bist du sicher. Laesst 1 bis 2 Schwefelkristalle fallen.",
+         "Floats a few blocks above the ground in the sulfur depths: a green core with a dark pupil, circled by three stone shards. It keeps its distance. Just before it fires a mist orb the shards pull in tight around the core, then the orb flies at you: 30 HP. Behind rock you are safe. Drops 1 to 2 sulfur crystals."},
     };
     return T[std::max(0, std::min(MOB_COUNT - 1, m))];
 }
@@ -550,6 +577,16 @@ inline void xitemDesc(int k, const char*& de, const char*& en) {
         case XI_SOUP:
             de = "Aus Brokkoli, Bohnen, Blumenkohl, Karotte und Tomate, je eines. Heilt 100 HP und macht dich einen ganzen Tag lang 15 Prozent staerker und 15 Prozent schneller. Wie lange es noch wirkt, steht im Inventar oben neben dem Helm.";
             en = "Made from broccoli, beans, cauliflower, carrot and tomato, one of each. Heals 100 HP and makes you 15 percent stronger and 15 percent faster for a whole day. The inventory shows how long it lasts, top right next to the helmet slot."; break;
+        case XI_BASALT: de = "Das Gestein der Schwefeltiefe, entsteht auch, wenn Lava auf Schwefelsud trifft. Daraus werden Basaltziegel, Basalttreppen und Basaltstufen.";
+                        en = "The rock of the sulfur depths, also forms where lava meets sulfur brew. Makes basalt bricks, basalt stairs and basalt slabs."; break;
+        case XI_BASALT_BRICKS: de = "Aus 4 Basalt ergeben sich 4 Basaltziegel. Daraus werden an der Werkbank Treppen und Stufen.";
+                               en = "4 basalt make 4 basalt bricks. At the crafting table they make stairs and slabs."; break;
+        case XI_SUD_BUCKET: de = "Ein leerer Eimer schoepft eine Quelle Schwefelsud. Ausgegossen fliesst der Sud wie Wasser, auch in der Oberwelt, und ueber ihm steigt gruener Nebel auf. Wer darin steht oder schwimmt, verliert jede Sekunde 10 HP, durch jede Ruestung.";
+                            en = "An empty bucket scoops up a source of sulfur brew. Poured out, the brew flows like water, in the overworld too, and green mist rises above it. Standing or swimming in it costs 10 HP every second, through any armour."; break;
+        case XI_CRYSTAL: de = "Waechst in der Schwefeltiefe an den Ufern der Sudbecken und faellt von Schluchtgaenger und Dunstauge. Gesetzt leuchtet er hellgruen.";
+                         en = "Grows in the sulfur depths on the shores of the brew pools and drops from canyon striders and haze eyes. Placed, it glows light green."; break;
+        case XI_SALT: de = "Weisse Flecken auf den Plateaus und an den Klippen der Schwefeltiefe. Daraus werden an der Werkbank Bleichsalztreppen und Bleichsalzstufen.";
+                      en = "White patches on the plateaus and cliffs of the sulfur depths. At the crafting table it makes bleach salt stairs and slabs."; break;
         case XI_CAN: de = "Aus einem leeren Eimer und 2 Eisenbarren an der Werkbank. In der Hand erscheint der Knopf GIESSEN: Er macht 3 mal 3 Bloecke Erde nass, Gemuese darauf waechst bis zur naechsten Stufe 30 Prozent schneller. Regen giesst Beete unter freiem Himmel von selbst.";
                      en = "Made from an empty bucket and 2 iron ingots at the crafting table. Holding it shows the WATER button: it wets 3 by 3 blocks of dirt, and vegetables on it grow 30 percent faster until their next stage. Rain waters beds under the open sky by itself."; break;
         case XI_CRUSHER: de = "Werkstation aus 6 Eisenbarren und 8 Bruchstein. Oben Stein, Bruchstein oder Kies hinein, unten Brennstoff wie im Ofen: Stein und Bruchstein werden zu Kies, Kies wird zu Sand. 10 Sekunden je Stueck, eine Kohle reicht fuer 8 Stueck, ein Stapel von 128 braucht 16 Kohle.";
