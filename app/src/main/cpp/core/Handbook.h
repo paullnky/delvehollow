@@ -142,11 +142,13 @@ inline const std::vector<Entry>& basics() {
          "Eine Truhe hat 32 Plaetze. Die Pfeile legen alles hinein oder heraus, der Knopf mit den drei Balken sortiert.\n"
          "Die Phantomtruhe hat ueberall denselben Inhalt.\n"
          "Der Rucksack verdoppelt das Inventar. Er liegt auf einem eigenen Platz, der Knopf daneben oeffnet ihn.\n"
-         "Inventar und Rucksack haben ebenfalls einen Sortierknopf. Gegenstaende in der Naehe fliegen von selbst zu dir, wenn Platz ist.",
+         "Inventar und Rucksack haben ebenfalls einen Sortierknopf. Gegenstaende in der Naehe fliegen von selbst zu dir, wenn Platz ist.\n"
+         "In der Truhe legt der Knopf mit dem Pfeil auf den zwei Feldern, rechts neben dem Inventar, alles hinein, was in der Truhe schon liegt: aus dem Inventar und aus dem Rucksack, die Schnellleiste bleibt, wie sie ist.",
          "A chest has 32 slots. The arrows move everything in or out, the button with three bars sorts.\n"
          "The phantom chest has the same contents everywhere.\n"
          "The backpack doubles the inventory. It has its own slot, the button next to it opens it.\n"
-         "Inventory and backpack have a sort button too. Items nearby fly to you by themselves when there is room."},
+         "Inventory and backpack have a sort button too. Items nearby fly to you by themselves when there is room.\n"
+         "In a chest, the button with the arrow on two squares, to the right of the inventory, moves in everything that the chest already holds: from the inventory and from the backpack, the hotbar stays as it is."},
         {RECYCLER, 0, -1, "RECYCLER", "RECYCLER",
          "Der Recycler zerlegt Werkzeuge, Schwerter und Ruestung wieder in Rohstoffe. Er braucht Kohle als Brennstoff.\n"
          "Ein Stueck dauert 10 Sekunden.",
@@ -203,19 +205,19 @@ inline const std::vector<Entry>& basics() {
          "With full voltarite armor you can glide: hold jump in the air. The lightning necklace gives a double jump.\n"
          "You get up there with the hot-air balloon or by building up."},
         {0, 0, TILE_WATER, "WASSER UND LAVA", "WATER AND LAVA",
-         "Wasser und Lava fliessen: sie fallen nach unten und breiten sich auf festem Grund bis zu 3 Bloecke weit aus. Ohne Nachschub weichen sie zurueck.\n"
+         "Wasser und Lava fliessen: sie fallen nach unten und breiten sich auf festem Grund bis zu 3 Bloecke weit aus. Ohne Nachschub weichen sie zurueck. Fliessendes Wasser sieht man stroemen: an Wasserfaellen rinnt es nach unten, auf dem Boden in Richtung des Gefaelles.\n"
          "Treffen Wasser und Lava aufeinander, entsteht Stein.\n"
          "Lava verbrennt, Gegenstaende darin sind verloren.\n"
          "Tief unten liegen sehr viele Lavaseen, jeder in einer eigenen Halle, die mit dem See waechst: meist kleine und mittelgrosse, ab und zu ein riesiger See mit ueber 30 Bloecken Durchmesser und einer Halle bis zu 17 Bloecke hoch. Ueber der Lava steigen Funken auf. Die Lava reicht hoechstens bis Hoehe 6 und ist drei bis vier Bloecke tief. Pilzhoehlen beruehren nie Lava.",
-         "Water and lava flow: they fall down and spread up to 3 blocks on solid ground. Without supply they draw back.\n"
+         "Water and lava flow: they fall down and spread up to 3 blocks on solid ground. Without supply they draw back. Flowing water visibly streams: down waterfalls and downhill along the ground.\n"
          "Where water and lava meet, stone appears.\n"
          "Lava burns, items in it are lost.\n"
          "Deep down there are a great many lava lakes, each in its own hall that grows with the lake: mostly small and medium ones, now and then a huge lake more than 30 blocks across under a hall up to 17 blocks high. Sparks rise above the lava. The lava reaches at most height 6 and is three to four blocks deep. Mushroom caves never touch lava."},
         {AZURE_GRASS, 0, -1, "BIOME UND SONDERERZE", "BIOMES AND SPECIAL ORES",
-         "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Ascheoede, Winterwald und Berge. In neuen Welten haben die Waelder kleine Lichtungen.\n"
+         "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Ascheoede, Winterwald und Berge. In neuen Welten haben die Waelder kleine Lichtungen. In Wueste, Winterwald und Ascheoede fuehren zusaetzliche Hoehleneingaenge in die Tiefe: flach gewundene Gaenge, trichterfoermige Senken oder schmale hohe Spalten.\n"
          "Tief im Gestein, unter etwa Hoehe 16, liegt je Biom ein Sondererz: Diamant unter Wald und Sonnenheide, Glasit unter der Wueste, Obsidianit unter der Ascheoede, Frostium unter dem Winterwald, Rubin unter dem Rubinwald, Azurit unter dem Azurwald. Dafuer reicht eine Eisenspitzhacke.\n"
          "Voltarit gibt es nur auf den fliegenden Inseln.",
-         "Biomes: forest, sunheath, desert, ruby forest, azure forest, ash waste, winter forest and mountains. In new worlds the forests have small clearings.\n"
+         "Biomes: forest, sunheath, desert, ruby forest, azure forest, ash waste, winter forest and mountains. In new worlds the forests have small clearings. In desert, winter forest and ash waste extra cave entrances lead into the depths: gently winding passages, funnel-shaped sinkholes or narrow tall clefts.\n"
          "Deep in the rock, below about height 16, each biome has a special ore: diamond under forest and sunheath, glasit under the desert, obsidianite under the ash waste, frostium under the winter forest, ruby under the ruby forest, azurite under the azure forest. An iron pickaxe is enough for them.\n"
          "Voltarite only exists on the floating islands."},
         // ab 1.69
@@ -316,10 +318,19 @@ inline const std::vector<Entry>& basics() {
         {XITEM, XI_VEG0 + 4, -1, "GEMUESE", "VEGETABLES",
          "Fuenf Gemuesesorten: Brokkoli, Bohnen, Blumenkohl, Karotten und Tomaten. Ihre Samen findet man in den Truhen der unterirdischen Raeume, jeweils von ein oder zwei Sorten.\n"
          "Samen saet man auf jede Erde und jedes Gras, aus Gras wird dabei Erde. Die Pflanze waechst in 20 bis 30 Stunden Spielzeit, erst als Spross, dann jung, dann reif. Das geht nur, solange die Gegend geladen ist. Reif geerntet gibt sie 1 Gemuese und 1 bis 2 Samen, vorher nur den Samen zurueck.\n"
+         "Mit der Giesskanne gegossen oder vom Regen nass waechst es 30 Prozent schneller.\n"
          "Jedes Gemuese heilt gegessen 10 HP. Alle fuenf zusammen ergeben eine Gemuesesuppe: Sie heilt 100 HP und macht dich einen Tag lang 15 Prozent staerker und 15 Prozent schneller.",
          "Five kinds of vegetable: broccoli, beans, cauliflower, carrots and tomatoes. Their seeds are found in the chests of the underground rooms, one or two kinds at a time.\n"
          "Sow the seeds on any dirt and any grass, the grass turns into dirt. The plant grows in 20 to 30 hours of game time, first as a sprout, then young, then ripe. It only grows while the area is loaded. Harvested ripe it gives 1 vegetable and 1 to 2 seeds, before that only the seed back.\n"
+         "Watered with the watering can or wet from rain it grows 30 percent faster.\n"
          "Each vegetable heals 10 HP when eaten. All five together make a vegetable soup: it heals 100 HP and makes you 15 percent stronger and 15 percent faster for a day."},
+        {XITEM, XI_CAN, -1, "GIESSKANNE", "WATERING CAN",
+         "Die Giesskanne entsteht an der Werkbank aus einem leeren Eimer und 2 Eisenbarren. Haeltst du sie, erscheint ueber dem Sprungknopf der Knopf GIESSEN: Die Figur kippt die Kanne, und ein Feld von 3 mal 3 Bloecken um die Stelle, auf die du zielst, wird nass. Das Wasser geht nie aus.\n"
+         "Nasse Erde ist deutlich dunkler und glaenzt. Gemuese auf nasser Erde waechst 30 Prozent schneller. Erreicht die Pflanze ihre naechste Stufe, ist das Wasser verbraucht und die Erde wieder trocken, also nach jeder Stufe neu giessen.\n"
+         "Regen giesst von selbst: Beete unter freiem Himmel werden bei Regen ebenfalls nass. Nackte nasse Erde ohne Pflanze trocknet nach einer Weile.",
+         "The watering can is made at the crafting table from an empty bucket and 2 iron ingots. While you hold it, the WATER button appears above the jump button: the figure tips the can, and a field of 3 by 3 blocks around the spot you aim at becomes wet. The water never runs out.\n"
+         "Wet dirt is clearly darker and shiny. Vegetables on wet dirt grow 30 percent faster. When the plant reaches its next stage the water is used up and the dirt is dry again, so water again after each stage.\n"
+         "Rain waters by itself: beds under the open sky become wet in the rain as well. Bare wet dirt without a plant dries after a while."},
         {XITEM, XI_CRUSHER, -1, "ZERKLEINERER", "CRUSHER",
          "Der Zerkleinerer mahlt Gestein klein. Er entsteht an der Werkbank aus 6 Eisenbarren und 8 Bruchstein und zeigt beim Setzen seine Vorderseite mit den Zaehnen zu dir.\n"
          "Oben kommen Stein, Bruchstein oder Kies hinein, unten Brennstoff wie beim Ofen. Stein und Bruchstein werden zu Kies, Kies wird zu Sand. Jedes Stueck dauert 10 Sekunden, eine Kohle reicht fuer 8 Stueck, ein ganzer Stapel von 128 braucht also 16 Kohle.\n"
@@ -539,6 +550,8 @@ inline void xitemDesc(int k, const char*& de, const char*& en) {
         case XI_SOUP:
             de = "Aus Brokkoli, Bohnen, Blumenkohl, Karotte und Tomate, je eines. Heilt 100 HP und macht dich einen ganzen Tag lang 15 Prozent staerker und 15 Prozent schneller. Wie lange es noch wirkt, steht im Inventar oben neben dem Helm.";
             en = "Made from broccoli, beans, cauliflower, carrot and tomato, one of each. Heals 100 HP and makes you 15 percent stronger and 15 percent faster for a whole day. The inventory shows how long it lasts, top right next to the helmet slot."; break;
+        case XI_CAN: de = "Aus einem leeren Eimer und 2 Eisenbarren an der Werkbank. In der Hand erscheint der Knopf GIESSEN: Er macht 3 mal 3 Bloecke Erde nass, Gemuese darauf waechst bis zur naechsten Stufe 30 Prozent schneller. Regen giesst Beete unter freiem Himmel von selbst.";
+                     en = "Made from an empty bucket and 2 iron ingots at the crafting table. Holding it shows the WATER button: it wets 3 by 3 blocks of dirt, and vegetables on it grow 30 percent faster until their next stage. Rain waters beds under the open sky by itself."; break;
         case XI_CRUSHER: de = "Werkstation aus 6 Eisenbarren und 8 Bruchstein. Oben Stein, Bruchstein oder Kies hinein, unten Brennstoff wie im Ofen: Stein und Bruchstein werden zu Kies, Kies wird zu Sand. 10 Sekunden je Stueck, eine Kohle reicht fuer 8 Stueck, ein Stapel von 128 braucht 16 Kohle.";
                          en = "A workstation made from 6 iron ingots and 8 cobblestone. Stone, cobblestone or gravel goes in at the top, fuel at the bottom as in the furnace: stone and cobblestone become gravel, gravel becomes sand. 10 seconds each, one coal is enough for 8, a stack of 128 needs 16 coal."; break;
         case XI_HEART: de = "Laesst nur die Spinnenkoenigin fallen, einmal je Nest. Mit 1 Garn wird daraus die Spinnenkette.";

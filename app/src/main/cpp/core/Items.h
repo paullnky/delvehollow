@@ -75,7 +75,7 @@ constexpr uint8_t XITEM = 242;
 // ab 1.76: die Spinnenseide (dmg 1) gibt es nicht mehr; sie wird beim Laden zu Chitin (siehe getStack). dmg 6 ist der Zerkleinerer.
 // ab 1.78 Gemüse: je Sorte (Brokkoli, Bohnen, Blumenkohl, Karotte, Tomate) ein Samen (7-11) und das Gemüse (12-16), dazu die Suppe (17)
 enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET_SEEDS, XI_MUSHROOM, XI_CRUSHER,
-                            XI_SEED0 = 7, XI_VEG0 = 12, XI_SOUP = 17, XI_END = 18 };
+                            XI_SEED0 = 7, XI_VEG0 = 12, XI_SOUP = 17, XI_CAN = 18 /* ab 1.80 Gießkanne */, XI_END = 19 };
 constexpr int VEG_KINDS = 5;
 inline bool validXDmg(uint16_t d) { return d >= XI_HEART && d < XI_END; }
 // ab 1.67: Voltarit (Edelstein aus dem Voltariterz), Feuer-, Frost- und Blitzkern, Voltaritrüstung. 247..250 sind gedrehte Truhen,
@@ -190,6 +190,7 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == XITEM && dmg >= XI_SEED0 && dmg < XI_SEED0 + VEG_KINDS) return TILE_VEG0 + int(dmg - XI_SEED0) * 5 + 1;  // ab 1.78 Samen
     if (t == XITEM && dmg >= XI_VEG0 && dmg < XI_VEG0 + VEG_KINDS) return TILE_VEG0 + int(dmg - XI_VEG0) * 5;        // Gemüse
     if (t == XITEM && dmg == XI_SOUP) return TILE_SOUP;
+    if (t == XITEM && dmg == XI_CAN) return TILE_CAN;  // ab 1.80
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
     if (isBucket(t)) return TILE_ITEM0 + 144 + (t == EMPTY_BUCKET ? 0 : t == WATER_BUCKET ? 1 : t == LAVA_BUCKET ? 2 : 3);  // 144-147 Eimer
     if (isVoltariteTool(t)) return TILE_ITEM0 + (t == VOLTARITE_PICK ? 140 : t == VOLTARITE_AXE ? 141 : t == VOLTARITE_SHOVEL ? 142 : 143);  // 140-143 Voltaritwerkzeuge
@@ -376,7 +377,7 @@ inline const char* stackName(const Stack& s) {
     if (s.type == XITEM) {  // ab 1.75
         static const char* N[XI_END] = {"LEUCHTPILZ", "LEUCHTPILZ", "SPINNENHERZ", "SPINNENKETTE", "VIOLETTE GRASSAMEN", "LEUCHTPILZ", "ZERKLEINERER",  // ab 1.76
                                         "BROKKOLISAMEN", "BOHNENSAMEN", "BLUMENKOHLSAMEN", "KAROTTENSAMEN", "TOMATENSAMEN",            // ab 1.78
-                                        "BROKKOLI", "BOHNEN", "BLUMENKOHL", "KAROTTE", "TOMATE", "GEMUESESUPPE"};
+                                        "BROKKOLI", "BOHNEN", "BLUMENKOHL", "KAROTTE", "TOMATE", "GEMUESESUPPE", "GIESSKANNE"};
         return N[s.dmg < XI_END ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -481,7 +482,7 @@ inline int maxDurability(uint8_t t) {
 inline bool isNecklace(uint8_t t) { return t == AMBER_NECKLACE || t == CROSS_NECKLACE || t == FEATHER_NECKLACE || t == BOLT_NECKLACE; }
 constexpr int STACK_MAX = 128;  // ab 1.61 (vorher 64)
 inline int stackMax(uint8_t t, uint16_t d = 0) {  // ab 1.75 mit dmg: die Spinnenkette einzeln
-    if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 1 : STACK_MAX;  // (der Zerkleinerer stapelt wie Öfen)
+    if (t == XITEM) return d == XI_SPIDER_NECKLACE || d == XI_CAN ? 1 : STACK_MAX;  // ab 1.80 auch die Gießkanne einzeln  // (der Zerkleinerer stapelt wie Öfen)
     return t == EMPTY_BUCKET ? 16 : (maxDurability(t) > 0 || t == BACKPACK || isNecklace(t) || t == SLINGSHOT || t == BALLOON || isWand(t) || isFullBucket(t)) ? 1 : STACK_MAX;
 }  // ab 1.69 Eimer: leer 16, voll einzeln
 
@@ -754,6 +755,7 @@ inline const std::vector<Recipe>& recipes() {
         // aus 4 Granulat 1 Kunststoffblock (ab 1.74, vorher 2), daraus Stufen und Treppen; Möbel, Lampen und Scheiben aus Granulat
         add(POLYMERIZER_ITEM, 1, {{IRON_INGOT, 8}}, T);
         add(XITEM, 1, {{IRON_INGOT, 6}, {COBBLE, 8}}, T, XI_CRUSHER);  // ab 1.76 Zerkleinerer
+        add(XITEM, 1, {{EMPTY_BUCKET, 1}, {IRON_INGOT, 2}}, T, XI_CAN);  // ab 1.80 Gießkanne
         {
             const uint16_t W = plasticDmg(PF_GRANULATE, 0);
             struct Dye { uint8_t t; int c; };

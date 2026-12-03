@@ -2,6 +2,34 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.80 – 03.12.2026
+
+### Neu
+- **Gießkanne:** An der Werkbank aus einem leeren Eimer und 2 Eisenbarren. Sie wird wie ein Werkzeug in der Hand gehalten,
+  aufrecht und räumlich, mit dem Ausguss nach links. Solange man sie hält, erscheint über dem Sprung-Knopf der Knopf GIESSEN:
+  Die Figur kippt die Kanne, Wasser rinnt aus dem Ausguss, und ein Feld von 3 × 3 Blöcken um die anvisierte Stelle wird nass.
+  Das Wasser geht nie aus.
+- **Nasse Beete:** Gegossene Erde ist dunkler und glänzt. Gemüse auf nasser Erde wächst 30 % schneller; erreicht die Pflanze
+  ihre nächste Stufe, ist die Erde wieder trocken. Regen gießt Beete unter freiem Himmel von selbst. Nackte nasse Erde trocknet
+  nach einer Weile.
+- **Schnellstapeln in der Truhe:** Ein neuer Knopf rechts neben dem Inventar legt alles in die Truhe, was dort schon liegt – aus
+  dem Inventar und aus dem Rucksack. Die Schnellleiste bleibt unverändert.
+- **Fließendes Wasser bewegt sich:** Wasserfälle zeigen Schlieren, die nach unten rinnen; fließendes Wasser am Boden strömt
+  sichtbar in Richtung des Gefälles. Stehendes Wasser bleibt wie bisher.
+
+### Geändert
+- **Höhleneingänge** in Wüste, Winterwald und Ascheöde: statt gleichförmiger, 45 bis 60 Grad steiler Stollen jetzt drei Formen –
+  flach gewundene Gänge wie die übrigen Höhlen, trichterförmige Senken mit anschließendem Gang und schmale hohe Spalten. Sie
+  beginnen an der Geländeoberfläche, haben zwischendurch ebene Stücke und kommen nur noch in 14 % statt 30 % der Chunks vor.
+  Bereits erkundete Gebiete behalten ihre alten Eingänge.
+- **Abbauen und Bauen ohne Verzögerung:** Nach einem Eingriff wird zuerst nur der eigene Chunk sofort neu gebaut, ein Nachbar nur,
+  wenn der Block an dessen Rand liegt. Übrige Nachbarn (Himmelslicht) folgen über mehrere Bilder verteilt. Das verkürzt die
+  Wartezeit bis zum sichtbaren Ergebnis und mildert Bildrateneinbrüche beim Bauen.
+
+### Behoben
+- **Helle Punkte an Erzen:** Kohleerz leuchtet nicht mehr; bei allen Erzen leuchten nur noch zusammenhängende Adern, nie ein
+  einzelnes Pixel oder eines am Blockrand.
+
 ## 1.79 – 02.12.2026
 
 ### Neu

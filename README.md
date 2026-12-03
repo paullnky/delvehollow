@@ -13,7 +13,7 @@ Alle Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Die aktuelle
 - **Abbauen und Herstellen:** Werkzeuge, Waffen und Rüstung aus vielen Erzen, Amboss, Ofen, Zerkleinerer, Recycler, Sägetisch, Polymerisator;
   hergestellt wird über eine Rezeptliste mit Rubriken und Lieblingsrezepten.
 - **Bauen:** Gesteine, Ziegel, Treppen, Stufen, Glas und Buntglas, Türen, Zäune, Möbel aus Holz und Kunststoff, farbige Lampen.
-- **Garten:** Brokkoli, Bohnen, Blumenkohl, Karotten und Tomaten aus Samen ziehen, Gemüsesuppe für Kraft und Tempo.
+- **Garten:** Brokkoli, Bohnen, Blumenkohl, Karotten und Tomaten aus Samen ziehen, mit der Gießkanne oder vom Regen schneller wachsen lassen, Gemüsesuppe für Kraft und Tempo.
 - **Tiere und Gegner:** von Wildschwein und Pinguin bis Troll, Yeti, Mumie, Spinnen und der Spinnenkönigin.
 - **Unterwegs:** Heißluftballon, Floß, Karte mit Wegpunkten, Zauberstäbe, Ketten mit besonderen Fähigkeiten.
 - **Eigene Skins:** ein Skin-Editor im Hauptmenü.

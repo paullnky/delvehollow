@@ -215,6 +215,7 @@ void main() {
     v_fog = clamp(distance(p, u_cam) / u_fogEnd, 0.0, 1.0);
 })";
 
+static_assert(ATLAS_N == 64, "WORLD_FS rechnet mit 64 Kacheln je Atlaszeile (u_flowCells)");
 // ab 1.66 schlank: nur noch Textur x Licht (aus dem Vertex-Shader), Färbung und Nebel
 const char* WORLD_FS = R"(#version 300 es
 precision highp float;
@@ -233,9 +234,22 @@ uniform float u_under;   // ab 1.79 1 = Kamera unter Wasser
 uniform float u_time;
 uniform vec3 u_caveFog;  // ab 1.79 Nebelfarbe unter der Erde
 uniform vec3 u_waterFog; // ab 1.79 Nebelfarbe unter Wasser
+uniform vec4 u_flowCells; // ab 1.80 Atlas-Zellen des fallenden (xy) und fließenden (zw) Wassers
+uniform float u_water;    // (auch im Vertex-Shader) 1 = Wasser-Durchgang
 out vec4 o_color;
 void main() {
-    vec4 t = texture(u_tex, v_uv);
+    vec4 t;
+    vec2 cell = floor(v_uv * 64.0);
+    float sp = 0.0;
+    if (u_water > 0.5) {
+        if (all(equal(cell, u_flowCells.xy))) sp = 1.7;
+        else if (all(equal(cell, u_flowCells.zw))) sp = 0.6;
+    }
+    if (sp > 0.0) {  // ab 1.80 fließendes Wasser: Bild innerhalb der Kachel in Fließrichtung (Bild-unten) verschieben
+        vec2 l = v_uv * 64.0 - cell;
+        l.y = fract(l.y - u_time * sp);
+        t = textureGrad(u_tex, (cell + clamp(l, 0.004, 0.996)) / 64.0, dFdx(v_uv), dFdy(v_uv));
+    } else t = texture(u_tex, v_uv);
     if (t.a < u_cut) discard;  // durchsichtige Stellen (Laub)
     vec3 lit = v_light;
     if (v_ext.y > 1.5) lit = max(lit, vec3(texture(u_emit, v_uv).r));  // leuchtet, ohne Licht auszusenden
@@ -503,6 +517,7 @@ struct Game {
     GLint uSkFwd = -1, uSkRight = -1, uSkUp = -1, uSkSun = -1, uSkHor = -1, uSkZen = -1, uSkGlow = -1, uSkGlowAmt = -1;
     GLint uHand = -1, uTexAlpha = -1, uTexTint = -1, uTint = -1, uGhost = -1, uGamma = -1, uFade = -1, uNv = -1;
     GLint uTime = -1, uCaveFog = -1, uWaterFog = -1, uUnder = -1, uWater = -1, uEmit = -1, uEmitAll = -1, uCamOpen = -1, uCut = -1;  // ab 1.79
+    GLint uFlowCells = -1;  // ab 1.80
     GLint uPosScale = -1, uPosOff = -1;  // ab 1.65
     GLint uMvp = -1, uCam = -1, uFog = -1, uSky = -1, uAmb = -1, uRes = -1, uColor = -1;
     GLint uTexW = -1, uTexU = -1, uUseTex = -1, uAlpha = -1, uLMvp = -1, uLColor = -1;
@@ -520,6 +535,8 @@ struct Game {
     // ab 1.73: fertige Meshes nach einer Änderung durch den Spieler werden zurückgehalten, bis alle Aufträge dieser Änderung fertig sind
     // (Block an einer Chunk-Grenze: beide Chunks erscheinen im selben Bild, sonst sah man kurz durch die Lücke ins Leere)
     std::vector<MeshResult> heldEdits;
+    std::unordered_set<int64_t> editChunks;  // ab 1.80: Chunks der letzten Spieler-Änderungen (siehe stream)
+    double editChunksT = -10.0;
     double heldEditsT = 0.0;
     std::vector<std::array<int, 3>> respawnCores;   // gesetzte Respawnkerne (im Spielstand gespeichert)
     GraveMap graves;                                // Grabsteine mit Inhalt (im Spielstand gespeichert)
@@ -571,6 +588,28 @@ struct Game {
     // ab 1.58: Inhalt der offenen Truhe sortieren (Reihenfolge wie im Rezeptbuch, danach Blöcke, Rohstoffe, Essen) und
     // gleiche Stapel zusammenlegen
     void sortChest() { if (screenMode == 3) sortRange(openChest().slots, CHEST_SLOTS); }
+    // ab 1.80 Schnellstapeln: alles aus Inventar (ohne Hotbar) und Rucksack, was es in der Truhe schon gibt (gleiche Sorte),
+    // kommt hinein: erst auf die passenden Stapel, dann auf freie Plätze. Ergebnis: Anzahl verschobener Stücke
+    int quickStack() {
+        if (screenMode != 3) return 0;
+        Stack* cs = openChest().slots;
+        std::vector<std::pair<uint8_t, uint16_t>> kinds;
+        for (int j = 0; j < CHEST_SLOTS; ++j) if (!cs[j].empty()) kinds.push_back({cs[j].type, cs[j].dmg});
+        int moved = 0;
+        auto from = [&](Stack* sl, int n) {
+            for (int i = 0; i < n; ++i) {
+                Stack& st = sl[i];
+                if (st.empty() || std::find(kinds.begin(), kinds.end(), std::make_pair(st.type, st.dmg)) == kinds.end()) continue;
+                const int before = st.count;
+                Inventory::moveAll(&st, 1, cs, CHEST_SLOTS);
+                moved += before - (st.empty() ? 0 : int(st.count));
+            }
+        };
+        from(inv.slots + HOTBAR_N, INV_SLOTS - HOTBAR_N);
+        if (inv.hasBag()) from(inv.bag, Inventory::BAG_SLOTS);
+        if (moved) needsSave = true;
+        return moved;
+    }
     // ab 1.67 ebenso das Inventar (ohne Schnellleiste) und den Rucksack
     void sortInventory() { sortRange(inv.slots + HOTBAR_N, INV_SLOTS - HOTBAR_N); }
     void sortBag() { sortRange(inv.bag, Inventory::BAG_SLOTS); }
@@ -1025,7 +1064,7 @@ struct Game {
     // X: halben Stapel aufnehmen bzw. ein einzelnes Stück aus der Hand hier ablegen. Ergebnis-/Ausgabefeld: herstellen bzw. entnehmen.
     // Mülleimer: Stapel in der Hand löschen. Buch-Knopf: Rezeptbuch (dort wieder mit Zeiger).
     bool padSlotNav() const { return mode == Mode::PLAY && invOpen && !mapOpen && screenMode != 4 && screenMode != 9 && padRecent(); }
-    static bool padSelectable(const UiSlot& u) { return (u.kind >= 0 && u.kind <= 4) || (u.kind >= 6 && u.kind <= 15); }
+    static bool padSelectable(const UiSlot& u) { return (u.kind >= 0 && u.kind <= 4) || (u.kind >= 6 && u.kind <= 16); }
     void padInventory() {
         if (mapOpen) {  // ab 1.56 Karte: Stick verschiebt, LB/RB zoomen, X zum Spieler, B zurück
             const float lx = padDead(pad.lx), ly = padDead(pad.ly), z = mapScreenZoom();
@@ -1224,6 +1263,7 @@ struct Game {
             case 13: sortChest(); break;
             case 14: sortBag(); break;
             case 15: sortInventory(); break;
+            case 16: quickStack(); break;  // ab 1.80
             default: return;
         }
         sfx.playFx(FX_CLICK, 0.5f);
@@ -1556,6 +1596,7 @@ struct Game {
         uGamma = glGetUniformLocation(progWorld, "u_gamma");
         uNv = glGetUniformLocation(progWorld, "u_nv");  // ab 1.75
         uTime = glGetUniformLocation(progWorld, "u_time");  // ab 1.79
+        uFlowCells = glGetUniformLocation(progWorld, "u_flowCells");  // ab 1.80
         uCaveFog = glGetUniformLocation(progWorld, "u_caveFog");
         uWaterFog = glGetUniformLocation(progWorld, "u_waterFog");
         uUnder = glGetUniformLocation(progWorld, "u_under");
@@ -1567,6 +1608,7 @@ struct Game {
         glUniform1i(uEmit, 1);
         glUniform1f(uCut, 0.5f); glUniform1f(uEmitAll, 1.f); glUniform1f(uCamOpen, 1.f);
         glUniform1f(uUnder, 0.f); glUniform1f(uWater, 0.f); glUniform1f(uTime, 0.f);
+        glUniform4f(uFlowCells, float(TILE_WATER_FALL % ATLAS_N), float(TILE_WATER_FALL / ATLAS_N), float(TILE_WATER_FLOW % ATLAS_N), float(TILE_WATER_FLOW / ATLAS_N));  // ab 1.80
         glUniform3f(uCaveFog, 0.032f, 0.027f, 0.024f); glUniform3f(uWaterFog, 0.045f, 0.18f, 0.27f);
         {   // ab 1.74 Lichtfarben der Kunststofflampen (fest)
             float lc[LAMP_LIGHTS * 3];
@@ -2347,6 +2389,160 @@ struct Game {
     }
     float eatBtnX() const { return exitBtnX(); }
     float eatBtnY() const { return exitBtnY(); }
+    // ----- ab 1.80 Gießkanne: Knopf GIESSEN über dem Sprung-Knopf (an der Stelle von ESSEN). Die Figur kippt die Kanne
+    // WATER_TIME Sekunden lang, Wasser rinnt aus dem Ausguss; auf halbem Weg wird ein Feld von 3 x 3 Blöcken um die anvisierte
+    // Stelle nass: Erde mit freier Oberseite (auch unter Gemüse und Baumwolle). Nasse Erde ist dunkler; Gemüse darauf wächst
+    // 30 % schneller. Sie trocknet, wenn die Pflanze die nächste Stufe erreicht, nackte Erde nach einer Weile von selbst.
+    // Regen macht Beete unter freiem Himmel ebenso nass.
+    static constexpr float WATER_TIME = 1.2f, WATER_AT = 0.62f, WET_GROWTH = 1.3f;
+    float waterT = -1.f;  // < 0: gießt gerade nicht
+    int waterSlot = -1;
+    bool waterDone = false, waterHasTarget = false;
+    int waterX = 0, waterY = 0, waterZ = 0;
+    float rainWetT = 0.f;
+    bool holdingCan() const { return isX(inv.slots[selected], XI_CAN); }
+    bool showWaterBtn() const { return !invOpen && !dead && riding < 0 && !seated && !noclip && holdingCan(); }
+    float waterBtnX() const { return exitBtnX(); }
+    float waterBtnY() const { return exitBtnY(); }
+    float canTilt() const {  // 0 = aufrecht, 1 = ganz gekippt (Ausguss nach unten)
+        if (waterT < 0.f) return 0.f;
+        const float a = std::min(1.f, waterT / 0.22f), b = std::min(1.f, std::max(0.f, (WATER_TIME - waterT) / 0.25f));
+        const float k = std::min(a, b);
+        return k * k * (3.f - 2.f * k);
+    }
+    bool soilOpen(int x, int y, int z) const {  // Erde mit freier Oberseite (Luft oder eine Beetpflanze darüber)
+        if (world.get(x, y, z) != DIRT) return false;
+        const uint8_t a = world.get(x, y + 1, z);
+        return a == AIR || a == VEG_B || a == COTTON_SPROUT || a == COTTON_LOWER || a == WILD_GRASS;
+    }
+    bool soilWet(int x, int y, int z) const { return world.get(x, y, z) == DIRT && (world.getMeta(x, y, z) & DIRT_WET); }
+    // Mitte des Gießfelds aus dem anvisierten Block: auf ein Beet zielt man meist auf die Pflanze, die Erde liegt darunter
+    bool waterTarget(int& cx, int& cy, int& cz) const {
+        const V3 e{pos.x, pos.y + EYE_H, pos.z}, d = forward();
+        const RayHit h = world.raycast(e.x, e.y, e.z, d.x, d.y, d.z, 6.f);
+        if (!h.hit) return false;
+        cx = h.x; cz = h.z;
+        cy = h.y;
+        for (int k = 0; k < 2; ++k) {  // durch die Pflanze hindurch auf die Erde darunter
+            const uint8_t b = world.get(h.x, cy, h.z);
+            if (b == VEG_B || b == COTTON_SPROUT || b == COTTON_LOWER || b == COTTON_UPPER || b == WILD_GRASS || isCrossPlant(b)) --cy; else break;
+        }
+        return true;
+    }
+    // Gießt das Feld 3 x 3 um (cx, cy, cz): je Spalte die oberste freie Erde von cy + 1 bis cy - 1. Ergebnis: nass gemachte Blöcke
+    int waterArea(int cx, int cy, int cz, std::vector<std::array<int, 3>>* hit = nullptr) {
+        int n = 0;
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dz = -1; dz <= 1; ++dz)
+                for (int y = cy + 1; y >= cy - 1; --y) {
+                    const int x = cx + dx, z = cz + dz;
+                    if (!soilOpen(x, y, z)) continue;
+                    if (!(world.getMeta(x, y, z) & DIRT_WET)) world.set(x, y, z, DIRT, DIRT_WET);
+                    if (hit) hit->push_back({x, y, z});
+                    ++n;
+                    break;
+                }
+        if (n) needsSave = true;
+        return n;
+    }
+    void startWatering() {
+        if (waterT >= 0.f || !holdingCan()) return;
+        waterT = 0.f; waterSlot = selected; waterDone = false;
+        waterHasTarget = waterTarget(waterX, waterY, waterZ);
+        sfx.play(SM_WATER, SK_STEP, 0.45f);
+    }
+    V3 spoutPos() const {  // Ausguss der Kanne in der Welt (Ich-Sicht: links unten vor der Kamera; sonst an der rechten Hand)
+        const V3 f = forward();
+        const float rl = std::sqrt(f.x * f.x + f.z * f.z) + 1e-5f;
+        const V3 r{-f.z / rl, 0.f, f.x / rl};
+        const V3 u{r.y * f.z - r.z * f.y, r.z * f.x - r.x * f.z, r.x * f.y - r.y * f.x};
+        if (thirdPersonOn()) { const float s = std::sin(yaw), c = std::cos(yaw); return {pos.x + s * 0.55f + c * 0.2f, pos.y + 1.05f, pos.z - c * 0.55f + s * 0.2f}; }
+        // Ich-Sicht: die Spitze des Ausgusses so, wie die Kanne gerade in der Hand gezeichnet wird (Kamerakoordinaten -> Welt)
+        static std::vector<Vertex> tip(1), out;
+        tip[0] = Vertex{0.06f, 0.76f, 0.f, 0.f, 0.f, 1.f, 0.f, 1.f};
+        out.clear();
+        firstPersonCan(tip, canTilt(), 1.f, 0.f, float(W) / float(std::max(1, H)), 1.f, out);
+        const Vertex& c = out.back();
+        const V3 e{pos.x, pos.y + EYE_H, pos.z};
+        const V3 cr{std::cos(yaw), 0.f, std::sin(yaw)};
+        const V3 cu{cr.y * f.z - cr.z * f.y, cr.z * f.x - cr.x * f.z, cr.x * f.y - cr.y * f.x};
+        (void)r; (void)u;
+        return {e.x + cr.x * c.x + cu.x * c.y - f.x * c.z, e.y + cr.y * c.x + cu.y * c.y - f.y * c.z, e.z + cr.z * c.x + cu.z * c.y - f.z * c.z};
+    }
+    void spawnPour(int count) {  // Tropfen aus dem Ausguss, die auf dem Gießfeld (oder 2 Blöcke voraus) ankommen
+        if (lowPerf) count = std::max(1, count / 2);
+        const V3 s = spoutPos(), f = forward();
+        V3 tgt = waterHasTarget ? V3{waterX + 0.5f, waterY + 1.02f, waterZ + 0.5f} : V3{pos.x + f.x * 2.f, pos.y + 0.1f, pos.z + f.z * 2.f};
+        float lt, tl, bl;
+        approxLight(s.x, s.y, s.z, lt, tl, bl);
+        const float invN = 1.f / ATLAS_N;
+        const int tile = TILE_WATER_FALL;
+        for (int i = 0; i < count; ++i) {
+            Particle q;
+            q.p = {s.x + (frand() - 0.5f) * 0.05f, s.y, s.z + (frand() - 0.5f) * 0.05f};
+            const V3 t{tgt.x + (frand() - 0.5f) * 2.6f, tgt.y, tgt.z + (frand() - 0.5f) * 2.6f};
+            const float T = 0.32f + 0.12f * frand();
+            q.grav = 16.f;
+            q.v = {(t.x - q.p.x) / T, (t.y - q.p.y) / T + 0.5f * q.grav * T, (t.z - q.p.z) / T};
+            q.life = T;
+            q.size = 0.010f + 0.008f * frand();
+            q.u0 = ((tile % ATLAS_N) + int(frand() * 3.99f) * 0.25f + 0.005f) * invN;
+            q.v0 = ((tile / ATLAS_N) + int(frand() * 3.99f) * 0.25f + 0.005f) * invN;
+            q.lt = lt; q.tl = std::max(tl, bl);
+            particles.push_back(q);
+        }
+        if (particles.size() > 400) particles.erase(particles.begin(), particles.end() - 400);
+    }
+    void updateWatering(float dt) {
+        if (waterT < 0.f) return;
+        if (selected != waterSlot || !holdingCan() || invOpen || dead || riding >= 0 || seated) { waterT = -1.f; return; }
+        waterT += dt;
+        if (waterT > 0.2f && waterT < WATER_TIME - 0.15f) spawnPour(3);
+        if (!waterDone && waterT >= WATER_AT) {
+            waterDone = true;
+            if (waterHasTarget) {
+                std::vector<std::array<int, 3>> hit;
+                waterArea(waterX, waterY, waterZ, &hit);
+                for (const auto& b : hit) splash(b[0] + 0.5f, b[1] + 1.02f, b[2] + 0.5f, 2);
+                if (!hit.empty()) sfx.play(SM_WATER, SK_LAND, 0.35f);
+            }
+        }
+        if (waterT >= WATER_TIME) waterT = -1.f;
+    }
+    // Regen (in den Regen-Biomen) macht wachsende Beete unter freiem Himmel nass; alle 2 Sekunden geprüft
+    void updateRainSoil(float dt) {
+        rainWetT -= dt;
+        if (rainWetT > 0.f) return;
+        rainWetT = 2.f;
+        if (wx.level[weather::RAIN] < 0.5f) return;
+        for (const Sapling& sp : saplings) {
+            if (!growth::chunkLoaded(world, sp.x, sp.z) || world.get(sp.x, sp.y, sp.z) != VEG_B) continue;
+            if (weather::kindForBiome(int(world.biomeAt(sp.x, sp.z))) != weather::RAIN) continue;
+            if (world.surfaceHeight(sp.x, sp.z) > sp.y) continue;  // überdacht
+            if (soilOpen(sp.x, sp.y - 1, sp.z) && !soilWet(sp.x, sp.y - 1, sp.z)) { world.set(sp.x, sp.y - 1, sp.z, DIRT, DIRT_WET); needsSave = true; }
+        }
+    }
+    // ab 1.80 Knopf GIESSEN: wie ESSEN, darin die Kanne; beim Gießen füllt sich der Rand von unten
+    void drawWaterButton() {
+        const float px = altPx(), w = px * 16.f;
+        const float x0 = std::floor(waterBtnX() - w * 0.5f), y0 = std::floor(waterBtnY() - w * 0.5f);
+        const bool pouring = waterT >= 0.f;
+        const float a = pouring ? 0.85f : 0.60f;
+        rect(x0 + px, y0, w - 2 * px, px, 0.23f, 0.24f, 0.27f, a);
+        rect(x0 + px, y0 + w - px, w - 2 * px, px, 0.23f, 0.24f, 0.27f, a);
+        rect(x0, y0 + px, px, w - 2 * px, 0.23f, 0.24f, 0.27f, a);
+        rect(x0 + w - px, y0 + px, px, w - 2 * px, 0.23f, 0.24f, 0.27f, a);
+        rect(x0 + px, y0 + px, w - 2 * px, w - 2 * px, 0.66f, 0.68f, 0.71f, a);
+        rect(x0 + 2 * px, y0 + 2 * px, w - 4 * px, w - 4 * px, pouring ? 0.16f : 0.18f, pouring ? 0.24f : 0.20f, pouring ? 0.32f : 0.23f, a);
+        if (pouring) {
+            const float p = std::min(1.f, waterT / WATER_TIME), hh = (w - 4 * px) * p;
+            rect(x0 + 2 * px, y0 + w - 2 * px - hh, w - 4 * px, hh, 0.35f, 0.62f, 0.95f, 0.55f);
+        }
+        const float is = w - 5 * px;
+        texRect(x0 + 2.5f * px, y0 + 2.5f * px, is, is, TILE_CAN, 1.f);
+        const float tp = std::max(1.f, std::floor(px * 0.34f));
+        drawTextShadowC("GIESSEN", waterBtnX(), y0 + w + px * 0.6f, tp, 0.85f, 0.93f, 1.f);
+    }
     // Nachtsicht 0..1 (in den letzten 10 s blendet sie aus)
     float nightVision() const { return nightVisionT <= 0.f ? 0.f : std::min(1.f, nightVisionT / 10.f); }
     float nightVisionT = 0.f;
@@ -3023,6 +3219,8 @@ struct Game {
         if (nightVisionT > 0.f) nightVisionT = std::max(0.f, nightVisionT - dt);  // ab 1.75 Nachtsicht läuft ab
         if (soupT > 0.f) soupT = std::max(0.f, soupT - dt);  // ab 1.78 Gemüsesuppe läuft ab
         updateEating(dt);  // ab 1.76
+        updateWatering(dt);  // ab 1.80
+        updateRainSoil(dt);
         updateAurora(dt);  // ab 1.69 Polarlichter im Winterwald
         updateFishing();
         tickAcc += dt;
@@ -3765,6 +3963,10 @@ struct Game {
                     }
                     if (b != DIRT || c->get(lx, y + 1, lz) == WATER) continue;
                     if (c->get(lx, y + 1, lz) == VEG_B || c->get(lx, y + 1, lz) == COTTON_LOWER) continue;  // ab 1.79: Beete (Gemüse, Baumwolle) bleiben Erde
+                    if (c->getMeta(lx, y, lz) & DIRT_WET) {  // ab 1.80 nackte nasse Erde trocknet nach einer Weile (bei Regen nicht)
+                        if (this->wx.level[weather::RAIN] < 0.5f && frand() < 0.25f) { world.set(wx, y, wz, DIRT); needsSave = true; }
+                        continue;
+                    }
                     uint8_t near = AIR;  // ab 1.52: Erde wird zu der Grassorte, die daneben wächst
                     for (int dy = -1; dy <= 3 && near == AIR; ++dy)
                         for (int dx = -1; dx <= 1 && near == AIR; ++dx)
@@ -3840,6 +4042,7 @@ struct Game {
             }
             const int st = std::min(2, vegStageOf(m) + 1);
             world.set(sp.x, sp.y, sp.z, VEG_B, vegMeta(vegCropOf(m), st));
+            if (soilWet(sp.x, sp.y - 1, sp.z)) world.set(sp.x, sp.y - 1, sp.z, DIRT);  // ab 1.80: das Wasser ist verbraucht
             needsSave = true;
             if (st >= 2) return true;  // reif: bleibt stehen, bis geerntet wird
             sp.remaining = vegStageTime();
@@ -3889,7 +4092,7 @@ struct Game {
             if (!growth::chunkLoaded(world, sp.x, sp.z)) { ++i; continue; }  // wächst nur, solange die Gegend geladen ist
             const uint8_t sb = world.get(sp.x, sp.y, sp.z);
             if (!isSaplingB(sb) && !(sb == VEG_B && vegStageOf(world.getMeta(sp.x, sp.y, sp.z)) < 2)) { saplings[i] = saplings.back(); saplings.pop_back(); continue; }
-            sp.remaining -= dt;
+            sp.remaining -= sb == VEG_B && soilWet(sp.x, sp.y - 1, sp.z) ? dt * WET_GROWTH : dt;  // ab 1.80 gegossen: 30 % schneller
             if (sp.remaining > 0.f) { ++i; continue; }
             if (growSapling(sp)) { saplings[i] = saplings.back(); saplings.pop_back(); } else ++i;
         }
@@ -3897,7 +4100,10 @@ struct Game {
 
     // Der Block wird erst nach seiner Abbauzeit zerstört (siehe update): Splitter, Einsammeln, Werkzeug nutzt sich ab
     double lastEditT = -10.0;  // ab 1.55: letzte Änderung durch den Spieler (nur dann wird ein Chunk sofort im Haupt-Thread neu gebaut)
+    // ab 1.80: solange ein Spieler-Eingriff läuft, schreibt die Welt die geänderten Spalten mit (siehe stream)
+    struct EditRecord { World& w; explicit EditRecord(World& ww) : w(ww) { w.recordEdits = true; } ~EditRecord() { w.recordEdits = false; } };
     void breakBlock(int x, int y, int z) {
+        EditRecord rec{world};
         lastEditT = now();
         uint8_t b = world.get(x, y, z);
         if (b == AIR || isLiquid(b) || unbreakable(b)) return;
@@ -6191,6 +6397,13 @@ struct Game {
                 const bool tool = toolInfo(t, ti) || swordInfo(t, si) || t == FISHING_ROD || isWand(t) || t == GLOWSTICK;  // ab 1.67 auch Zauberstäbe/Leuchtstab
                 const bool block = ((t == PLASTIC && plasticIsBlock(held.dmg)) || t == POLYMERIZER_ITEM || isX(held, XI_CRUSHER)) ||
                                    ((isBlockType(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t)));
+                if (isX(held, XI_CAN)) {  // ab 1.80 Gießkanne: beim Gießen um den Henkel gekippt
+                    static std::vector<Vertex> CT;
+                    CT = handMesh(t, held.dmg);
+                    const float r = 0.85f * canTilt(), cr = std::cos(r), sr = std::sin(r);
+                    for (Vertex& v : CT) { const float x = v.x - 0.92f, y = v.y - 0.47f; v.x = 0.92f + x * cr - y * sr; v.y = 0.47f + x * sr + y * cr; }
+                    playerHeldItem(CT, 5, pos.x, pos.y, pos.z, yaw, bobPhase, bobAmp, swingPh, light, tl, V);  // aufrecht, Ausguss nach vorn
+                } else
                 playerHeldItem(handMesh(t, held.dmg), t == SLINGSHOT ? 3 : (tool ? 0 : (block ? 1 : 2)), pos.x, pos.y, pos.z, yaw, bobPhase, bobAmp, swingPh, light, tl, V);
             }
             for (size_t k = v0; k < V.size(); ++k) V[k].sky = light;
@@ -6466,6 +6679,7 @@ struct Game {
     }
 
     void doPlace(bool attack = true) {
+        EditRecord rec{world};
         lastEditT = now();
         if (!inv.slots[selected].empty() && inv.slots[selected].type == SLINGSHOT) { shootSlingshot(); return; }  // ab 1.61
         if (!inv.slots[selected].empty() && isWand(inv.slots[selected].type)) { castWand(inv.slots[selected].type); return; }  // ab 1.67
@@ -6948,7 +7162,7 @@ struct Game {
                 if (heldEdits.empty()) heldEditsT = now();
                 heldEdits.push_back(std::move(mr));
             }
-            if (!heldEdits.empty() && (pendingEdit.empty() || now() - heldEditsT > 0.25)) {  // alle zusammen hochladen
+            if (!heldEdits.empty() && (pendingEdit.empty() || now() - heldEditsT > 0.12)) {  // alle zusammen hochladen (ab 1.80 nur noch 1-2 Chunks: kürzer warten)
                 for (auto& r : heldEdits) take(r, true);
                 heldEdits.clear();
             }
@@ -6962,6 +7176,22 @@ struct Game {
         const int vr2 = fullR() * fullR() + fullR();
         auto inView = [&](int cx, int cz) { const int dx = cx - pcx, dz = cz - pcz; return dx * dx + dz * dz <= vr2; };
         updateLoadOrder();  // ab 1.66: in Blickrichtung zuerst
+        if (!world.editLog.empty()) {  // ab 1.80: Chunks der letzten Spieler-Änderungen (mit Nachbar, wenn am Rand)
+            if (now() - editChunksT > 0.5) editChunks.clear();
+            editChunksT = now();
+            for (const auto& e : world.editLog) {
+                const int ecx = World::floorDiv(e[0], CX), ecz = World::floorDiv(e[1], CZ), elx = e[0] - ecx * CX, elz = e[1] - ecz * CZ;
+                editChunks.insert(ckey(ecx, ecz));
+                if (elx == 0) editChunks.insert(ckey(ecx - 1, ecz));
+                if (elx == CX - 1) editChunks.insert(ckey(ecx + 1, ecz));
+                if (elz == 0) editChunks.insert(ckey(ecx, ecz - 1));
+                if (elz == CZ - 1) editChunks.insert(ckey(ecx, ecz + 1));
+            }
+            world.editLog.clear();
+            // diese zuerst vergeben (der Vorrang-Thread arbeitet der Reihe nach)
+            std::stable_partition(loadOrder.begin(), loadOrder.end(), [&](const std::pair<int, int>& o) { return editChunks.count(ckey(pcx + o.first, pcz + o.second)) != 0; });
+            loadOrderYaw = 1e9f;  // Reihenfolge beim nächsten Mal wieder nach Blickrichtung
+        }
         int remeshBudget = 3;  // ab 1.66: höchstens 3 Neubauten schon vorhandener Chunks je Bild (Spieler-Änderungen ausgenommen)
         for (auto& o : loadOrder) {
             const int cx = pcx + o.first, cz = pcz + o.second;
@@ -6999,7 +7229,10 @@ struct Game {
             // Änderungen direkt beim Spieler (Abbauen, Setzen): ab 1.65 nicht mehr im Haupt-Thread, sondern im eigenen Vorrang-Thread,
             // und nur die betroffenen Höhenabschnitte (Ergebnis nach 1-2 Bildern). Wachstum, Laubzerfall usw. laufen wie bisher im
             // normalen Mesh-Thread.
-            if (hasMesh && near && now() - lastEditT < 0.5) {
+            // ab 1.80: über den Vorrang-Thread nur noch der Chunk mit dem geänderten Block und, liegt der Block am Rand, der Nachbar
+            // auf dieser Seite (sonst ein Loch zum Durchsehen). Die übrigen Nachbarn (nur Licht) laufen über den normalen Weg und
+            // werden über mehrere Bilder verteilt hochgeladen.
+            if (hasMesh && near && now() - lastEditT < 0.5 && editChunks.count(k)) {
                 if (pendingEdit.count(k)) continue;  // läuft gerade; danach gleich noch einmal (dirty bleibt)
                 const uint8_t mask = c.dirtyMask ? c.dirtyMask : uint8_t(0xFF);
                 MeshJob j{cx, cz, genEpoch, ++meshSeq, MeshSource::snapshot(world, cx, cz, &snapCache), mask};
@@ -7211,7 +7444,8 @@ struct Game {
         const std::vector<Vertex>& V = has ? handMesh(t, st.dmg) : NONE;
         ToolInfo ti; SwordInfo si;
         // ab 1.50 wieder in der Hand: Werkzeuge, Schwerter und die Angel, mit eigener Schlag-/Abbau-Bewegung (nach der Vorlage)
-        const bool tool = has && (toolInfo(t, ti) || swordInfo(t, si) || t == FISHING_ROD || t == SLINGSHOT || isWand(t) || t == GLOWSTICK);  // ab 1.67 auch Zauberstäbe und Leuchtstab  // ab 1.61 auch die Steinschleuder
+        const bool can = has && isX(st, XI_CAN);  // ab 1.80 Gießkanne: wie ein Werkzeug in der Faust, aufrecht, Ausguss links
+        const bool tool = has && (can || toolInfo(t, ti) || swordInfo(t, si) || t == FISHING_ROD || t == SLINGSHOT || isWand(t) || t == GLOWSTICK);  // ab 1.67 auch Zauberstäbe und Leuchtstab  // ab 1.61 auch die Steinschleuder
         const bool block = has && (((t == PLASTIC && plasticIsBlock(st.dmg)) || t == POLYMERIZER_ITEM || isX(st, XI_CRUSHER)) ||
                                    (isBlockType(t) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t))));
         const float k = std::sin(3.14159265f * std::min(1.f, swingPh));  // 0 -> 1 -> 0 während eines Schlags
@@ -7221,7 +7455,8 @@ struct Game {
             approxLight(pos.x, pos.y + 1.5f, pos.z, light, torchL, blueL);
             static std::vector<Vertex> A;
             A.clear();
-            firstPersonTool(V, t == SLINGSHOT ? 3 : 0, std::min(1.f, swingPh), bob, float(W) / float(H), std::max(light, 0.25f), A, t != FISHING_ROD);
+            if (can) firstPersonCan(V, canTilt(), std::min(1.f, swingPh), bob, float(W) / float(H), std::max(light, 0.25f), A);
+            else firstPersonTool(V, t == SLINGSHOT ? 3 : 0, std::min(1.f, swingPh), bob, float(W) / float(H), std::max(light, 0.25f), A, t != FISHING_ROD);
             for (Vertex& v : A) v.torch = std::max(torchL, handLightKind() > 0.f ? 0.6f : 0.f);
             float proj[16];
             perspective(proj, 70.f * 3.14159265f / 180.f, float(W) / float(H), 0.05f, 10.f);
@@ -7575,6 +7810,7 @@ struct Game {
             L.push_back({x0 + (i % HOTBAR_N) * step, y, s, &inv.slots[i], 0});
         }
         if (screenMode == 3 || bagScr) L.push_back({x0 + invW + 3 * g, yBack, s, nullptr, 15});  // ab 1.67: auch hier das eigene Inventar sortieren
+        if (screenMode == 3) L.push_back({x0 + invW + 3 * g, yBack + step, s, nullptr, 16});  // ab 1.80: Schnellstapeln in die Truhe
         L.push_back({x0 - step - g * 2.f, yHot, s, &inv.offhand, 7});  // Zweithand links der Hotbar
         L.push_back({x0 + invW + 3 * g, yHot, s, nullptr, 4});  // Mülleimer
         if (panel) {
@@ -7954,6 +8190,20 @@ struct Game {
                 const float th = u.s * 0.09f;
                 for (int k = 0; k < 3; ++k)
                     rect(u.x + u.s * 0.22f, u.y + u.s * (0.28f + 0.20f * k), u.s * (0.56f - 0.15f * k), th, 0.95f, 0.95f, 0.97f, 1.f);
+                continue;
+            }
+            if (u.kind == 16) {  // ab 1.80 Schnellstapeln: Pfeil nach oben auf einen Stapel aus zwei Feldern (Gleiches zu Gleichem)
+                slotBox(u.x, u.y, u.s, false, true);
+                const float th = u.s * 0.08f, ax = u.x + u.s * 0.33f, a = u.s * 0.15f;
+                rect(ax - th * 0.5f, u.y + u.s * 0.34f, th, u.s * 0.42f, 0.95f, 0.95f, 0.97f, 1.f);
+                line(ax - a, u.y + u.s * 0.42f, ax, u.y + u.s * 0.24f, th, 0.95f, 0.95f, 0.97f, 1.f);
+                line(ax + a, u.y + u.s * 0.42f, ax, u.y + u.s * 0.24f, th, 0.95f, 0.95f, 0.97f, 1.f);
+                const float bx = u.x + u.s * 0.55f, bw = u.s * 0.22f;
+                for (int k = 0; k < 2; ++k) {
+                    const float by = u.y + u.s * (0.26f + 0.26f * k);
+                    rect(bx, by, bw, bw, 0.95f, 0.95f, 0.97f, 1.f);
+                    rect(bx + th, by + th, bw - 2 * th, bw - 2 * th, 0.45f, 0.62f, 0.85f, 1.f);
+                }
                 continue;
             }
             if (u.kind == 8) {  // Grabstein: alles nehmen (Pfeil nach unten ins Inventar)
@@ -10550,6 +10800,7 @@ struct Game {
         if (t == XITEM && d >= XI_SEED0 && d < XI_SEED0 + VEG_KINDS) return 910000 + int(COTTON_SEED) * 10 + 1 + (d - XI_SEED0);  // ab 1.78 bei den Samen
         if (t == XITEM && d >= XI_VEG0 && d < XI_VEG0 + VEG_KINDS) return 950005 + (d - XI_VEG0);   // ab 1.78 beim Essen
         if (t == XITEM && d == XI_SOUP) return 950010;
+        if (t == XITEM && d == XI_CAN) return 600510;      // ab 1.80 Gießkanne: bei den Werkzeugen, hinter Angel, Schleuder und Zauberstäben
         if (t == XITEM && d == XI_CRUSHER) return 100008;  // ab 1.76 Zerkleinerer: bei den Arbeitsplätzen, gleich hinter dem Polymerisator
         if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 800004 : (d == XI_MUSHROOM ? 950004 : 905000 + d);  // ab 1.75 Höhlenfunde
         if (!isItem(t)) return 210000 + t;  // übrige Blöcke (Katalog)
@@ -11887,6 +12138,7 @@ struct Game {
                 texRect(jumpX() - jumpR(), jumpY() - jumpR(), js, js, TILE_JUMP, heldRole(Touch::JUMP) ? 0.80f : 0.50f);
             }
             if (showEatBtn()) drawEatButton();  // ab 1.76
+            if (showWaterBtn()) drawWaterButton();  // ab 1.80
             drawHotbar();
             if (!godImmortal) { drawHearts(); drawAirBar(); } else drawHearts(true);  // unsterblich: keine Herzen, keine Rüstungs- und Luftanzeige
             drawBossBar();  // ab 1.75 Spinnenkönigin
@@ -12116,6 +12368,7 @@ struct Game {
                 case 13: sortChest(); break;  // ab 1.58 Truhe sortieren
                 case 14: sortBag(); break;        // ab 1.67 Rucksack sortieren
                 case 15: sortInventory(); break;  // ab 1.67 Inventar sortieren
+                case 16: quickStack(); break;     // ab 1.80 Schnellstapeln
                 case 6: openBook(); break;  // Rezeptbuch öffnen
                 case 8: graveTakeAll(); break;  // Grabstein: alles nehmen
                 case 3: if (!inv.takeFrom(*u.st)) inv.takeToInventory(*u.st); break;            // Ofen-Ausgabe ebenso
@@ -12128,6 +12381,11 @@ struct Game {
         if (showEatBtn() && dist(x, y, eatBtnX(), eatBtnY()) < altPx() * 10.f) {  // ab 1.76 Knopf ESSEN
             t->role = Touch::BAGBTN;
             startEat();
+            return;
+        }
+        if (showWaterBtn() && dist(x, y, waterBtnX(), waterBtnY()) < altPx() * 10.f) {  // ab 1.80 Knopf GIESSEN
+            t->role = Touch::BAGBTN;
+            startWatering();
             return;
         }
         if ((riding >= 0 || seated) && dist(x, y, exitBtnX(), exitBtnY()) < altPx() * 10.f) {  // ab 1.61: aus dem Ballon aussteigen, ab 1.69 aufstehen

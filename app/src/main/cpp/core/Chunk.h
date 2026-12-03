@@ -57,6 +57,7 @@ constexpr uint8_t CRUSHER_B = 119;
 // ab 1.78 Gemüsepflanze (auf der Gegenstands-ID 127): Sorte in Bit 0-2 (Brokkoli, Bohnen, Blumenkohl, Karotte, Tomate),
 // Wachstum in Bit 3-4 (0 Spross, 1 jung, 2 reif)
 constexpr uint8_t VEG_B = 127;
+constexpr uint8_t DIRT_WET = 1;  // ab 1.80 Blockzustand der Erde: gegossen oder beregnet (Beet, Gemüse wächst 30 % schneller)
 inline int vegCropOf(uint8_t meta) { return std::min(4, meta & 7); }
 inline int vegStageOf(uint8_t meta) { return std::min(2, (meta >> 3) & 3); }
 inline uint8_t vegMeta(int crop, int stage) { return uint8_t((crop & 7) | ((stage & 3) << 3)); }

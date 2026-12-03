@@ -97,6 +97,9 @@ inline void heldItemLocal(const std::vector<Vertex>& item, int kind, std::vector
         if (kind == 1) {
             const float qx = (v.x - 0.5f) * 0.3f, qy = (v.y - 0.5f) * 0.3f, qz = (v.z - 0.5f) * 0.3f;
             o.x = hx + qx * cb + qz * sb; o.y = hy - 0.12f + qy; o.z = hz - 0.13f - qx * sb + qz * cb;
+        } else if (kind == 5) {  // ab 1.80 Gießkanne: Henkel in der Faust, aufrecht, Ausguss nach vorn (von der Seite zu sehen)
+            const float sc = 0.50f * itemScale, qx = (v.x - 0.92f) * sc, qy = (v.y - 0.47f) * sc, qz = v.z * sc;
+            o.x = hx + qz; o.y = hy + qy; o.z = hz + qx;
         } else if (kind == 3) {
             const float sc = 0.62f * itemScale, qx = (v.x - 0.5f) * sc, qy = (v.y - 0.04f) * sc, qz = v.z * sc;
             const float ty = std::sin(phi), tz = -std::cos(phi);  // Stielrichtung wie die Diagonale eines Werkzeugs
@@ -196,6 +199,59 @@ inline void firstPersonTool(const std::vector<Vertex>& item, int kind, float p, 
         const float y1 = o.y * ca - o.z * sa, z1 = o.y * sa + o.z * ca;     // um die Schulter nach vorn heben
         const float x2 = o.x * ct + z1 * st, z2 = -o.x * st + z1 * ct;      // leicht zur Mitte gedreht
         o.x = sx + x2 * FP_SCALE; o.y = syy + y1 * FP_SCALE; o.z = sz + z2 * FP_SCALE;
+        o.shade *= light; o.sky = light;
+        V.push_back(o);
+    }
+}
+
+// ab 1.80 Gießkanne in der Ich-Sicht: derselbe Arm wie bei den Werkzeugen, die Faust hält den senkrechten Teil des Henkels. Die
+// Kanne steht aufrecht (Öffnung oben, nicht gespiegelt), der Ausguss zeigt wie der Kopf einer Spitzhacke nach vorn links ins Bild;
+// man sieht ihre Seite und ihre Dicke. tilt 0..1 (Gießen) kippt sie in ihrer Ebene um den Henkel, bis der Ausguss nach vorn unten
+// zeigt. Ausgabe in Kamerakoordinaten wie firstPersonTool.
+#ifndef CAN_YAW
+#define CAN_YAW -1.00f    // Ausguss nach vorn gedreht (0 = quer im Bild, -1,57 = genau vom Betrachter weg)
+#define CAN_PITCH 0.12f   // Öffnung oben etwas zum Betrachter
+#define CAN_SIZE 0.27f    // Bildbreite in Kameraeinheiten
+#define CAN_GX 0.92f      // Griffpunkt im Bild (senkrechter Teil des Henkels, rechts)
+#define CAN_GY 0.47f
+#define CAN_TILT 0.85f    // so weit kippt sie beim Gießen
+#define CAN_LIFT 1.12f    // Arm zusätzlich gehoben (die Kanne hängt neben der Faust, also höher als ein Werkzeug)
+#define CAN_TURN 0.45f    // Arm zusätzlich zur Bildmitte gedreht
+#endif
+inline void firstPersonCan(const std::vector<Vertex>& item, float tilt, float p, float bob, float aspect, float light, std::vector<Vertex>& V) {
+    const float PI = 3.14159265f;
+    static std::vector<Vertex> L;
+    L.clear();
+    {   Mob m;
+        mobAddPart(L, playerPart(2, -1.5f, -10.f, -2.f, 1.5f, 2.f, 2.f, 0.f, 0.f, 0.f, -1, 0.f), m, 1.f, 0.f, 1.f, 0.f);
+    }
+    float lift = CAN_LIFT - 0.04f * tilt, turn = CAN_TURN + 0.06f * tilt, push = -0.03f * tilt;  // beim Gießen den Arm etwas senken und nach vorn
+    if (p < 1.f) lift += 0.25f * std::sin(p * PI);                                                 // Tippen: kurz anheben
+    const float A = FP_LIFT + lift;
+    const float ca = std::cos(A), sa = std::sin(A), ct = std::cos(FP_YAW + turn), st = std::sin(FP_YAW + turn);
+    const float halfH = std::tan(35.f * PI / 180.f), halfW = halfH * aspect;
+    const float sx = halfW * FP_SX, syy = FP_SY + bob, sz = FP_SZ + push;
+    auto toCam = [&](float x, float y, float z, float out[3]) {
+        const float y1 = y * ca - z * sa, z1 = y * sa + z * ca;
+        const float x2 = x * ct + z1 * st, z2 = -x * st + z1 * ct;
+        out[0] = sx + x2 * FP_SCALE; out[1] = syy + y1 * FP_SCALE; out[2] = sz + z2 * FP_SCALE;
+    };
+    for (Vertex o : L) {
+        float c[3]; toCam(o.x, o.y, o.z, c);
+        o.x = c[0]; o.y = c[1]; o.z = c[2];
+        o.shade *= light; o.sky = light;
+        V.push_back(o);
+    }
+    const float S = PL_PX;
+    float fist[3]; toCam(0.f, (12.6f - PL_SHOULDER_Y) * S, -0.6f * S, fist);
+    const float r = CAN_TILT * tilt, cr = std::cos(r), sr = std::sin(r);
+    const float cy = std::cos(CAN_YAW), sy = std::sin(CAN_YAW), cp = std::cos(CAN_PITCH), spp = std::sin(CAN_PITCH);
+    for (Vertex o : item) {
+        const float x = (o.x - CAN_GX) * CAN_SIZE, y = (o.y - CAN_GY) * CAN_SIZE, z = o.z * CAN_SIZE;
+        const float x1 = x * cr - y * sr, y1 = x * sr + y * cr;      // gießen: in der Ebene der Kanne kippen (Ausguss nach unten)
+        const float x2 = x1 * cy + z * sy, z2 = -x1 * sy + z * cy;   // Ausguss nach vorn drehen
+        const float y3 = y1 * cp - z2 * spp, z3 = y1 * spp + z2 * cp;
+        o.x = fist[0] + x2; o.y = fist[1] + y3; o.z = fist[2] + z3 + 0.02f;
         o.shade *= light; o.sky = light;
         V.push_back(o);
     }

@@ -466,7 +466,7 @@ inline float torchBrightness(float lvl) {  // auch für gemittelte Stufen: linea
 // Kacheln ohne erkennbare Richtung: dürfen je Block zufällig gedreht/gespiegelt werden
 inline bool rotatableTile(int t) {
     switch (t) {
-        case TILE_GRASS_TOP: case TILE_DIRT: case TILE_STONE: case TILE_SAND: case TILE_GRAVEL: case TILE_ASH: case TILE_SNOW:
+        case TILE_GRASS_TOP: case TILE_DIRT: case TILE_WET_DIRT: case TILE_STONE: case TILE_SAND: case TILE_GRAVEL: case TILE_ASH: case TILE_SNOW:
         case TILE_COBBLE: case TILE_BEDROCK: case TILE_LEAVES: case TILE_WOOD_TOP: case TILE_SANDSTONE_TOP:
         case TILE_COAL: case TILE_IRON: case TILE_GOLD: case TILE_DIAMOND: case TILE_OBSIDIANITE: case TILE_GLASIT: case TILE_FROSTIUM:
         case TILE_RUBY_GRASS_TOP: case TILE_RUBY_LEAVES: case TILE_RUBY_LOG_TOP: case TILE_RUBY_ORE: case TILE_PALM_LEAVES: case TILE_SPRUCE_LEAVES: case TILE_SPRUCE_TOP: case TILE_SERPENTINITE: case TILE_GNEISS:
@@ -494,7 +494,7 @@ inline bool tileMayGlow(int t) {
         std::vector<uint8_t> v(size_t(ATLAS_N) * ATLAS_N, 0);
         auto mark = [&](uint8_t b) { for (int f = 0; f < 6; ++f) { const int tt = tileFor(b, f); if (tt >= 0 && tt < int(v.size())) v[size_t(tt)] = 1; } };
         // Lava nicht: sie ist durch ihr eigenes Licht ohnehin hell (spart in Lavahöhlen die meisten Lesezugriffe)
-        for (int b = 0; b < 256; ++b) if (isOreB(uint8_t(b))) mark(uint8_t(b));
+        for (int b = 0; b < 256; ++b) if (isOreB(uint8_t(b)) && b != COAL_ORE) mark(uint8_t(b));  // ab 1.80 Kohle nicht (dunkle Adern leuchten nicht)
         mark(MUSHROOM_B); mark(MUSH_CAP_B);
         return v;
     }();
@@ -632,6 +632,9 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
         return nc ? int(nc->getMeta(lx - dcx * CX, ly, lz - dcz * CZ)) : 0;
     };
     // Fläche ausgeben; je Ecke: sl = Himmelslicht-Helligkeit, tl = Fackellicht, ao = Ecken-Verdunklung (0..3)
+    // ab 1.80 fließendes Wasser: eigene Kachel (die der Shader in Fließrichtung verschiebt); auf der Oberfläche zeigt das Bild
+    // nach unten in Fließrichtung (1 +X, 2 -X, 3 +Z, 4 -Z)
+    int tileOverride = -1, flowDir = 0;
     auto emit = [&](std::vector<Vertex>& V, std::vector<uint32_t>& I, int f, uint8_t b,
                     int wx, int y, int wz, float drop, const float* sl, const int* ao, const float* tl) {
         uint32_t base = (uint32_t)V.size();
@@ -668,6 +671,8 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
             if (bio == wgen::RUBY_FOREST) t = t == TILE_GRASS_TOP ? TILE_RUBY_GRASS_TOP : (t == TILE_GRASS_SIDE ? TILE_RUBY_GRASS_SIDE : t);
             else if (bio == wgen::AZURE_FOREST) t = t == TILE_GRASS_TOP ? TILE_AZURE_GRASS_TOP : (t == TILE_GRASS_SIDE ? TILE_AZURE_GRASS_SIDE : t);
         }
+        if (b == DIRT && (c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) & DIRT_WET)) t = TILE_WET_DIRT;  // ab 1.80 gegossen oder beregnet
+        if (tileOverride >= 0) t = tileOverride;
         float tx = float(t % ATLAS_N), ty = float(t / ATLAS_N);
         // Zufällige Drehung/Spiegelung je Block und Fläche (fest aus der Weltposition), damit große Flächen nicht wie ein Raster
         // aussehen. Nur bei Kacheln ohne Richtung (Stein, Erde, Sand, Erze ...), nicht bei Grasseiten, Holz, Brettern, Öfen usw.
@@ -682,6 +687,11 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
             for (int r = 0; r < (rot & 3); ++r) { const float tu = cu; cu = 1.f - cv; cv = tu; }  // um 90 Grad drehen
             if (rot & 4) cu = 1.f - cu;                                                         // spiegeln
             if ((f == 0 || f == 5) && isOriented(b)) cu = 1.f - cu;  // +X/-Z sind sonst von außen gespiegelt (Bilder mit Richtung)
+            if (f == 2 && flowDir) {  // ab 1.80: Bild-unten zeigt in Fließrichtung
+                const float fx = F[f][k][0], fz = F[f][k][2];
+                if (flowDir == 1) { cu = 1.f - fz; cv = fx; } else if (flowDir == 2) { cu = fz; cv = 1.f - fx; }
+                else if (flowDir == 3) { cu = fx; cv = fz; } else { cu = 1.f - fx; cv = 1.f - fz; }
+            }
             float u = (tx + eps + cu * (1.f - 2 * eps)) * inv;
             float v = (ty + eps + cv * (1.f - 2 * eps)) * inv;
             float yy = F[f][k][1] > 0.5f ? 1.f - drop : 0.f;
@@ -1138,7 +1148,22 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         int dep = 0;  // 0 = kein Wasser (Erdöl), sonst 1 + Blöcke Wasser darunter (höchstens 6)
                         if (b == WATER) { dep = 1; while (dep < 7 && y - dep >= 0 && P(x, y - dep, z) == WATER) ++dep; }
                         wdep.resize(m.wvertices.size(), 0);
+                        if (b == WATER && f != 3 && waterMeta(x, y, z) > 0) {  // ab 1.80 fließendes Wasser sichtbar bewegt
+                            if (f != 2) tileOverride = TILE_WATER_FALL;  // Seiten: fällt nach unten
+                            else if (P(x, y + 1, z) != WATER) {          // Oberfläche: zum niedrigsten Nachbarn hin
+                                const float hh = waterH(x, y, z);
+                                static const int ND[4][3] = {{1, 0, 1}, {-1, 0, 2}, {0, 1, 3}, {0, -1, 4}};
+                                float best = hh - 0.01f;
+                                for (const auto& nd : ND) {
+                                    const uint8_t q = P(x + nd[0], y, z + nd[1]);
+                                    const float nh = q == WATER ? waterH(x + nd[0], y, z + nd[1]) : (q == AIR ? 0.f : 99.f);
+                                    if (nh < best) { best = nh; flowDir = nd[2]; }
+                                }
+                                if (flowDir) tileOverride = TILE_WATER_FLOW;
+                            }
+                        }
                         emitFlat(m.wvertices, m.windices, f, b, wx, y, wz, drop, dark, tv);
+                        tileOverride = -1; flowDir = 0;
                         wdep.resize(m.wvertices.size(), uint8_t(dep));
                         addBack(m.windices);
                         continue;

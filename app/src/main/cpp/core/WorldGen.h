@@ -1131,7 +1131,7 @@ public:
     }
 private:
     std::unordered_map<int64_t, std::unique_ptr<BaseChunk>> cache_;
-    std::unordered_map<int64_t, uint8_t> entranceBiome_;  // Biom der Höhleneingänge je Gebiet (Zwischenspeicher)
+    std::unordered_map<int64_t, std::pair<uint8_t, int16_t>> entranceBiome_;  // Biom und (ab 1.80) Geländehöhe der Höhleneingänge je Gebiet (Zwischenspeicher)
 
     static int64_t key(int cx, int cz) { return (int64_t(cx) << 32) ^ uint32_t(cz); }
 
@@ -1633,17 +1633,20 @@ private:
     }
 
     // ---------- Zusätzliche Höhleneingänge in Wüste, Schneebiom und Aschebiom ----------
-    // Schräge Stollen (etwa 45-60 Grad), die von oben (y = 104, also sicher über dem Gelände) bis y = 28..45 hinabführen und unten
-    // in einer kleinen Kammer enden. Oberhalb des Geländes liegt nur Luft, also beginnt der Stollen dort, wo er die Oberfläche trifft.
-    // Jeder Stollen hängt nur von Weltposition und Seed ab und wird von jedem Chunk, den er berührt, gleich ausgehöhlt.
+    // Bis 1.79 schräge Stollen (45-60 Grad) von y = 104 bis y = 28..45, in 30 % der Chunks: zu gleichförmig.
+    // Ab 1.80 beginnt jeder Eingang an der Geländeoberfläche (Höhe aus dem Grundgelände des Ursprungs-Chunks) und hat eine
+    // von drei Formen: ein gewundener, flach abfallender Gang wie die übrigen Höhlen, eine trichterförmige Senke, die unten in
+    // einen solchen Gang übergeht, oder ein schmaler, hoher Spalt. Neigung, Richtung und Weite schwanken unterwegs, zwischendurch
+    // gibt es ebene Stücke. Nur noch in 14 % der Chunks. Jeder Eingang hängt nur von Weltposition und Seed ab und wird von jedem
+    // Chunk, den er berührt, gleich ausgehöhlt; waagerecht reicht er höchstens etwa 56 Blöcke weit.
     static bool carvable(uint8_t b) {
         return b == STONE || b == DIRT || b == GRASS || b == SAND || b == SANDSTONE || b == ASH || b == SNOW || b == GRAVEL ||
                b == COAL_ORE || b == IRON_ORE;
     }
-    void carveBlob(int cx, int cz, uint8_t* a, double px, double py, double pz, double r) {
+    void carveBlob(int cx, int cz, uint8_t* a, double px, double py, double pz, double r, double ys = 1.15) {  // ys: Streckung nach oben und unten
         const int x0 = std::max(0, floorD(px - r) - cx * 16), x1 = std::min(15, floorD(px + r) - cx * 16);
         const int z0 = std::max(0, floorD(pz - r) - cz * 16), z1 = std::min(15, floorD(pz + r) - cz * 16);
-        const int y0 = std::max(12, floorD(py - r)), y1 = std::min(H - 2, floorD(py + r));
+        const int y0 = std::max(12, floorD(py - r * ys)), y1 = std::min(H - 2, floorD(py + r * ys));
         if (x0 > x1 || z0 > z1 || y0 > y1) return;
         for (int x = x0; x <= x1; ++x)  // Höhlen brechen nicht in Gewässer
             for (int z = z0; z <= z1; ++z)
@@ -1652,51 +1655,99 @@ private:
         for (int x = x0; x <= x1; ++x)
             for (int z = z0; z <= z1; ++z)
                 for (int y = y0; y <= y1; ++y) {
-                    const double dx = (x + cx * 16 + 0.5 - px) / r, dy = (y + 0.5 - py) / (r * 1.15), dz = (z + cz * 16 + 0.5 - pz) / r;
+                    const double dx = (x + cx * 16 + 0.5 - px) / r, dy = (y + 0.5 - py) / (r * ys), dz = (z + cz * 16 + 0.5 - pz) / r;
                     if (dx * dx + dy * dy + dz * dz >= 1.0) continue;
                     uint8_t& b = a[(x * 16 + z) * H + y];
                     if (carvable(b)) b = AIR;
                 }
     }
-    static constexpr int ENTRANCE_PCT = 30;  // Anteil der Chunks (in diesen Biomen), von denen ein Stollen ausgeht
+public:  // (für die Prüfungen erreichbar)
+    static constexpr int ENTRANCE_PCT = 14;  // Anteil der Chunks (in diesen Biomen), von denen ein Eingang ausgeht (bis 1.79: 30)
+    static constexpr double ENTRANCE_REACH = 56.0;  // höchstens so weit waagerecht vom Startpunkt
+    // Oberste feste Zelle einer Spalte im Grundgelände (ohne Flüsse und Höhlen); -1, wenn dort Wasser steht
+    int entranceSurface(int ex, int ez) {
+        const int ccx = floorD(ex / 16.0), ccz = floorD(ez / 16.0);
+        double temp[256], humid[256];
+        uint8_t biome[256];
+        climate(ccx * 16, ccz * 16, 16, 16, temp, humid, biome);
+        std::vector<uint8_t> blk(size_t(16) * 16 * H, AIR);
+        generateTerrain(ccx, ccz, blk.data(), temp, humid);
+        const uint8_t* col = &blk[size_t(((ex - ccx * 16) * 16 + (ez - ccz * 16)) * H)];
+        for (int y = H - 1; y > 0; --y) {
+            if (col[y] == WATER) return -1;
+            if (col[y] != AIR) return y;
+        }
+        return -1;
+    }
     void carveEntrances(int cx, int cz, uint8_t* a) {
-        const int range = 4;  // ein Stollen reicht waagerecht höchstens etwa 60 Blöcke weit
+        const int range = 4;
         for (int i1 = cx - range; i1 <= cx + range; ++i1)
             for (int j1 = cz - range; j1 <= cz + range; ++j1) {
                 JRandom r(int64_t((uint64_t(int64_t(i1)) * 0x2545F4914F6CDD1DULL) ^ (uint64_t(int64_t(j1)) * 0x9E3779B97F4A7C15ULL) ^
                                   (uint64_t(seed_) * 0xD1B54A32D192ED03ULL) ^ 0x51ED27ULL));
                 if (r.nextInt(100) >= ENTRANCE_PCT) continue;
                 const int ex = i1 * 16 + r.nextInt(16), ez = j1 * 16 + r.nextInt(16);
-                uint8_t bio;
-                {   // Biom des Eingangs merken: jeder Eingang wird von vielen Nachbar-Chunks geprüft (ab 1.36, Leistung)
+                // grobe Prüfung: liegt der Eingang überhaupt in der Nähe dieses Chunks?
+                const double ccx = cx * 16 + 8.0, ccz = cz * 16 + 8.0;
+                if (std::fabs(ccx - ex) > ENTRANCE_REACH + 20.0 || std::fabs(ccz - ez) > ENTRANCE_REACH + 20.0) continue;
+                uint8_t bio; int surf;
+                {   // Biom und Höhe des Eingangs merken: jeder Eingang wird von vielen Nachbar-Chunks geprüft (ab 1.36, Leistung)
                     const int64_t ek = key(i1, j1);
                     auto it = entranceBiome_.find(ek);
-                    if (it != entranceBiome_.end()) bio = it->second;
+                    if (it != entranceBiome_.end()) { bio = it->second.first; surf = it->second.second; }
                     else {
                         climate(ex, ez, 1, 1, nullptr, nullptr, &bio);
+                        surf = (bio == DESERT || bio == TUNDRA || bio == ASH_WASTE) ? entranceSurface(ex, ez) : -1;
                         if (entranceBiome_.size() > 20000) entranceBiome_.clear();
-                        entranceBiome_[ek] = bio;
+                        entranceBiome_[ek] = {bio, int16_t(surf)};
                     }
                 }
                 if (bio != DESERT && bio != TUNDRA && bio != ASH_WASTE) continue;
-                float yaw = r.nextFloat() * 6.2831853f;
-                const float pitch = 0.78f + r.nextFloat() * 0.30f;
-                const double rad = 1.6 + r.nextFloat() * 0.7;
-                const int bottom = 28 + r.nextInt(18);
-                double px = ex + 0.5, py = 104.0, pz = ez + 0.5;
-                // grobe Prüfung: liegt der Stollen überhaupt in der Nähe dieses Chunks?
-                const double reach = (py - bottom) / std::tan(double(pitch)) + 8.0;
-                const double ccx = cx * 16 + 8.0, ccz = cz * 16 + 8.0;
-                if (std::fabs(ccx - px) > reach + 12.0 || std::fabs(ccz - pz) > reach + 12.0) continue;
-                while (py > bottom) {
-                    carveBlob(cx, cz, a, px, py, pz, rad);
-                    px += std::cos(yaw) * std::cos(pitch) * 0.8;
-                    pz += std::sin(yaw) * std::cos(pitch) * 0.8;
-                    py -= std::sin(pitch) * 0.8;
-                    yaw += (r.nextFloat() - 0.5f) * 0.12f;  // leicht gewunden
-                }
-                carveBlob(cx, cz, a, px, py, pz, 3.0 + r.nextFloat() * 1.5);  // Kammer am Ende
+                if (surf < SEA_Y - 2 || surf > H - 8) continue;
+                carveEntrance(cx, cz, a, r, ex + 0.5, double(surf) + 1.0, ez + 0.5);
             }
+    }
+    void carveEntrance(int cx, int cz, uint8_t* a, JRandom& r, double px, double py, double pz) {
+        const double sx = px, sz = pz;
+        const int form = r.nextInt(100) < 50 ? 0 : (r.nextInt(100) < 55 ? 1 : 2);  // 0 Gang, 1 Senke, 2 Spalt
+        float yaw = r.nextFloat() * 6.2831853f, dyaw = 0.f;
+        const float yaw0 = yaw;
+        const int bottom = int(py) - 16 - r.nextInt(16);  // 16..31 Blöcke unter der Oberfläche
+        const double base = form == 2 ? 1.1 + r.nextFloat() * 0.3 : 1.7 + r.nextFloat() * 0.8;
+        const float wob = r.nextFloat() * 6.2831853f, wobF = 0.18f + r.nextFloat() * 0.2f;
+        if (form == 1) {  // Senke: weiter Trichter, der sich nach unten verengt und leicht versetzt
+            const double top = 3.6 + r.nextFloat() * 1.6;
+            const int depth = 6 + r.nextInt(6);
+            const float dx = (r.nextFloat() - 0.5f) * 0.5f, dz = (r.nextFloat() - 0.5f) * 0.5f;
+            for (int k = 0; k <= depth * 2; ++k) {
+                const double t = double(k) / double(depth * 2);
+                carveBlob(cx, cz, a, px, py, pz, top + (base - top) * t + 0.4 * std::sin(k * 0.9 + wob), 0.8);
+                px += dx; pz += dz; py -= 0.5;
+            }
+        }
+        float pitch = form == 1 ? 0.25f + r.nextFloat() * 0.2f : 0.30f + r.nextFloat() * 0.25f;  // abwärts, 15-30 Grad
+        int flatLeft = 0;
+        double travel = 0.0;
+        for (int step = 0; step < 220 && py > bottom; ++step) {
+            const double d = std::sqrt((px - sx) * (px - sx) + (pz - sz) * (pz - sz));
+            if (d > ENTRANCE_REACH) break;
+            const double rad = base * (1.0 + 0.22 * std::sin(float(step) * wobF + wob)) + (step < 4 ? 0.4 : 0.0);  // am Mund etwas weiter
+            carveBlob(cx, cz, a, px, py, pz, rad, form == 2 ? 2.2 : 1.0);
+            const float p = flatLeft > 0 ? 0.04f : pitch;
+            px += std::cos(yaw) * std::cos(p) * 0.8;
+            pz += std::sin(yaw) * std::cos(p) * 0.8;
+            py -= std::sin(p) * 0.8;
+            travel += 0.8;
+            dyaw = dyaw * 0.85f + (r.nextFloat() - 0.5f) * 0.10f;  // gewunden wie die übrigen Höhlen
+            if (yaw - yaw0 > 1.2f) dyaw = std::min(dyaw, -0.02f);  // aber nicht im Kreis zurück unter den Eingang
+            if (yaw - yaw0 < -1.2f) dyaw = std::max(dyaw, 0.02f);
+            yaw += dyaw;
+            pitch = std::max(0.12f, std::min(0.62f, pitch + (r.nextFloat() - 0.5f) * 0.10f));
+            if (flatLeft > 0) --flatLeft;
+            else if (r.nextInt(40) == 0) flatLeft = 5 + r.nextInt(10);  // zwischendurch ein ebenes Stück
+        }
+        carveBlob(cx, cz, a, px, py, pz, 2.6 + r.nextFloat() * 1.6);  // Kammer am Ende
+        (void)travel;
     }
 
 public:

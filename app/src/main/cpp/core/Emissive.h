@@ -77,6 +77,23 @@ inline void eyes(const std::vector<uint8_t>& a, std::vector<uint8_t>& e, int t, 
     }
 }
 
+// ab 1.80: bei Erzen leuchten nur zusammenhängende Adern: kein Pixel am Kachelrand (dort lag der helle Punkt an der Blockkante)
+// und kein einzelnes Pixel ohne leuchtenden Nachbarn
+inline void cleanOre(std::vector<uint8_t>& e, int t) {
+    bool on[TILE_PX][TILE_PX];
+    for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) on[y][x] = em(e, t, x, y) > 0;
+    for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) {
+        if (!on[y][x]) continue;
+        bool keep = x > 0 && y > 0 && x < TILE_PX - 1 && y < TILE_PX - 1;
+        if (keep) {
+            int n = 0;
+            for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) if ((dx || dy) && on[y + dy][x + dx]) ++n;
+            keep = n > 0;
+        }
+        if (!keep) em(e, t, x, y) = 0;
+    }
+}
+
 inline bool hostileForEyes(int type) {
     return type == MOB_SCORPION || type == MOB_CROC || type == MOB_CRYPT || type == MOB_GHOST || type == MOB_MUMMY || type == MOB_TROLL ||
            type == MOB_YETI || type == MOB_SPIDER || type == MOB_QUEEN;
@@ -94,9 +111,25 @@ inline void build(const std::vector<uint8_t>& atlas, std::vector<uint8_t>& e) {
     std::vector<int> done;
     auto once = [&](int t) { if (t < 0 || t >= ATLAS_N * ATLAS_N || std::find(done.begin(), done.end(), t) != done.end()) return false; done.push_back(t); return true; };
     for (int b = LAVA; b <= LAVA_FLOW3; ++b) for (int f = 0; f < 6; ++f) { const int t = tileFor(uint8_t(b), f); if (once(t)) whole(atlas, e, t, 255); }
+    // ab 1.80: Erzadern gegen die Steinkachel an derselben Stelle vergleichen (vorher gegen die Grundfarbe der Kachel: dabei
+    // leuchtete auch ein heller Steinpixel oben im Kohle-, Gold- und Azuriterz); dunkle Adern (Kohle) leuchten nicht
+    const int stoneT = tileFor(STONE, 2);
     for (int b = 0; b < 256; ++b) {
         if (!isOreB(uint8_t(b))) continue;
-        for (int f = 0; f < 6; ++f) { const int t = tileFor(uint8_t(b), f); if (once(t)) spots(atlas, e, t, 150, 70, 40); }
+        for (int f = 0; f < 6; ++f) {
+            const int t = tileFor(uint8_t(b), f);
+            if (!once(t)) continue;
+            int differ = 0;
+            for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) differ += dist(px(atlas, t, x, y), px(atlas, stoneT, x, y)) > 30;
+            if (differ > 160) spots(atlas, e, t, 150, 70, 80);  // anderes Grundgestein: wie bisher, aber ohne dunkle Pixel
+            else
+                for (int y = 0; y < TILE_PX; ++y) for (int x = 0; x < TILE_PX; ++x) {
+                    const uint8_t* q = px(atlas, t, x, y);
+                    if (q[3] < 128 || dist(q, px(atlas, stoneT, x, y)) < 60 || val(q) < 80) continue;
+                    em(e, t, x, y) = std::max(em(e, t, x, y), uint8_t(150));
+                }
+            cleanOre(e, t);
+        }
     }
     { const int t = tileFor(MUSHROOM_B, 0); if (once(t)) spots(atlas, e, t, 235, 40, 90); }
     if (once(TILE_FIREFLY)) whole(atlas, e, TILE_FIREFLY, 255);  // ab 1.79 Glühwürmchen

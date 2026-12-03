@@ -170,6 +170,9 @@ public:
         return c ? c->getMeta(x - c->cx * CX, y, z - c->cz * CZ) : uint8_t(0);
     }
 
+    // ab 1.80: Spieler-Änderungen mitschreiben (das Spiel schaltet es nur beim Abbauen und Setzen ein)
+    bool recordEdits = false;
+    std::vector<std::array<int, 2>> editLog;
     // Block setzen; der Zustand wird dabei immer mit gesetzt (Standard 0), damit kein alter Zustand am neuen Block hängt
     void set(int x, int y, int z, uint8_t b, uint8_t meta = 0) {
         if (y < 0 || y >= CY) return;
@@ -180,6 +183,7 @@ public:
         c.set(lx, y, lz, b);
         c.setMeta(lx, y, lz, meta);
         c.edited = true;
+        if (recordEdits && editLog.size() < 64) editLog.push_back({x, z});  // ab 1.80: Änderungen durch den Spieler (Vorrang beim Neubau)
         if (isLightBlock(old) && !isLightBlock(b)) {
             auto& t = c.torches;
             t.erase(std::remove(t.begin(), t.end(), std::array<int, 3>{x, y, z}), t.end());
