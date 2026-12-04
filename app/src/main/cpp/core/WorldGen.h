@@ -1201,7 +1201,7 @@ public:
     static constexpr uint8_t ROOM_CHEST_META = 1;
     void undergroundRoom(std::vector<uint8_t>& w, int W, std::vector<uint8_t>& wm, const std::vector<uint8_t>& clean, int cx, int cz) const {
         uint32_t h = poolHash(seed_, cx, cz, 0x3c6ef372u);
-        if (h % 62u != 0u) return;  // ab 1.72 etwa 50 % häufiger (vorher 140), ab 1.73 nochmals (vorher 93)
+        if (h % (terrain_ >= 9 ? 56u : 62u) != 0u) return;  // ab 1.72 etwa 50 % häufiger (vorher 140), ab 1.73 nochmals (vorher 93); ab 1.93 (Geländestand 9) 56: weniger tiefe Höhlen finden seltener einen Zugang
         auto rnd = [&]() { h = poolHash(int64_t(h), cx, cz, 0x1b873593u); return h; };
         auto R = [&](int n) { return int(rnd() % uint32_t(n)); };
         const int sx = 5 + R(3), sz = 5 + R(3);              // Innenmaß 5..7
@@ -1217,6 +1217,20 @@ public:
         const int yLo = 13, yHi = std::min(surf, SEA_Y) - 12 - 4;
         if (yHi < yLo) return;
         static const int DX[4] = {0, 1, 0, -1}, DZ[4] = {-1, 0, 1, 0};
+        // ab 1.93 (Geländestand 9): nicht in eine Spinnen- oder Pilzhöhle hinein (deren Ausschmückung kommt danach und
+        // überschrieb Möbel); mit Rand von 2 Blöcken
+        std::vector<cavefeat::Feature> feats;
+        if (terrain_ >= 9) cavefeat::forNear(seed_, cx * 16 + x0 - 3, cz * 16 + z0 - 3, cx * 16 + x0 + sx + 2, cz * 16 + z0 + sz + 2, [&](const cavefeat::Feature& f) { feats.push_back(f); });
+        auto inFeature = [&](int fy) {
+            for (const cavefeat::Feature& f : feats)
+                for (int x = x0 - 3; x <= x0 + sx + 2; ++x)
+                    for (int z = z0 - 3; z <= z0 + sz + 2; ++z) {
+                        const int wx = cx * 16 + x, wz = cz * 16 + z;
+                        if (cavefeat::ellipse(f, wx, wz) < 1.3f && fy + 6 >= cavefeat::floorAt(f, wx, wz) - 2 && fy - 2 <= cavefeat::ceilAt(f, wx, wz)) return true;
+                        for (int y = fy - 1; y <= fy + 6; ++y) if (cavefeat::inTunnel(f, wx, y, wz, nullptr)) return true;
+                    }
+            return false;
+        };
         int bestY = -1, bestSide = -1, bestLen = 99, bestPos = 0;
         const int y0start = yLo + R(yHi - yLo + 1);
         for (int k = 0; k <= yHi - yLo; ++k) {
@@ -1225,7 +1239,7 @@ public:
             for (int x = x0 - 1; x <= x0 + sx && !bad; ++x)
                 for (int z = z0 - 1; z <= z0 + sz && !bad; ++z)
                     for (int y = fy - 1; y <= fy + 5 && !bad; ++y) { const uint8_t b = at(x, y, z); if (b == WATER || isLava(b) || b == OIL) bad = true; }
-            if (bad) continue;
+            if (bad || (!feats.empty() && inFeature(fy))) continue;
             for (int side = 0; side < 4; ++side) {
                 const int len = (side == 0 || side == 2) ? sx : sz;
                 for (int off = -1; off <= 1; ++off) {
@@ -1641,7 +1655,7 @@ public:
     }
     // ab 1.64 Geländestand: 0 = wie bis 1.62, 1 = mit Bergen (1.63), 2 = dazu breitere, verschnörkeltere Flüsse (1.64), 3 = sanftere Gewässerböden (1.65),
     // 4 = seltenere Berge mit Ebenen dazwischen (1.66)
-    static constexpr int TERRAIN_LATEST = 8;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen; 6 ab 1.90: Ozeane; 7 ab 1.91: flachere Ozeane mit sanften Hängen; 8 ab 1.92: Ozean an den tiefsten Stellen 2 Blöcke tiefer
+    static constexpr int TERRAIN_LATEST = 9;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen; 6 ab 1.90: Ozeane; 7 ab 1.91: flachere Ozeane mit sanften Hängen; 8 ab 1.92: Ozean an den tiefsten Stellen 2 Blöcke tiefer; 9 ab 1.93: weniger tiefe Höhlengänge
     // ab 1.90 Ozean (Geländestand 6): eigenes Rauschen. Wo es hoch ist, sinkt das Gelände um bis zu gut
     // 30 Blöcke unter den Meeresspiegel (weicher Übergang zur Küste); im Kern liegt das Biom Ozean.
     // Abgestimmt über 6 Welten zu je 9,6 x 9,6 km: es gibt etwa so viele Ozeane wie Gebiete jedes anderen Bioms, aber jeder ist im
@@ -2061,7 +2075,30 @@ private:
         }
     }
 
+public:
+    // ab 1.93 (Geländestand 9): etwa ein Drittel weniger Höhlen. Weggelassen werden vor allem Gänge, die tief beginnen und
+    // das Labyrinth unter der Erde bilden; Gänge, die nahe der Oberfläche beginnen und so die natürlichen Eingänge ergeben,
+    // bleiben fast alle. Die Zufallsfolge bleibt dieselbe (entschieden wird über einen eigenen Hash), alles andere im Chunk
+    // entsteht also unverändert.
+    // Ein Teil der tiefen Gänge wird stattdessen höher angelegt (liftP, Start auf liftY0 + 0..liftDY): so brechen mehr
+    // gewöhnliche Höhlengänge zur Oberfläche durch, und Eingänge findet man auch dort, wo bisher kaum welche waren.
+    struct CaveTuning { int splitY = 48; double deepSkip = 0.33, shallowSkip = 0.0, liftP = 0.15; int liftY0 = 52, liftDY = 20; bool off = false; };  // gemessen: 31 % weniger Höhlenluft, 36 % mehr Eingänge
+    static CaveTuning& caveTuning() { static CaveTuning t; return t; }
+private:
+    // 0 weglassen, 1 behalten, 2 behalten, aber höher beginnen (startY wird dann gesetzt)
+    int keepCave(int i1, int j1, int j, double& startY) const {
+        if (terrain_ < 9) return 1;
+        uint64_t h = uint64_t(int64_t(i1)) * 0x9E3779B97F4A7C15ull ^ uint64_t(int64_t(j1)) * 0xC2B2AE3D27D4EB4Full ^ uint64_t(j) * 0x165667B19E3779F9ull ^ uint64_t(seed_) * 0xD6E8FEB86659FD93ull;
+        h ^= h >> 31; h *= 0x94D049BB133111EBull; h ^= h >> 29;
+        const double u = double(h % 100000ull) / 100000.0;
+        const CaveTuning& t = caveTuning();
+        if (startY >= t.splitY) return u >= t.shallowSkip ? 1 : 0;
+        if (u < t.deepSkip) return 0;
+        if (u < t.deepSkip + t.liftP) { startY = double(t.liftY0 + int((h >> 20) % uint64_t(t.liftDY + 1))); return 2; }
+        return 1;
+    }
     void carveCaves(int cx, int cz, uint8_t* a) {
+        if (caveTuning().off) return;  // (nur für Messwerkzeuge)
         const int range = 8;
         JRandom rand(seed_);
         int64_t l = rand.nextLong(), l1 = rand.nextLong();
@@ -2078,10 +2115,11 @@ private:
                     double d1 = double(rand.nextInt(rand.nextInt(120) + 8));
                     double d2 = double(j1 * 16 + rand.nextInt(16));
                     int k1 = 1;
+                    const bool keep = keepCave(i1, j1, j, d1) != 0;  // ab 1.93 (kann d1 anheben)
                     if (rand.nextInt(4) == 0) {  // große Halle
                         int64_t sd = rand.nextLong();
                         float wd = 1.0f + rand.nextFloat() * 6.0f;
-                        caveWorm(sd, cx, cz, a, d, d1, d2, wd, 0.0f, 0.0f, -1, -1, 0.5);
+                        if (keep) caveWorm(sd, cx, cz, a, d, d1, d2, wd, 0.0f, 0.0f, -1, -1, 0.5);
                         k1 += rand.nextInt(4);
                     }
                     for (int l1b = 0; l1b < k1; ++l1b) {
@@ -2091,7 +2129,7 @@ private:
                         f2 += rand.nextFloat();
                         if (rand.nextInt(10) == 0) { float q1 = rand.nextFloat(), q2 = rand.nextFloat(); f2 *= q1 * q2 * 3.0f + 1.0f; }
                         int64_t sd = rand.nextLong();
-                        caveWorm(sd, cx, cz, a, d, d1, d2, f2, f, f1, 0, 0, 1.0);
+                        if (keep) caveWorm(sd, cx, cz, a, d, d1, d2, f2, f, f1, 0, 0, 1.0);
                     }
                 }
             }

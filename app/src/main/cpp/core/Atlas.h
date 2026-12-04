@@ -103,11 +103,12 @@ inline void makeAtlas181(std::vector<uint8_t>& px);
 inline void makeAtlas182(std::vector<uint8_t>& px);
 inline void makeAtlas189(std::vector<uint8_t>& px);
 inline void makeAtlas190(std::vector<uint8_t>& px);
+inline void makeAtlas193(std::vector<uint8_t>& px);
 inline void makeAtlas181Mobs(std::vector<uint8_t>& px);
 inline void makeAtlas(std::vector<uint8_t>& px) {
     using namespace atlas_detail;
     px.assign(size_t(ATLAS_PX) * ATLAS_PX * 4, 255);
-    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); makeAtlas189(p); makeAtlas190(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
+    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); makeAtlas189(p); makeAtlas190(p); makeAtlas193(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
 
     // Paletten, jeweils dunkel -> hell
     static const Col STONE_P[5] = {{0.38f, 0.39f, 0.42f}, {0.46f, 0.47f, 0.50f}, {0.53f, 0.54f, 0.57f}, {0.60f, 0.61f, 0.64f}, {0.68f, 0.69f, 0.71f}};
@@ -1549,6 +1550,9 @@ constexpr int TILE_RUST_GRASS_SEED = TILE_C189_END, TILE_WHALE_FAT = TILE_C189_E
 // ab 1.91: ganz durchsichtige Kachel (schmale Flächen von Flossen, die sonst als dunkle Linien um die Form zu sehen waren)
 constexpr int TILE_CLEAR = TILE_C190_END, TILE_C191_END = TILE_CLEAR + 1;
 static_assert(TILE_C191_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.93: Symbole der Glastreppen und -stufen (je Glas und 14 Buntglasfarben)
+constexpr int TILE_GSHAPE_ICON0 = TILE_C191_END, TILE_C193_END = TILE_GSHAPE_ICON0 + 30;
+static_assert(TILE_C193_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 static_assert(TILE_C190_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 inline int rwDoorTile0() { return TILE_RW_DOOR0; }
 // Kacheln je Holzart (ab 1.90 mit Rostholz auf eigenen Plätzen)
@@ -2013,4 +2017,5 @@ inline void makeAtlasExtras169(std::vector<uint8_t>& px) {
 #include "Textures182.h"
 #include "Textures189.h"
 #include "Textures190.h"
+#include "Textures193.h"  // ab 1.93
 #include "CaveTextures.h"

@@ -2,6 +2,28 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.93 – 04.12.2026
+
+### Neu
+- **Glastreppen und Glasstufen** aus Glas und aus Buntglas in allen 14 Farben, mit eigenen Symbolen. An der Werkbank ergeben
+  6 Glas 4 Treppen und 3 Glas 6 Stufen, ebenso aus Buntglas einer Farbe. Glastreppen liegen und verbinden sich wie andere
+  Treppen: Sie hängen auch umgedreht und bilden mit Nachbartreppen jeder Art Innen- und Außenecken. Zwei passende Stufen
+  ergeben einen ganzen Glas- bzw. Buntglasblock. Beim Abbau fallen sie als sie selbst heraus. Buntglas ist halbdurchsichtig
+  wie die Buntglasblöcke.
+- **Rezepte schalten sich frei:** In neuen Welten ist das Rezeptbuch anfangs leer. Hat man eine Zutat zum ersten Mal im
+  Inventar, erscheinen alle Rezepte mit ihr, und ein kurzer Hinweis nennt das neue Rezept bzw. wie viele es sind. Welten aus
+  älteren Versionen und Welten mit „Alle Rohstoffe“ zeigen weiter alle Rezepte.
+
+### Geändert
+- **Höhlen** in neuen Welten: etwa ein Drittel weniger Höhlengänge tief unter der Erde, damit man sich nicht mehr so leicht
+  verläuft. Ein Teil der tiefen Gänge beginnt stattdessen näher an der Oberfläche und bricht dort ins Freie. So gibt es mehr
+  natürliche Höhleneingänge, im Mittel ist der nächste etwa 20 Blöcke entfernt (vorher etwa 25). Bestehende Welten behalten
+  ihr Gelände.
+
+### Behoben
+- Unterirdische Räume konnten in eine Pilz- oder Spinnenhöhle ragen; deren violettes Gras und Pilze überdeckten dann Tisch und
+  Stühle. In neuen Welten liegen Räume nicht mehr in solchen Höhlen.
+
 ## 1.92 – 04.12.2026
 
 ### Neu

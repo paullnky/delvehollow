@@ -51,12 +51,14 @@ inline const std::vector<Entry>& basics() {
          "Die Liste zeigt, was man gerade herstellen kann. Der Knopf rechts unter der Liste zeigt alle Gegenstaende, die fehlenden grau. "
          "Rechts stehen nur die Zutaten mit Menge, darunter wie viel man davon hat. Erneutes Antippen erhoeht die Anzahl, der Haken stellt her.\n"
          "Die Werkbank nimmt Zutaten auch aus Truhen im Umkreis von 16 Bloecken. Oben teilen Rubriken die Liste ein: alles, Ausruestung, Bloecke, Moebel, Sonstiges.\n"
+         "Rezepte schalten sich frei: Hat man eine Zutat zum ersten Mal im Inventar, erscheinen alle Rezepte mit ihr im Rezeptbuch, und ein kurzer Hinweis nennt das neue Rezept oder wie viele es sind. So entdeckt man nach und nach, was sich herstellen laesst. In Welten aus Versionen vor 1.93 sind alle Rezepte frei.\n"
          "Welten mit ALLE ROHSTOFFE: das Rezeptbuch ist ein Katalog aller Bloecke und Gegenstaende, alles gratis. Das echte Rezept steht trotzdem daneben, bei Barren und Glas der Ofen.",
          "There is no crafting grid: things are made from a list. In the inventory the button with the book opens the simple recipes, "
          "tapping the crafting table shows all of them. Tools, swords and armor from diamond up are only made at the anvil.\n"
          "The list shows what you can make right now. The button on the right below the list shows all items, the missing ones in grey. "
          "On the right you only see the ingredients with their amount and below how many you have. Tapping again raises the amount, the tick makes it.\n"
          "The crafting table also takes ingredients from chests within 16 blocks. Tabs at the top split the list: all, equipment, blocks, furniture, other.\n"
+         "Recipes unlock: the first time an ingredient is in your inventory, all recipes using it appear in the recipe book, and a short hint names the new recipe or how many there are. So you discover step by step what can be made. In worlds from versions before 1.93 all recipes are unlocked.\n"
          "Worlds with ALL RESOURCES: the recipe book is a catalogue of all blocks and items, everything free. The real recipe is still shown next to it, for ingots and glass the furnace."},
         {FURNACE, 0, -1, "OFEN UND BRENNSTOFF", "FURNACE AND FUEL",
          "Der Ofen schmilzt Eisen- und Golderz zu Barren, Sand zu Glas, Bruchstein zu Stein und braet Fleisch und Fisch.\n"
@@ -228,10 +230,12 @@ inline const std::vector<Entry>& basics() {
         {AZURE_GRASS, 0, -1, "BIOME UND EDELSTEINE", "BIOMES AND GEMS",
          "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Rosthain, Winterwald, Berge und in neuen Welten der Ozean. Der Ozean ist weit und tief, mit Sandgrund, und nimmt doppelt so viel Flaeche ein wie jedes andere Biom, dort lebt der Orca. Vom Strand faellt sein Grund in Stufen ab, unter Wasser sieht man etwa 60 Bloecke weit. In neuen Welten haben die Waelder kleine Lichtungen. Im Rosthain sind Gras und Laub orange-braun, die Baeume aus Rostholz, dort lebt der Fuchs. In Wueste und Winterwald fuehren zusaetzliche Hoehleneingaenge in die Tiefe: flach gewundene Gaenge, trichterfoermige Senken oder schmale hohe Spalten.\n"
          "Tief im Gestein, unter etwa Hoehe 16, liegt je Biom ein Edelstein: Diamant unter Wald, Sonnenheide und Ozean, Glasit unter der Wueste, Feueropal unter dem Rosthain, Frostium unter dem Winterwald, Rubin unter dem Rubinwald, Azurit unter dem Azurwald. Dafuer reicht eine Eisenspitzhacke.\n"
-         "Voltarit gibt es nur auf den fliegenden Inseln.",
+         "Voltarit gibt es nur auf den fliegenden Inseln.\n"
+         "In neuen Welten gibt es etwa ein Drittel weniger Hoehlengaenge tief unter der Erde, dafuer brechen mehr Gaenge nahe der Oberflaeche ins Freie: Ein Hoehleneingang ist meist nur ein paar Dutzend Bloecke entfernt.",
          "Biomes: forest, sunheath, desert, ruby forest, azure forest, rustwood, winter forest, mountains and, in new worlds, the ocean. The ocean is wide and deep with a sandy floor and covers twice as much area as any other biome, and the orca lives there. From the beach its floor drops in steps, and under water you can see about 60 blocks. In new worlds the forests have small clearings. In the rustwood grass and leaves are orange-brown and the trees are rustwood, and the fox lives there. In desert and winter forest extra cave entrances lead into the depths: gently winding passages, funnel-shaped sinkholes or narrow tall clefts.\n"
          "Deep in the rock, below about height 16, each biome has a gem: diamond under forest, sunheath and ocean, glasit under the desert, fire opal under the rustwood, frostium under the winter forest, ruby under the ruby forest, azurite under the azure forest. An iron pickaxe is enough for them.\n"
-         "Voltarite only exists on the floating islands."},
+         "Voltarite only exists on the floating islands.\n"
+         "In new worlds there are about a third fewer cave passages deep underground, but more passages break out near the surface: a cave entrance is usually only a few dozen blocks away."},
         // ab 1.69
         {FURNITURE, 48, -1, "MOEBEL UND SAEGETISCH", "FURNITURE AND SAW TABLE",
          "Den Saegetisch stellt man an der Werkbank her: oben 3 Eisenbarren, darunter 6 Bretter, jede Holzart, auch gemischt.\n"
@@ -617,6 +621,16 @@ inline const MobText& mobText(int m) {
 // Werkzeuge, Schwerter und Rüstung brauchen keinen Text (Werte und Wirkung kommen aus den Tabellen); alle anderen hier.
 // ab 1.75 Höhlenfunde (Sorte im dmg)
 inline void xitemDesc(int k, const char*& de, const char*& en) {
+    if (isGlassStairX(uint16_t(k))) {  // ab 1.93
+        de = "An der Werkbank aus 6 Glas 4 Glastreppen, aus 6 Buntglas einer Farbe 4 Treppen in dieser Farbe. Man sieht hindurch wie durch Glas. Sie liegt wie andere Treppen, haengt auch umgedreht und bildet mit Nachbartreppen Ecken. Faellt beim Abbau als sie selbst heraus.";
+        en = "At the crafting table 6 glass make 4 glass stairs, 6 stained glass of one colour make 4 stairs in that colour. You can see through them like glass. They sit like other stairs, can hang upside down and form corners with neighbouring stairs. Breaking them drops the stairs.";
+        return;
+    }
+    if (isGlassSlabX(uint16_t(k))) {
+        de = "An der Werkbank aus 3 Glas 6 Glasstufen, aus 3 Buntglas einer Farbe 6 Stufen in dieser Farbe. Ein halber Block zum Durchsehen, liegt an der angetippten Seite. Zwei passende Stufen ergeben einen ganzen Glasblock. Faellt beim Abbau als sie selbst heraus.";
+        en = "At the crafting table 3 glass make 6 glass slabs, 3 stained glass of one colour make 6 slabs in that colour. A see-through half block that sits on the tapped side. Two matching slabs make a full glass block. Breaking one drops the slab.";
+        return;
+    }
     switch (k) {
         case XI_SEED0: case XI_SEED0 + 1: case XI_SEED0 + 2: case XI_SEED0 + 3: case XI_SEED0 + 4:
             de = "Liegt in den Truhen der unterirdischen Raeume. Auf jede Erde und jedes Gras saeen, Gras wird dabei zu Erde. Nach 20 bis 30 Stunden Spielzeit ist die Pflanze reif und gibt beim Ernten 1 Gemuese und 1 bis 2 Samen.";

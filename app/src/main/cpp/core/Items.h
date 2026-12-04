@@ -81,11 +81,20 @@ enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET
                             XI_SNOW_BLOCK = 27 /* ab 1.84 */, XI_IRON_BARS = 28 /* ab 1.87 Metallgitter */, XI_SULFUR_CORE = 29 /* ab 1.87 Beute des Basaltkönigs */,
                             XI_SULFUR_NECKLACE = 30 /* ab 1.89 Schwefelkette: immun gegen Schwefelsud */,
                             XI_RUST_GRASS_SEED = 31 /* ab 1.90 Rostgrassamen */, XI_WHALE_FAT = 32 /* ab 1.90 Walfett (Brennstoff wie Kohle) */,
-                            XI_RUST_GRASS = 33 /* ab 1.90 Rostgrasblock (in der Welt RUST_GRASS) */, XI_END = 34 };
+                            XI_RUST_GRASS = 33 /* ab 1.90 Rostgrasblock (in der Welt RUST_GRASS) */,
+                            XI_GSTAIRS0 = 34 /* ab 1.93 Glastreppe: 34 Glas, 35..48 Buntglas der Farben 0..13 */,
+                            XI_GSLAB0 = 49 /* ab 1.93 Glasstufe: 49 Glas, 50..63 Buntglas */, XI_END = 64 /* ingKey hat 6 Bit: höchstens 64 */ };
+inline bool isGlassStairX(uint16_t d) { return d >= XI_GSTAIRS0 && d < XI_GSTAIRS0 + 15; }
+inline bool isGlassSlabX(uint16_t d) { return d >= XI_GSLAB0 && d < XI_GSLAB0 + 15; }
+inline bool isGlassShapeX(uint16_t d) { return isGlassStairX(d) || isGlassSlabX(d); }
+inline int glassShapeColor(uint16_t d) { return int(d) - (isGlassStairX(d) ? XI_GSTAIRS0 : XI_GSLAB0) - 1; }  // -1 Glas, 0..13 Buntglas
+inline uint16_t glassShapeX(bool stairs, int color) { return uint16_t((stairs ? XI_GSTAIRS0 : XI_GSLAB0) + 1 + color); }  // color -1 = Glas
 // ab 1.82 ist Salz ein eigener Block (der frühere weiße Marmor, ID 156): das Bleichsalz aus 1.81 (XI_SALT) wird beim Laden dazu
 // ab 1.81: Sorten, die als Block gesetzt werden (AIR = keine)
 inline bool xitemCube(uint16_t d);
 inline uint8_t xitemBlock(uint16_t d) {
+    if (isGlassStairX(d)) return GLASS_STAIRS_B;  // ab 1.93
+    if (isGlassSlabX(d)) return GLASS_SLAB_B;
     switch (d) {
         case XI_CRUSHER: return uint8_t(119);
         case XI_BASALT: return BASALT_B; case XI_BASALT_BRICKS: return BASALT_BRICK_B; case XI_CRYSTAL: return SULFUR_CRYSTAL_B;
@@ -200,7 +209,7 @@ inline bool isItem(uint8_t t) {
     return (t >= ITEM_BASE && t < ITEM_END && t != GOLD_SWORD_REMOVED && t != OLD_PENGUIN_MEAT && t != OLD_COOKED_PENGUIN) || (t >= ITEM2_FIRST && t <= ITEM2_LAST) || (t >= ITEM3_FIRST && t <= ITEM3_LAST) || isExtraItem(t);
 }
 inline bool isBlockType(uint8_t t) {
-    return t > AIR && (t < BLOCK_COUNT || t == RUBY_STAIRS || t == RECYCLER || t == PALM_LOG || t == PALM_LEAVES || (t >= EXTRA2_FIRST && t <= 199) || t == AZURE_GRASS || t == AZURITE_ORE || isSlab(t) || (isConnBlock(t) && !isFreePane(t)) || (t >= GOLD_LOG && t <= GOLD_SAPLING) || t == GOLD_STAIRS || t == YELLOW_GRASS) && !isLiquid(t) && (!isLadder(t) || t == LADDER) && !isWallTorch(t) && t != CACTUS && t != GRAVE && t != FURNACE_LIT && t != SULFUR_WAND;  // ab 1.87: 23 ist im Inventar der Schwefelstab
+    return t > AIR && (t < BLOCK_COUNT || t == RUBY_STAIRS || t == RECYCLER || t == PALM_LOG || t == PALM_LEAVES || (t >= EXTRA2_FIRST && t <= 199) || t == AZURE_GRASS || t == AZURITE_ORE || isSlabItem(t) || (isConnBlock(t) && !isFreePane(t)) || (t >= GOLD_LOG && t <= GOLD_SAPLING) || t == GOLD_STAIRS || t == YELLOW_GRASS) && !isLiquid(t) && (!isLadder(t) || t == LADDER) && !isWallTorch(t) && t != CACTUS && t != GRAVE && t != FURNACE_LIT && t != SULFUR_WAND;  // ab 1.87: 23 ist im Inventar der Schwefelstab
 }
 inline bool validType(uint8_t t) { return isBlockType(t) || isItem(t); }
 inline int itemTile(uint8_t t, uint16_t dmg = 0) {
@@ -240,6 +249,7 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == XITEM && dmg == XI_RUST_GRASS_SEED) return TILE_RUST_GRASS_SEED;  // ab 1.90
     if (t == XITEM && dmg == XI_WHALE_FAT) return TILE_WHALE_FAT;
     if (t == XITEM && dmg == XI_RUST_GRASS) return TILE_RUST_GRASS_SIDE;
+    if (t == XITEM && isGlassShapeX(dmg)) return TILE_GSHAPE_ICON0 + (isGlassSlabX(dmg) ? 15 : 0) + glassShapeColor(dmg) + 1;  // ab 1.93
     if (t == SULFUR_WAND) return TILE_SULFUR_WAND;
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
     if (isBucket(t)) return TILE_ITEM0 + 144 + (t == EMPTY_BUCKET ? 0 : t == WATER_BUCKET ? 1 : t == LAVA_BUCKET ? 2 : 3);  // 144-147 Eimer
@@ -436,13 +446,19 @@ inline const char* stackName(const Stack& s) {
                                         "METALLGITTER", "SCHWEFELKERN",  // ab 1.87
                                         "SCHWEFELKETTE",  // ab 1.89
                                         "ROSTGRASSAMEN", "WALFETT", "ROSTGRASBLOCK"};  // ab 1.90
-        return N[s.dmg < XI_END ? s.dmg : 0];
+        if (isGlassShapeX(s.dmg)) {  // ab 1.93
+            static const char* const GS[2][15] = {
+                {"GLASTREPPE", "WEISSE GLASTREPPE", "SCHWARZE GLASTREPPE", "ROTE GLASTREPPE", "GELBE GLASTREPPE", "GRUENE GLASTREPPE", "BLAUE GLASTREPPE", "TUERKISE GLASTREPPE", "PINKE GLASTREPPE", "HELLBLAUE GLASTREPPE", "HELLGRUENE GLASTREPPE", "MINTFARBENE GLASTREPPE", "ORANGE GLASTREPPE", "VIOLETTE GLASTREPPE", "MAGENTAFARBENE GLASTREPPE"},
+                {"GLASSTUFE", "WEISSE GLASSTUFE", "SCHWARZE GLASSTUFE", "ROTE GLASSTUFE", "GELBE GLASSTUFE", "GRUENE GLASSTUFE", "BLAUE GLASSTUFE", "TUERKISE GLASSTUFE", "PINKE GLASSTUFE", "HELLBLAUE GLASSTUFE", "HELLGRUENE GLASSTUFE", "MINTFARBENE GLASSTUFE", "ORANGE GLASSTUFE", "VIOLETTE GLASSTUFE", "MAGENTAFARBENE GLASSTUFE"}};
+            return GS[isGlassSlabX(s.dmg) ? 1 : 0][glassShapeColor(s.dmg) + 1];
+        }
+        return N[s.dmg < XI_RUST_GRASS + 1 ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
     if (s.type == FURNITURE) return furnName(furnDmgKind(s.dmg), furnDmgWood(s.dmg));  // ab 1.69
     if (s.type == WOOD_DOOR) return doorName(s.dmg);  // ab 1.71
     if (s.type == BALLOON && isRaftDmg(s.dmg)) return raftName(raftWood(s.dmg));  // ab 1.74
-    if (isStairs(s.type) && s.dmg == 1) {
+    if (isStairItem(s.type) && s.dmg == 1) {
         switch (s.type) {
             case SERP_STAIRS: return "SERPENTINITTREPPE"; case GNEISS_STAIRS: return "GNEISTREPPE"; case FLUORITE_STAIRS: return "FLUORITTREPPE";
             case RHYOLITE_STAIRS: return "RHYOLITHTREPPE"; case LIMONITE_STAIRS: return "LIMONITTREPPE"; case MARBLE_STAIRS: return "SALZTREPPE";
@@ -469,10 +485,11 @@ inline const char* stackName(const Stack& s) {
 inline uint8_t stackShapeMat(const Stack& s) {
     if (s.type == PLASTIC && plasticForm(s.dmg) == PF_LAMP) return PLAMP_B;  // ab 1.74
     if (s.type == PLASTIC && plasticForm(s.dmg) != PF_GRANULATE) return PLASTIC_B;  // ab 1.73
-    if (isShaped(s.type) && s.dmg == 1 && shapeAltMat(s.type) != AIR) return shapeAltMat(s.type);  // ab 1.70 auch Stufen
+    if (s.type == XITEM && isGlassShapeX(s.dmg)) return glassShapeColor(s.dmg) < 0 ? uint8_t(GLASS) : uint8_t(DGLASS_B);  // ab 1.93
+    if (isShapedItem(s.type) && s.dmg == 1 && shapeAltMat(s.type) != AIR) return shapeAltMat(s.type);  // ab 1.70 auch Stufen
     if (s.type == STONE_BRICKS_ITEM) return STONE_BRICKS_B;
     if (s.type == SNOW_BRICKS_ITEM) return SNOW_BRICKS_B;  // ab 1.72
-    return isShaped(s.type) ? shapeMat(s.type) : s.type;
+    return isShapedItem(s.type) ? shapeMat(s.type) : s.type;
 }
 struct ArmorInfo { int slot, tier, points, maxDur; };  // tier: 0 Eisen, 1 Diamant, 2 Feueropal, 3 Glasit, 4 Frostium, 5 Schatten, 6 Rubin, 7 Azurit, 8 Voltarit (ab 1.67)
 constexpr int ARMOR_RUBY = 6, ARMOR_AZURITE = 7, ARMOR_VOLTARITE = 8;
@@ -787,7 +804,7 @@ inline const std::vector<Recipe>& recipes() {
         }
         {
             int n; const ShapeFam* F = slabFams(n);
-            for (int f = 0; f < n; ++f) if (F[f].mat != PLANKS) add(F[f].id, 6, {{F[f].mat, 3}}, T);
+            for (int f = 0; f < n; ++f) if (F[f].mat != PLANKS && !isGlassShape(F[f].id)) add(F[f].id, 6, {{F[f].mat, 3}}, T);  // (Glasstufe: XITEM, siehe unten)
             add(PLANK_SLAB, 6, {{PLANKS, 3}}, T);
         }
         stairs(PLANKS, PLANK_STAIRS); stairs(STONE, STONE_STAIRS); stairs(COBBLE, COBBLE_STAIRS);
@@ -803,6 +820,8 @@ inline const std::vector<Recipe>& recipes() {
         add(FENCE, 3, {{STICK, 9}}, T);
         add(FENCE_GATE, 1, {{STICK, 4}, {PLANKS, 2}}, T);
         add(GLASS_PANE, 8, {{GLASS, 4}});
+        add(XITEM, 4, {{GLASS, 6}}, T, glassShapeX(true, -1));   // ab 1.93 Glastreppe und Glasstufe (Buntglas siehe beim Kunststoff)
+        add(XITEM, 6, {{GLASS, 3}}, T, glassShapeX(false, -1));
         add(XITEM, 8, {{IRON_INGOT, 4}}, false, XI_IRON_BARS);          // ab 1.87 Metallgitter (wie die Glasscheibe gesetzt)
         tools(FIRE_OPAL, FIRE_OPAL_PICK, FIRE_OPAL_AXE, FIRE_OPAL_SHOVEL);
         tools(GLASIT, GLASIT_PICK, GLASIT_AXE, GLASIT_SHOVEL);
@@ -878,6 +897,8 @@ inline const std::vector<Recipe>& recipes() {
                 // ab 1.75 Buntglas: 1 Glas und 1 Granulat ergeben 1 Buntglas; daraus wie aus Glas 4 -> 8 Buntglasscheiben
                 add(PLASTIC, 1, {{GLASS, 1}, {PLASTIC, 1, G}}, false, plasticDmg(PF_GLASS, c), c);
                 add(PLASTIC, 8, {{PLASTIC, 4, plasticDmg(PF_GLASS, c)}}, false, plasticDmg(PF_PANE, c), c);
+                add(XITEM, 4, {{PLASTIC, 6, plasticDmg(PF_GLASS, c)}}, T, glassShapeX(true, c), c);   // ab 1.93 Buntglastreppe
+                add(XITEM, 6, {{PLASTIC, 3, plasticDmg(PF_GLASS, c)}}, T, glassShapeX(false, c), c);  // ab 1.93 Buntglasstufe
                 for (int k = 0; k < FURN_KINDS; ++k) {
                     if (k == FK_COUCH) add(FURNITURE, 1, {{PLASTIC, uint8_t(PFURN_GRANULATE[k]), G}, {CLOTH, uint8_t(PFURN_COUCH_CLOTH)}}, T, furnDmgPlastic(k, c), c);
                     else add(FURNITURE, 1, {{PLASTIC, uint8_t(PFURN_GRANULATE[k]), G}}, T, furnDmgPlastic(k, c), c);
@@ -1139,7 +1160,7 @@ inline const std::vector<Recipe>& creativeRecipes() {
                 continue;
             }
             v.push_back(r);
-            if (isShaped(uint8_t(t)) && shapeAltMat(uint8_t(t)) != AIR && shapeAltMat(uint8_t(t)) != PLASTIC_B) { r.outDmg = 1; v.push_back(r); }  // (Kunststoff: eigener Stapel)  // ab 1.67 zweites Material (ab 1.70 auch Stufen)
+            if (isShapedItem(uint8_t(t)) && shapeAltMat(uint8_t(t)) != AIR && shapeAltMat(uint8_t(t)) != PLASTIC_B) { r.outDmg = 1; v.push_back(r); }  // (Kunststoff: eigener Stapel)  // ab 1.67 zweites Material (ab 1.70 auch Stufen)
             if (t == AZURITE_ORE) { r.outDmg = 1; v.push_back(r); }  // ab 1.68: Voltariterz (siehe isVoltOreStack)
         }
         v.erase(std::remove_if(v.begin(), v.end(), [](const Recipe& r) { return r.out == XITEM && r.outDmg == 0; }), v.end());  // ab 1.75 Höhlenfunde: alle Sorten

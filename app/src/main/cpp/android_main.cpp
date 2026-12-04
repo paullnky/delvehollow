@@ -2109,6 +2109,7 @@ struct Game {
         d.clear(); (world.isSulfurWorld() ? world : otherWorld).serializeSdVer(d); block('V', d);  // ab 1.85: Stand des Generators je Chunk der Schwefeltiefe (ab 1.86 aus deren Welt)
         d.clear(); serializeFurnaces(d, crushers); block('Z', d);  // ab 1.76: Zerkleinerer  // ab 1.75: Spinnenkette, Nachtsicht, besiegte Spinnenköniginnen
         d.clear(); d.push_back(uint8_t(world.isSulfurWorld() ? 1 : 0)); otherWorld.serialize(d); block('X', d);  // ab 1.86: die andere Welt
+        d.clear(); serializeRecipeKnowledge(d); block('N', d);  // ab 1.93: freigeschaltete Rezepte
         d.clear(); putU32(d, uint32_t(wardensDone.size())); for (int64_t k : wardensDone) { putU32(d, uint32_t(uint64_t(k) >> 32)); putU32(d, uint32_t(uint64_t(k) & 0xFFFFFFFFu)); } block('U', d);  // ab 1.86 besiegte Basaltkönig
     }
     bool loadExtraBlock(char tag, const uint8_t*& q, const uint8_t* e) {
@@ -2118,6 +2119,7 @@ struct Game {
         const uint8_t* pe = q + n;
         q += n;
         if (tag == 'K') { float m; if (getF32(p, pe, m) && std::isfinite(m)) mana = std::max(0.f, std::min(MANA_MAX, m)); }
+        else if (tag == 'N') deserializeRecipeKnowledge(p, pe);  // ab 1.93
         else if (tag == 'L') deserializeGlowsticks(p, pe);
         else if (tag == 'M') deserializeWaypoints(p, pe);
         else if (tag == 'S') loadedScaled = p < pe && *p >= 5;  // ab 1.69
@@ -2146,6 +2148,7 @@ struct Game {
         loadedSdVer = false;  // ab 1.85
         loadedWorldX = loadedActiveSulfur = false;
         wardensDone.clear(); rewardMsgUntil = -1.0;
+        resetRecipeKnowledge(true);  // ab 1.93: Spielstände ohne Block N (ältere Versionen) zeigen alle Rezepte
         loadedRafts.clear(); loadedRaftRide = -1;  // ab 1.74
         loadedSpiderJewel = Stack(); loadedSulfurJewel = Stack(); nightVisionT = 0.f; queensDone.clear();  // ab 1.75
         soupT = 0.f;  // ab 1.78
@@ -2902,6 +2905,7 @@ struct Game {
             return;
         }
         loadExisting = false;
+        resetRecipeKnowledge(false);  // ab 1.93: neue Welt, Rezepte schalten sich mit den Zutaten frei
         if (existing) { world.reset(seed); world.setTerrain(std::max(0, wc.terrain)); world.setWorldMode(wgen::Gen::WM_OVERWORLD); otherWorld.reset(seed); otherWorld.setWorldMode(wgen::Gen::WM_SULFUR); }  // beschädigter Spielstand: gleiche Welt, neuer Anfang
         spawnSearch = World::SpawnSearch();
         biomeFind = World::BiomeFind();
@@ -3446,6 +3450,8 @@ struct Game {
     void update(float dt) {
         updateParticles(dt);
         clockT += dt;
+        recipeScanT += dt;  // ab 1.93: neue Zutaten im Inventar schalten Rezepte frei (zweimal je Sekunde nachsehen)
+        if (recipeScanT >= 0.5f) { recipeScanT = 0.f; scanRecipeUnlocks(); }
         // ab 1.71 Welt-Einstellung Tag/Nacht: immer Tag (Mittag) oder immer Nacht (Mitternacht); zurück auf NORMAL läuft die Zeit
         // von dort einfach weiter
         if (dayMode == 1) worldTime = daynight::DAY_LEN * 0.5f;
@@ -4513,9 +4519,11 @@ struct Game {
             respawnCores.erase(std::remove(respawnCores.begin(), respawnCores.end(), std::array<int, 3>{x, y, z}), respawnCores.end());
         const uint8_t drop = dropFor(b, harvest);  // ohne passendes Werkzeug gibt mancher Block nichts
         const bool plasticShape = isShaped(b) && shapeMatM(b, brokenMeta) == PLASTIC_B;  // ab 1.73 Kunststofftreppe/-stufe
-        if (drop != AIR && plasticShape) spawnDropStack(Stack{PLASTIC, 1, plasticDmg(isStairs(b) ? PF_STAIRS : PF_SLAB, plasticColorOf(brokenMeta))}, cx, cy, cz);
+        const bool glassShape = isGlassShape(b);  // ab 1.93 Glastreppe/-stufe: fällt als sie selbst heraus (wie die Glasscheibe)
+        if (drop != AIR && glassShape) spawnDropStack(Stack{XITEM, 1, glassShapeX(b == GLASS_STAIRS_B, (brokenMeta & shapeAltBit(b)) ? plasticColorOf(brokenMeta) : -1)}, cx, cy, cz);
+        else if (drop != AIR && plasticShape) spawnDropStack(Stack{PLASTIC, 1, plasticDmg(isStairs(b) ? PF_STAIRS : PF_SLAB, plasticColorOf(brokenMeta))}, cx, cy, cz);
         else if (drop != AIR) spawnDrop(drop, cx, cy, cz);
-        if (drop != AIR && !plasticShape && isShaped(b) && (brokenMeta & shapeAltBit(b)) && shapeAltMat(b) != AIR) drops.back().dmg = 1;  // ab 1.67 (ab 1.70 auch Stufen)
+        if (drop != AIR && !plasticShape && !glassShape && isShaped(b) && (brokenMeta & shapeAltBit(b)) && shapeAltMat(b) != AIR) drops.back().dmg = 1;  // ab 1.67 (ab 1.70 auch Stufen)
         if (drop == XITEM && b == CRUSHER_B) drops.back().dmg = XI_CRUSHER;  // ab 1.76
         if (drop == XITEM && xitemOfBlock(b)) drops.back().dmg = xitemOfBlock(b);  // ab 1.81 Basalt, Ziegel, Kristall (ab 1.82 Schwefelblock, -ziegel, -fackel)
         if (drop == FURNITURE) drops.back().dmg = furnDmgOfBlock(b, brokenMeta);  // ab 1.69: Möbel behält Art und Holz (ab 1.73 Kunststoff: Farbe)
@@ -7958,6 +7966,9 @@ struct Game {
         if (st.type == POLYMERIZER_ITEM) { place = POLY_B; meta = uint8_t((stairFacing() + 2) % 4); }  // Vorderseite zum Spieler
         if (isX(st, XI_CRUSHER)) { place = CRUSHER_B; meta = uint8_t((stairFacing() + 2) % 4); }       // ab 1.76 ebenso
         else if (st.type == XITEM && xitemBlock(st.dmg) != AIR) place = xitemBlock(st.dmg);           // ab 1.81 Basalt, Basaltziegel, Schwefelkristall
+        if (st.type == XITEM && isGlassShapeX(st.dmg) && glassShapeColor(st.dmg) >= 0) {             // ab 1.93 Buntglastreppe/-stufe: zweites Material mit Farbe
+            plAlt = true; colorBits = glassShapeColor(st.dmg) << 4;
+        }
         if (isStairs(place)) {
             meta = uint8_t(stairFacing() | (((st.dmg == 1 && st.type != PLASTIC) || plAlt) && stairAltMat(place) != AIR ? STAIR_ALT_BIT : 0) | colorBits);
             // ab 1.73 umgedreht: an die Unterseite eines Blocks oder in die obere Hälfte einer Seitenfläche gesetzt
@@ -7979,7 +7990,7 @@ struct Game {
             if (!merge && world.get(bx, by, bz) == place && world.getMeta(bx, by, bz) == (OPP[side] | altBit | colorBits)) { merge = true; mx = bx; my = by; mz = bz; }
             if (merge) {
                 if (overlapsBody(mx, my, mz)) return;
-                world.set(mx, my, mz, shapeMatM(place, altBit), uint8_t(shapeMatM(place, altBit) == PLASTIC_B ? colorBits : 0));  // ab 1.73 Kunststoff behält die Farbe
+                world.set(mx, my, mz, shapeMatM(place, altBit), uint8_t((shapeMatM(place, altBit) == PLASTIC_B || shapeMatM(place, altBit) == DGLASS_B) ? colorBits : 0));  // ab 1.73 Kunststoff behält die Farbe (ab 1.93 auch Buntglas)
                 ++stats.placed; ++stats.placedBy[place];
                 swingPh = 0.f;
                 sfx.play(soundMat(shapeMatM(place, altBit)), SK_PLACE, 0.9f);
@@ -8401,7 +8412,7 @@ struct Game {
     std::vector<uint8_t> atlasPx;
     std::unordered_map<int, std::vector<Vertex>> handMeshes;
     const std::vector<Vertex>& handMesh(uint8_t t, uint16_t variant = 0) {  // variant ab 1.67: zweites Treppenmaterial
-        const bool alt = variant == 1 && isShaped(t) && shapeAltMat(t) != AIR;  // ab 1.70 auch Stufen
+        const bool alt = variant == 1 && isShapedItem(t) && shapeAltMat(t) != AIR;  // ab 1.70 auch Stufen
         const bool volt = variant == 1 && t == AZURITE_ORE;  // ab 1.68 Voltariterz
         const bool byDmg = t == FURNITURE || t == WOOD_DOOR || t == PLASTIC || t == XITEM || (t == BALLOON && isRaftDmg(variant));  // ab 1.76 auch Höhlenfunde und Flöße
         const int key = int(t) | ((alt || volt) ? 0x100 : 0) | (byDmg ? int(variant + 1) << 9 : 0);  // ab 1.69 Möbel je Art/Holz, ab 1.71 Türen je Holz, ab 1.73 Kunststoff
@@ -8418,7 +8429,7 @@ struct Game {
         const bool plasticBlock = (t == PLASTIC && plasticIsBlock(variant)) || t == POLYMERIZER_ITEM || (t == XITEM && xitemCube(variant));  // ab 1.73 (ab 1.74 ohne Scheiben), ab 1.76 Zerkleinerer
         const bool block = plasticBlock || (isBlockType(t) && !(t == TORCH || t == PHANTOM_TORCH || isCrossPlant(t) || isLadder(t) || t == ANVIL || t == RESPAWN_CORE || isConnBlock(t)));
         if (block) {  // Würfel 0..1
-            uint8_t m = volt ? uint8_t(VOLTARITE_ORE) : (alt ? shapeAltMat(t) : (t == STONE_BRICKS_ITEM ? STONE_BRICKS_B : (t == SNOW_BRICKS_ITEM ? SNOW_BRICKS_B : (isShaped(t) ? shapeMat(t) : t))));
+            uint8_t m = volt ? uint8_t(VOLTARITE_ORE) : (alt ? shapeAltMat(t) : (t == STONE_BRICKS_ITEM ? STONE_BRICKS_B : (t == SNOW_BRICKS_ITEM ? SNOW_BRICKS_B : (isShapedItem(t) ? shapeMat(t) : t))));
             int mmeta = 0;
             if (t == PLASTIC) {
                 const int pf = plasticForm(variant);
@@ -8427,7 +8438,7 @@ struct Game {
             }
             if (t == POLYMERIZER_ITEM) { m = POLY_B; mmeta = 2; }  // Vorderseite nach Süden (zum Betrachter)
             if (t == XITEM) { m = xitemBlock(variant); mmeta = m == CRUSHER_B ? 2 : 0; }  // ab 1.81 auch Basalt und Basaltziegel
-            const bool slabLike = isSlab(t) || (t == PLASTIC && plasticForm(variant) == PF_SLAB);
+            const bool slabLike = isSlabItem(t) || (t == PLASTIC && plasticForm(variant) == PF_SLAB);
             static const float F[6][4][3] = {
                 {{1,1,1},{1,1,0},{1,0,0},{1,0,1}}, {{0,1,0},{0,1,1},{0,0,1},{0,0,0}}, {{0,1,0},{1,1,0},{1,1,1},{0,1,1}},
                 {{0,0,1},{1,0,1},{1,0,0},{0,0,0}}, {{0,1,1},{1,1,1},{1,0,1},{0,0,1}}, {{1,1,0},{0,1,0},{0,0,0},{1,0,0}}};
@@ -8714,7 +8725,7 @@ struct Game {
             const float r = H * 0.12f, cx = W - H * 0.45f - k * H * 0.05f, cy = H - H * 0.20f + k * H * 0.06f + bob;
             const float hx = r * 0.866f, hy = r * 0.5f;
             const float Tx = cx, Ty = cy - r, Rx = cx + hx, Ry = cy - hy, Cx = cx, Cy = cy, Lx = cx - hx, Ly = cy - hy;
-            const int side = tileFor(isShaped(t) ? shapeMat(t) : t, 0), top = tileFor(isShaped(t) ? shapeMat(t) : t, 2);
+            const int side = tileFor(isShapedItem(t) ? shapeMat(t) : t, 0), top = tileFor(isShapedItem(t) ? shapeMat(t) : t, 2);
             const int sideL = isOriented(t) ? tileFor(t, orientedFace(t, 0)) : side, sideR = isOriented(t) ? tileFor(t, orientedFace(t, 3)) : side;
             { float px[4] = {Lx, Cx, Lx, Cx}, py[4] = {Ly, Cy, Ly + r, Cy + r}; texQuad(px, py, sideL, false, 0.78f); }
             { float px[4] = {Cx, Rx, Cx, Rx}, py[4] = {Cy, Ry, Cy + r, Ry + r}; texQuad(px, py, sideR, false, 0.60f); }
@@ -9002,7 +9013,7 @@ struct Game {
             const int t = am != AIR ? tileFor(am, 0) : iconTile(st.type);  // ab 1.72 jedes zweite Material über seine Kachel  // ab 1.67 zweites Material
             texRectSub(ix, iy + is * 0.5f, is, is * 0.5f, t, 0.f, 0.5f, 1.f, 1.f);
             texRectSub(ix, iy, is * 0.5f, is * 0.5f, t, 0.f, 0.f, 0.5f, 0.5f);
-        } else if (isSlab(st.type)) {  // ab 1.53 Stufe: untere Hälfte
+        } else if (isSlabItem(st.type)) {  // ab 1.53 Stufe: untere Hälfte
             texRectSub(ix, iy + is * 0.5f, is, is * 0.5f, (st.dmg == 1 && slabAltMat(st.type) != AIR) ? tileFor(slabAltMat(st.type), 0) : iconTile(st.type), 0.f, 0.5f, 1.f, 1.f);  // ab 1.70 Steinziegelstufe
         } else {
             texRect(ix, iy, is, is, isVoltOreStack(st) ? TILE_ITEM0 + 130 : iconTile(st.type, st.dmg));  // ab 1.68 Voltariterz
@@ -10598,6 +10609,7 @@ struct Game {
                 if (t == XITEM) {  // ab 1.75 Höhlenfunde: je Sorte ein Eintrag
                     for (int k = XI_HEART; k < XI_END; ++k) {  // ab 1.76 ohne Spinnenseide
                         if (k == XI_SALT) continue;  // ab 1.82: wird beim Laden zu Salz
+                        if (isGlassShapeX(uint16_t(k)) && glassShapeColor(uint16_t(k)) >= 0) continue;  // ab 1.93: je ein Eintrag für Glastreppe und Glasstufe
                         HbItem h;
                         h.item = t; h.dmg = uint16_t(k);
                         h.title = title(t, h.dmg, nullptr, nullptr);
@@ -11831,6 +11843,82 @@ struct Game {
     }
     // Rezeptbuch: im Gottmodus "alle Rohstoffe" ein Katalog aller Blöcke und Items (ohne Zutaten), sonst die echten Rezepte
     const std::vector<Recipe>& bookRecipes() const { return godCraft ? creativeRecipes() : recipes(); }
+    // ab 1.93: Rezepte schalten sich frei. Ein Rezept steht im Rezeptbuch, sobald man eine seiner Zutaten einmal im Inventar hatte
+    // (aufgehoben, hergestellt, aus Truhe oder Ofen genommen). Welten aus älteren Versionen zeigen weiter alle Rezepte.
+    std::vector<uint8_t> knownIng = std::vector<uint8_t>(1024, 0);  // je ingKey: schon einmal gehabt
+    bool recipesAll = true;   // alles frei (Welten vor 1.93)
+    float recipeScanT = 0.f;
+    double recipeMsgUntil = -1.0;
+    std::string recipeMsg;
+    bool recipeKnown(const Recipe& r) const {
+        if (recipesAll || godCraft) return true;
+        for (const Ing& i : r.ing) { const int k = ingKey(i.t, i.d); if (k >= 0 && k < int(knownIng.size()) && knownIng[size_t(k)]) return true; }
+        return false;
+    }
+    void resetRecipeKnowledge(bool all) { recipesAll = all; std::fill(knownIng.begin(), knownIng.end(), uint8_t(0)); recipeMsgUntil = -1.0; }
+    // neue Zutaten im Inventar eintragen; liefert die Zahl der dadurch neu sichtbaren Rezepte (je Ergebnis einmal) und zeigt den Hinweis
+    int scanRecipeUnlocks() {
+        if (recipesAll || godCraft) return 0;
+        std::vector<int> fresh;
+        auto see = [&](const Stack& s) {
+            if (s.empty()) return;
+            const int k = ingKey(s.type, s.dmg);
+            if (k < 0 || k >= int(knownIng.size()) || knownIng[size_t(k)]) return;
+            knownIng[size_t(k)] = 1; fresh.push_back(k);
+        };
+        for (const Stack& s : inv.slots) see(s);
+        for (const Stack& s : inv.bag) see(s);
+        for (const Stack& s : inv.armor) see(s);
+        see(inv.offhand); see(inv.held); see(inv.backpack);
+        see(inv.jewel); see(inv.jewel2); see(inv.jewel3); see(inv.jewel4); see(inv.spiderJewel); see(inv.sulfurJewel);
+        if (fresh.empty()) return 0;
+        needsSave = true;
+        std::vector<std::pair<uint8_t, uint16_t>> outs;
+        for (const Recipe& r : recipes()) {
+            bool hasFresh = false, hadOld = false;
+            for (const Ing& i : r.ing) {
+                const int k = ingKey(i.t, i.d);
+                if (std::find(fresh.begin(), fresh.end(), k) != fresh.end()) hasFresh = true;
+                else if (k >= 0 && k < int(knownIng.size()) && knownIng[size_t(k)]) hadOld = true;
+            }
+            if (!hasFresh || hadOld) continue;
+            const std::pair<uint8_t, uint16_t> o{r.out, r.outDmg};
+            if (std::find(outs.begin(), outs.end(), o) == outs.end()) outs.push_back(o);
+        }
+        if (outs.empty()) return 0;
+        if (outs.size() == 1) recipeMsg = std::string(lang::tr("NEUES REZEPT: ")) + lang::tr(stackName(Stack{outs[0].first, 1, outs[0].second}));
+        else { char b[96]; std::snprintf(b, sizeof b, lang::tr("%d NEUE REZEPTE IM REZEPTBUCH"), int(outs.size())); recipeMsg = b; }
+        recipeMsgUntil = clockT + 4.5;
+        return int(outs.size());
+    }
+    void serializeRecipeKnowledge(std::vector<uint8_t>& d) const {
+        d.push_back(uint8_t(recipesAll ? 1 : 0));
+        std::vector<uint16_t> ks;
+        for (size_t k = 0; k < knownIng.size(); ++k) if (knownIng[k]) ks.push_back(uint16_t(k));
+        putU32(d, uint32_t(ks.size()));
+        for (uint16_t k : ks) { d.push_back(uint8_t(k & 255)); d.push_back(uint8_t(k >> 8)); }
+    }
+    void deserializeRecipeKnowledge(const uint8_t*& p, const uint8_t* e) {
+        if (p >= e) return;
+        const bool all = *p++ != 0;
+        uint32_t n;
+        if (!getU32(p, e, n) || n > 1024 || uint32_t(e - p) < n * 2) return;
+        resetRecipeKnowledge(all);
+        for (uint32_t i = 0; i < n; ++i) { const int k = p[0] | (p[1] << 8); p += 2; if (k < int(knownIng.size())) knownIng[size_t(k)] = 1; }
+    }
+    void drawRecipeMsg() {
+        if (clockT >= recipeMsgUntil || recipeMsg.empty()) return;
+        const float a = float(std::min(1.0, recipeMsgUntil - clockT));
+        float tp = std::max(2.f, std::floor(H * 0.0042f));
+        while (tp > 1.f && textW(recipeMsg.c_str(), tp) > W * 0.80f) tp -= 1.f;
+        const float tw = textW(recipeMsg.c_str(), tp), is = 9.f * tp, y = H * 0.30f;
+        const float x0 = W * 0.5f - (tw + is * 1.3f) * 0.5f;
+        rect(x0 - tp * 3.f, y - tp * 2.5f, tw + is * 1.3f + tp * 6.f, is + tp * 2.f, 0.f, 0.f, 0.f, 0.45f * a);
+        // kleines Buch als Symbol
+        rect(x0, y - tp, is * 0.9f, is * 0.85f, 0.74f * a, 0.58f * a, 0.34f * a, a);
+        rect(x0 + is * 0.12f, y - tp + is * 0.08f, is * 0.66f, is * 0.66f, 0.94f, 0.91f, 0.80f, a);
+        drawTextShadowC(recipeMsg.c_str(), x0 + is * 1.3f + tw * 0.5f, y, tp, 0.95f, 0.92f * a + 0.05f, 0.70f * a + 0.2f);
+    }
     bool bookCan(const Recipe& rc, int sets = 1) const { return godCraft ? true : inv.canCraft(rc, sets); }
     int bookMax(const Recipe& rc) const { return godCraft ? std::max(1, stackMax(rc.out, rc.outDmg) / int(rc.n)) : inv.maxSets(rc); }
     bool bookCraft(const Recipe& rc, int sets) {
@@ -11856,6 +11944,7 @@ struct Game {
         for (int i = 0; i < int(R.size()); ++i) {
             if (!godCraft && inv.anvilStation != anvilItem(R[i].out)) continue;  // ab 1.71: am Amboss nur seine Rezepte; ab 1.72 an Werkbank und im Inventar keine Amboss-Rezepte mehr
             if (bookCat != 0 && recipeCat(R[i]) != bookCat) continue;  // ab 1.73 Rubrik
+            if (!recipeKnown(R[i])) continue;  // ab 1.93: noch nicht freigeschaltet
             if (!godCraft && !bookOnlyCraftable && R[i].pcolor > 0 && !ownsPlasticColor(R[i].pcolor) &&  // ab 1.73 Kunststoff fremder Farben
                 !(R[i].out == PLASTIC && plasticForm(R[i].outDmg) == PF_GRANULATE && ownsGranulate())) continue;  // Färben zeigt jede Farbe, sobald Granulat da ist
             if (!bookOnlyCraftable || bookCan(R[i])) v.push_back(i);
@@ -11938,6 +12027,8 @@ struct Game {
                          SERPENTINITE_SLAB, GNEISS_SLAB, FLUORITE_SLAB, RHYOLITE_SLAB, LIMONITE_SLAB, MARBLE_SLAB, BLUESCHIST_SLAB,
                          SERP_BRICK_SLAB, GNEISS_BRICK_SLAB, FLUORITE_BRICK_SLAB, RHYOLITE_BRICK_SLAB, LIMONITE_BRICK_SLAB, MARBLE_BRICK_SLAB, BLUESCHIST_BRICK_SLAB})) >= 0)
             return 303000 + ((d & 1) ? (k < 6 ? 17 : k * 2 + 1) : k * 2);
+        if (t == XITEM && isGlassStairX(d)) return 302050 + glassShapeColor(d) + 1;  // ab 1.93 Glastreppen: hinter allen Treppen
+        if (t == XITEM && isGlassSlabX(d)) return 303070 + glassShapeColor(d) + 1;   // ab 1.93 Glasstufen: hinter allen Stufen
         if ((k = idx(t, {GLASS, GLASS_PANE, JELLY_BLOCK})) >= 0) return 304000 + k * 2;
         if (t == XITEM && d == XI_IRON_BARS) return 304003;  // ab 1.87 Metallgitter: hinter der Glasscheibe
         if (t == WOOD_DOOR) return 305000 + d;
@@ -12046,7 +12137,7 @@ struct Game {
         if (dmgKeyed(t)) { const int k = ingKey(t, d); return inv.totalK(k) + inv.extTotalK(k); }  // ab 1.73 (ab 1.75 auch Höhlenfunde)
         auto av = [&](uint8_t x) { return inv.total(x) + inv.extTotal(x); };
         if (t == TORCH && rc.out == PLASTIC && plasticForm(rc.outDmg) == PF_LAMP) return av(TORCH) + av(PHANTOM_TORCH);  // ab 1.75 beide Fackeln
-        const bool anyWood = !isStairItem(rc.out) && !isPlanks(rc.out) && !isSlab(rc.out) && rc.out != WOOD_DOOR && !(rc.out == BALLOON && rc.outDmg != 0);  // ab 1.74 wie beim Herstellen
+        const bool anyWood = !isStairItem(rc.out) && !isPlanks(rc.out) && !isSlabItem(rc.out) && rc.out != WOOD_DOOR && !(rc.out == BALLOON && rc.outDmg != 0);  // ab 1.74 wie beim Herstellen
         if (anyWood && t == PLANKS) { int n = 0; for (uint8_t p : std::initializer_list<uint8_t>{PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, RUST_PLANKS}) n += av(p); return n; }
         if (anyWood && t == WOOD) { int n = 0; for (uint8_t p : std::initializer_list<uint8_t>{WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG, RUST_LOG}) n += av(p); return n; }
         return av(t);
@@ -13367,6 +13458,7 @@ struct Game {
         } else {
             beginPanelXf(); drawInventory(); endPanelXf();
         }
+        if (!dead) drawRecipeMsg();  // ab 1.93: auch bei offenem Inventar (z. B. nach dem Herstellen)
         if (!dead) drawBagButton();
         if (!dead && invOpen && !mapOpen) { drawCameraButton(); drawHandbookButton(); drawOptionsButton(); }  // nur bei geöffnetem Inventar wählbar (Handbuch ab 1.72, Einstellungen ab 1.73)
         if (!invOpen && !dead && showCoords) drawCoords();

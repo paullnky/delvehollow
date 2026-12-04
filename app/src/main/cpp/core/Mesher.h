@@ -1135,6 +1135,10 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         nbox = stairShapeBoxes(meta, stairShapeAt(x, y, z, meta, [&](int lx, int ly, int lz) { return P(lx, ly, lz); }, metaN), bxs);
                     }
                     const bool upsd = isStairs(b) && stairUpside(meta);
+                    // ab 1.93 Buntglastreppe/-stufe: halbdurchsichtig im Wasser-Durchgang wie Buntglas (mit Rückseiten); Glas wie Glas
+                    const bool tglass = isGlassShape(b) && (meta & shapeAltBit(b)) != 0;
+                    auto& SV = tglass ? m.wvertices : m.vertices;
+                    auto& SI = tglass ? m.windices : m.indices;
                     for (int k = 0; k < nbox; ++k) {
                         const Box& q = bxs[k];
                         const float lo[3] = {q.x0, q.y0, q.z0}, hi[3] = {q.x1, q.y1, q.z1};
@@ -1150,7 +1154,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                             const int cx = boundary ? ax : x, cy = boundary ? ay : y, cz = boundary ? az : z;
                             const float dark = skyAt(cx, cy, cz);
                             const float tv = torchAt(x, y, z);
-                            const uint32_t base = (uint32_t)m.vertices.size();
+                            const uint32_t base = (uint32_t)SV.size();
                             for (int c = 0; c < 4; ++c) {
                                 const float lx = F[f][c][0] > 0.5f ? q.x1 : q.x0, ly = F[f][c][1] > 0.5f ? q.y1 : q.y0, lz = F[f][c][2] > 0.5f ? q.z1 : q.z0;
                                 float cu, cv;
@@ -1166,9 +1170,10 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                                 const float u = (tx + eps + cu * (1.f - 2 * eps)) * inv, v = (ty + eps + cv * (1.f - 2 * eps)) * inv;
                                 Vertex vx{wx + lx, y + ly, wz + lz, u, v, shade[f] * dark, tv};
                                 vx.sky = dark;
-                                m.vertices.push_back(vx);
+                                SV.push_back(vx);
                             }
-                            m.indices.insert(m.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+                            SI.insert(SI.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+                            if (tglass) addBack(SI);
                         }
                     }
                     continue;

@@ -258,7 +258,7 @@ struct Inventory {
         if (sets < 1) return false;
         int need[ING_KEYS] = {0};
         for (const Ing& i : rc.ing) need[ingKey(i.t, i.d)] += int(i.n) * sets;
-        if (!isStairItem(rc.out) && !isPlanks(rc.out) && !isSlab(rc.out) && rc.out != WOOD_DOOR && !(rc.out == BALLOON && rc.outDmg != 0)) {  // ab 1.74 Floß: Holz seiner Art
+        if (!isStairItem(rc.out) && !isPlanks(rc.out) && !isSlabItem(rc.out) && rc.out != WOOD_DOOR && !(rc.out == BALLOON && rc.outDmg != 0)) {  // ab 1.74 Floß: Holz seiner Art
             static const uint8_t FAM[2][7] = {{PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, RUST_PLANKS}, {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG, RUST_LOG}};  // ab 1.89 mit Rostholz
             for (const auto& fam : FAM) {
                 const int want = need[fam[0]];

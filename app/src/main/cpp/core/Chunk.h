@@ -224,7 +224,8 @@ inline bool gateAlongX(int meta) { return (meta & 1) == 0; }  // geschlossene Pl
 constexpr uint8_t GLOWSTICK_B = 148, VOLTARITE_ORE = 149;
 inline bool isStairs(uint8_t b);
 inline bool isSlab(uint8_t b);
-inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || b == RUST_LEAVES || b == FIRE_OPAL_ORE /* ab 1.89 */ || b == RUST_GRASS /* ab 1.90 */ || rwFurnKind(b) >= 0 /* ab 1.90 Rostholzmöbel */ || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B || b == VEG_B || isSulfurBlock181(b) || b == SNOW_BLOCK_B) ; }
+inline bool isGlassShape(uint8_t b);
+inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || b == RUST_LEAVES || b == FIRE_OPAL_ORE /* ab 1.89 */ || b == RUST_GRASS /* ab 1.90 */ || rwFurnKind(b) >= 0 /* ab 1.90 Rostholzmöbel */ || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B || b == VEG_B || isSulfurBlock181(b) || b == SNOW_BLOCK_B || isGlassShape(b) /* ab 1.93 */) ; }
 
 inline bool isLava(uint8_t b) { return b >= LAVA && b <= LAVA_FLOW3; }
 inline int lavaLevel(uint8_t b) { return b - LAVA; }  // 0 = Quelle, 1..3 = fließend
@@ -239,6 +240,12 @@ inline bool isFlowLiquid(uint8_t b) { return b == WATER || b == OIL || b == SUD;
 // Treppe = untere Hälfte (ganze Fläche) + obere Hälfte auf der "hohen" Seite.
 // Richtung (Zustand): 0 = hohe Seite nach Norden (-Z), 1 = Osten (+X), 2 = Süden (+Z), 3 = Westen (-X).
 // Stufe (halber Block) liegt an einer der sechs Seiten (Zustand): 0 unten, 1 oben, 2 Norden (-Z), 3 Osten (+X), 4 Süden (+Z), 5 Westen (-X).
+// ab 1.93 Glastreppe und Glasstufe: nur in der Welt, auf den Gegenstands-IDs 151 und 152 (goldenes Kreuz und Kreuzkette, die nie
+// in der Welt liegen). Ohne zweites Material Glas, mit zweitem Material Buntglas (Farbe in Bit 4-7 wie bei der Kunststofftreppe).
+// Im Inventar sind es XITEM-Sorten (XI_GSTAIRS0.., XI_GSLAB0..). Gegenstands-Abfragen nutzen isStairItem/isSlabItem/isShapedItem,
+// damit Kreuz und Kreuzkette keine Treppe bzw. Stufe werden.
+constexpr uint8_t GLASS_STAIRS_B = 151, GLASS_SLAB_B = 152;
+inline bool isGlassShape(uint8_t b) { return b == GLASS_STAIRS_B || b == GLASS_SLAB_B; }
 struct ShapeFam { uint8_t id; uint8_t mat; };
 inline const ShapeFam* stairFams(int& n) {
     static const ShapeFam F[] = {
@@ -246,6 +253,7 @@ inline const ShapeFam* stairFams(int& n) {
         {PALM_STAIRS, PALM_PLANKS}, {SPRUCE_STAIRS, SPRUCE_PLANKS}, {SERP_STAIRS, SERP_BRICKS}, {GNEISS_STAIRS, GNEISS_BRICKS},
         {FLUORITE_STAIRS, FLUORITE_BRICKS}, {RHYOLITE_STAIRS, RHYOLITE_BRICKS}, {LIMONITE_STAIRS, LIMONITE_BRICKS},
         {MARBLE_STAIRS, MARBLE_BRICKS}, {BLUESCHIST_STAIRS, BLUESCHIST_BRICKS}, {AZURE_STAIRS, AZURE_PLANKS}, {GOLD_STAIRS, GOLD_PLANKS},
+        {GLASS_STAIRS_B, GLASS},  // ab 1.93
     };
     n = int(sizeof(F) / sizeof(F[0]));
     return F;
@@ -259,6 +267,7 @@ inline const ShapeFam* slabFams(int& n) {  // ab 1.53: Stufen aus Brettern, Stei
         {SERP_BRICK_SLAB, SERP_BRICKS}, {GNEISS_BRICK_SLAB, GNEISS_BRICKS}, {FLUORITE_BRICK_SLAB, FLUORITE_BRICKS},
         {RHYOLITE_BRICK_SLAB, RHYOLITE_BRICKS}, {LIMONITE_BRICK_SLAB, LIMONITE_BRICKS}, {MARBLE_BRICK_SLAB, MARBLE_BRICKS},
         {BLUESCHIST_BRICK_SLAB, BLUESCHIST_BRICKS},
+        {GLASS_SLAB_B, GLASS},  // ab 1.93 (steht hinten: slabOf(GLASS) liefert sie nur, wenn keine andere passt)
     };
     n = int(sizeof(F) / sizeof(F[0]));
     return F;
@@ -282,7 +291,9 @@ inline bool isSlab(uint8_t b) { return shapeTab().slab[b] >= 0; }
 inline bool isShaped(uint8_t b) { return isStairs(b) || isSlab(b); }        // Treppe oder Stufe: nicht voll, verhält sich wie ihr Material
 inline uint8_t stairMat(uint8_t b) { return shapeTab().mat[b]; }             // Material (Textur, Härte, Klang)
 inline uint8_t shapeMat(uint8_t b) { return shapeTab().mat[b]; }
-inline bool isStairItem(uint8_t t) { return isStairs(t); }                    // (ab 1.53 gibt es nur noch die Grundform)
+inline bool isStairItem(uint8_t t) { return isStairs(t) && t != GLASS_STAIRS_B; }  // (ab 1.53 gibt es nur noch die Grundform; ab 1.93 ohne die Glastreppe der Welt)
+inline bool isSlabItem(uint8_t t) { return isSlab(t) && t != GLASS_SLAB_B; }       // ab 1.93: Gegenstand ist eine Stufe (152 ist die Kreuzkette)
+inline bool isShapedItem(uint8_t t) { return isStairItem(t) || isSlabItem(t); }
 // ab 1.67: zweites Material derselben Treppen-ID (Bit 2 im Blockzustand bzw. Stack::dmg == 1 im Inventar): die Ziegeltreppen
 // tragen so auch die Treppen aus dem rohen Gestein, die Steintreppe die Sandsteintreppe. (Es gibt keine freien IDs mehr.)
 inline uint8_t stairAltMat(uint8_t b) {
@@ -298,13 +309,15 @@ inline uint8_t stairAltMat(uint8_t b) {
         case AZURE_STAIRS: return SULFUR_BRICK_B;   // ab 1.82 Schwefelziegeltreppe (die Salztreppe ist die zweite Form der Salzziegeltreppe)
         case SPRUCE_STAIRS: return BASALT_BRICK_B;  // ab 1.81 Basaltziegeltreppe
         case RUBY_STAIRS: return RUST_PLANKS;       // ab 1.89 Rostholztreppe
+        case GLASS_STAIRS_B: return DGLASS_B;       // ab 1.93 Buntglastreppe (Farbe in Bit 4-7)
         default: return AIR;
     }
 }
 constexpr int STAIR_ALT_BIT = 4;
 // ab 1.70 auch Stufen mit zweitem Material (Bit 3 im Zustand, die Seite steht in Bit 0-2): Bruchsteinstufe -> Steinziegelstufe
 constexpr int SLAB_ALT_BIT = 8;
-inline uint8_t slabAltMat(uint8_t b) { return b == COBBLE_SLAB ? STONE_BRICKS_B : (b == STONE_SLAB ? SNOW_BRICKS_B : (b == GOLD_PLANK_SLAB ? PLASTIC_B : (b == RUBY_PLANK_SLAB ? BASALT_B : (b == PALM_PLANK_SLAB ? BASALT_BRICK_B : (b == AZURE_PLANK_SLAB ? SULFUR_BRICK_B : (b == PLANK_SLAB ? SNOW_BLOCK_B : (b == SPRUCE_PLANK_SLAB ? RUST_PLANKS /* ab 1.89 Rostholzstufe */ : uint8_t(AIR)))))))); }  // ab 1.84 Schneestufe  // ab 1.81 Basalt- und Basaltziegelstufe, ab 1.82 Schwefelziegelstufe  // ab 1.72 Schneeziegelstufe, ab 1.73 Kunststoffstufe
+inline uint8_t slabAltMat(uint8_t b) { if (b == GLASS_SLAB_B) return DGLASS_B;  // ab 1.93 Buntglasstufe
+    return b == COBBLE_SLAB ? STONE_BRICKS_B : (b == STONE_SLAB ? SNOW_BRICKS_B : (b == GOLD_PLANK_SLAB ? PLASTIC_B : (b == RUBY_PLANK_SLAB ? BASALT_B : (b == PALM_PLANK_SLAB ? BASALT_BRICK_B : (b == AZURE_PLANK_SLAB ? SULFUR_BRICK_B : (b == PLANK_SLAB ? SNOW_BLOCK_B : (b == SPRUCE_PLANK_SLAB ? RUST_PLANKS /* ab 1.89 Rostholzstufe */ : uint8_t(AIR)))))))); }  // ab 1.84 Schneestufe  // ab 1.81 Basalt- und Basaltziegelstufe, ab 1.82 Schwefelziegelstufe  // ab 1.72 Schneeziegelstufe, ab 1.73 Kunststoffstufe
 inline uint8_t shapeAltMat(uint8_t b) { return isStairs(b) ? stairAltMat(b) : (isSlab(b) ? slabAltMat(b) : uint8_t(AIR)); }
 inline int shapeAltBit(uint8_t b) { return isStairs(b) ? STAIR_ALT_BIT : SLAB_ALT_BIT; }
 inline uint8_t shapeMatM(uint8_t b, int meta) {  // Material eines Formblocks samt zweitem Treppenmaterial
