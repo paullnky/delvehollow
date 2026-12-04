@@ -103,7 +103,7 @@ inline void makeAtlas181(std::vector<uint8_t>& px) {
             const uint8_t* q = &SALT[(y * 16 + x) * 3];
             put(px, TILE_BLEACH_SALT, x, y, q[0], q[1], q[2]);
         }
-    // Nebelkugel (Geschoss des Dunstauges): runder grüner Ball, innen heller
+    // Nebelkugel (Geschoss des Glimmauges): runder grüner Ball, innen heller
     for (int y = 0; y < 16; ++y)
         for (int x = 0; x < 16; ++x) {
             const float dx = x - 7.5f, dy = y - 7.5f, r = std::sqrt(dx * dx + dy * dy);
@@ -131,8 +131,8 @@ inline void makeAtlas181(std::vector<uint8_t>& px) {
         }
 }
 
-// ab 1.81 Schluchtgänger (Basalthaut mit feinen Rissen, grüne Spalten im Brustkorb, grüne Augen, Schwefelkruste auf den
-// Schultern) und Dunstauge (grüner Kern mit dunkler Pupille, dunkle Steinscherben mit grünem Rand)
+// ab 1.81 Basaltkoloss (Basalthaut mit feinen Rissen, grüne Spalten im Brustkorb, grüne Augen, Schwefelkruste auf den
+// Schultern) und Glimmauge (grüner Kern mit dunkler Pupille, dunkle Steinscherben mit grünem Rand)
 inline void makeAtlas181Mobs(std::vector<uint8_t>& px) {
     using namespace tex181;
     auto skin = [&](int t, int x, int y, float k) {

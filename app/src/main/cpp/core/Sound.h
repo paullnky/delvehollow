@@ -45,7 +45,7 @@ inline SoundMat soundMat(uint8_t b) {
     }
 }
 // ab 1.73 mit Blockzustand: Treppen und Stufen aus dem zweiten Material (z.B. Schneeziegeltreppe auf der Brettertreppen-ID) klingen nach ihm
-inline SoundMat soundMatM(uint8_t b, int meta) { return soundMat(isShaped(b) ? shapeMatM(b, meta) : b); }
+inline SoundMat soundMatM(uint8_t b, int meta) { if (isBarsPane(b, meta)) return SM_STONE; return soundMat(isShaped(b) ? shapeMatM(b, meta) : b); }  // ab 1.87 Metallgitter klingt hart
 
 namespace snd_detail {
 struct Rng {

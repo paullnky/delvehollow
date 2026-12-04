@@ -1029,6 +1029,8 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         const int seg = paneSegMask(b, meta);
                         const int pm = paneMat(meta);  // ab 1.74: Kunststoffscheibe (halbdurchsichtig, ohne Rahmen)
                         const int PT = TILE_DGLASS0 + std::max(0, std::min(PLASTIC_COLORS - 1, pm - 1)) * 16;  // ab 1.76 wie Glasscheiben, eingefärbt
+                        const bool bars = pm == PANE_MAT_BARS;  // ab 1.87 Metallgitter: undurchsichtige Stäbe mit Lücken, ein Bild auf allen Seiten
+                        const bool tr = pm != 0 && !bars;
                         for (int k = 0; k < 6; ++k) {
                             if (!(seg & (1 << k))) continue;
                             const PanePart q = paneSeg(k);
@@ -1041,18 +1043,18 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                                 if (!hi) fl |= 2;
                                 if (lo) skip |= 1u << 1;
                                 if (hi) skip |= 1u << 0;
-                                const int E = pm ? PT + 15 : int(TILE_PANE_EDGE), G = pm ? PT + fl : TILE_PANE0 + fl;
+                                const int E = bars ? int(TILE_BARS) : (pm ? PT + 15 : int(TILE_PANE_EDGE)), G = bars ? int(TILE_BARS) : (pm ? PT + fl : TILE_PANE0 + fl);
                                 const int T[6] = {E, E, E, E, G, G};
-                                box(q.b, T, skip, 0.f, pm != 0);
+                                box(q.b, T, skip, 0.f, tr);
                             } else {
                                 const bool lo = segAt(x, y, z - 1, k), hi = segAt(x, y, z + 1, k);
                                 if (!lo) fl |= 1;
                                 if (!hi) fl |= 2;
                                 if (lo) skip |= 1u << 5;
                                 if (hi) skip |= 1u << 4;
-                                const int E = pm ? PT + 15 : int(TILE_PANE_EDGE), G = pm ? PT + fl : TILE_PANE0 + fl;
+                                const int E = bars ? int(TILE_BARS) : (pm ? PT + 15 : int(TILE_PANE_EDGE)), G = bars ? int(TILE_BARS) : (pm ? PT + fl : TILE_PANE0 + fl);
                                 const int T[6] = {G, G, E, E, E, E};
-                                box(q.b, T, skip, 0.f, pm != 0);
+                                box(q.b, T, skip, 0.f, tr);
                             }
                         }
                     } else {  // Glasscheibe: Rahmen nur am Außenrand des Fensters, benachbarte Scheiben verschmelzen

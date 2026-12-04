@@ -134,7 +134,7 @@ inline void build(const std::vector<uint8_t>& atlas, std::vector<uint8_t>& e) {
     if (once(TILE_FIREFLY)) whole(atlas, e, TILE_FIREFLY, 255);  // ab 1.79 Glühwürmchen
     if (once(TILE_SPORE)) whole(atlas, e, TILE_SPORE, 255);      // ab 1.79 Sporen
     for (int f = 0; f < 6; ++f) { const int t = tileFor(MUSH_CAP_B, f); if (once(t)) spots(atlas, e, t, 130, 90, 120); }
-    // ab 1.81 Schwefeltiefe: Schwefelloch und Kristall ganz, Schluchtgänger und Dunstauge nur ihr Grün
+    // ab 1.81 Schwefeltiefe: Schwefelloch und Kristall ganz, Basaltkoloss und Glimmauge nur ihr Grün
     if (once(TILE_SULFUR_MIST)) whole(atlas, e, TILE_SULFUR_MIST, 170);
     if (once(TILE_SULFUR_CRYSTAL)) whole(atlas, e, TILE_SULFUR_CRYSTAL, 255);
     if (once(TILE_MIST_ORB)) whole(atlas, e, TILE_MIST_ORB, 255);

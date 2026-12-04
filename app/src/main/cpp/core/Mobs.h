@@ -6,9 +6,9 @@
 #include <cstdint>
 #include <vector>
 
-enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_SPIDER = 14 /* ab 1.75 Spinne (Spinnenhöhle) */, MOB_QUEEN = 15 /* ab 1.75 Spinnenkönigin */, MOB_WALKER = 16 /* ab 1.81 Schluchtgänger */, MOB_EYE = 17 /* ab 1.81 Dunstauge */, MOB_WARDEN = 18 /* ab 1.85 Schluchtwächter (Endgegner der Basaltfestung) */, MOB_SALTCRAB = 19 /* ab 1.85 Salzkrabbe */, MOB_COUNT };
+enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_SPIDER = 14 /* ab 1.75 Spinne (Spinnenhöhle) */, MOB_QUEEN = 15 /* ab 1.75 Spinnenkönigin */, MOB_WALKER = 16 /* ab 1.81 Basaltkoloss */, MOB_EYE = 17 /* ab 1.81 Glimmauge */, MOB_WARDEN = 18 /* ab 1.85 Basaltkönig (Endgegner der Basaltfestung) */, MOB_SALTCRAB = 19 /* ab 1.85 Salzkrabbe */, MOB_COUNT };
 // ab 1.81 Wesen der Schwefeltiefe (eigenes Verhalten im Spiel: Ausholen und Seitschlag bzw. Schweben und Nebelkugeln)
-inline bool sulfurMob(int t) { return t == 16 || t == 17 || t == 18; }  // ab 1.85 auch der Schluchtwächter
+inline bool sulfurMob(int t) { return t == 16 || t == 17 || t == 18; }  // ab 1.85 auch der Basaltkönig
 // ab 1.72: Gruftschreiter und Mumie jagen den Spieler von sich aus und verhalten sich gleich; ab 1.73 auch Troll und Yeti
 inline bool mobHunts(int t) { return t == 4 /* MOB_CRYPT */ || t == 11 /* MOB_MUMMY */ || t == 12 /* MOB_TROLL */ || t == 13 /* MOB_YETI */ || t == 14 || t == 15 /* ab 1.75 Spinnen */; }
 // ab 1.75: Spinnen klettern Wände hoch (auch um den Spieler zu verfolgen) und gehen ohne Zögern über Kanten
@@ -46,14 +46,14 @@ inline const MobInfo& mobInfo(int t) {
         {0.40f, 2.00f, 0.48f, 4.5f, 1.25f},   // Yeti (ab 1.73; ab 1.74 so groß wie der Troll): etwas schneller als der Troll
         {0.40f, 0.55f, 1.15f, 13.f, 1.0f},    // Spinne (ab 1.75): klein und flink (jagt mit etwa 3 Blöcken/s), klettert
         {0.90f, 1.25f, 0.62f, 6.f, 2.2f},     // Spinnenkönigin (ab 1.75): dasselbe Modell 2,2-mal so groß, langsamer, klettert auch
-        {0.34f, 2.00f, 0.55f, 3.2f, 2.0f},    // Schluchtgänger (ab 1.81): etwa 4 Blöcke hoch, lange Beine, läuft langsam
-        {0.40f, 1.10f, 1.8f, 0.f, 1.0f},      // Dunstauge (ab 1.81): schwebt (Kern und kreisende Scherben)
-        {0.95f, 2.00f, 0.75f, 2.4f, 4.0f},    // Schluchtwächter (ab 1.85): doppelt so groß wie der Schluchtgänger und breiter
+        {0.34f, 2.00f, 0.55f, 3.2f, 2.0f},    // Basaltkoloss (ab 1.81): etwa 4 Blöcke hoch, lange Beine, läuft langsam
+        {0.40f, 1.10f, 1.8f, 0.f, 1.0f},      // Glimmauge (ab 1.81): schwebt (Kern und kreisende Scherben)
+        {0.95f, 2.00f, 0.75f, 2.4f, 4.0f},    // Basaltkönig (ab 1.85): doppelt so groß wie der Basaltkoloss und breiter
         {0.50f, 0.50f, 0.70f, 14.f, 1.3f},    // Salzkrabbe (ab 1.85): wie die Krabbe
     };
     return I[t];
 }
-inline float mobColH(int t) { return (t == MOB_TROLL || t == MOB_YETI) ? 2.4f : (t == MOB_WALKER ? 3.8f : (t == MOB_WARDEN ? 7.4f : mobInfo(t).height)); }  // ab 1.85 Schluchtwächter 7,4  // ab 1.81 Schluchtgänger: 3,8 Blöcke  // ab 1.73 Troll (ab 1.74 auch Yeti) passen nicht durch zwei Blöcke hohe Türen
+inline float mobColH(int t) { return (t == MOB_TROLL || t == MOB_YETI) ? 2.4f : (t == MOB_WALKER ? 3.8f : (t == MOB_WARDEN ? 7.4f : mobInfo(t).height)); }  // ab 1.85 Basaltkönig 7,4  // ab 1.81 Basaltkoloss: 3,8 Blöcke  // ab 1.73 Troll (ab 1.74 auch Yeti) passen nicht durch zwei Blöcke hohe Türen
 // ab 1.69: alle Lebens-, Schadens-, Heil- und Manawerte sind zehnmal so groß (gleiche Zahl an Treffern, nur größere Zahlen).
 // Die Tabellen (Schwerter, Essen, Schaden der Tiere ...) bleiben in den alten Einheiten; umgerechnet wird beim Anwenden.
 constexpr float HP_SCALE = 10.f;
@@ -293,7 +293,7 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
     P.clear();
     roll = 0.f;
     glow = 0.f;
-    if (m.type == MOB_WALKER) {  // ab 1.81 Schluchtgänger: aufrecht, breite Schultern, lange Arme, grüne Spalten im Brustkorb
+    if (m.type == MOB_WALKER) {  // ab 1.81 Basaltkoloss: aufrecht, breite Schultern, lange Arme, grüne Spalten im Brustkorb
         // m.mode: 0 gehen, 1 Ausholen (rechter Arm zurück), 2 Schritt und Schlag nach vorn (ab 1.82), 3 Erholen; m.modeT je Abschnitt ab 0
         auto bx = [&](Box b, int t, float px = 0, float py = 0, float pz = 0, int axis = -1, float ang = 0.f) { MobPart p = part(b, t, px, py, pz, axis, ang); p.texel = 16.f; return p; };
         const float legA = sw * 0.9f;
@@ -325,8 +325,8 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
         P.push_back(bx({0.27f, 0.24f, -0.11f, 0.49f, 0.44f, 0.11f}, T + 7, SX, SY, 0.f, 0, aR));
         P.push_back(bx({0.26f, 1.32f, -0.16f, 0.50f, 1.60f, 0.16f}, T + 6, SX, SY, 0.f, 0, aR));
         glow = 0.f;
-    } else if (m.type == MOB_WARDEN) {  // ab 1.85 Schluchtwächter: Körper des Schluchtgängers, breiter und massiger, statt des Gesichts
-        // das grüne Auge des Dunstauges; drei Scherben kreisen um den Kopf. m.mode wie beim Schluchtgänger, 4 = Nebelkugeln laden
+    } else if (m.type == MOB_WARDEN) {  // ab 1.85 Basaltkönig: Körper des Basaltkolosses, breiter und massiger, statt des Gesichts
+        // das grüne Auge des Glimmauges; drei Scherben kreisen um den Kopf. m.mode wie beim Basaltkoloss, 4 = Nebelkugeln laden
         auto bx = [&](Box b, int t, float px = 0, float py = 0, float pz = 0, int axis = -1, float ang = 0.f) {
             const float W = 1.35f;  // breiter
             b.x0 *= W; b.x1 *= W; b.z0 *= 1.15f; b.z1 *= 1.15f; px *= W;
@@ -357,7 +357,7 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
         P.push_back(bx({0.30f, 0.34f, -0.09f, 0.47f, 1.44f, 0.09f}, T + 4, SX, SY, 0.f, 0, aR));
         P.push_back(bx({0.27f, 0.20f, -0.12f, 0.50f, 0.44f, 0.12f}, T + 7, SX, SY, 0.f, 0, aR));
         P.push_back(bx({0.25f, 1.30f, -0.18f, 0.52f, 1.62f, 0.18f}, T + 6, SX, SY, 0.f, 0, aR));
-        // Scherben des Dunstauges kreisen um den Kopf (beim Laden enger und schneller)
+        // Scherben des Glimmauges kreisen um den Kopf (beim Laden enger und schneller)
         const float tight = m.mode == 4 ? std::min(1.f, m.modeT / 0.5f) : 0.f;
         const float rad = 0.36f - 0.12f * tight, spin = time * (1.2f + 3.f * tight) + m.phase;
         for (int k = 0; k < 3; ++k) {
@@ -368,7 +368,7 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
             P.push_back(sh);
         }
         glow = 0.2f;
-    } else if (m.type == MOB_EYE) {  // ab 1.81 Dunstauge: grüner Kern mit Pupille (vorn), drei Scherben kreisen; vor dem Schuss eng am Kern
+    } else if (m.type == MOB_EYE) {  // ab 1.81 Glimmauge: grüner Kern mit Pupille (vorn), drei Scherben kreisen; vor dem Schuss eng am Kern
         const float c = 0.62f, r = 0.24f;
         MobPart core = part({-r, c - r, -r, r, c + r, r}, TILE_EYE0 + 1);
         core.tile[5] = TILE_EYE0 + 0;

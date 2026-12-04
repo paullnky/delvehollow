@@ -2,8 +2,9 @@
 // ab 1.85: Basaltfestungen in der Schwefeltiefe. Sehr selten (höchstens eine je 704 x 704 Blöcke, gut die Hälfte der Felder hat
 // eine), jede anders: Größe des Labyrinths, Lage von Tor und Halle, Türme und ihre Höhen, Zinnen, Lichtschächte. Gebaut nur aus
 // Basaltziegeln, Basaltziegelstufen und Basaltziegeltreppen. Innen ein Labyrinth aus 4 Blöcke breiten Gängen (nicht zu verwinkelt:
-// einige Querverbindungen), am Ende eine große, hohe Halle mit Pfeilern, in der der Schluchtwächter wartet.
+// einige Querverbindungen), am Ende eine große, hohe Halle mit Pfeilern, in der der Basaltkönig wartet.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -14,10 +15,10 @@
 
 namespace fortress {
 constexpr int REG = 704;          // Rasterfeld: höchstens eine Festung
-constexpr int CELL = 5;           // Labyrinthzelle: 4 Blöcke Gang und 1 Block Wand
-constexpr int CH = 5;             // Ganghöhe (Luft über dem Boden)
-constexpr int HH = 12;            // Höhe der Halle
-constexpr int MARGIN = 22;        // Platz um den Grundriss (Türme, Torhaus, Treppe)
+constexpr int CELL = 4;           // Labyrinthzelle: 3 Blöcke Gang und 1 Block Wand (ab 1.87, vorher 4 + 1)
+constexpr int CH = 4;             // Ganghöhe (Luft über dem Boden, ab 1.87 4 statt 5)
+constexpr int HH = 10;            // Höhe der Halle über ihrem Boden
+constexpr int MARGIN = 30;        // Platz um den Grundriss (Türme, Torhaus, Weg)
 constexpr uint8_t KEEP = 255;     // im Puffer: Gelände bleibt
 
 inline uint32_t mix(uint32_t a, uint32_t b) { a ^= b + 0x9E3779B9u + (a << 6) + (a >> 2); a ^= a >> 15; a *= 0x2C1B3C6Du; a ^= a >> 12; a *= 0x297A2D39u; a ^= a >> 15; return a; }
@@ -43,6 +44,8 @@ struct Layout {
     int x0 = 0, z0 = 0, fy = 0, nx = 0, nz = 0, W = 0, D = 0;
     int gateSide = 0, gateCell = 0;
     int hx0 = 0, hz0 = 0, hw = 0, hd = 0;      // Halle in Zellen
+    int hallY = 0;                              // ab 1.87 Standhöhe auf dem Podest der Halle
+    std::vector<std::array<int, 6>> towerInfo;  // ab 1.87 Türme: Mitte x, z, halbe Breite, Boden, Dach, Ringfeld der Tür (für Prüfungen)
     int hallX = 0, hallZ = 0, hallX0 = 0, hallX1 = 0, hallZ0 = 0, hallZ1 = 0;  // Weltkoordinaten (Innenraum)
     // Puffer (Weltkoordinaten bx0.., by0.., bz0..)
     int bx0 = 0, by0 = 0, bz0 = 0, BW = 0, BH = 0, BD = 0;
@@ -58,38 +61,65 @@ struct Layout {
 // Basaltziegel, Basaltziegelstufe (unten bzw. oben) und Basaltziegeltreppe (hohe Seite d: 0 -z, 1 +x, 2 +z, 3 -x; up = umgedreht)
 constexpr uint8_t BRICK = BASALT_BRICK_B;
 inline uint8_t slabMeta(bool top) { return uint8_t(SLAB_ALT_BIT | (top ? 1 : 0)); }
+// ab 1.87 Metallgitter in der Mitte des Blocks, entlang der Mauer (alongX: Mauer verläuft entlang X)
+inline uint8_t barsBlock(bool alongX) { return paneBlockFor(alongX ? PANE_MX : PANE_MZ); }
+constexpr uint8_t BARS_META = uint8_t(PANE_MAT_BARS << 4);
 inline uint8_t stairMeta(int d, bool up) { return uint8_t((d & 3) | STAIR_ALT_BIT | (up ? STAIR_UP_BIT : 0)); }
+// Schwefelkristall: 0 Boden, 1 Decke, 2 + d an der Wand in Richtung d
+inline uint8_t crystalMeta(int face) { return uint8_t(face); }
 
+// ab 1.87 überarbeitet: schmalere, niedrigere Gänge (3 breit, 4 hoch) auf zwei Ebenen mit Stufen dazwischen, die Halle noch eine
+// Ebene höher mit einem Podest, Fenster in Augenhöhe mit Metallgittern, Strebepfeiler und ein Gesims aus
+// Treppen an den Außenmauern, Stufen auf den Dachkanten, hohle Türme mit Wendeltreppe bis aufs Dach, Schwefelkristalle als Licht,
+// das Tor auf der Seite mit dem tiefsten Gelände und ein immer freier Weg davor.
 inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
     auto L = std::make_shared<Layout>();
     L->site = st;
     uint32_t r = st.seed;
     auto rnd = [&]() { r = mix(r, 0x51u); return float(r & 0xFFFFFFu) / 16777216.f; };
     auto R = [&](int n) { return std::min(n - 1, int(rnd() * float(n))); };
-    L->nx = 6 + R(3); L->nz = 6 + R(3);
+    L->nx = 8 + R(3); L->nz = 8 + R(3);
     L->W = L->nx * CELL + 1; L->D = L->nz * CELL + 1;
     L->x0 = st.cx - L->W / 2; L->z0 = st.cz - L->D / 2;
-    {   // Bodenhöhe: Gelände in der Mitte und an den Ecken (Mittelwert), mindestens knapp über dem Sud
+    {
         int hs[5] = {g.height(st.cx, st.cz), g.height(L->x0, L->z0), g.height(L->x0 + L->W, L->z0), g.height(L->x0, L->z0 + L->D), g.height(L->x0 + L->W, L->z0 + L->D)};
         std::sort(hs, hs + 5);
-        L->fy = std::max(sulfur::SD_POOL_Y + 3, std::min(86, hs[2]));
+        L->fy = std::max(sulfur::SD_POOL_Y + 3, std::min(80, hs[2]));
     }
-    const int fy = L->fy;
-    L->gateSide = R(4);
-    const int along = (L->gateSide & 1) ? L->nz : L->nx;  // Zellen entlang der Torseite
+    const int fy = L->fy, nx = L->nx, nz = L->nz;
+    const int X0 = L->x0, Z0 = L->z0, X1 = L->x0 + L->W - 1, Z1 = L->z0 + L->D - 1;
+    {   // Tor auf der Seite mit dem tiefsten Gelände davor (dort liegt der Eingang frei)
+        float bestH = 1e9f;
+        for (int sd = 0; sd < 4; ++sd) {
+            float hsum = 0.f;
+            for (int k = -1; k <= 1; ++k) {
+                const int mx = sd == 1 ? X1 + 16 : (sd == 3 ? X0 - 16 : st.cx + k * 10);
+                const int mz = sd == 0 ? Z0 - 16 : (sd == 2 ? Z1 + 16 : st.cz + k * 10);
+                hsum += float(g.height(mx, mz));
+            }
+            hsum += rnd() * 1.5f;
+            if (hsum < bestH) { bestH = hsum; L->gateSide = sd; }
+        }
+    }
+    const int along = (L->gateSide & 1) ? nz : nx;
     L->gateCell = 1 + R(along - 2);
-    // Halle am anderen Ende: 3 x 3 oder 3 x 2 Zellen
-    L->hw = 3; L->hd = 3;
-    if (rnd() < 0.35f) { if (L->gateSide & 1) L->hw = 2; else L->hd = 2; }
+    // Halle am anderen Ende: 3 Zellen tief, 3 oder 4 breit
+    const int hallW = 3 + R(2);
+    if (L->gateSide & 1) { L->hw = 3; L->hd = hallW; } else { L->hw = hallW; L->hd = 3; }
     switch (L->gateSide) {
-        case 0: L->hz0 = L->nz - L->hd; L->hx0 = R(L->nx - L->hw + 1); break;           // Tor im Norden -> Halle im Süden
-        case 2: L->hz0 = 0;              L->hx0 = R(L->nx - L->hw + 1); break;
-        case 1: L->hx0 = 0;              L->hz0 = R(L->nz - L->hd + 1); break;           // Tor im Osten -> Halle im Westen
-        default: L->hx0 = L->nx - L->hw; L->hz0 = R(L->nz - L->hd + 1); break;
+        case 0: L->hz0 = nz - L->hd; L->hx0 = 1 + R(nx - L->hw - 1); break;
+        case 2: L->hz0 = 0;          L->hx0 = 1 + R(nx - L->hw - 1); break;
+        case 1: L->hx0 = 0;          L->hz0 = 1 + R(nz - L->hd - 1); break;
+        default: L->hx0 = nx - L->hw; L->hz0 = 1 + R(nz - L->hd - 1); break;
     }
     auto inHall = [&](int i, int j) { return i >= L->hx0 && i < L->hx0 + L->hw && j >= L->hz0 && j < L->hz0 + L->hd; };
-    // ----- Labyrinth: Tiefensuche vom Torfeld aus, danach einige zusätzliche Durchgänge -----
-    const int nx = L->nx, nz = L->nz;
+    // Tiefe vom Tor aus und Ebene der Zelle (vordere Hälfte unten, hintere Hälfte eine Stufe höher)
+    const int ndep = (L->gateSide & 1) ? nx : nz;
+    auto depth = [&](int i, int j) { switch (L->gateSide) { case 0: return j; case 2: return nz - 1 - j; case 1: return nx - 1 - i; default: return i; } };
+    auto lvl = [&](int i, int j) { return depth(i, j) * 2 >= ndep ? 1 : 0; };
+    const int hallFloor = fy + 2, hallRoof = hallFloor + HH + 1;
+    L->hallY = hallFloor + 2;  // auf dem Podest
+    // ----- Labyrinth -----
     std::vector<uint8_t> wallE(size_t(nx * nz), 1), wallS(size_t(nx * nz), 1), seen(size_t(nx * nz), 0);
     auto id = [&](int i, int j) { return size_t(j * nx + i); };
     int gi, gj;
@@ -97,10 +127,10 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
     {
         std::vector<std::pair<int, int>> stack{{gi, gj}};
         seen[id(gi, gj)] = 1;
+        static const int DI[4] = {0, 1, 0, -1}, DJ[4] = {-1, 0, 1, 0};
         while (!stack.empty()) {
             const int i = stack.back().first, j = stack.back().second;
             int opts[4], no = 0;
-            static const int DI[4] = {0, 1, 0, -1}, DJ[4] = {-1, 0, 1, 0};
             for (int d = 0; d < 4; ++d) { const int a = i + DI[d], b = j + DJ[d]; if (a >= 0 && a < nx && b >= 0 && b < nz && !seen[id(a, b)]) opts[no++] = d; }
             if (no == 0) { stack.pop_back(); continue; }
             const int d = opts[R(no)], a = i + DI[d], b = j + DJ[d];
@@ -111,14 +141,14 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
     }
     for (int j = 0; j < nz; ++j)
         for (int i = 0; i < nx; ++i) {
-            if (i + 1 < nx && (inHall(i, j) && inHall(i + 1, j))) wallE[id(i, j)] = 0;  // Halle: ein Raum
-            if (j + 1 < nz && (inHall(i, j) && inHall(i, j + 1))) wallS[id(i, j)] = 0;
-            if (i + 1 < nx && !inHall(i, j) && !inHall(i + 1, j) && rnd() < 0.12f) wallE[id(i, j)] = 0;  // Querverbindungen
-            if (j + 1 < nz && !inHall(i, j) && !inHall(i, j + 1) && rnd() < 0.12f) wallS[id(i, j)] = 0;
+            if (i + 1 < nx && inHall(i, j) && inHall(i + 1, j)) wallE[id(i, j)] = 0;
+            if (j + 1 < nz && inHall(i, j) && inHall(i, j + 1)) wallS[id(i, j)] = 0;
+            if (i + 1 < nx && !inHall(i, j) && !inHall(i + 1, j) && rnd() < 0.14f) wallE[id(i, j)] = 0;
+            if (j + 1 < nz && !inHall(i, j) && !inHall(i, j + 1) && rnd() < 0.14f) wallS[id(i, j)] = 0;
         }
     // ----- Puffer -----
-    L->bx0 = L->x0 - MARGIN; L->bz0 = L->z0 - MARGIN; L->BW = L->W + 2 * MARGIN; L->BD = L->D + 2 * MARGIN;
-    L->by0 = fy - 16; L->BH = std::min(sulfur::SD_POOL_Y + 200, 48);
+    L->bx0 = X0 - MARGIN; L->bz0 = Z0 - MARGIN; L->BW = L->W + 2 * MARGIN; L->BD = L->D + 2 * MARGIN;
+    L->by0 = fy - 32; L->BH = 32 + hallRoof - fy + 16;
     L->blk.assign(size_t(L->BW) * L->BD * L->BH, KEEP); L->meta.assign(L->blk.size(), 0); L->soft.assign(L->blk.size(), 0);
     L->found.assign(size_t(L->BW) * L->BD, -1); L->clearUp.assign(size_t(L->BW) * L->BD, 0);
     auto set = [&](int x, int y, int z, uint8_t b, uint8_t m = 0, bool soft = false) {
@@ -128,179 +158,346 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
     };
     auto get = [&](int x, int y, int z) -> uint8_t { return L->inBuf(x, y, z) ? L->blk[L->idx(x, y, z)] : KEEP; };
     auto foundAt = [&](int x, int z, int y) { if (x >= L->bx0 && x < L->bx0 + L->BW && z >= L->bz0 && z < L->bz0 + L->BD) { int16_t& f = L->found[L->col(x, z)]; if (f < 0 || y < f) f = int16_t(y); } };
-    auto clearCol = [&](int x, int z) {  // Spalte des Bauwerks: über dem Boden zuerst alles Luft
+    auto clearCol = [&](int x, int z, int from) {  // über from alles Luft (auch über dem Puffer)
         if (x < L->bx0 || x >= L->bx0 + L->BW || z < L->bz0 || z >= L->bz0 + L->BD) return;
-        for (int y = fy + 1; y < L->by0 + L->BH; ++y) if (get(x, y, z) == KEEP) set(x, y, z, AIR);
+        for (int y = from; y < L->by0 + L->BH; ++y) if (get(x, y, z) == KEEP) set(x, y, z, AIR);
         L->clearUp[L->col(x, z)] = 1;
     };
-    const int X0 = L->x0, Z0 = L->z0, X1 = L->x0 + L->W - 1, Z1 = L->z0 + L->D - 1;
-    for (int x = X0; x <= X1; ++x) for (int z = Z0; z <= Z1; ++z) { clearCol(x, z); set(x, fy, z, BRICK); foundAt(x, z, fy); }
-    // Halle (Innenraum in Weltkoordinaten)
+    // Halle in Weltkoordinaten
     L->hallX0 = X0 + L->hx0 * CELL + 1; L->hallX1 = X0 + (L->hx0 + L->hw) * CELL - 1;
     L->hallZ0 = Z0 + L->hz0 * CELL + 1; L->hallZ1 = Z0 + (L->hz0 + L->hd) * CELL - 1;
     L->hallX = (L->hallX0 + L->hallX1) / 2; L->hallZ = (L->hallZ0 + L->hallZ1) / 2;
     auto inHallXZ = [&](int x, int z) { return x >= L->hallX0 && x <= L->hallX1 && z >= L->hallZ0 && z <= L->hallZ1; };
     auto onHallRim = [&](int x, int z) { return x >= L->hallX0 - 1 && x <= L->hallX1 + 1 && z >= L->hallZ0 - 1 && z <= L->hallZ1 + 1 && !inHallXZ(x, z); };
-    // ----- Wände der Gänge (Rasterlinien), Decke, Lichtschächte -----
+    // Ebene einer Spalte (Rasterlinien: höchste angrenzende Zelle) und Dachhöhe
+    auto colLvl = [&](int x, int z) {
+        const int lx = x - X0, lz = z - Z0;
+        int iA = lx / CELL, iB = iA, jA = lz / CELL, jB = jA;
+        if (lx % CELL == 0) { iA = lx / CELL - 1; iB = lx / CELL; }
+        if (lz % CELL == 0) { jA = lz / CELL - 1; jB = lz / CELL; }
+        int m = 0;
+        for (int i = iA; i <= iB; ++i) for (int j = jA; j <= jB; ++j) if (i >= 0 && i < nx && j >= 0 && j < nz) m = std::max(m, lvl(i, j));
+        return m;
+    };
+    auto roofAt = [&](int x, int z) { return (inHallXZ(x, z) || onHallRim(x, z)) ? hallRoof : fy + colLvl(x, z) + CH + 1; };
+    // ----- Grundriss: Böden, Wände, Durchgänge (mit Stufe bei Ebenenwechsel), Decken -----
     for (int x = X0; x <= X1; ++x)
         for (int z = Z0; z <= Z1; ++z) {
-            const int lx = x - X0, lz = z - Z0;
+            clearCol(x, z, fy + 1);
+            foundAt(x, z, fy);
+            const int lx = x - X0, lz = z - Z0, roof = roofAt(x, z);
+            if (inHallXZ(x, z)) {
+                for (int y = fy; y <= hallFloor; ++y) set(x, y, z, BRICK);
+                for (int y = hallFloor + 1; y < hallRoof; ++y) set(x, y, z, AIR);
+                set(x, hallRoof, z, BRICK);
+                continue;
+            }
             const bool vx = lx % CELL == 0, vz = lz % CELL == 0;
-            bool wall = false;
-            if (vx && vz) wall = !inHallXZ(x, z);  // Eckpfosten (in der Halle nicht)
-            else if (vx) { const int k = lx / CELL, j = lz / CELL; wall = k == 0 || k == nx || wallE[id(k - 1, j)]; }
-            else if (vz) { const int k = lz / CELL, i = lx / CELL; wall = k == 0 || k == nz || wallS[id(i, k - 1)]; }
-            if (inHallXZ(x, z)) wall = false;
-            for (int y = fy + 1; y <= fy + CH; ++y) set(x, y, z, wall ? BRICK : uint8_t(AIR));
-            if (!inHallXZ(x, z)) set(x, fy + CH + 1, z, BRICK);  // Decke = Dach der Gänge
+            if (!vx && !vz) {  // Zelleninneres
+                const int lv = lvl(lx / CELL, lz / CELL);
+                for (int y = fy; y <= fy + lv; ++y) set(x, y, z, BRICK);
+                for (int y = fy + lv + 1; y < roof; ++y) set(x, y, z, AIR);
+                set(x, roof, z, BRICK);
+                continue;
+            }
+            // Rasterlinie: Wand oder Durchgang
+            bool open = false; int la = 0, lb = 0, dirHigh = 0;
+            if (vx && !vz) {
+                const int k = lx / CELL, j = lz / CELL;
+                if (k > 0 && k < nx && !wallE[id(k - 1, j)]) { open = true; la = lvl(k - 1, j); lb = lvl(k, j); dirHigh = lb > la ? 1 : 3; if (inHall(k - 1, j) || inHall(k, j)) { la = inHall(k - 1, j) ? 2 : la; lb = inHall(k, j) ? 2 : lb; dirHigh = lb > la ? 1 : 3; } }
+            } else if (vz && !vx) {
+                const int k = lz / CELL, i = lx / CELL;
+                if (k > 0 && k < nz && !wallS[id(i, k - 1)]) { open = true; la = lvl(i, k - 1); lb = lvl(i, k); dirHigh = lb > la ? 2 : 0; if (inHall(i, k - 1) || inHall(i, k)) { la = inHall(i, k - 1) ? 2 : la; lb = inHall(i, k) ? 2 : lb; dirHigh = lb > la ? 2 : 0; } }
+            }
+            if (onHallRim(x, z) && !open) { for (int y = fy; y <= roof; ++y) set(x, y, z, BRICK); continue; }
+            if (!open) { for (int y = fy; y <= roof; ++y) set(x, y, z, BRICK); continue; }
+            const int lo = std::min(la, lb), hi = std::max(la, lb);
+            for (int y = fy; y <= fy + lo; ++y) set(x, y, z, BRICK);
+            int airFrom = fy + lo + 1;
+            if (hi > lo) { set(x, fy + hi, z, SPRUCE_STAIRS, stairMeta(dirHigh, false)); for (int y = fy + lo + 1; y < fy + hi; ++y) set(x, y, z, BRICK); airFrom = fy + hi + 1; }
+            const int airTo = fy + lo + CH;  // Durchgang so hoch wie die niedrigere Seite
+            for (int y = airFrom; y <= std::max(airTo, airFrom + 2); ++y) set(x, y, z, AIR);
+            for (int y = std::max(airTo, airFrom + 2) + 1; y <= roof; ++y) set(x, y, z, BRICK);
         }
-    // Durchgänge zwischen Zellen: oben an beiden Seiten eine umgedrehte Treppe (Bogen)
+    // Bögen in Durchgängen gleicher Höhe, Kristalle an der Decke, Bänke und Bodenkristalle in Sackgassen
     for (int j = 0; j < nz; ++j)
         for (int i = 0; i < nx; ++i) {
             if (inHall(i, j)) continue;
-            if (i + 1 < nx && !wallE[id(i, j)] && !inHall(i + 1, j)) {
+            const int lv = lvl(i, j), top = fy + lv + CH;
+            if (i + 1 < nx && !wallE[id(i, j)] && !inHall(i + 1, j) && lvl(i + 1, j) == lv) {
                 const int x = X0 + (i + 1) * CELL, zA = Z0 + j * CELL + 1, zB = zA + CELL - 2;
-                set(x, fy + CH, zA, SPRUCE_STAIRS, stairMeta(0, true)); set(x, fy + CH, zB, SPRUCE_STAIRS, stairMeta(2, true));
+                set(x, top, zA, SPRUCE_STAIRS, stairMeta(0, true)); set(x, top, zB, SPRUCE_STAIRS, stairMeta(2, true));
             }
-            if (j + 1 < nz && !wallS[id(i, j)] && !inHall(i, j + 1)) {
+            if (j + 1 < nz && !wallS[id(i, j)] && !inHall(i, j + 1) && lvl(i, j + 1) == lv) {
                 const int z = Z0 + (j + 1) * CELL, xA = X0 + i * CELL + 1, xB = xA + CELL - 2;
-                set(xA, fy + CH, z, SPRUCE_STAIRS, stairMeta(3, true)); set(xB, fy + CH, z, SPRUCE_STAIRS, stairMeta(1, true));
+                set(xA, top, z, SPRUCE_STAIRS, stairMeta(3, true)); set(xB, top, z, SPRUCE_STAIRS, stairMeta(1, true));
             }
-            // Lichtschacht in der Decke
-            if (rnd() < 0.40f) set(X0 + i * CELL + 1 + R(CELL - 1), fy + CH + 1, Z0 + j * CELL + 1 + R(CELL - 1), AIR);
-            // Sackgasse: eine Bank aus Treppen an der Rückwand
+            const int cxm = X0 + i * CELL + 2, czm = Z0 + j * CELL + 2;
+            if ((i + j) % 2 == 0 || rnd() < 0.3f) set(cxm, top, czm, SULFUR_CRYSTAL_B, crystalMeta(1));  // Licht
             const int walls = (j == 0 || wallS[id(i, j - 1)]) + (j == nz - 1 || wallS[id(i, j)]) + (i == 0 || wallE[id(i - 1, j)]) + (i == nx - 1 || wallE[id(i, j)]);
-            if (walls == 3 && !(i == gi && j == gj) && rnd() < 0.7f) {
-                const int bxx = X0 + i * CELL + 1, bzz = Z0 + j * CELL + 1;
-                if (j == 0 || wallS[id(i, j - 1)]) { if (!(j > 0 && !wallS[id(i, j - 1)])) for (int k = 1; k <= 2; ++k) set(bxx + k, fy + 1, bzz, SPRUCE_STAIRS, stairMeta(0, false)); }
-                else if (j == nz - 1 || wallS[id(i, j)]) for (int k = 1; k <= 2; ++k) set(bxx + k, fy + 1, bzz + 3, SPRUCE_STAIRS, stairMeta(2, false));
+            if (walls == 3 && !(i == gi && j == gj)) {
+                // Bank aus Treppen an einer geschlossenen Wand, daneben ein Kristall
+                const int fl = fy + lv + 1;
+                if (j == 0 || wallS[id(i, j - 1)]) { set(cxm - 1, fl, czm - 1, SPRUCE_STAIRS, stairMeta(0, false)); set(cxm, fl, czm - 1, SPRUCE_STAIRS, stairMeta(0, false)); set(cxm + 1, fl, czm - 1, SULFUR_CRYSTAL_B, crystalMeta(0)); }
+                else if (j == nz - 1 || wallS[id(i, j)]) { set(cxm - 1, fl, czm + 1, SPRUCE_STAIRS, stairMeta(2, false)); set(cxm, fl, czm + 1, SPRUCE_STAIRS, stairMeta(2, false)); set(cxm + 1, fl, czm + 1, SULFUR_CRYSTAL_B, crystalMeta(0)); }
+                else set(cxm, fl, czm, SULFUR_CRYSTAL_B, crystalMeta(0));
             }
         }
-    // Zinnen am Rand des Gangdachs
-    const int crenP = 2 + R(2);
-    for (int x = X0; x <= X1; ++x)
-        for (int z = Z0; z <= Z1; ++z) {
-            if (x != X0 && x != X1 && z != Z0 && z != Z1) continue;
-            const int k = (x - X0) + (z - Z0);
-            if (k % crenP == 0) set(x, fy + CH + 2, z, BRICK); else set(x, fy + CH + 2, z, PALM_PLANK_SLAB, slabMeta(false));
-        }
-    // ----- Halle: hohe Wände, Decke, Fenster, Pfeiler mit Kapitellen, Sockel in der Mitte -----
-    for (int x = L->hallX0 - 1; x <= L->hallX1 + 1; ++x)
-        for (int z = L->hallZ0 - 1; z <= L->hallZ1 + 1; ++z) {
-            const bool rim = onHallRim(x, z);
-            for (int y = fy + 1; y <= fy + HH; ++y) {
-                if (rim) { if (y > fy + CH || get(x, y, z) == BRICK) set(x, y, z, BRICK); }
-                else set(x, y, z, AIR);
+    // ----- Halle: Podest in der Mitte, Pfeiler mit Fuß und Kapitell aus Treppen, Kristalle, Oberlichter, Fenster -----
+    {
+        for (int x = L->hallX - 1; x <= L->hallX + 1; ++x) for (int z = L->hallZ - 1; z <= L->hallZ + 1; ++z) set(x, hallFloor + 1, z, BRICK);
+        for (int x = L->hallX - 2; x <= L->hallX + 2; ++x)
+            for (int z = L->hallZ - 2; z <= L->hallZ + 2; ++z) {
+                const int ax = x - L->hallX, az = z - L->hallZ;
+                if (std::max(std::abs(ax), std::abs(az)) != 2) continue;
+                if (std::abs(ax) == 2 && std::abs(az) == 2) { set(x, hallFloor + 1, z, PALM_PLANK_SLAB, slabMeta(false)); continue; }
+                const int d = std::abs(ax) == 2 ? (ax > 0 ? 3 : 1) : (az > 0 ? 0 : 2);  // hohe Seite zur Mitte
+                set(x, hallFloor + 1, z, SPRUCE_STAIRS, stairMeta(d, false));
             }
-            set(x, fy + HH + 1, z, BRICK);
-            if (rim) set(x, fy + HH + 2, z, ((x + z) % crenP == 0) ? BRICK : uint8_t(PALM_PLANK_SLAB), ((x + z) % crenP == 0) ? 0 : slabMeta(false));
-            // Fenster (schmale Schlitze über dem Gangdach)
-            if (rim && ((x + z) % 4 == 0) && !(x == L->hallX0 - 1 && z == L->hallZ0 - 1)) for (int y = fy + CH + 3; y <= fy + CH + 5; ++y) set(x, y, z, AIR);
-        }
-    {   // Pfeiler
-        const int ix = std::max(2, (L->hallX1 - L->hallX0) / 4), iz = std::max(2, (L->hallZ1 - L->hallZ0) / 4);
+        const int ix = std::max(3, (L->hallX1 - L->hallX0) / 2 - 1), iz = std::max(3, (L->hallZ1 - L->hallZ0) / 2 - 1);
+        static const int V[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
         for (int sx = -1; sx <= 1; sx += 2)
             for (int sz = -1; sz <= 1; sz += 2) {
                 const int px = L->hallX + sx * ix, pz = L->hallZ + sz * iz;
-                for (int y = fy + 1; y <= fy + HH; ++y) set(px, y, pz, BRICK);
-                for (int d = 0; d < 4; ++d) {  // Fuß und Kapitell aus Treppen
-                    static const int V[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+                for (int y = hallFloor + 1; y < hallRoof; ++y) set(px, y, pz, BRICK);
+                for (int d = 0; d < 4; ++d) {
                     const int qx = px + V[d][0], qz = pz + V[d][1];
-                    set(qx, fy + 1, qz, SPRUCE_STAIRS, stairMeta((d + 2) & 3, false));
-                    set(qx, fy + HH, qz, SPRUCE_STAIRS, stairMeta((d + 2) & 3, true));
+                    if (!inHallXZ(qx, qz)) continue;
+                    set(qx, hallFloor + 1, qz, SPRUCE_STAIRS, stairMeta((d + 2) & 3, false));
+                    set(qx, hallRoof - 1, qz, SPRUCE_STAIRS, stairMeta((d + 2) & 3, true));
+                }
+                // Kristall an der zur Mitte gewandten Seite
+                const int cdx = -sx, cdz = -sz;
+                set(px + cdx, hallFloor + 5, pz, SULFUR_CRYSTAL_B, uint8_t(2 + (cdx > 0 ? 3 : 1)));
+                set(px, hallFloor + 5, pz + cdz, SULFUR_CRYSTAL_B, uint8_t(2 + (cdz > 0 ? 0 : 2)));
+            }
+        for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2) set(L->hallX + sx * 2, hallRoof - 1, L->hallZ + sz * 2, SULFUR_CRYSTAL_B, crystalMeta(1));
+        for (int sx = -1; sx <= 1; sx += 2) set(L->hallX + sx * (ix + 1), hallRoof, L->hallZ, AIR);  // zwei Oberlichter
+    }
+    // ----- Außen: Fenster in Augenhöhe, Strebepfeiler, Gesims, Zinnen, Stufen an Dachkanten -----
+    auto outward = [&](int x, int z, int& dx, int& dz) { dx = x == X0 ? -1 : (x == X1 ? 1 : 0); dz = z == Z0 ? -1 : (z == Z1 ? 1 : 0); };
+    const int crenP = 2 + R(2);
+    std::vector<uint8_t> reserved(size_t(L->BW) * L->BD, 0);  // Spalten, an denen später Türme oder das Torhaus stehen
+    auto reserve = [&](int x0, int z0, int x1, int z1) { for (int x = x0; x <= x1; ++x) for (int z = z0; z <= z1; ++z) if (x >= L->bx0 && x < L->bx0 + L->BW && z >= L->bz0 && z < L->bz0 + L->BD) reserved[L->col(x, z)] = 1; };
+    auto isRes = [&](int x, int z) { return x >= L->bx0 && x < L->bx0 + L->BW && z >= L->bz0 && z < L->bz0 + L->BD && reserved[L->col(x, z)]; };
+    // Türme: Lage vorab festlegen (Seitentürme an Zellen nahe den Ecken, ein hoher an der Halle, zwei am Tor)
+    struct Tower { int cx, cz, half, floor, top, doorX, doorZ, doorD; };
+    std::vector<Tower> towers;
+    auto addSideTower = [&](int side, int cell, int half, int top) {
+        const int c = (side & 1) ? Z0 + cell * CELL + 2 : X0 + cell * CELL + 2;
+        Tower t;
+        t.half = half;
+        // doorD: von der Tür in den Turm hinein
+        if (side == 0) { t.cx = c; t.cz = Z0 - half; t.doorX = c; t.doorZ = Z0; t.doorD = 0; }
+        else if (side == 2) { t.cx = c; t.cz = Z1 + half; t.doorX = c; t.doorZ = Z1; t.doorD = 2; }
+        else if (side == 1) { t.cx = X1 + half; t.cz = c; t.doorX = X1; t.doorZ = c; t.doorD = 1; }
+        else { t.cx = X0 - half; t.cz = c; t.doorX = X0; t.doorZ = c; t.doorD = 3; }
+        const int i = (side & 1) ? (side == 1 ? nx - 1 : 0) : cell, j = (side & 1) ? cell : (side == 0 ? 0 : nz - 1);
+        t.floor = inHall(i, j) ? hallFloor : fy + lvl(i, j);
+        t.top = top;
+        towers.push_back(t);
+        reserve(t.cx - t.half - 1, t.cz - t.half - 1, t.cx + t.half + 1, t.cz + t.half + 1);
+    };
+    {
+        const int sA = (L->gateSide + 1) & 3, sB = (L->gateSide + 3) & 3, sH = (L->gateSide + 2) & 3;
+        auto nAlong = [&](int sd) { return (sd & 1) ? nz : nx; };
+        const int baseH = fy + CH + 8 + R(4);
+        addSideTower(sA, 0, 3, baseH + R(4));
+        addSideTower(sA, nAlong(sA) - 1, 3, baseH + R(4));
+        if (rnd() < 0.6f) addSideTower(sB, 1 + R(nAlong(sB) - 2), 2, fy + CH + 6 + R(4));
+        else { addSideTower(sB, 0, 3, baseH + R(4)); addSideTower(sB, nAlong(sB) - 1, 3, baseH + R(4)); }
+        // hoher Turm an der Halle (Tür aus der Halle)
+        const int hc = (sH & 1) ? (L->hz0 + L->hd / 2) : (L->hx0 + L->hw / 2);
+        addSideTower(sH, hc, 3, hallRoof + 7 + R(4));
+    }
+    // Gatehouse-Geometrie
+    int ox, oz, gdx, gdz;
+    if (L->gateSide == 0) { ox = X0 + gi * CELL + 1; oz = Z0; gdx = 0; gdz = -1; }
+    else if (L->gateSide == 2) { ox = X0 + gi * CELL + 1; oz = Z1; gdx = 0; gdz = 1; }
+    else if (L->gateSide == 1) { ox = X1; oz = Z0 + gj * CELL + 1; gdx = 1; gdz = 0; }
+    else { ox = X0; oz = Z0 + gj * CELL + 1; gdx = -1; gdz = 0; }
+    const int gax = gdz != 0 ? 1 : 0, gaz = gdx != 0 ? 1 : 0;  // entlang der Wand
+    reserve(std::min(ox - gax * 4, ox + gax * 6 + gdx * 5) - 1, std::min(oz - gaz * 4, oz + gaz * 6 + gdz * 5) - 1, std::max(ox - gax * 4, ox + gax * 6 + gdx * 5) + 1, std::max(oz - gaz * 4, oz + gaz * 6 + gdz * 5) + 1);
+    for (int x = X0; x <= X1; ++x)
+        for (int z = Z0; z <= Z1; ++z) {
+            if (x != X0 && x != X1 && z != Z0 && z != Z1) continue;
+            const int roof = roofAt(x, z);
+            int dx, dz; outward(x, z, dx, dz);
+            // Zinnen
+            set(x, roof + 1, z, ((x + z) % crenP == 0) ? BRICK : uint8_t(PALM_PLANK_SLAB), ((x + z) % crenP == 0) ? 0 : slabMeta(false));
+            const bool corner = (x == X0 || x == X1) && (z == Z0 || z == Z1);
+            if (corner) continue;
+            const int ex = x + dx, ez = z + dz;
+            if (isRes(ex, ez)) continue;
+            const int lx = x - X0, lz = z - Z0;
+            const bool grid = (dx != 0) ? (lz % CELL == 0) : (lx % CELL == 0);
+            clearCol(ex, ez, fy + 1);
+            if (grid) {  // Strebepfeiler mit schräger Kappe
+                for (int y = fy; y <= roof - 2; ++y) set(ex, y, ez, BRICK);
+                const int dIn = dx != 0 ? (dx > 0 ? 3 : 1) : (dz > 0 ? 0 : 2);
+                set(ex, roof - 1, ez, SPRUCE_STAIRS, stairMeta(dIn, false));
+                foundAt(ex, ez, fy);
+            } else {
+                // Gesims: umgedrehte Treppe unter dem Dachrand
+                const int dIn = dx != 0 ? (dx > 0 ? 3 : 1) : (dz > 0 ? 0 : 2);
+                set(ex, roof, ez, SPRUCE_STAIRS, stairMeta(dIn, true));
+                // Fenster in Augenhöhe in der Mitte jeder Zelle: zwei Blöcke hoch, mit Metallgittern verschlossen (ab 1.87)
+                const uint8_t bars = barsBlock(dx == 0);
+                const bool mid = (dx != 0) ? (lz % CELL == 2) : (lx % CELL == 2);
+                if (mid && !onHallRim(x, z)) {
+                    const int i = std::min(nx - 1, lx / CELL), j = std::min(nz - 1, lz / CELL);
+                    const int a = fy + lvl(i, j) + 2;
+                    set(x, a, z, bars, BARS_META); set(x, a + 1, z, bars, BARS_META);
+                }
+                if (onHallRim(x, z) && ((dx != 0 ? lz : lx) % 3 == 1)) {
+                    for (int a : {hallFloor + 3, hallFloor + 7}) { set(x, a, z, bars, BARS_META); set(x, a + 1, z, bars, BARS_META); }
                 }
             }
-        // Lichtöffnungen in der Decke der Halle (zwischen den Pfeilern und am Rand)
-        for (int sx = -1; sx <= 1; ++sx)
-            for (int sz = -1; sz <= 1; ++sz) {
-                if (sx == 0 && sz == 0) continue;
-                set(L->hallX + sx * (ix + 2) - (sx == 0 ? 1 : 0), fy + HH + 1, L->hallZ + sz * (iz + 2), AIR);
-            }
-        // Sockel in der Mitte: Ring aus Stufen
-        for (int x = L->hallX - 2; x <= L->hallX + 2; ++x)
-            for (int z = L->hallZ - 2; z <= L->hallZ + 2; ++z)
-                if (std::max(std::abs(x - L->hallX), std::abs(z - L->hallZ)) == 2) set(x, fy + 1, z, PALM_PLANK_SLAB, slabMeta(false));
-    }
-    // ----- Türme an den Ecken und an den Seiten -----
-    auto tower = [&](int cx, int cz, int half, int top) {
-        for (int x = cx - half; x <= cx + half; ++x)
-            for (int z = cz - half; z <= cz + half; ++z) {
-                clearCol(x, z);
-                const bool ring = std::abs(x - cx) == half || std::abs(z - cz) == half;
-                for (int y = fy; y <= top; ++y) set(x, y, z, BRICK);
-                foundAt(x, z, fy);
-                if (ring) set(x, top + 1, z, ((x + z) & 1) ? BRICK : uint8_t(PALM_PLANK_SLAB), ((x + z) & 1) ? 0 : slabMeta(false));
-                // Schießscharten außen (eine Nische, zwei Blöcke hoch)
-                if (ring && (std::abs(x - cx) == half) != (std::abs(z - cz) == half) && (x - cx + z - cz) % 3 == 0 && std::abs(x - cx) + std::abs(z - cz) <= half + 1)
-                    for (int y = top - 5; y <= top - 4; ++y) if (y > fy + CH + 1) set(x, y, z, AIR);
-            }
-        // Ring aus umgedrehten Treppen unter den Zinnen
-        for (int x = cx - half - 1; x <= cx + half + 1; ++x)
-            for (int z = cz - half - 1; z <= cz + half + 1; ++z) {
-                const int ax = std::abs(x - cx), az = std::abs(z - cz);
-                if (std::max(ax, az) != half + 1 || (ax == half + 1 && az == half + 1)) continue;
-                const int d = ax == half + 1 ? (x > cx ? 3 : 1) : (z > cz ? 0 : 2);
-                set(x, top, z, SPRUCE_STAIRS, stairMeta(d, true));
-            }
-    };
-    const int cornerH = fy + 11 + R(5);
-    // (außen an den Ecken, damit die Gänge frei bleiben)
-    tower(X0 - 3, Z0 - 3, 3, cornerH + R(4)); tower(X1 + 3, Z0 - 3, 3, cornerH + R(4)); tower(X0 - 3, Z1 + 3, 3, cornerH + R(4)); tower(X1 + 3, Z1 + 3, 3, cornerH + R(4));
-    {   // ein großer Turm an der Halle und 0 bis 2 weitere an den Seiten
-        const int hcx = L->gateSide == 0 ? L->hallX : (L->gateSide == 2 ? L->hallX : (L->gateSide == 1 ? X0 - 4 : X1 + 4));
-        const int hcz = L->gateSide == 0 ? Z1 + 4 : (L->gateSide == 2 ? Z0 - 4 : L->hallZ);
-        tower(hcx, hcz, 3, fy + HH + 7 + R(5));
-        const int extra = R(3);
-        for (int k = 0; k < extra; ++k) {
-            const int side = (L->gateSide + 1 + 2 * k) & 3;
-            const int t = 8 + R(std::max(1, (side & 1 ? L->D : L->W) - 16));
-            const int ex = side == 1 ? X1 + 2 : (side == 3 ? X0 - 2 : X0 + t), ez = side == 0 ? Z0 - 2 : (side == 2 ? Z1 + 2 : Z0 + t);
-            tower(ex, ez, 2, fy + 9 + R(5));
         }
-    }
-    // ----- Tor mit Torhaus und Treppe hinab -----
+    // Hallenwände außen über dem Gangdach: Zinnen, Gesims; Dachkanten zwischen den Ebenen bekommen Stufen
+    for (int x = L->hallX0 - 1; x <= L->hallX1 + 1; ++x)
+        for (int z = L->hallZ0 - 1; z <= L->hallZ1 + 1; ++z) {
+            if (!onHallRim(x, z)) continue;
+            set(x, hallRoof + 1, z, ((x + z) % crenP == 0) ? BRICK : uint8_t(PALM_PLANK_SLAB), ((x + z) % crenP == 0) ? 0 : slabMeta(false));
+            static const int V4[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+            for (int d = 0; d < 4; ++d) {
+                const int qx = x + V4[d][0], qz = z + V4[d][1];
+                if (qx < X0 || qx > X1 || qz < Z0 || qz > Z1 || inHallXZ(qx, qz) || onHallRim(qx, qz)) continue;
+                set(qx, hallRoof, qz, SPRUCE_STAIRS, stairMeta((d + 2) & 3, true));  // Gesims über dem Gangdach
+                set(qx, roofAt(qx, qz) + 1, qz, SPRUCE_STAIRS, stairMeta((d + 2) & 3, false));  // Stufe am Fuß der Hallenwand
+            }
+        }
+    for (int x = X0 + 1; x < X1; ++x)
+        for (int z = Z0 + 1; z < Z1; ++z) {
+            if (inHallXZ(x, z) || onHallRim(x, z)) continue;
+            const int rA = roofAt(x, z);
+            static const int V4[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+            for (int d = 0; d < 4; ++d) {
+                const int qx = x + V4[d][0], qz = z + V4[d][1];
+                if (inHallXZ(qx, qz) || onHallRim(qx, qz)) continue;
+                if (roofAt(qx, qz) == rA + 1 && get(x, rA + 1, z) == AIR) { set(x, rA + 1, z, SPRUCE_STAIRS, stairMeta(d, false)); break; }
+            }
+        }
+    // ----- hohle Türme mit Wendeltreppe aus Basaltziegeltreppen bis aufs Dach -----
+    auto buildTower = [&](const Tower& t) {
+        const int h = t.half;
+        // Ring der Innenfläche (Abstand h - 1 von der Mitte), im Uhrzeigersinn, beginnend an der Tür
+        std::vector<std::pair<int, int>> ring;
+        const int a = h - 1;
+        for (int k = -a; k < a; ++k) ring.push_back({k, -a});
+        for (int k = -a; k < a; ++k) ring.push_back({a, k});
+        for (int k = a; k > -a; --k) ring.push_back({k, a});
+        for (int k = a; k > -a; --k) ring.push_back({-a, k});
+        const int n = int(ring.size());
+        static const int V[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+        const int rdx = t.doorX + V[t.doorD][0] - t.cx, rdz = t.doorZ + V[t.doorD][1] - t.cz;  // Ringfeld hinter der Tür
+        int start = 0;
+        for (int k = 0; k < n; ++k) if (ring[size_t(k)].first == rdx && ring[size_t(k)].second == rdz) start = k;
+        L->towerInfo.push_back({t.cx, t.cz, h, t.floor, t.top, start});
+        for (int x = t.cx - h; x <= t.cx + h; ++x)
+            for (int z = t.cz - h; z <= t.cz + h; ++z) {
+                clearCol(x, z, fy + 1);
+                foundAt(x, z, fy);
+                const int ax = std::abs(x - t.cx), az = std::abs(z - t.cz);
+                const bool wall = ax == h || az == h, core = ax < a && az < a;
+                for (int y = fy; y <= t.floor; ++y) set(x, y, z, BRICK);
+                for (int y = t.floor + 1; y < t.top; ++y) set(x, y, z, (wall || core) ? BRICK : uint8_t(AIR));
+                set(x, t.top, z, BRICK);
+                if (wall) set(x, t.top + 1, z, ((x + z) & 1) ? BRICK : uint8_t(PALM_PLANK_SLAB), ((x + z) & 1) ? 0 : slabMeta(false));
+                // Schießscharten: zwei Blöcke hoch, mit Metallgittern verschlossen (ab 1.87)
+                if (wall && (ax == 0 || az == 0) && !(x == t.doorX && z == t.doorZ))
+                    for (int y = t.floor + 4; y < t.top - 1; y += 5) { set(x, y, z, barsBlock(ax == 0), BARS_META); set(x, y + 1, z, barsBlock(ax == 0), BARS_META); }
+            }
+        // Gesims unter den Zinnen
+        for (int x = t.cx - h - 1; x <= t.cx + h + 1; ++x)
+            for (int z = t.cz - h - 1; z <= t.cz + h + 1; ++z) {
+                const int ax = std::abs(x - t.cx), az = std::abs(z - t.cz);
+                if (std::max(ax, az) != h + 1 || (ax == h + 1 && az == h + 1)) continue;
+                if (x >= X0 && x <= X1 && z >= Z0 && z <= Z1) continue;
+                const int d = ax == h + 1 ? (x > t.cx ? 3 : 1) : (z > t.cz ? 0 : 2);
+                set(x, t.top, z, SPRUCE_STAIRS, stairMeta(d, true));
+            }
+        // Tür (zwei Blöcke hoch)
+        set(t.doorX, t.floor + 1, t.doorZ, AIR); set(t.doorX, t.floor + 2, t.doorZ, AIR);
+        // Wendeltreppe: jede Stufe einen Block höher, hohe Seite in Laufrichtung; oben Öffnungen im Dach über den letzten Stufen
+        const int K = t.top - t.floor;
+        for (int k = 1; k <= K; ++k) {
+            const auto& c = ring[size_t((start + k) % n)];
+            const auto& nx2 = ring[size_t((start + k + 1) % n)];
+            const int ddx = nx2.first - c.first, ddz = nx2.second - c.second;
+            const int d = ddz < 0 ? 0 : (ddx > 0 ? 1 : (ddz > 0 ? 2 : 3));
+            const int y = t.floor + k;
+            set(t.cx + c.first, y, t.cz + c.second, SPRUCE_STAIRS, stairMeta(d, false));
+            if (k >= K - 3) for (int yy = y + 1; yy <= t.top + 1; ++yy) set(t.cx + c.first, yy, t.cz + c.second, AIR);
+            if (k % 5 == 2) {  // Kristall an der Mittelsäule über der Stufe
+                const int sx = c.first == a ? -1 : (c.first == -a ? 1 : 0), sz = c.second == a ? -1 : (c.second == -a ? 1 : 0);
+                const int dToCore = sx > 0 ? 1 : (sx < 0 ? 3 : (sz > 0 ? 2 : 0));
+                if (sx == 0 || sz == 0) set(t.cx + c.first, y + 3, t.cz + c.second, SULFUR_CRYSTAL_B, uint8_t(2 + dToCore));
+            }
+        }
+    };
+    for (const Tower& t : towers) buildTower(t);
+    // ----- Tor mit Torhaus (zwei hohle Türme) und einem Weg, der dem Gelände folgt und immer frei bleibt -----
     {
-        int ox, oz, dx, dz;  // ox/oz: Mitte der Öffnung in der Außenwand; (dx, dz): nach außen
-        if (L->gateSide == 0) { ox = X0 + gi * CELL + 1; oz = Z0; dx = 0; dz = -1; }
-        else if (L->gateSide == 2) { ox = X0 + gi * CELL + 1; oz = Z1; dx = 0; dz = 1; }
-        else if (L->gateSide == 1) { ox = X1; oz = Z0 + gj * CELL + 1; dx = 1; dz = 0; }
-        else { ox = X0; oz = Z0 + gj * CELL + 1; dx = -1; dz = 0; }
-        const int ax = dz != 0 ? 1 : 0, az = dx != 0 ? 1 : 0;  // entlang der Wand
-        for (int k = 0; k < 4; ++k)
-            for (int y = fy + 1; y <= fy + CH; ++y) set(ox + ax * k, y, oz + az * k, AIR);
-        const int outD = dx != 0 ? (dx > 0 ? 3 : 1) : (dz > 0 ? 0 : 2);  // hohe Seite der Treppen zeigt zum Tor
-        (void)outD;
-        // Bogen: umgedrehte Treppen in den oberen Ecken der Öffnung
-        set(ox, fy + CH, oz, SPRUCE_STAIRS, stairMeta(ax ? 3 : 0, true));
-        set(ox + ax * 3, fy + CH, oz + az * 3, SPRUCE_STAIRS, stairMeta(ax ? 1 : 2, true));
-        // Torhaus: zwei Türme neben der Öffnung, darüber die Wand bis zu den Zinnen
-        const int th = fy + CH + 7 + R(4);
-        tower(ox - ax * 3 + dx * 2, oz - az * 3 + dz * 2, 2, th);
-        tower(ox + ax * 6 + dx * 2, oz + az * 6 + dz * 2, 2, th);
-        for (int k = -1; k <= 4; ++k)
+        for (int k = 0; k < 3; ++k) for (int y = fy + 1; y <= fy + CH; ++y) set(ox + gax * k, y, oz + gaz * k, AIR);
+        set(ox, fy + CH, oz, SPRUCE_STAIRS, stairMeta(gax ? 3 : 0, true));
+        set(ox + gax * 2, fy + CH, oz + gaz * 2, SPRUCE_STAIRS, stairMeta(gax ? 1 : 2, true));
+        const int th = fy + CH + 8 + R(4);
+        // Durchgang durch das Torhaus (4 tief)
+        for (int k = -1; k <= 3; ++k)
             for (int t = 1; t <= 4; ++t) {
-                const int x = ox + ax * k + dx * t, z = oz + az * k + dz * t;
-                clearCol(x, z);
-                const bool open = k >= 0 && k <= 3;
+                const int x = ox + gax * k + gdx * t, z = oz + gaz * k + gdz * t;
+                clearCol(x, z, fy + 1);
+                const bool open = k >= 0 && k <= 2;
                 for (int y = fy; y <= th - 2; ++y) set(x, y, z, open && y > fy && y <= fy + CH ? uint8_t(AIR) : BRICK);
                 foundAt(x, z, fy);
                 set(x, th - 1, z, (k + t) % 2 ? BRICK : uint8_t(PALM_PLANK_SLAB), (k + t) % 2 ? 0 : slabMeta(false));
-                if (open && t == 4) { set(x, fy + CH, z, SPRUCE_STAIRS, stairMeta(ax ? (k < 2 ? 3 : 1) : (k < 2 ? 0 : 2), true)); }
+                if (open && t == 4 && k != 1) set(x, fy + CH, z, SPRUCE_STAIRS, stairMeta(gax ? (k == 0 ? 3 : 1) : (k == 0 ? 0 : 2), true));
             }
-        // Treppe: zuerst ein Absatz, dann abwärts, solange darunter Luft oder Sud ist (an Hängen endet sie im Gelände)
-        const int hi = dx != 0 ? (dx > 0 ? 3 : 1) : (dz > 0 ? 0 : 2);  // Richtung zum Tor
-        for (int t = 5; t <= 5 + 14; ++t) {
-            const int y = t <= 6 ? fy : fy - (t - 6);
-            for (int k = -1; k <= 4; ++k) {
-                const int x = ox + ax * k + dx * t, z = oz + az * k + dz * t;
-                const bool rail = k == -1 || k == 4;
-                if (rail) { set(x, y, z, BRICK, 0, true); set(x, y + 1, z, PALM_PLANK_SLAB, slabMeta(false), true); }
-                else {
-                    if (t <= 6) set(x, y, z, BRICK, 0, true); else set(x, y, z, SPRUCE_STAIRS, stairMeta(hi, false), true);
-                    for (int yy = y + 1; yy <= y + 4; ++yy) set(x, yy, z, AIR, 0, true);
-                }
+        // zwei Kristalle neben der Öffnung außen (wie Laternen)
+        {
+            const int x = ox + gdx * 5, z = oz + gdz * 5;
+            const int dBack = gdx != 0 ? (gdx > 0 ? 3 : 1) : (gdz > 0 ? 0 : 2);
+            set(x - gax, fy + 3, z - gaz, SULFUR_CRYSTAL_B, uint8_t(2 + dBack));
+            set(x + gax * 3, fy + 3, z + gaz * 3, SULFUR_CRYSTAL_B, uint8_t(2 + dBack));
+            (void)x; (void)z;
+        }
+        // Tortürme (hohl, Tür vom Durchgang aus)
+        {
+            Tower a; a.half = 2; a.floor = fy; a.top = th + 1;
+            a.cx = ox - gax * 3 + gdx * 2; a.cz = oz - gaz * 3 + gdz * 2;
+            a.doorX = ox - gax * 1 + gdx * 2; a.doorZ = oz - gaz * 1 + gdz * 2; a.doorD = gax ? 3 : 0;
+            buildTower(a);
+            Tower b = a;
+            b.cx = ox + gax * 5 + gdx * 2; b.cz = oz + gaz * 5 + gdz * 2;
+            b.doorX = ox + gax * 3 + gdx * 2; b.doorZ = oz + gaz * 3 + gdz * 2; b.doorD = gax ? 1 : 2;
+            buildTower(b);
+            for (int t = 1; t <= 4; ++t) for (int k : {-1, 3}) { (void)k; }
+            // Türen in die Tortürme liegen in der Durchgangswand: dort frei machen
+            set(a.doorX, fy + 1, a.doorZ, AIR); set(a.doorX, fy + 2, a.doorZ, AIR);
+            set(b.doorX, fy + 1, b.doorZ, AIR); set(b.doorX, fy + 2, b.doorZ, AIR);
+        }
+        // Weg: Absatz, dann Treppen hinab bis zum Gelände; liegt das Gelände höher, ein ebener Hohlweg hindurch
+        const int hi = gdx != 0 ? (gdx > 0 ? 3 : 1) : (gdz > 0 ? 0 : 2);
+        int y = fy;
+        for (int t = 5; t <= MARGIN - 2; ++t) {
+            const int cx2 = ox + gax + gdx * t, cz2 = oz + gaz + gdz * t;
+            const int hg = g.height(cx2, cz2);
+            bool stair = false;
+            if (t > 6) {
+                if (hg >= y - 1 && hg <= y + 1 && t > 7) break;  // Gelände erreicht
+                if (hg < y) { --y; stair = true; }
+            }
+            for (int k = -1; k <= 3; ++k) {
+                const int x = ox + gax * k + gdx * t, z = oz + gaz * k + gdz * t;
+                const bool rail = k == -1 || k == 3;
+                clearCol(x, z, y + 1);
+                for (int yy = y + 1; yy < L->by0 + L->BH; ++yy) set(x, yy, z, AIR);
+                if (rail) { set(x, y, z, BRICK); set(x, y + 1, z, (t == 5) ? uint8_t(SULFUR_CRYSTAL_B) : uint8_t(PALM_PLANK_SLAB), (t == 5) ? crystalMeta(0) : slabMeta(false)); }
+                else set(x, y, z, stair ? uint8_t(SPRUCE_STAIRS) : BRICK, stair ? stairMeta(hi, false) : 0);
                 foundAt(x, z, y);
             }
+            if (y <= sulfur::SD_POOL_Y - 2) break;
         }
     }
     return L;
@@ -312,14 +509,14 @@ inline std::shared_ptr<Layout> layoutOf(const sulfur::Gen& g, const Site& st) {
     const int64_t k = (int64_t(st.rx) << 32) ^ int64_t(uint32_t(st.rz)) ^ (int64_t(g.s) << 20);
     auto it = cache.find(k);
     if (it != cache.end()) return it->second;
-    if (cache.size() > 6) cache.clear();
+    if (cache.size() > 3) cache.clear();
     auto L = build(g, st);
     cache.emplace(k, L);
     return L;
 }
 inline Site siteAt(uint32_t s, int x, int z) { return siteOf(s, floorDiv(x, REG), floorDiv(z, REG)); }
 // grobe Ausdehnung um die Mitte (ohne Layout): reicht, um Chunks ohne Festung schnell auszusortieren
-constexpr int MAX_EXT = (8 * CELL + 1) / 2 + MARGIN + 2;
+constexpr int MAX_EXT = (10 * CELL + 1) / 2 + MARGIN + 2;
 
 // Festung in einen Chunk der Schwefeltiefe eintragen. get(lx,y,lz), put(lx,y,lz,b,m) in Chunk-Koordinaten.
 template <class Get, class Put>
@@ -354,14 +551,14 @@ inline void apply(const sulfur::Gen& g, int ox, int oz, int H, const Get& get, c
             }
         }
 }
-// Halle der Festung bei (x, z) (für den Schluchtwächter)
+// Halle der Festung bei (x, z) (für den Basaltkönig)
 struct Hall { bool ok = false; int64_t key = 0; int x = 0, y = 0, z = 0, x0 = 0, x1 = 0, z0 = 0, z1 = 0; };
 inline Hall hallNear(const sulfur::Gen& g, int x, int z) {
     Hall h;
     const Site st = siteAt(g.s, x, z);
     if (!st.ok || std::abs(x - st.cx) > MAX_EXT + 40 || std::abs(z - st.cz) > MAX_EXT + 40) return h;
     const auto L = layoutOf(g, st);
-    h.ok = true; h.key = L->key(); h.x = L->hallX; h.y = L->fy + 1; h.z = L->hallZ;
+    h.ok = true; h.key = L->key(); h.x = L->hallX; h.y = L->hallY; h.z = L->hallZ;
     h.x0 = L->hallX0; h.x1 = L->hallX1; h.z0 = L->hallZ0; h.z1 = L->hallZ1;
     return h;
 }

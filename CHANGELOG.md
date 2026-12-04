@@ -2,6 +2,41 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.87 – 04.12.2026
+
+### Neu
+- **Metallgitter:** 4 Eisenbarren ergeben 8 Metallgitter. Sie werden wie Glasscheiben gesetzt (am Rand oder in der Mitte des
+  Blocks, auch als Ecke, T-Form oder Kreuz), benachbarte Gitter gehen ineinander über. Man sieht hindurch, kommt aber nicht
+  hindurch; am schnellsten mit der Spitzhacke abgebaut. Im Rezeptbuch hinter der Glasscheibe.
+- **Knopf „Verbinden“ für den Chitinverband:** Mit dem Verband in der Hand erscheint über dem Sprung-Knopf (wie beim Essen) der
+  Knopf VERBINDEN. Die Figur wickelt den Verband etwa 2,5 Sekunden lang in Kreisen um, doppelt so lange wie Essen; erst dann heilt
+  er. Wer dabei den Platz wechselt, bricht ab und behält den Verband. Antippen des Bildschirms legt ihn nicht mehr an.
+- **Schwefelkern und Schwefelstab:** Der Basaltkönig lässt immer genau einen Schwefelkern fallen. Mit 2 Stöcken wird daraus an der
+  Werkbank der Schwefelstab. Er schießt die Nebelkugel des Glimmauges und ist doppelt so stark wie die anderen Zauberstäbe:
+  140 Schaden beim Treffer, danach Gift mit 20 Schaden je Sekunde für 3 Sekunden.
+
+### Geändert
+- **Basaltfestungen neu gestaltet** (bei gleicher Größe):
+  - Die Gänge sind 3 Blöcke breit und 4 hoch und liegen auf zwei Ebenen, mit Treppen dazwischen. Die Halle liegt noch eine Ebene
+    höher, mit einem Podest und Pfeilern mit Fuß und Kapitell.
+  - Schwefelkristalle an Decken, Pfeilern und am Tor dienen als Beleuchtung.
+  - Die Fenster liegen in Augenhöhe und sind mit Metallgittern verschlossen, ebenso die Schießscharten der Türme.
+  - Außen gliedern Strebepfeiler, Gesimse aus Treppen und Stufen an den Dachkanten die Mauern.
+  - Die Türme sind hohl: Eine Wendeltreppe aus Basaltziegeltreppen führt bis aufs Dach.
+  - Das Tor liegt immer auf der Seite mit dem tiefsten Gelände. Der Weg davor ist stets frei und führt mit Stufen hinauf, neben dem
+    Eingang leuchten Schwefelkristalle.
+- **Neue Namen in der Schwefeltiefe:** Der Schluchtgänger heißt jetzt Basaltkoloss, das Dunstauge Glimmauge und der
+  Schluchtwächter Basaltkönig.
+- **Basaltkönig:** Erscheint jetzt auch, wenn man fliegt oder mit unendlichem Leben spielt, und greift dann auch an. Nur im
+  friedlichen Modus bleibt die Halle leer.
+- **Zauberstäbe nutzen sich ab** wie Werkzeuge, Waffen und Rüstung: Jeder Zauber kostet einen Einsatz, ein Balken in der
+  Schnellleiste zeigt den Rest. Feuer-, Frost- und Blitzstab halten 250 Zauber, der Schwefelstab 400.
+- **Gift** (vom vergifteten Schwert oder Schwefelstab) wirkt jetzt auf alle Wesen, auch in der Schwefeltiefe, und zeigt seinen
+  Schaden als Zahl an.
+- **Welteinstellung „Unendlich Leben und Mana“** (vorher „Unendlich Leben“): Zauberstäbe kosten dabei kein Mana mehr.
+- **Koordinaten in der Schwefeltiefe** zählen ab dem Schwefelloch: Die Mitte des Schwefellochs liegt bei X 0, Z 0. Das gilt auch
+  für die Wegpunkte.
+
 ## 1.86 – 03.12.2026
 
 ### Neu

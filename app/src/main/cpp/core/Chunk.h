@@ -199,6 +199,8 @@ inline bool isFurniture(uint8_t b) { return isFurnB(b) || b == SAWTABLE_B; }
 // freie Glasscheiben: ID = PANE_FREE_FIRST + (Mitte entlang X ? 1 : 0) + (Mitte entlang Z ? 2 : 0), Zustand = Ränder (N, O, S, W)
 inline bool isFreePane(uint8_t b) { return b >= PANE_FREE_FIRST && b <= PANE_FREE_LAST; }
 inline int paneMat(int meta) { return (meta >> 4) & 15; }  // ab 1.74: 0 Glas, sonst Kunststoff der Farbe paneMat - 1
+constexpr int PANE_MAT_BARS = 15;  // ab 1.87 Metallgitter: freie Scheibe aus Eisenstäben (die Kunststofffarben enden bei 14)
+inline bool isBarsPane(uint8_t b, int meta) { return isFreePane(b) && paneMat(meta) == PANE_MAT_BARS; }
 inline bool isPane(uint8_t b) { return b == GLASS_PANE || isFreePane(b); }
 inline bool isConnBlock(uint8_t b) { return b == FENCE || b == FENCE_GATE || isPane(b); }  // dünne, verbindende Blöcke
 inline bool isOil(uint8_t b) { return b == OIL; }

@@ -78,7 +78,7 @@ enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET
                             XI_SEED0 = 7, XI_VEG0 = 12, XI_SOUP = 17, XI_CAN = 18 /* ab 1.80 Gießkanne */,
                             XI_BASALT = 19, XI_BASALT_BRICKS = 20, XI_SUD_BUCKET = 21, XI_CRYSTAL = 22, XI_SALT = 23 /* ab 1.81 Schwefeltiefe */,
                             XI_SULFUR_BLOCK = 24, XI_SULFUR_BRICKS = 25, XI_SULFUR_TORCH = 26 /* ab 1.82 */,
-                            XI_SNOW_BLOCK = 27 /* ab 1.84 */, XI_END = 28 };
+                            XI_SNOW_BLOCK = 27 /* ab 1.84 */, XI_IRON_BARS = 28 /* ab 1.87 Metallgitter */, XI_SULFUR_CORE = 29 /* ab 1.87 Beute des Basaltkönigs */, XI_END = 30 };
 // ab 1.82 ist Salz ein eigener Block (der frühere weiße Marmor, ID 156): das Bleichsalz aus 1.81 (XI_SALT) wird beim Laden dazu
 // ab 1.81: Sorten, die als Block gesetzt werden (AIR = keine)
 inline bool xitemCube(uint16_t d);
@@ -111,6 +111,11 @@ constexpr uint8_t ITEM3_FIRST = 231, ITEM3_LAST = 250;
 // Feuer-, Frost- und Blitzstab, Leuchtstab, Blitzkette
 constexpr uint8_t FIRE_WAND = 50, FROST_WAND = 51, BOLT_WAND = 52, GLOWSTICK = 53, BOLT_NECKLACE = 43;
 static_assert(FIRE_WAND == TORCH_N && GLOWSTICK == TORCH_W && BOLT_NECKLACE == LADDER_E, "IDs der neuen Gegenstände");
+// ab 1.87 Schwefelstab auf der ID des Grundgesteins (23): Grundgestein ist unzerstörbar und kommt nie ins Inventar (auch nicht im Gottmodus)
+constexpr uint8_t SULFUR_WAND = 23;
+static_assert(SULFUR_WAND == BEDROCK, "ID des Schwefelstabs");
+// ab 1.87 nutzen sich Zauberstäbe ab: ein Zauber = ein Einsatz
+constexpr int WAND_USES = 250, SULFUR_WAND_USES = 400;
 static_assert(GLOWSTICK_B == FISH && VOLTARITE_ORE == COOKED_FISH, "Blöcke auf Gegenstands-IDs");
 // ab 1.67 (Nachtrag): Voltaritwerkzeuge auf den Block-IDs Leiter nach Süden/Westen (44/45), Grabstein (57) und brennender Ofen (58),
 // die ebenfalls nie ins Inventar kommen
@@ -170,8 +175,8 @@ inline uint16_t furnDmgOfBlock(uint8_t b, int meta = 0) {
     if (isPlasticFurn(b)) return furnDmgPlastic(furnKind(b), plasticColorOf(meta));
     return b == SAWTABLE_B ? furnDmg(FK_SAWTABLE, 0) : furnDmg(furnKind(b), furnWood(b));
 }
-inline bool isExtraItem(uint8_t t) { return (t >= FIRE_WAND && t <= GLOWSTICK) || t == BOLT_NECKLACE || isVoltariteTool(t) || t == FURNITURE || isBucket(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM || t == SNOWBALL || t == POLYMERIZER_ITEM || t == PLASTIC; }
-inline bool isWand(uint8_t t) { return t >= FIRE_WAND && t <= BOLT_WAND; }
+inline bool isExtraItem(uint8_t t) { return (t >= FIRE_WAND && t <= GLOWSTICK) || t == SULFUR_WAND || t == BOLT_NECKLACE || isVoltariteTool(t) || t == FURNITURE || isBucket(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM || t == SNOWBALL || t == POLYMERIZER_ITEM || t == PLASTIC; }
+inline bool isWand(uint8_t t) { return (t >= FIRE_WAND && t <= BOLT_WAND) || t == SULFUR_WAND; }  // ab 1.87 auch der Schwefelstab
 constexpr int ITEM_ICONS_1 = ITEM_END - ITEM_BASE;  // Symbole 0..88 für 64..152, danach die neuen
 static_assert(ITEM_ICONS_1 == 89, "Symbol der Grassamen (CaveTextures.h)");
 
@@ -190,7 +195,7 @@ inline bool isItem(uint8_t t) {
     return (t >= ITEM_BASE && t < ITEM_END && t != GOLD_SWORD_REMOVED && t != OLD_PENGUIN_MEAT && t != OLD_COOKED_PENGUIN) || (t >= ITEM2_FIRST && t <= ITEM2_LAST) || (t >= ITEM3_FIRST && t <= ITEM3_LAST) || isExtraItem(t);
 }
 inline bool isBlockType(uint8_t t) {
-    return t > AIR && (t < BLOCK_COUNT || t == RUBY_STAIRS || t == RECYCLER || t == PALM_LOG || t == PALM_LEAVES || (t >= EXTRA2_FIRST && t <= 199) || t == AZURE_GRASS || t == AZURITE_ORE || isSlab(t) || (isConnBlock(t) && !isFreePane(t)) || (t >= GOLD_LOG && t <= GOLD_SAPLING) || t == GOLD_STAIRS || t == YELLOW_GRASS) && !isLiquid(t) && (!isLadder(t) || t == LADDER) && !isWallTorch(t) && t != CACTUS && t != GRAVE && t != FURNACE_LIT;
+    return t > AIR && (t < BLOCK_COUNT || t == RUBY_STAIRS || t == RECYCLER || t == PALM_LOG || t == PALM_LEAVES || (t >= EXTRA2_FIRST && t <= 199) || t == AZURE_GRASS || t == AZURITE_ORE || isSlab(t) || (isConnBlock(t) && !isFreePane(t)) || (t >= GOLD_LOG && t <= GOLD_SAPLING) || t == GOLD_STAIRS || t == YELLOW_GRASS) && !isLiquid(t) && (!isLadder(t) || t == LADDER) && !isWallTorch(t) && t != CACTUS && t != GRAVE && t != FURNACE_LIT && t != SULFUR_WAND;  // ab 1.87: 23 ist im Inventar der Schwefelstab
 }
 inline bool validType(uint8_t t) { return isBlockType(t) || isItem(t); }
 inline int itemTile(uint8_t t, uint16_t dmg = 0) {
@@ -224,6 +229,9 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == XITEM && dmg == XI_SULFUR_BRICKS) return TILE_SULFUR_BRICKS;
     if (t == XITEM && dmg == XI_SULFUR_TORCH) return TILE_SULFUR_TORCH_ICON;
     if (t == XITEM && dmg == XI_SNOW_BLOCK) return TILE_SNOW;  // ab 1.84
+    if (t == XITEM && dmg == XI_IRON_BARS) return TILE_BARS;  // ab 1.87 Metallgitter
+    if (t == XITEM && dmg == XI_SULFUR_CORE) return TILE_SULFUR_CORE;  // ab 1.87 Schwefelkern
+    if (t == SULFUR_WAND) return TILE_SULFUR_WAND;
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
     if (isBucket(t)) return TILE_ITEM0 + 144 + (t == EMPTY_BUCKET ? 0 : t == WATER_BUCKET ? 1 : t == LAVA_BUCKET ? 2 : 3);  // 144-147 Eimer
     if (isVoltariteTool(t)) return TILE_ITEM0 + (t == VOLTARITE_PICK ? 140 : t == VOLTARITE_AXE ? 141 : t == VOLTARITE_SHOVEL ? 142 : 143);  // 140-143 Voltaritwerkzeuge
@@ -302,7 +310,7 @@ inline const char* itemName(uint8_t t) {
         case VOLTARITE_HELMET: return "VOLTARITHELM"; case VOLTARITE_CHESTPLATE: return "VOLTARITBRUSTPANZER"; case VOLTARITE_LEGGINGS: return "VOLTARITHOSE"; case VOLTARITE_BOOTS: return "VOLTARITSTIEFEL";
         case VOLTARITE_PICK: return "VOLTARIT-SPITZHACKE"; case VOLTARITE_AXE: return "VOLTARIT-AXT"; case VOLTARITE_SHOVEL: return "VOLTARIT-SCHAUFEL";
         case FIRE_WAND: return "FEUERSTAB"; case FROST_WAND: return "FROSTSTAB"; case BOLT_WAND: return "BLITZSTAB"; case GLOWSTICK: return "LEUCHTSTAB"; case BOLT_NECKLACE: return "BLITZKETTE"; case JELLY_BLOCK: return "GELEEBLOCK"; case WILD_GRASS: return "WILDGRAS"; case BALLOON: return "HEISSLUFTBALLON"; case ASH_ITEM: return "ASCHE";           case GRAVEL: return "KIES";
-        case BEDROCK: return "GRUNDGESTEIN";     case SAPLING: return "SETZLING";       case OBSIDIANITE_ORE: return "OBSIDIANIT-ERZ";
+        case SULFUR_WAND: return "SCHWEFELSTAB";  // ab 1.87 (ID des Grundgesteins, das nie im Inventar liegt)     case SAPLING: return "SETZLING";       case OBSIDIANITE_ORE: return "OBSIDIANIT-ERZ";
         case PLANK_STAIRS: return "HOLZTREPPE";  case STONE_STAIRS: return "STEINTREPPE"; case COBBLE_STAIRS: return "BRUCHSTEINTREPPE";
         case LADDER: return "LEITER";            case ASH: return "VERBRANNTE ERDE";              case BURNT_BUSH: return "GLUEHSTRAUCH";
         case GLASIT_ORE: return "GLASIT-ERZ";    case FROSTIUM_ORE: return "FROSTIUM-ERZ";
@@ -414,7 +422,8 @@ inline const char* stackName(const Stack& s) {
                                         "BROKKOLI", "BOHNEN", "BLUMENKOHL", "KAROTTE", "TOMATE", "GEMUESESUPPE", "GIESSKANNE",
                                         "BASALT", "BASALTZIEGEL", "SCHWEFELSUDEIMER", "SCHWEFELKRISTALL", "SALZ",  // ab 1.81
                                         "SCHWEFELBLOCK", "SCHWEFELZIEGEL", "SCHWEFELFACKEL",  // ab 1.82
-                                        "SCHNEEBLOCK"};  // ab 1.84
+                                        "SCHNEEBLOCK",  // ab 1.84
+                                        "METALLGITTER", "SCHWEFELKERN"};  // ab 1.87
         return N[s.dmg < XI_END ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -471,7 +480,7 @@ inline bool armorInfo(uint8_t t, ArmorInfo& out) {
 // Amboss: ein Rüstungsteil kann die Eigenschaften anderer Materialien tragen (Obsidianit, Glasit, Frostium, Rubin).
 // Sie stehen in den oberen 4 Bits von Stack::dmg (Bit 12 Obsidianit, 13 Glasit, 14 Frostium, 15 Rubin), die Abnutzung in den unteren 12 Bits.
 constexpr uint16_t ARMOR_DMG_MASK = 0x07FF;       // ab 1.85 Abnutzung in 11 Bits (höchstens 1188 nötig)
-constexpr uint16_t ARMOR_UNBREAKABLE = 0x0800;    // ab 1.85 Bit 11: Belohnung des Schluchtwächters, das Teil nutzt sich nie mehr ab
+constexpr uint16_t ARMOR_UNBREAKABLE = 0x0800;    // ab 1.85 Bit 11: Belohnung des Basaltkönigs, das Teil nutzt sich nie mehr ab
 inline int armorExtra(uint16_t dmg) { return dmg >> 12; }
 inline int armorWear(uint16_t dmg) { return dmg & ARMOR_DMG_MASK; }
 inline bool armorUnbreakable(const Stack& s) { ArmorInfo ai; return !s.empty() && armorInfo(s.type, ai) && (s.dmg & ARMOR_UNBREAKABLE) != 0; }
@@ -521,6 +530,8 @@ inline bool isShadowGear(uint8_t t) { return (t >= SHADOW_HELMET && t <= SHADOW_
 constexpr int FISHING_ROD_USES = 64;  // so oft kann man mit einer Angel etwas fangen
 inline int maxDurability(uint8_t t) {
     if (t == FISHING_ROD) return FISHING_ROD_USES;
+    if (t == SULFUR_WAND) return SULFUR_WAND_USES;  // ab 1.87 Zauberstäbe nutzen sich ab
+    if (isWand(t)) return WAND_USES;
     ToolInfo ti; ArmorInfo ai; SwordInfo si;
     if (toolInfo(t, ti)) return ti.maxDur;
     if (swordInfo(t, si)) return si.maxDur;
@@ -612,6 +623,7 @@ struct BreakResult { float time; bool harvest; };
 // Abbauzeit: Härte x 1,5 (x 5, wenn man den Block nicht einsammeln darf) / Werkzeuggeschwindigkeit
 inline BreakResult breakResult(uint8_t b, const Stack& held, int meta = 0) {
     BlockProps p = blockProps(isShaped(b) ? shapeMatM(b, meta) : b);  // ab 1.72 mit zweitem Material (Schneeziegeltreppe)
+    if (isBarsPane(b, meta)) p = {1.5f, TC_PICK, false, 0};  // ab 1.87 Metallgitter: mit der Spitzhacke am schnellsten, fällt immer heraus
     ToolInfo ti;
     bool hasTool = !held.empty() && toolInfo(held.type, ti);
     bool effective = hasTool && ti.cls == p.bestTool;
@@ -778,6 +790,7 @@ inline const std::vector<Recipe>& recipes() {
         add(FENCE, 3, {{STICK, 9}}, T);
         add(FENCE_GATE, 1, {{STICK, 4}, {PLANKS, 2}}, T);
         add(GLASS_PANE, 8, {{GLASS, 4}});
+        add(XITEM, 8, {{IRON_INGOT, 4}}, false, XI_IRON_BARS);          // ab 1.87 Metallgitter (wie die Glasscheibe gesetzt)
         tools(OBSIDIANITE, OBSIDIANITE_PICK, OBSIDIANITE_AXE, OBSIDIANITE_SHOVEL);
         tools(GLASIT, GLASIT_PICK, GLASIT_AXE, GLASIT_SHOVEL);
         tools(FROSTIUM, FROSTIUM_PICK, FROSTIUM_AXE, FROSTIUM_SHOVEL);
@@ -791,6 +804,7 @@ inline const std::vector<Recipe>& recipes() {
         tools(VOLTARITE, VOLTARITE_PICK, VOLTARITE_AXE, VOLTARITE_SHOVEL); add(VOLTARITE_SWORD, 1, {{VOLTARITE, 2}, {STICK, 1}}, T); armor(VOLTARITE, VOLTARITE_HELMET);
         add(BOLT_CORE, 1, {{VOLTARITE, 9}}, T); add(FIRE_CORE, 1, {{OBSIDIANITE, 9}}, T); add(FROST_CORE, 1, {{FROSTIUM, 9}}, T);
         add(FIRE_WAND, 1, {{FIRE_CORE, 1}, {STICK, 2}}, T); add(FROST_WAND, 1, {{FROST_CORE, 1}, {STICK, 2}}, T); add(BOLT_WAND, 1, {{BOLT_CORE, 1}, {STICK, 2}}, T);
+        add(SULFUR_WAND, 1, {{XITEM, 1, XI_SULFUR_CORE}, {STICK, 2}}, T);  // ab 1.87 Schwefelstab aus dem Schwefelkern des Basaltkönigs
         add(BOLT_NECKLACE, 1, {{YARN, 1}, {BOLT_CORE, 1}});
         add(GLOWSTICK, 16, {{ECTOPLASM, 3}}, T); add(GLOWSTICK, 16, {{JELLY_GOO, 3}}, T);
         add(FEATHER_NECKLACE, 1, {{YARN, 1}, {FEATHER, 3}});
@@ -1079,7 +1093,7 @@ inline const std::vector<Recipe>& creativeRecipes() {
     static const std::vector<Recipe> R = [] {
         std::vector<Recipe> v;
         for (int t = 1; t < 256; ++t) {
-            if (!validType(uint8_t(t)) || t == BEDROCK) continue;
+            if (!validType(uint8_t(t))) continue;  // Grundgestein: isBlockType schließt 23 aus (ab 1.87 der Schwefelstab)
             Recipe r;
             r.out = uint8_t(t);
             r.n = 1;
