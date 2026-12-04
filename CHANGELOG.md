@@ -2,6 +2,30 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.91 – 04.12.2026
+
+### Neu
+- **Rückstoß bei allen Gegnern:** Jeder Treffer eines Gegners stößt den Spieler ein Stück vom Angreifer weg, dazu ein kleiner
+  Hüpfer. Stärkere Treffer stoßen weiter. Das gilt für Bisse und Schläge ebenso wie für die Nebelkugeln des Glimmauges;
+  Stürze, Lava, Feuer und Ertrinken stoßen nicht.
+- **Größe der Anzeige:** neuer Regler unter Optionen > Allgemein (60 bis 140). Er macht Schnellleiste, Lebens- und Manabalken,
+  Sprung-, Ess- und Inventar-Knopf sowie den Joystick kleiner oder größer. Die Schnellleiste passt dabei immer auf den
+  Bildschirm.
+
+### Geändert
+- **Sichtweite unter Wasser** verdreifacht: etwa 60 statt 20 Blöcke (mit Nachtsicht mehr).
+- **Ozean** in neuen Welten flacher: im Mittel etwa 15 statt 23 Blöcke tief.
+- **Ozeangrund:** Vom Strand fällt der Grund jetzt in Stufen ab, gut einen Block je Block, nach außen etwas steiler. Vorher
+  endete der flache Uferstreifen nach vier Blöcken an einer senkrechten Sandwand von bis zu 20 Blöcken. Auch im offenen Ozean
+  ist der Grund ruhiger. Bestehende Welten behalten ihr Gelände.
+
+### Behoben
+- **Orca:** Rücken-, Brustflossen und Fluke zeigten an ihren schmalen Kanten dunkle Linien um die Form. Die Kopf- und
+  Endflächen hatten durchsichtige Ecken und einen schrägen Rand; jetzt sind sie dunkel mit einem waagerechten weißen
+  Streifen unten, passend zu den Seiten. Auch die Übergänge zwischen den Körperabschnitten passen nun dazu.
+- Beim Erzeugen der Texturen wurde für einige Kacheln hinter dem Ende der Erzmaske gelesen. Das konnte beim Laden einer
+  Welt zum Absturz führen.
+
 ## 1.90 – 04.12.2026
 
 ### Neu

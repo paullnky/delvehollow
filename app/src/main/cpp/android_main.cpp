@@ -1334,6 +1334,9 @@ struct Game {
     bool texRotate = true;      // ab 1.67: richtungslose Kacheln zufällig drehen (Stein, Erde, Sand ...)
     bool invertLook = false;    // ab 1.68: Blick nach oben/unten umkehren
     int uiTransPct = 0;         // ab 1.69: Transparenz der Oberfläche (0 = deckend wie bisher, 100 = sehr durchsichtig)
+    int hudPct = 100;           // ab 1.91: Größe der Spielanzeige (Hotbar, Leben, Knöpfe, Joystick) in Prozent
+    static constexpr int HUD_MIN = 60, HUD_MAX = 140;
+    float hudK() const { return float(hudPct) / 100.f; }
     static constexpr int RENDER_MIN = 50;  // ab 1.79 Renderqualität: 50..100 % (siehe renderPct)
     static constexpr int SND_CATS = SoundSystem::CATS;  // ab 1.68: Lautstärke je Geräuschart (siehe Sound.h)
     int sndPct[SND_CATS] = {100, 100, 100, 100, 100, 100, 20};  // ab 1.73 Wetter (ab 1.82 Vorgabe 20 %, vorher 70 %)
@@ -1508,6 +1511,7 @@ struct Game {
                 if (std::sscanf(line, "texrot=%d", &v) == 1) texRotate = v != 0;
                 if (std::sscanf(line, "invert=%d", &v) == 1) invertLook = v != 0;
                 if (std::sscanf(line, "uitrans=%d", &v) == 1) uiTransPct = std::max(0, std::min(100, v));
+                if (std::sscanf(line, "hud=%d", &v) == 1) hudPct = std::max(HUD_MIN, std::min(HUD_MAX, v));  // ab 1.91
                 if (std::sscanf(line, "render=%d", &v) == 1) renderPct = std::max(RENDER_MIN, std::min(100, v));  // ab 1.79
                 int c;
                 if (std::sscanf(line, "snd%d=%d", &c, &v) == 2 && c >= 0 && c < SND_CATS) sndPct[c] = std::max(0, std::min(100, v));
@@ -1530,6 +1534,7 @@ struct Game {
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, lowPerf ? 1 : 0, texRotate ? 1 : 0, invertLook ? 1 : 0);
         for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
+        std::fprintf(f, "hud=%d\n", hudPct);  // ab 1.91
         std::fprintf(f, "render=%d\n", renderPct);
         std::fprintf(f, "musicalways=%d\n", musicAlways ? 1 : 0);  // ab 1.85
         for (uint32_t fk : bookFavs) std::fprintf(f, "fav=%u\n", unsigned(fk));  // ab 1.74 Lieblingsrezepte
@@ -3544,7 +3549,7 @@ struct Game {
         jumpHeld = false;
         bool breakHeld = false;
         balVert = 0.f;
-        const float joyR = H * 0.15f;
+        const float joyR = H * 0.15f * hudK();
         for (auto& tc : touches) {
             if (!tc.active) continue;
             ++tc.frames;
@@ -3669,6 +3674,16 @@ struct Game {
     float sudDmgT = 0.f;                     // ab 1.81 Schwefelsud: Zeit bis zum nächsten Giftschaden
     static constexpr float SUD_DMG = 1.f;    // ein halbes Herz je Sekunde (alte Einheiten)
     float kbX = 0.f, kbZ = 0.f;              // ab 1.81 Rückstoß (Basaltkoloss), Blöcke/s, klingt ab
+    // ab 1.91: jeder Gegnertreffer stößt den Spieler zurück, weg von (fx, fz); kräftiger bei mehr Schaden, dazu ein kleiner Hüpfer
+    void knockFrom(float fx, float fz, float strength, float lift) {
+        if (dead || godImmortal) return;
+        float ex = pos.x - fx, ez = pos.z - fz;
+        float ed = std::sqrt(ex * ex + ez * ez);
+        if (ed < 0.01f) { ex = std::sin(yaw + 3.14159265f); ez = -std::cos(yaw + 3.14159265f); ed = 1.f; }  // genau darauf: nach hinten
+        kbX = ex / ed * strength; kbZ = ez / ed * strength;
+        if (onGround) { vy = std::max(vy, lift); onGround = false; }
+    }
+    static float knockFor(float dmg) { return std::min(11.f, 5.5f + dmg * 0.6f); }  // Schaden in alten Einheiten
     void movePlayer(float dt) {
         const uint8_t bodyB = world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.5f), (int)std::floor(pos.z));
         const bool inLava = isLava(bodyB) || isLava(world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.05f), (int)std::floor(pos.z)));
@@ -5208,7 +5223,7 @@ struct Game {
                                 // ab 1.73 auch Yeti und Geist (der Geist nachts), Troll 3,5 Herzen
                                 const float dmg = m.type == MOB_SPIDER ? 2.f : m.type == MOB_QUEEN ? 8.f :  /* ab 1.75 Spinne 1 Herz, Königin 4 Herzen */
                                                   (m.type == MOB_TROLL || m.type == MOB_YETI) ? 7.f :  /* ab 1.74 Yeti so stark wie der Troll */ ((mobHunts(m.type) || m.type == MOB_GHOST) ? 6.f : 4.f);
-                                if (!ratProof) hurt(dmg);
+                                if (!ratProof) { hurt(dmg); knockFrom(m.x, m.z, knockFor(dmg), 4.f); }  // ab 1.91 mit Rückstoß
                                 else sfx.play(SM_STONE, SK_HIT, 0.4f);
                             }
                         }
@@ -5618,7 +5633,7 @@ struct Game {
             const float pdx = pos.x - m.x, pdz = pos.z - m.z, pdy = pos.y + 1.0f - m.y;
             if (pdx * pdx + pdz * pdz < 1.6f * 1.6f && std::fabs(pdy) < 1.6f && m.attackCD <= 0.f) {
                 m.attackCD = 1.5f;
-                if (!ratProof) hurt(4.f);  // 2 HP
+                if (!ratProof) { hurt(4.f); knockFrom(m.x, m.z, knockFor(4.f), 3.5f); }  // 2 HP, ab 1.91 mit Rückstoß
                 else sfx.play(SM_STONE, SK_HIT, 0.4f);
             }
             return;
@@ -5740,7 +5755,7 @@ struct Game {
             if (bdx * bdx + bdz * bdz < 1.5f * 1.5f && std::fabs(pdy) < 1.6f && m.attackCD <= 0.f) {
                 m.attackCD = 1.4f;
                 hurt(ORCA_BITE);
-                kbX += std::sin(m.yaw) * 4.f; kbZ -= std::cos(m.yaw) * 4.f;  // stößt den Spieler weg
+                knockFrom(m.x, m.z, 9.f, 2.f);  // stößt den Spieler weg
             }
         } else {
             m.idleT -= dt;
@@ -6387,6 +6402,7 @@ struct Game {
                 const float ddx = o.p.x - pos.x, ddy = o.p.y - cy, ddz = o.p.z - pos.z;
                 if (!dead && ddx * ddx + ddy * ddy + ddz * ddz < 0.55f * 0.55f * o.size * o.size) {
                     hurt(o.dmg);
+                    knockFrom(o.p.x - o.v.x, o.p.z - o.v.z, knockFor(o.dmg) * 0.8f, 3.f);  // ab 1.91 Rückstoß in Flugrichtung
                     spawnTileParticles(o.p.x, o.p.y, o.p.z, TILE_EYE0 + 1, 12, 0.4f, 1.2f, 0.6f, -0.5f, 0.07f);
                     gone = true;
                 } else if (mobSolid((int)std::floor(o.p.x), (int)std::floor(o.p.y), (int)std::floor(o.p.z))) {
@@ -8734,20 +8750,21 @@ struct Game {
     }
 
     // Rechts gibt es nur noch den Sprung-Knopf, tief in der Daumenecke. Der linke Rand bleibt für den Joystick frei.
-    float jumpR() const { return H * 0.100f; }
-    float jumpX() const { return std::max(W - H * 0.18f, W * 0.40f + H * 0.33f); }
+    // ab 1.91 alle Maße der Spielanzeige mit hudK() (Regler GRÖSSE DER ANZEIGE)
+    float jumpR() const { return H * 0.100f * hudK(); }
+    float jumpX() const { return std::max(W - H * 0.18f * hudK(), W * 0.40f + H * 0.33f * hudK()); }
     float jumpY() const {  // tief in der Ecke; der Knopf darf aber nie in die Hotbar ragen (nur bei schmalen Bildschirmen)
-        float y = H * 0.74f;
-        const float hotbarTop = H - H * 0.082f - H * 0.035f - H * 0.010f;
-        const float hotbarRight = W * 0.5f + (8 * 0.082f + 7 * 0.010f) * H * 0.5f;
+        float y = H - H * 0.26f * hudK();
+        const float hotbarTop = barY0() - slotGap();
+        const float hotbarRight = barX0() + SLOTS * slotS() + (SLOTS - 1) * slotGap();
         if (jumpX() - jumpR() * 1.3f < hotbarRight + H * 0.01f) y = std::min(y, hotbarTop - jumpR() * 1.3f - H * 0.01f);
         return y;
     }
     // Hotbar: unten mittig
-    float slotS() const { return H * 0.082f; }
-    float slotGap() const { return H * 0.010f; }
+    float slotS() const { return std::min(H * 0.082f * hudK(), W * 0.84f / (SLOTS + 2.6f)); }  // ab 1.91 skaliert, passt aber immer auf den Bildschirm
+    float slotGap() const { return slotS() * (0.010f / 0.082f); }
     float barX0() const { return W * 0.5f - (SLOTS * slotS() + (SLOTS - 1) * slotGap()) * 0.5f; }
-    float barY0() const { return H - slotS() - H * 0.035f; }
+    float barY0() const { return H - slotS() - H * 0.035f * std::min(1.f, hudK()); }
     int slotAt(float x, float y) const {
         float s = slotS(), g = slotGap();
         if (y < barY0() - g || y > barY0() + s + g) return -1;
@@ -8759,9 +8776,9 @@ struct Game {
     }
 
     // Rucksack-Button oben rechts
-    float bagX() const { return W - H * 0.075f; }
-    float bagY() const { return H * 0.085f; }
-    float bagR() const { return H * 0.055f; }
+    float bagX() const { return W - H * 0.075f * hudK(); }
+    float bagY() const { return H * 0.085f * hudK(); }
+    float bagR() const { return H * 0.055f * hudK(); }
     float camBtnX() const { return bagX() - bagR() * 2.5f; }
     float hbBtnX() const { return camBtnX() - bagR() * 2.5f; }  // ab 1.72 Handbuch-Knopf links neben dem Perspektive-Knopf
     float optBtnX() const { return hbBtnX() - bagR() * 2.5f; }  // ab 1.73 Zahnrad (Einstellungen) links neben dem Handbuch-Knopf
@@ -9164,7 +9181,7 @@ struct Game {
         return x >= offX() - g && x <= offX() + slotS() + g && y >= barY0() - g && y <= barY0() + slotS() + g;
     }
     void drawHotbar() {
-        const float s = slotS(), g = slotGap(), p = H * 0.012f, al = 0.5f;  // halb durchsichtig, damit sie nicht so dominant ist
+        const float s = slotS(), g = slotGap(), p = s * (0.012f / 0.082f), al = 0.5f;  // halb durchsichtig, damit sie nicht so dominant ist
         {   // Zweithand: eigenes kleines Feld; mit Fackeln leuchtet ein warmer Rand
             const float ox = offX(), oy = barY0();
             panelBox(ox - p, oy - p, s + 2 * p, s + 2 * p, al);
@@ -10794,11 +10811,11 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 16, OPT_TOGGLES = 9, OPT_TABS = 3;  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 9, OPT_TABS = 3;  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
-        static const std::vector<int> S[OPT_TABS] = {{6}, {0, 15, 3, 4, 5, 13}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};
+        static const std::vector<int> S[OPT_TABS] = {{6, 16}, {0, 15, 3, 4, 5, 13}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};  // ab 1.91 Regler 16: Größe der Anzeige
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
@@ -10868,6 +10885,7 @@ struct Game {
             case 13: return {&uiTransPct, 0, 100, 5, 1, "TRANSPARENZ DER OBERFLAECHE: %d"};
             case 14: return {&sndPct[SoundSystem::SC_WEATHER], 0, 100, 5, 1, "WETTER: %d"};  // ab 1.73
             case 15: return {&renderPct, RENDER_MIN, 100, 5, 5, "RENDERQUALITAET: %d"};  // ab 1.79
+            case 16: return {&hudPct, HUD_MIN, HUD_MAX, 5, 5, "GROESSE DER ANZEIGE: %d"};  // ab 1.91
             default: {
                 static const char* F[SND_CATS] = {"BLOECKE UND SCHRITTE: %d", "TIERE: %d", "KAMPF UND ZAUBER: %d", "WASSER UND UMGEBUNG: %d",
                                                   "EINSAMMELN: %d", "MENUES UND KNOEPFE: %d", "WETTER: %d"};
@@ -12993,7 +13011,7 @@ struct Game {
             glUniform1f(uWater, 0.f);
             glUniform1f(uEmitAll, 0.f);
             glUniform1f(uCut, 0.5f);
-            if (underW) glUniform1f(uFog, 20.f + 10.f * nvNow);  // unter Wasser sieht man nur ein paar Blöcke weit
+            if (underW) glUniform1f(uFog, std::min(fogEnd(), 60.f + 30.f * nvNow));  // unter Wasser: ab 1.91 dreimal so weit (vorher 20 Blöcke)
         }
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, tex);
@@ -13272,7 +13290,7 @@ struct Game {
         if (dead) {
             drawDeathScreen();
         } else if (!invOpen) {
-            float cx = W * 0.5f, cy = H * 0.5f, s = H * 0.012f;
+            float cx = W * 0.5f, cy = H * 0.5f, s = H * 0.012f * hudK();
             rect(cx - s * 2, cy - s * 0.25f, s * 4, s * 0.5f, 1, 1, 1, 0.8f);
             rect(cx - s * 0.25f, cy - s * 2, s * 0.5f, s * 4, 1, 1, 1, 0.8f);
 
@@ -13290,14 +13308,14 @@ struct Game {
             if (!godImmortal) { drawHearts(); drawAirBar(); } else drawHearts(true);  // unsterblich: keine Herzen, keine Rüstungs- und Luftanzeige
             drawBossBar();  // ab 1.75 Spinnenkönigin
 
-            const float joyR = H * 0.15f;
+            const float joyR = H * 0.15f * hudK();
             for (auto& tc : touches) {
                 if (!tc.active || tc.role != Touch::MOVE) continue;
                 float dx = tc.x - tc.sx, dy = tc.y - tc.sy;
                 float len = std::sqrt(dx * dx + dy * dy);
                 if (len > joyR) { dx *= joyR / len; dy *= joyR / len; }
                 circle(tc.sx, tc.sy, joyR, 1, 1, 1, 0.15f);
-                circle(tc.sx + dx, tc.sy + dy, H * 0.06f, 1, 1, 1, 0.4f);
+                circle(tc.sx + dx, tc.sy + dy, H * 0.06f * hudK(), 1, 1, 1, 0.4f);
             }
         } else if (mapOpen) {
             drawMap();  // ab 1.56: Karte statt Inventar

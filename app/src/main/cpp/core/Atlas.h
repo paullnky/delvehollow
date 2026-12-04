@@ -593,6 +593,7 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
                     default: {  // Erze: Stein + einzelne Erzklumpen im Inneren der Kachel (nicht am Rand)
                         c = stoneCol(x, y, u, v);
                         int k = tile - TILE_COAL;
+                        if (k < 0 || k >= 7) break;  // ab 1.91: keine Erzkachel (wird später eigens gezeichnet); vorher Lesen hinter der Maske
                         if (const uint8_t m = oreMask[size_t(k) * NPX + y * TILE_PX + x]) {
                             const float r = rnd01(x, y, S + 9);
                             int i = m - 1;                          // Rand dunkel, innen Mittelton, Glanz hell
@@ -1545,6 +1546,9 @@ static_assert(TILE_C189_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 constexpr int TILE_RUST_GRASS_SEED = TILE_C189_END, TILE_WHALE_FAT = TILE_C189_END + 1, TILE_RW_DRAWER = TILE_C189_END + 2,
               TILE_RW_FURN_ICON0 = TILE_C189_END + 3, TILE_RW_DOOR0 = TILE_RW_FURN_ICON0 + 6, TILE_RW_DOOR_ICON = TILE_RW_DOOR0 + 10,
               TILE_RW_RAFT_ICON = TILE_RW_DOOR_ICON + 1, TILE_ORCA0 = TILE_RW_RAFT_ICON + 1, TILE_C190_END = TILE_ORCA0 + 22;
+// ab 1.91: ganz durchsichtige Kachel (schmale Flächen von Flossen, die sonst als dunkle Linien um die Form zu sehen waren)
+constexpr int TILE_CLEAR = TILE_C190_END, TILE_C191_END = TILE_CLEAR + 1;
+static_assert(TILE_C191_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 static_assert(TILE_C190_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 inline int rwDoorTile0() { return TILE_RW_DOOR0; }
 // Kacheln je Holzart (ab 1.90 mit Rostholz auf eigenen Plätzen)

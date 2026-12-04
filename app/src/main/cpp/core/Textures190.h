@@ -56,6 +56,9 @@ inline void makeAtlas190(std::vector<uint8_t>& px) {
             uint8_t* d = pxAt(px, TILE_WHALE_FAT, x, y);
             for (int c = 0; c < 4; ++c) d[c] = q[c];
         }
+    // ab 1.91 durchsichtige Kachel
+    for (int y = 0; y < TILE_PX; ++y)
+        for (int x = 0; x < TILE_PX; ++x) { uint8_t* d = pxAt(px, TILE_CLEAR, x, y); d[0] = d[1] = d[2] = d[3] = 0; }
     // Rostgrassamen: die Rubingrassamen (Symbol 89 + 1) in Orange-Braun
     {
         const int src = TILE_ITEM0 + 90;

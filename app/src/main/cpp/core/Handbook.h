@@ -28,12 +28,12 @@ inline const std::vector<Entry>& basics() {
          "Kurz tippen: Block setzen, Werkbank, Ofen oder Truhe oeffnen, einen Gegenstand benutzen. Haeltst du etwas Essbares, erscheint der Knopf ESSEN.\n"
          "Gedrueckt halten: abbauen oder ein Tier angreifen. Der Pfeil rechts unten springt.\n"
          "Unten liegt die Schnellleiste, der Knopf oben rechts oeffnet das Inventar. Dort gibt es auch die Knoepfe KARTE und MENU.\n"
-         "In den Optionen unter ALLGEMEIN: Blickempfindlichkeit, Auto-Springen und Blick umkehren.",
+         "In den Optionen unter ALLGEMEIN: Blickempfindlichkeit, Groesse der Anzeige, Auto-Springen und Blick umkehren. Die Groesse der Anzeige macht Schnellleiste, Lebensbalken, Knoepfe und Joystick kleiner oder groesser, von 60 bis 140.",
          "Left half of the screen: walk. Right half: swipe to look around.\n"
          "Short tap: place a block, open a crafting table, furnace or chest, use an item. When you hold something edible, the EAT button appears.\n"
          "Hold: mine or attack an animal. The arrow at the bottom right jumps.\n"
          "The hotbar is at the bottom, the button at the top right opens the inventory. It also has the MAP and MENU buttons.\n"
-         "In the options under GENERAL: look sensitivity, auto jump and invert look."},
+         "In the options under GENERAL: look sensitivity, HUD size, auto jump and invert look. The HUD size makes the hotbar, health bar, buttons and joystick smaller or larger, from 60 to 140."},
         {IRON_PICK, 0, -1, "ABBAUEN UND WERKZEUGE", "MINING AND TOOLS",
          "Spitzhacken bauen Stein und Erze ab, Aexte Holz, Schaufeln Erde, Sand und Kies.\n"
          "Stufen: Holz, Stein, Eisen, Diamant, danach die Edelsteine Feueropal, Glasit, Frostium, Rubin, Azurit und Voltarit. Bessere Werkzeuge bauen schneller ab und halten laenger.\n"
@@ -73,12 +73,14 @@ inline const std::vector<Entry>& basics() {
          "Haeltst du etwas Essbares in der Hand, erscheint rechts der Knopf ESSEN. Antippen, und die Figur isst einen Moment lang, mit Kaugeraeusch und Kruemeln, erst dann wirkt das Essen. Wer dabei wechselt, bricht ab und behaelt das Stueck. Leuchtpilze isst man ebenso.\n"
          "Den Chitinverband legt der Knopf VERBINDEN an der gleichen Stelle an. Das dauert doppelt so lange wie Essen.\n"
          "Schaden gibt es durch Tiere, tiefe Stuerze, Lava, Feuer und Ertrinken. Unter Wasser zeigt eine Leiste die Luft.\n"
+         "Jeder Treffer eines Gegners stoesst dich ein Stueck zurueck, weg vom Angreifer. Je staerker der Treffer, desto weiter. Vorsicht an Abgruenden und auf Bruecken.\n"
          "Welten mit UNENDLICH LEBEN UND MANA: kein Schaden, Zauberstaebe kosten kein Mana, und feindliche Tiere greifen dich nicht an. Nur der Basaltkoenig kaempft trotzdem, damit man den Endkampf erleben kann.",
          "You have 200 health points. They do not regenerate by themselves.\n"
          "Food heals: raw meat and raw fish 20 HP, cooked 80 HP. The chitin bandage heals everything.\n"
          "When you hold something edible, the EAT button appears on the right. Tap it and your character eats for a moment, with chewing sounds and crumbs, and only then does the food work. Switching items stops it and you keep the piece. Glowing mushrooms are eaten the same way.\n"
          "The BANDAGE button in the same place applies the chitin bandage. It takes twice as long as eating.\n"
          "Damage comes from animals, long falls, lava, fire and drowning. Under water a bar shows your air.\n"
+         "Every hit from an enemy knocks you back a little, away from the attacker. The stronger the hit, the farther. Careful near cliffs and on bridges.\n"
          "Worlds with INFINITE HEALTH AND MANA: no damage, wands cost no mana, and hostile creatures do not attack you. Only the basalt king fights anyway, so you can experience the final battle."},
         {TORCH, 0, -1, "TAG UND NACHT", "DAY AND NIGHT",
          "Ein ganzer Tag dauert 24 Minuten, eine Spielstunde eine Minute.\n"
@@ -224,10 +226,10 @@ inline const std::vector<Entry>& basics() {
          "Lava burns, items in it are lost.\n"
          "Deep down there are a great many lava lakes, each in its own hall that grows with the lake: mostly small and medium ones, now and then a huge lake more than 30 blocks across under a hall up to 17 blocks high. Sparks rise above the lava. The lava reaches at most height 6 and is three to four blocks deep. Mushroom caves never touch lava."},
         {AZURE_GRASS, 0, -1, "BIOME UND EDELSTEINE", "BIOMES AND GEMS",
-         "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Rosthain, Winterwald, Berge und in neuen Welten der Ozean. Der Ozean ist weit und tief, mit Sandgrund, und nimmt doppelt so viel Flaeche ein wie jedes andere Biom, dort lebt der Orca. In neuen Welten haben die Waelder kleine Lichtungen. Im Rosthain sind Gras und Laub orange-braun, die Baeume aus Rostholz, dort lebt der Fuchs. In Wueste und Winterwald fuehren zusaetzliche Hoehleneingaenge in die Tiefe: flach gewundene Gaenge, trichterfoermige Senken oder schmale hohe Spalten.\n"
+         "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Rosthain, Winterwald, Berge und in neuen Welten der Ozean. Der Ozean ist weit und tief, mit Sandgrund, und nimmt doppelt so viel Flaeche ein wie jedes andere Biom, dort lebt der Orca. Vom Strand faellt sein Grund in Stufen ab, unter Wasser sieht man etwa 60 Bloecke weit. In neuen Welten haben die Waelder kleine Lichtungen. Im Rosthain sind Gras und Laub orange-braun, die Baeume aus Rostholz, dort lebt der Fuchs. In Wueste und Winterwald fuehren zusaetzliche Hoehleneingaenge in die Tiefe: flach gewundene Gaenge, trichterfoermige Senken oder schmale hohe Spalten.\n"
          "Tief im Gestein, unter etwa Hoehe 16, liegt je Biom ein Edelstein: Diamant unter Wald, Sonnenheide und Ozean, Glasit unter der Wueste, Feueropal unter dem Rosthain, Frostium unter dem Winterwald, Rubin unter dem Rubinwald, Azurit unter dem Azurwald. Dafuer reicht eine Eisenspitzhacke.\n"
          "Voltarit gibt es nur auf den fliegenden Inseln.",
-         "Biomes: forest, sunheath, desert, ruby forest, azure forest, rustwood, winter forest, mountains and, in new worlds, the ocean. The ocean is wide and deep with a sandy floor and covers twice as much area as any other biome, and the orca lives there. In new worlds the forests have small clearings. In the rustwood grass and leaves are orange-brown and the trees are rustwood, and the fox lives there. In desert and winter forest extra cave entrances lead into the depths: gently winding passages, funnel-shaped sinkholes or narrow tall clefts.\n"
+         "Biomes: forest, sunheath, desert, ruby forest, azure forest, rustwood, winter forest, mountains and, in new worlds, the ocean. The ocean is wide and deep with a sandy floor and covers twice as much area as any other biome, and the orca lives there. From the beach its floor drops in steps, and under water you can see about 60 blocks. In new worlds the forests have small clearings. In the rustwood grass and leaves are orange-brown and the trees are rustwood, and the fox lives there. In desert and winter forest extra cave entrances lead into the depths: gently winding passages, funnel-shaped sinkholes or narrow tall clefts.\n"
          "Deep in the rock, below about height 16, each biome has a gem: diamond under forest, sunheath and ocean, glasit under the desert, fire opal under the rustwood, frostium under the winter forest, ruby under the ruby forest, azurite under the azure forest. An iron pickaxe is enough for them.\n"
          "Voltarite only exists on the floating islands."},
         // ab 1.69

@@ -709,23 +709,28 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
             p.tile[1] = T + 4 + i;   // -x
             p.tile[2] = T + 8 + i;   // Rücken
             p.tile[3] = T + 12 + i;  // Bauch
-            p.tile[4] = i == 3 ? T + 17 : T + 8 + i;   // hinten: Schwanzende
-            p.tile[5] = i == 0 ? T + 16 : T + 8 + i;   // vorn: Kopf
+            // ab 1.91: Stirnflächen gerade wie die Seiten (dunkel, unten weißer Streifen); die Ringe an den Übergängen der
+            // Abschnitte nutzen die Endkachel statt der Rückenkachel (vorher schräge helle Flecken von vorn)
+            p.tile[4] = T + 17;                        // hinten: Ende (Ring zum nächsten Abschnitt, am Schwanz das Ende)
+            p.tile[5] = i == 0 ? T + 16 : T + 17;      // vorn: Kopf, sonst Ring
             P.push_back(p);
         }
         // Rückenflosse: hoch und schmal, Kachel mit durchsichtigem Rand
         MobPart fin = part({-0.04f, 0.88f, -0.75f, 0.04f, 1.75f, -0.05f}, T + 18);
+        fin.tile[2] = fin.tile[3] = fin.tile[4] = fin.tile[5] = TILE_CLEAR;  // ab 1.91 nur die Seiten: sonst Linien um die Flosse
         P.push_back(fin);
         // Brustflossen: seitlich nach unten
         for (int sd = -1; sd <= 1; sd += 2) {
             const float x0 = sd < 0 ? -0.95f : 0.40f, x1 = sd < 0 ? -0.40f : 0.95f;
             MobPart fl = part({x0, 0.12f, -1.15f, x1, 0.20f, -0.70f}, T + 19, 0.42f * sd, 0.16f, -0.9f, 2, -0.45f * sd + beat * 0.3f * sd);
+            fl.tile[0] = fl.tile[1] = fl.tile[4] = fl.tile[5] = TILE_CLEAR;  // ab 1.91 nur oben und unten
             P.push_back(fl);
         }
         // Fluke: zwei waagerechte Hälften am Schwanzende, schlagen auf und ab
         for (int sd = -1; sd <= 1; sd += 2) {
             const float x0 = sd < 0 ? -0.80f : 0.f, x1 = sd < 0 ? 0.f : 0.80f;
             MobPart fk = part({x0, 0.38f, 1.62f, x1, 0.46f, 2.30f}, sd < 0 ? T + 20 : T + 21, 0.f, 0.42f, 0.85f, 0, beat);
+            fk.tile[0] = fk.tile[1] = fk.tile[4] = fk.tile[5] = TILE_CLEAR;  // ab 1.91 nur oben und unten
             P.push_back(fk);
         }
     } else if (m.type == MOB_JELLY) {  // Qualle nach der Vorlage (ab 1.62): Schirm, der sich beim Schwimmstoß zusammenzieht; Tentakel wehen nach

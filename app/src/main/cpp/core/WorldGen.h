@@ -645,14 +645,18 @@ public:
                     const int lx = 16 + x, lz = 16 + z;
                     uint8_t* col = &w[(size_t(lx) * W + lz) * H];
                     if (col[SEA_Y] != WATER || col[SEA_Y + 1] != AIR) continue;
-                    float best = 99.f;
+                    // ab 1.91 (Geländestand 7): weiter hinaus und danach je Block gut einen Block tiefer, so fällt der Grund in Stufen
+                    // ab statt nach 4 Blöcken senkrecht (vorher Sandwände bis 20 Blöcke hoch an tiefen Ozeanen)
+                    const bool slope = terrain_ >= 7;
+                    const int R = slope ? SHORE_SLOPE_R : 4;
+                    float best = slope ? float(R * R) + 0.5f : 99.f;
                     uint8_t shore = DIRT;  // Boden des nächsten Landes: Sandstrand bleibt Sand
-                    for (int dx = -4; dx <= 4; ++dx)
-                        for (int dz = -4; dz <= 4; ++dz)
+                    for (int dx = -R; dx <= R; ++dx)
+                        for (int dz = -R; dz <= R; ++dz)
                             if (land[(lx + dx) * W + lz + dz] && float(dx * dx + dz * dz) < best) { best = float(dx * dx + dz * dz); shore = landTop[(lx + dx) * W + lz + dz]; }
-                    if (best > 20.25f) continue;
+                    if (best > (slope ? float(R * R) : 20.25f)) continue;
                     const float d = std::sqrt(best);
-                    const int maxDepth = d < 2.5f ? 1 : (d < 3.5f ? 2 : 3);
+                    const int maxDepth = d < 2.5f ? 1 : (d < 3.5f ? 2 : (d <= 4.5f || !slope) ? 3 : 3 + int(std::lround((d - 4.5f) * SHORE_SLOPE + (d - 4.5f) * (d - 4.5f) * SHORE_SLOPE2)));
                     int floorY = SEA_Y;
                     while (floorY > 1 && col[floorY] == WATER) --floorY;
                     const int fillTo = SEA_Y - maxDepth;
@@ -1637,7 +1641,7 @@ public:
     }
     // ab 1.64 Geländestand: 0 = wie bis 1.62, 1 = mit Bergen (1.63), 2 = dazu breitere, verschnörkeltere Flüsse (1.64), 3 = sanftere Gewässerböden (1.65),
     // 4 = seltenere Berge mit Ebenen dazwischen (1.66)
-    static constexpr int TERRAIN_LATEST = 6;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen; 6 ab 1.90: Ozeane
+    static constexpr int TERRAIN_LATEST = 7;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen; 6 ab 1.90: Ozeane; 7 ab 1.91: flachere Ozeane mit sanften Hängen
     // ab 1.90 Ozean (Geländestand 6): eigenes Rauschen. Wo es hoch ist, sinkt das Gelände um bis zu gut
     // 30 Blöcke unter den Meeresspiegel (weicher Übergang zur Küste); im Kern liegt das Biom Ozean.
     // Abgestimmt über 6 Welten zu je 9,6 x 9,6 km: es gibt etwa so viele Ozeane wie Gebiete jedes anderen Bioms, aber jeder ist im
@@ -1645,6 +1649,11 @@ public:
     struct OceanTuning { double scale = 0.0045 / 1.2 * 1.3, lo = 0.680, hi = 1.130; };
     static OceanTuning& oceanTuning() { static OceanTuning t; return t; }
     static constexpr double OCEAN_DROP = 3.9, OCEAN_BIOME = 0.62;
+    static constexpr int SHORE_SLOPE_R = 16;          // ab 1.91 so weit reicht die Uferböschung (Rand des 3x3-Puffers)
+    static constexpr float SHORE_SLOPE = 1.2f, SHORE_SLOPE2 = 0.1f;  // Blöcke tiefer je Block vom Ufer, nach außen steiler (am Rand 30 tief)
+    // ab 1.91 (Geländestand 7): weniger tief, und das 3D-Rauschen wird im Ozean gedämpft (vorher senkrechte Sandwände unter Wasser)
+    struct OceanShape { double drop = 2.75, flat = 0.62, noiseDamp = 0.72; };
+    static OceanShape& oceanShape() { static OceanShape s; return s; }
     double oceanRaw(double x, double z) const {
         thread_local std::vector<double> v;
         ocean_.gen(v, x, z, 1, 1, oceanTuning().scale, oceanTuning().scale, 0.5);
@@ -1762,10 +1771,14 @@ private:
                 if (terrain_ >= 4) d5 = std::max(0.35, d5 * (1.0 - PLAIN_FLAT4 * plainFromRaw(mraw)));  // ab 1.66: Ebenen
                 d5 += mnt * MOUNTAIN_ROUGH;
                 d7 += mnt * MOUNTAIN_RISE;
-                if (ocn > 0.0) {  // ab 1.90 Ozean: tiefer und flacher Grund
+                if (ocn > 0.0 && terrain_ >= 7) {  // ab 1.91: flacher, sanft abfallend
+                    d7 -= ocn * oceanShape().drop;
+                    d5 = std::max(0.2, d5 * (1.0 - oceanShape().flat * ocn));
+                } else if (ocn > 0.0) {  // 1.90 Ozean: tiefer und flacher Grund
                     d7 -= ocn * OCEAN_DROP;
                     d5 = std::max(0.35, d5 * (1.0 - 0.45 * ocn));
                 }
+                const double noiseK = terrain_ >= 7 ? 1.0 - oceanShape().noiseDamp * ocn : 1.0;
                 ++l1;
                 for (int j3 = 0; j3 < i1; ++j3) {
                     double d8;
@@ -1781,7 +1794,7 @@ private:
                     if (d12 < 0.0) d8 = d10;
                     else if (d12 > 1.0) d8 = d11;
                     else d8 = d10 + (d11 - d10) * d12;
-                    d8 -= d9;
+                    d8 = d8 * noiseK - d9;
                     if (mnt > 0.0) {  // zerklüftet; ab Geländestand 3 (1.65) unter dem Meeresspiegel kaum noch (keine Steilwände unter Wasser)
                         double a3 = 1.0;
                         if (terrain_ >= 3) { a3 = std::max(0.0, std::min(1.0, (double(j3) - 7.0) / 2.5)); a3 *= a3; }
