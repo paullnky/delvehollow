@@ -1031,7 +1031,34 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         const int PT = TILE_DGLASS0 + std::max(0, std::min(PLASTIC_COLORS - 1, pm - 1)) * 16;  // ab 1.76 wie Glasscheiben, eingefärbt
                         const bool bars = pm == PANE_MAT_BARS;  // ab 1.87 Metallgitter: undurchsichtige Stäbe mit Lücken, ein Bild auf allen Seiten
                         const bool tr = pm != 0 && !bars;
-                        for (int k = 0; k < 6; ++k) {
+                        // ab 1.88 Metallgitter als echte Stäbe (2 senkrecht, 2 waagerecht, je 2 Pixel breit und so dick wie die Scheibe),
+                        // mit geschlossenen Seiten: von der Seite sieht man nicht mehr in die Stäbe hinein
+                        for (int k = 0; bars && k < 6; ++k) {
+                            if (!(seg & (1 << k))) continue;
+                            const PanePart q = paneSeg(k);
+                            const bool upP = segAt(x, y + 1, z, k), dnP = segAt(x, y - 1, z, k);
+                            const bool ax = q.alongX;
+                            const bool lo = ax ? segAt(x - 1, y, z, k) : segAt(x, y, z - 1, k), hi = ax ? segAt(x + 1, y, z, k) : segAt(x, y, z + 1, k);
+                            const float t0 = ax ? q.b.z0 : q.b.x0, t1 = ax ? q.b.z1 : q.b.x1;
+                            const int B = TILE_BARS, S = TILE_BARS_SIDE;
+                            const int TX[6] = {S, S, S, S, B, B}, TZ[6] = {B, B, S, S, S, S};
+                            const unsigned aHi = ax ? 1u << 0 : 1u << 4, aLo = ax ? 1u << 1 : 1u << 5;  // Flächen am Ende entlang der Scheibe
+                            auto bar = [&](float a0, float a1, float y0, float y1, unsigned skip) {
+                                const Box bb = ax ? Box{a0, y0, t0, a1, y1, t1} : Box{t0, y0, a0, t1, y1, a1};
+                                box(bb, ax ? TX : TZ, skip);
+                            };
+                            const float P3 = 3.f / 16.f, P5 = 5.f / 16.f, P11 = 11.f / 16.f, P13 = 13.f / 16.f;
+                            const unsigned vSkip = (upP ? (1u << 2) : 0u) | (dnP ? (1u << 3) : 0u);
+                            bar(P3, P5, 0.f, 1.f, vSkip);    // senkrechte Stäbe (Spalten 3-4 und 11-12 des Bilds)
+                            bar(P11, P13, 0.f, 1.f, vSkip);
+                            for (int r = 0; r < 2; ++r) {     // waagerechte Stäbe (Zeilen 3-4 und 11-12), zwischen den senkrechten geteilt
+                                const float y0 = r ? P11 : P3, y1 = r ? P13 : P5;
+                                bar(0.f, P3, y0, y1, aHi | (lo ? aLo : 0u));
+                                bar(P5, P11, y0, y1, aHi | aLo);
+                                bar(P13, 1.f, y0, y1, aLo | (hi ? aHi : 0u));
+                            }
+                        }
+                        for (int k = 0; !bars && k < 6; ++k) {
                             if (!(seg & (1 << k))) continue;
                             const PanePart q = paneSeg(k);
                             const bool upP = segAt(x, y + 1, z, k), dnP = segAt(x, y - 1, z, k);

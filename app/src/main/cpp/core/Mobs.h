@@ -48,12 +48,12 @@ inline const MobInfo& mobInfo(int t) {
         {0.90f, 1.25f, 0.62f, 6.f, 2.2f},     // Spinnenkönigin (ab 1.75): dasselbe Modell 2,2-mal so groß, langsamer, klettert auch
         {0.34f, 2.00f, 0.55f, 3.2f, 2.0f},    // Basaltkoloss (ab 1.81): etwa 4 Blöcke hoch, lange Beine, läuft langsam
         {0.40f, 1.10f, 1.8f, 0.f, 1.0f},      // Glimmauge (ab 1.81): schwebt (Kern und kreisende Scherben)
-        {0.95f, 2.00f, 0.75f, 2.4f, 4.0f},    // Basaltkönig (ab 1.85): doppelt so groß wie der Basaltkoloss und breiter
+        {0.72f, 2.00f, 0.75f, 2.4f, 3.0f},    // Basaltkönig (ab 1.85): breiter als der Basaltkoloss; ab 1.88 nur noch 1,5-mal so groß (vorher doppelt)
         {0.50f, 0.50f, 0.70f, 14.f, 1.3f},    // Salzkrabbe (ab 1.85): wie die Krabbe
     };
     return I[t];
 }
-inline float mobColH(int t) { return (t == MOB_TROLL || t == MOB_YETI) ? 2.4f : (t == MOB_WALKER ? 3.8f : (t == MOB_WARDEN ? 7.4f : mobInfo(t).height)); }  // ab 1.85 Basaltkönig 7,4  // ab 1.81 Basaltkoloss: 3,8 Blöcke  // ab 1.73 Troll (ab 1.74 auch Yeti) passen nicht durch zwei Blöcke hohe Türen
+inline float mobColH(int t) { return (t == MOB_TROLL || t == MOB_YETI) ? 2.4f : (t == MOB_WALKER ? 3.8f : (t == MOB_WARDEN ? 5.7f : mobInfo(t).height)); }  // ab 1.88 Basaltkönig 5,7 (1,5 x Basaltkoloss; 1.85-1.87: 7,4)  // ab 1.81 Basaltkoloss: 3,8 Blöcke  // ab 1.73 Troll (ab 1.74 auch Yeti) passen nicht durch zwei Blöcke hohe Türen
 // ab 1.69: alle Lebens-, Schadens-, Heil- und Manawerte sind zehnmal so groß (gleiche Zahl an Treffern, nur größere Zahlen).
 // Die Tabellen (Schwerter, Essen, Schaden der Tiere ...) bleiben in den alten Einheiten; umgerechnet wird beim Anwenden.
 constexpr float HP_SCALE = 10.f;
@@ -304,6 +304,7 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
         P.push_back(bx({-0.20f, 0.78f, -0.11f, 0.20f, 0.94f, 0.11f}, T + 3));               // Becken
         MobPart chest = bx({-0.28f, 0.92f, -0.15f, 0.28f, 1.56f, 0.15f}, T + 3);           // Rumpf, vorn die Spalten
         chest.tile[5] = T + 2;
+        chest.texel = 0.f;  // ab 1.88 das ganze Bild auf dem Rumpf: die Spalten sitzen mittig
         P.push_back(chest);
         // Kopf mit Gesicht (ganze Kachel auf der Vorderseite): grüne Augen, Brauenwulst, glühender Mundspalt
         MobPart head = bx({-0.17f, 1.50f, -0.26f, 0.17f, 1.84f, 0.06f}, T + 1);
@@ -339,6 +340,7 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
         P.push_back(bx({-0.22f, 0.78f, -0.12f, 0.22f, 0.95f, 0.12f}, T + 3));                // Becken
         MobPart chest = bx({-0.30f, 0.92f, -0.17f, 0.30f, 1.58f, 0.17f}, T + 3);            // Rumpf mit glühenden Spalten
         chest.tile[5] = T + 2;
+        chest.texel = 0.f;  // ab 1.88 das ganze Bild auf dem Rumpf: die Spalten sitzen mittig
         P.push_back(chest);
         MobPart head = bx({-0.17f, 1.52f, -0.24f, 0.17f, 1.84f, 0.08f}, T + 1);
         head.texel = 0.f;
@@ -787,7 +789,8 @@ inline void mobMesh(const Mob& m, float time, float light, std::vector<Vertex>& 
 inline float mobRayHit(const Mob& m, float ox, float oy, float oz, float dx, float dy, float dz, float maxD) {
     const MobInfo& mi = mobInfo(m.type);
     if (m.vanish >= 0.f) return -1.f;  // ein versinkender Geist ist nicht mehr zu treffen
-    const float lo[3] = {m.x - mi.radius, m.y, m.z - mi.radius}, hi[3] = {m.x + mi.radius, m.y + mi.height, m.z + mi.radius};
+    // ab 1.88 so hoch wie das Tier (Basaltkoloss und Basaltkönig ließen sich vorher nur unten treffen)
+    const float lo[3] = {m.x - mi.radius, m.y, m.z - mi.radius}, hi[3] = {m.x + mi.radius, m.y + std::max(mi.height, mobColH(m.type)), m.z + mi.radius};
     const float o[3] = {ox, oy, oz}, d[3] = {dx, dy, dz};
     float t0 = 0.f, t1 = maxD;
     for (int a = 0; a < 3; ++a) {

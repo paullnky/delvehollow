@@ -2,6 +2,27 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.88 – 04.12.2026
+
+### Geändert
+- **Ziegel:** Aus 4 Blöcken entstehen jetzt immer 4 Ziegel (vorher 2): Serpentinit, Gneis, Fluorit, Rhyolith, Limonit, Salz und
+  Blauschiefer; Schneeziegel aus 4 Schneebällen ebenfalls 4.
+- **Metallgitter** bestehen aus echten Stäben mit geschlossenen Seiten: Von der Seite sieht man nicht mehr in die Stäbe hinein.
+- **Basaltkönig:** 6000 statt 16000 HP und nur noch anderthalbmal so groß wie der Basaltkoloss (vorher doppelt). Die glühenden
+  Spalten auf der Brust sitzen mittig. Seine Lebensleiste erscheint nur noch, solange man in seiner Halle steht.
+- **Basaltkoloss und Glimmauge** haben je 400 HP (vorher 1600 und 640); Treffer gegen sie zählen weiterhin halb.
+- **Die Halle des Basaltkönigs** hat doppelt so viel Fläche: 23 Blöcke breit und 11 oder 15 tief (vorher 11 bzw. 15 mal 11).
+  Die Pfeiler stehen auf der langen Seite etwa auf einem Viertel der Länge.
+- **Treffer bis zum Kopf:** Basaltkönig und Basaltkoloss lassen sich auf ihrer ganzen Höhe treffen, nicht mehr nur unten.
+- **Ladebildschirm** erscheint sofort beim Antippen einer Welt, das Laden beginnt erst danach.
+- Die Kammer am Schwefelloch der Oberwelt hat keine gewöhnliche Fackel mehr, dort leuchten nur die Schwefelkristalle.
+
+### Behoben
+- Seebrücken in der Schwefeltiefe endeten an manchen Chunkgrenzen mitten über dem Sud, wenn auf derselben Linie zwei Seen dicht
+  hintereinander lagen. Jetzt reichen sie immer von Ufer zu Ufer; auch in schon besuchten Gegenden wird die fehlende Hälfte ergänzt.
+- Die Lebensleiste des Basaltkönigs war auch außerhalb der Festung zu sehen, etwa im Kampf mit einem Basaltkoloss.
+- Im Handbuch steht beim Salz kein Hinweis mehr auf den früheren weißen Marmor.
+
 ## 1.87 – 04.12.2026
 
 ### Neu

@@ -1530,7 +1530,7 @@ constexpr int TILE_SALC_TOP = TILE_C184_END, TILE_SALC_FRONT = TILE_SALC_TOP + 1
               TILE_C185_END = TILE_ENCH0 + 9 * 4;
 static_assert(TILE_C185_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // ab 1.87 Metallgitter (Eisenstäbe mit Lücken, auch das Symbol)
-constexpr int TILE_BARS = TILE_C185_END, TILE_SULFUR_CORE = TILE_BARS + 1, TILE_SULFUR_WAND = TILE_BARS + 2, TILE_C187_END = TILE_BARS + 3;  // ab 1.87 auch Schwefelkern und Schwefelstab
+constexpr int TILE_BARS = TILE_C185_END, TILE_SULFUR_CORE = TILE_BARS + 1, TILE_SULFUR_WAND = TILE_BARS + 2, TILE_BARS_SIDE = TILE_BARS + 3, TILE_C187_END = TILE_BARS + 4;  // ab 1.88 Seiten der Gitterstäbe  // ab 1.87 auch Schwefelkern und Schwefelstab
 static_assert(TILE_C187_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // Farben des Kunststoffs (0 Naturweiß, 1 Schwarz, 2 Rot, 3 Zitronengelb, 4 Grün, 5 Blau, 6 Türkis, 7 Pink, 8 Hellblau, 9 Hellgrün,
 // 10 Mint, 11 Orange, 12 Violett, 13 Magenta)

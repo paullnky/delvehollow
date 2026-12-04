@@ -2799,6 +2799,21 @@ struct Game {
         pendingEdit.clear(); heldEdits.clear();
     }
 
+    // ab 1.88: der Ladebildschirm erscheint sofort nach dem Antippen. Die eigentliche Arbeit (Welt zurücksetzen, Spielstand
+    // lesen) beginnt erst, wenn er mindestens ein Bild lang zu sehen war (Stufe -2); vorher wirkte es, als passiere nichts.
+    int pendingStartSlot = -1, pendingStartFrames = 0;
+    void requestStart(int slot) {
+        pendingStartSlot = slot; pendingStartFrames = 2;
+        curSlot = slot; travelLoad = 0;
+        loadExisting = slotInfo[slot].exists;
+        loadStage = -2; startBiome = -1; loadMeshDone = loadMeshTotal = 0;
+        mode = Mode::LOADING;
+    }
+    uint32_t loadingSeed() const {  // Seed für den Ladebildschirm, auch bevor die Welt angelegt ist
+        if (loadStage != -2) return world.seed();
+        if (pendingStartSlot >= 0 && slotInfo[pendingStartSlot].exists) return slotInfo[pendingStartSlot].seed;
+        return pendingNew && pendingSeedSet ? pendingSeed : 0u;
+    }
     // Weltplatz öffnen: vorhandene Welt laden, sonst eine neue mit zufälligem Seed beginnen
     // Weltplatz öffnen; die Einstellungen (alle Rohstoffe, unsterblich, Inventar behalten) kommen aus worldN.cfg
     void startSlot(int slot) {
@@ -2898,6 +2913,13 @@ struct Game {
     double loadT0 = 0.0;
     static constexpr int LOAD_RADIUS = 4;  // so viele Chunks um den Startpunkt sind fertig, bevor das Spiel beginnt
     void updateLoading() {
+        if (loadStage == -2) {  // ab 1.88: erst den Ladebildschirm zeigen, dann die Welt öffnen
+            if (--pendingStartFrames > 0) return;
+            const int sl = pendingStartSlot;
+            pendingStartSlot = -1;
+            if (sl >= 0) startSlot(sl); else mode = Mode::WORLDS;
+            return;
+        }
         const double t0 = now();
         if (loadStage == -1) {
             while (!biomeFind.done && now() - t0 < 0.02) world.findBiomeStep(biomeFind, 64);
@@ -2972,6 +2994,7 @@ struct Game {
 
     float loadProgress() const {
         const float b0 = startBiome >= 0 ? 0.10f : 0.f;  // Anteil der Biom-Suche
+        if (loadStage == -2) return 0.f;
         if (loadStage == -1) return b0 * std::min(1.f, float(biomeFind.ring) / 25.f);
         if (loadStage == 0) return b0 + (0.30f - b0) * std::min(1.f, float(spawnSearch.ring) / 6.f);
         const float p0 = loadExisting ? 0.f : 0.30f, p1 = loadExisting ? 0.20f : 0.55f;  // vorhandene Welt: keine Startpunkt-Suche
@@ -2979,6 +3002,7 @@ struct Game {
         return p1 + (1.f - p1) * (loadMeshTotal > 0 ? float(loadMeshDone) / float(loadMeshTotal) : 0.f);
     }
     const char* loadStageText() const {
+        if (loadStage == -2) return loadExisting ? "SPIELSTAND WIRD GELADEN" : "GELAENDE WIRD ERZEUGT";  // ab 1.88
         if (loadStage <= 0) return "STARTPUNKT WIRD GESUCHT";
         if (loadStage == 1) return loadExisting ? "SPIELSTAND WIRD GELADEN" : "GELAENDE WIRD ERZEUGT";
         return "WELT WIRD AUFGEBAUT";
@@ -3300,7 +3324,7 @@ struct Game {
 
     bool backHandled() const { return mode != Mode::MENU; }
     void onBack() {  // Zurück-Taste/-Geste: Buch -> Inventar -> geschlossen -> Menü; im Menü beendet das System die App
-        if (mode == Mode::LOADING) { if (travelLoad) return; curSlot = -1; worldInit = false; mode = Mode::WORLDS; refreshSlots(); return; }  // ab 1.85: beim Weltwechsel kein Zurück
+        if (mode == Mode::LOADING) { if (travelLoad) return; pendingStartSlot = -1; curSlot = -1; worldInit = false; mode = Mode::WORLDS; refreshSlots(); return; }  // ab 1.85: beim Weltwechsel kein Zurück
         if (mode == Mode::OPTIONS) { leaveOptions(); return; }
         if (mode == Mode::STATS || mode == Mode::WORLDS) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; mode = Mode::MENU; return; }
         if (mode == Mode::SKINS) { skinBack(); return; }  // ab 1.74
@@ -6018,11 +6042,11 @@ struct Game {
     float portalFade = 0.f, portalCd = 0.f;     // grüner Übergang; Sperre nach einem Wechsel
     float sulfurSpawnT = 0.f, sudMistT = 0.f;
     // ab 1.82 (Zutritt nur mit Schattenrüstung): viel zäher und stärker; Treffer gegen sie zählen nur halb
-    static constexpr float WALKER_HP = MOB_MAX_HP * 8.f, EYE_HP = MOB_MAX_HP * 3.2f;
+    static constexpr float WALKER_HP = 400.f, EYE_HP = 400.f;  // ab 1.88 je 400 HP (vorher 1600 und 640)
     static constexpr float WALKER_DMG = 30.f, ORB_DMG = 16.f;  // alte Einheiten: 300 bzw. 160 HP vor der Rüstung (Schattenrüstung: 45 bzw. 24)
     static constexpr float SULFUR_HIT_MUL = 0.5f;
-    // ab 1.85 Basaltkönig: 16000 HP (Treffer zählen voll), Schlag 400 HP, Nebelkugel 240 HP vor der Rüstung
-    static constexpr float WARDEN_HP = 16000.f, WARDEN_DMG = 40.f, WARDEN_ORB_DMG = 24.f;
+    // ab 1.85 Basaltkönig: 6000 HP (ab 1.88; Treffer zählen voll), Schlag 400 HP, Nebelkugel 240 HP vor der Rüstung
+    static constexpr float WARDEN_HP = 6000.f, WARDEN_DMG = 40.f, WARDEN_ORB_DMG = 24.f;  // ab 1.88 6000 HP (vorher 16000)
     struct MistOrb { V3 p, v; float life; float dmg = 16.f; float size = 1.f; };  // dmg/size ab 1.85 (Basaltkönig)
     std::vector<MistOrb> mistOrbs;
     bool inSulfurNow() const { return world.worldMode() == wgen::Gen::WM_AUTO ? sulfur::inZoneX(int(std::floor(pos.x))) : world.isSulfurWorld(); }  // ab 1.85 eigene Welt
@@ -6321,12 +6345,12 @@ struct Game {
         m.modeT += dt;
         m.attackCD = std::max(0.f, m.attackCD - dt);
         m.glideT = std::max(0.f, m.glideT - dt);  // Abklingzeit der Nebelkugeln
-        const V3 head{m.x, m.y + 6.6f, m.z}, chest{pos.x, pos.y + 1.1f, pos.z};
+        const V3 head{m.x, m.y + 4.95f, m.z}, chest{pos.x, pos.y + 1.1f, pos.z};  // ab 1.88 kleiner (Kopf auf 4,95 statt 6,6)
         if (m.mode == 0) {
             if (sees) {
                 m.chaseT = 0.3f; m.idleT = 0.f;
                 m.targetYaw = std::atan2(dx, -dz);
-                if (hd < 6.4f && std::fabs(dy) < 4.5f && m.attackCD <= 0.f) { m.mode = 1; m.modeT = 0.f; m.chaseT = 0.f; m.idleT = 2.f; }
+                if (hd < 5.2f && std::fabs(dy) < 4.5f && m.attackCD <= 0.f) { m.mode = 1; m.modeT = 0.f; m.chaseT = 0.f; m.idleT = 2.f; }
                 else if (hd > 7.5f && m.glideT <= 0.f && lineOfSight(head, chest)) { m.mode = 4; m.modeT = 0.f; m.chaseT = 0.f; m.idleT = 2.f; }
             }
             mobUpdate(m, dt, solidF, liquidF, waterF, lavaF);
@@ -6350,7 +6374,7 @@ struct Game {
                 m.ty = 1.f;
                 const float ex = pos.x - m.x, ez = pos.z - m.z, ed = std::sqrt(ex * ex + ez * ez);
                 const float fwx = std::sin(m.yaw), fwz = -std::cos(m.yaw);
-                if (!dead && ed < 6.4f && (ed < 1.5f || (ex * fwx + ez * fwz) / ed > 0.1f) && std::fabs(pos.y - m.y) < 5.f) {
+                if (!dead && ed < 5.2f && (ed < 1.5f || (ex * fwx + ez * fwz) / ed > 0.1f) && std::fabs(pos.y - m.y) < 5.f) {
                     hurt(WARDEN_DMG);
                     const float kx = ed > 0.01f ? ex / ed : fwx, kz = ed > 0.01f ? ez / ed : fwz;
                     kbX = kx * 14.f; kbZ = kz * 14.f;
@@ -8858,6 +8882,13 @@ struct Game {
                 rect(x0 + x * px, y0 + y * px, px, px, r, g, b, a);
             }
     }
+    // ab 1.88: die Leiste des Basaltkönigs nur, solange man in seiner Halle steht (vorher im Umkreis von 40 Blöcken, auch draußen
+    // im Kampf mit einem Basaltkoloss, so dass dessen Leben wie 16000 aussah)
+    bool wardenBarFor(const Mob& m) const {
+        const fortress::Hall h = world.fortressHall((int)std::floor(m.x), (int)std::floor(m.z));
+        if (!h.ok) return std::hypot(m.x - pos.x, m.z - pos.z) < 12.f;
+        return pos.x >= h.x0 - 1 && pos.x <= h.x1 + 2 && pos.z >= h.z0 - 1 && pos.z <= h.z1 + 2 && pos.y >= h.y - 4 && pos.y <= h.y + 12;
+    }
     // ab 1.75: Lebensleiste der Spinnenkönigin oben in der Mitte, solange sie in der Nähe ist und kämpft (oder verletzt ist)
     const Mob* bossNear() const {
         const Mob* best = nullptr;
@@ -8865,7 +8896,7 @@ struct Game {
         for (const Mob& m : mobs) {
             if ((m.type != MOB_QUEEN && m.type != MOB_WARDEN) || m.hp <= 0.f) continue;
             const float d = std::hypot(m.x - pos.x, m.z - pos.z);
-            const bool active = m.type == MOB_WARDEN ? d < 40.f : (m.chaseT > 0.f || m.hp < QUEEN_HP);  // ab 1.85 Basaltkönig: in seiner Halle immer
+            const bool active = m.type == MOB_WARDEN ? wardenBarFor(m) : (m.chaseT > 0.f || m.hp < QUEEN_HP);  // ab 1.88 Basaltkönig: nur, wenn man in seiner Halle ist
             if (d < 40.f && std::fabs(m.y - pos.y) < 16.f && active && d < bd) { bd = d; best = &m; }
         }
         return best;
@@ -9747,7 +9778,7 @@ struct Game {
                 return;
             }
             sfx.playFx(FX_CLICK, 0.6f);
-            if (slotInfo[i].exists) startSlot(i);
+            if (slotInfo[i].exists) requestStart(i);  // ab 1.88 Ladebildschirm sofort
             else openCreate(i, false);  // neue Welt: erst Einstellungen
             return;
         }
@@ -10875,8 +10906,8 @@ struct Game {
         if (travelLoad) std::snprintf(buf, sizeof buf, lang::tr("%s WIRD GELADEN"), lang::tr(travelLoad == 1 ? "SCHWEFELTIEFE" : "OBERWELT"));  // ab 1.85 Weltwechsel
         else std::snprintf(buf, sizeof buf, lang::tr(loadExisting ? "%s WIRD GELADEN" : "%s WIRD ERSTELLT"), worldName(curSlot).c_str());  // ab 1.68 mit Namen
         drawTextShadowC(buf, W * 0.5f, H * 0.42f, fitPx(buf, W * 0.9f, std::floor(H * 0.011f)), 1.f, 1.f, 1.f);
-        std::snprintf(buf, sizeof buf, lang::tr("SEED: %u"), world.seed());
-        drawTextShadowC(buf, W * 0.5f, H * 0.53f, fitPx(buf, W * 0.9f, std::floor(H * 0.0075f)), 0.80f, 0.80f, 0.83f);
+        std::snprintf(buf, sizeof buf, lang::tr("SEED: %u"), loadingSeed());
+        if (loadingSeed() != 0u || loadStage != -2) drawTextShadowC(buf, W * 0.5f, H * 0.53f, fitPx(buf, W * 0.9f, std::floor(H * 0.0075f)), 0.80f, 0.80f, 0.83f);
         const float bw = std::min(W * 0.8f, H * 1.0f), bh = H * 0.055f, bx = (W - bw) * 0.5f, by = H * 0.65f, e = std::max(2.f, std::floor(H * 0.004f));
         const float pr = std::max(0.f, std::min(1.f, loadProgress()));
         bevel(bx, by, bw, bh, 0.12f, 0.12f, 0.13f, 1.f);
@@ -11190,7 +11221,7 @@ struct Game {
             pendingSeedSet = !seedText.empty();
             pendingSeed = pendingSeedSet ? uint32_t(std::stoull(seedText)) : 0u;
             pendingBiome = newCfg.biome;
-            startSlot(sl);
+            requestStart(sl);  // ab 1.88 Ladebildschirm sofort
         }
     }
     void openCreate(int slot, bool existing) {

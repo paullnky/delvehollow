@@ -757,17 +757,17 @@ inline const std::vector<Recipe>& recipes() {
         };
         const uint8_t amats[5] = {IRON_INGOT, DIAMOND, OBSIDIANITE, GLASIT, FROSTIUM};
         for (int t = 0; t < 5; ++t) armor(amats[t], t < 4 ? uint8_t(IRON_HELMET + 4 * t) : uint8_t(FROSTIUM_HELMET));
-        // Treppen: 6 Blöcke -> 4 Treppen; Ziegel: 4 Gestein -> 2 Ziegel; Stufen: 3 Blöcke -> 6 Stufen
+        // Treppen: 6 Blöcke -> 4 Treppen; Ziegel: 4 Gestein -> 4 Ziegel (ab 1.88, vorher 2); Stufen: 3 Blöcke -> 6 Stufen
         auto stairs = [&](uint8_t m, uint8_t out, uint16_t od = 0) { add(out, 4, {{m, 6}}, T, od); };
         stairs(RUBY_PLANKS, RUBY_STAIRS); stairs(PALM_PLANKS, PALM_STAIRS); stairs(SPRUCE_PLANKS, SPRUCE_STAIRS);
         stairs(AZURE_PLANKS, AZURE_STAIRS); stairs(GOLD_PLANKS, GOLD_STAIRS);
-        add(SERP_BRICKS, 2, {{SERPENTINITE, 4}}); add(GNEISS_BRICKS, 2, {{GNEISS, 4}});
+        add(SERP_BRICKS, 4, {{SERPENTINITE, 4}}); add(GNEISS_BRICKS, 4, {{GNEISS, 4}});  // ab 1.88 je 4
         stairs(SERP_BRICKS, SERP_STAIRS); stairs(GNEISS_BRICKS, GNEISS_STAIRS);
         {
             const uint8_t rk[5] = {FLUORITE, RHYOLITE, LIMONITE, MARBLE, BLUESCHIST};
             const uint8_t br[5] = {FLUORITE_BRICKS, RHYOLITE_BRICKS, LIMONITE_BRICKS, MARBLE_BRICKS, BLUESCHIST_BRICKS};
             const uint8_t st[5] = {FLUORITE_STAIRS, RHYOLITE_STAIRS, LIMONITE_STAIRS, MARBLE_STAIRS, BLUESCHIST_STAIRS};
-            for (int i = 0; i < 5; ++i) { add(br[i], 2, {{rk[i], 4}}); stairs(br[i], st[i]); }
+            for (int i = 0; i < 5; ++i) { add(br[i], 4, {{rk[i], 4}}); stairs(br[i], st[i]); }  // ab 1.88 4 Ziegel statt 2
             // Treppen auch aus dem rohen Gestein und aus Sandstein (zweites Material der Ziegel- bzw. Steintreppe)
             for (int i = 0; i < 5; ++i) stairs(rk[i], st[i], 1);
             stairs(SERPENTINITE, SERP_STAIRS, 1); stairs(GNEISS, GNEISS_STAIRS, 1); stairs(SANDSTONE, STONE_STAIRS, 1);
@@ -783,7 +783,7 @@ inline const std::vector<Recipe>& recipes() {
         add(COBBLE_SLAB, 6, {{STONE_BRICKS_ITEM, 3}}, T, 1);
         add(XITEM, 1, {{SNOWBALL, 4}}, false, XI_SNOW_BLOCK);          // ab 1.84 Schneeblock (ab 1.85 aus 4 statt 2 Schneebällen); Schneestufe daraus
         add(PLANK_SLAB, 6, {{XITEM, 3, XI_SNOW_BLOCK}}, T, 1);
-        add(SNOW_BRICKS_ITEM, 2, {{SNOWBALL, 4}});                     // Schneeziegel; Treppen und Stufen daraus
+        add(SNOW_BRICKS_ITEM, 4, {{SNOWBALL, 4}});                     // Schneeziegel: ab 1.88 4 Schneebälle -> 4 (vorher 2); Treppen und Stufen daraus
         stairs(SNOW_BRICKS_ITEM, PLANK_STAIRS, 1);
         add(STONE_SLAB, 6, {{SNOW_BRICKS_ITEM, 3}}, T, 1);
         add(LADDER, 1, {{STICK, 6}}, T);

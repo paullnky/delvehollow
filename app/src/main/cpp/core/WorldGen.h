@@ -750,9 +750,10 @@ public:
                         const int x = DX[door] != 0 ? t * DX[door] : a, z = DZ[door] != 0 ? t * DZ[door] : a;
                         set(x, y, z, AIR, uint8_t(0));
                     }
-            // Fackel auf dem Boden neben dem Durchgang (innen); in der Schwefeltiefe eine Schwefelfackel
+            // Schwefelfackel auf dem Boden neben dem Durchgang (innen), nur in der Schwefeltiefe; ab 1.88 in der Oberwelt keine
+            // gewöhnliche Fackel mehr (dort leuchten nur die Schwefelkristalle)
             const int tx = DX[door] != 0 ? 4 * DX[door] : 2, tz = DZ[door] != 0 ? 4 * DZ[door] : 2;
-            set(tx, fy + 1, tz, sulfurSide ? uint8_t(SULFUR_TORCH_B) : uint8_t(TORCH), uint8_t(0));
+            if (sulfurSide) set(tx, fy + 1, tz, SULFUR_TORCH_B, uint8_t(0));
         }
     }
     // ab 1.85: das Schwefelloch der Schwefeltiefe steht frei auf der ebenen Fläche, ohne Kammer, Wände und Decke: ein Boden aus
@@ -1108,19 +1109,17 @@ public:
             for (int line = first; line <= vHi + 2; line += 96) {
                 if (line + 2 < vLo || line - 2 > vHi) continue;
                 auto isLake = [&](int t) { const int wx = alongZ ? line : t, wz = alongZ ? t : line; return g.lake(wx, wz) < sulfur::Gen::LAKE_T && sulfur::Gen::portalDist(wx, wz) > 40.f; };
-                // See, der in diesen Chunk (mit Rampen) hineinreicht: von einer Stelle im Chunk nach beiden Seiten bis zum Ufer
-                int seed = -1;
-                for (int t = tLo - 4; t <= tHi + 4; ++t) if (isLake(t)) { seed = t; break; }
-                if (seed < 0) {
-                    // nur Rampe im Chunk: ein See kann gleich dahinter beginnen
-                    for (int t = tLo - 5; t <= tHi + 5; t += 1) if (isLake(t)) { seed = t; break; }
-                    if (seed < 0) continue;
-                }
-                int a = seed, b = seed;
-                while (a > seed - 320 && isLake(a - 1)) --a;
-                while (b < seed + 320 && isLake(b + 1)) ++b;
+                // ab 1.88: jeder See, der (mit seinen Rampen) in diesen Chunk reicht, wird für sich geprüft. Bis 1.87 nur der erste,
+                // den der Chunk fand: lagen auf einer Linie zwei Seen dicht hintereinander, fehlte im einen Chunk die Brücke, die der
+                // Nachbarchunk baute, und sie endete mitten über dem Sud.
+                for (int t0 = tLo - 9; t0 <= tHi + 9; ++t0) {
+                if (!isLake(t0)) continue;
+                int a = t0, b = t0;
+                while (a > t0 - 320 && isLake(a - 1)) --a;
+                while (b < t0 + 320 && isLake(b + 1)) ++b;
+                t0 = b;  // der nächste See beginnt frühestens dahinter
                 if (!isLake(a - 1) && !isLake(b + 1)) {} else continue;  // zu lang
-                if (b - a < 20 || b - a > 300 || a <= seed - 320 || b >= seed + 320) continue;  // ab 1.84: gleiche Wahl in jedem Chunk
+                if (b - a < 20 || b - a > 300) continue;  // gleiche Wahl in jedem Chunk (hängt nur von a und b ab)
                 if (sulfur::hf(line, a, g.s + 120u) > 0.6f) continue;  // nicht über jeden See
                 const int deck = P + 4;
                 for (int t = std::max(a - 8, tLo); t <= std::min(b + 8, tHi); ++t)
@@ -1153,6 +1152,7 @@ public:
                             put(lx, y, lz, BASALT_BRICK_B);
                         }
                     }
+                }
             }
         };
         lakeBridges(true);

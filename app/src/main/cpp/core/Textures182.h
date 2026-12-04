@@ -154,6 +154,9 @@ inline void makeAtlas182(std::vector<uint8_t>& px) {
             for (int x = 0; x < 16; ++x) {
                 const uint32_t c = BARS[y * 16 + x];
                 put(px, TILE_BARS, x, y, float((c >> 24) & 255), float((c >> 16) & 255), float((c >> 8) & 255), float(c & 255));
+                // ab 1.88 Seiten der Stäbe: ganz undurchsichtig, die Schattierung des senkrechten Stabs (Spalte 3 hell, 4 dunkel)
+                const uint32_t sc = BARS[y * 16 + 3 + (x & 1)];
+                put(px, TILE_BARS_SIDE, x, y, float((sc >> 24) & 255), float((sc >> 16) & 255), float((sc >> 8) & 255), 255.f);
             }
     }
     // ab 1.87 Schwefelkern (Beute des Basaltkönigs) und Schwefelstab

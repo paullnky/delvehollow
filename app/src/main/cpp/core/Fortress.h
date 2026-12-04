@@ -103,9 +103,10 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
     }
     const int along = (L->gateSide & 1) ? nz : nx;
     L->gateCell = 1 + R(along - 2);
-    // Halle am anderen Ende: 3 Zellen tief, 3 oder 4 breit
-    const int hallW = 3 + R(2);
-    if (L->gateSide & 1) { L->hw = 3; L->hd = hallW; } else { L->hw = hallW; L->hd = 3; }
+    // Halle am anderen Ende: ab 1.88 doppelt so viel Fläche wie bis 1.87 (3 Zellen tief, 3 oder 4 breit): 6 Zellen breit und
+    // 3 oder 4 tief (innen 23 x 11 statt 11 x 11 bzw. 23 x 15 statt 15 x 11 Blöcke)
+    const int hallDeep = 3 + R(2), hallW = 6;
+    if (L->gateSide & 1) { L->hw = hallDeep; L->hd = hallW; } else { L->hw = hallW; L->hd = hallDeep; }
     switch (L->gateSide) {
         case 0: L->hz0 = nz - L->hd; L->hx0 = 1 + R(nx - L->hw - 1); break;
         case 2: L->hz0 = 0;          L->hx0 = 1 + R(nx - L->hw - 1); break;
@@ -254,7 +255,9 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
                 const int d = std::abs(ax) == 2 ? (ax > 0 ? 3 : 1) : (az > 0 ? 0 : 2);  // hohe Seite zur Mitte
                 set(x, hallFloor + 1, z, SPRUCE_STAIRS, stairMeta(d, false));
             }
-        const int ix = std::max(3, (L->hallX1 - L->hallX0) / 2 - 1), iz = std::max(3, (L->hallZ1 - L->hallZ0) / 2 - 1);
+        // Pfeiler: auf der kurzen Seite nah an der Wand, auf der langen Seite (ab 1.88, 23 Blöcke) etwa auf einem Viertel
+        auto pil = [](int span) { return span >= 20 ? span / 4 + 1 : std::max(3, span / 2 - 1); };
+        const int ix = pil(L->hallX1 - L->hallX0), iz = pil(L->hallZ1 - L->hallZ0);
         static const int V[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
         for (int sx = -1; sx <= 1; sx += 2)
             for (int sz = -1; sz <= 1; sz += 2) {
