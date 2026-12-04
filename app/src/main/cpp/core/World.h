@@ -597,6 +597,7 @@ public:
         int x = 0, z = 0, ex = 0, ez = 0;  // Treffer im Inneren bzw. erster Treffer am Rand
     };
     static constexpr int BIOME_STEP = 48, BIOME_RINGS = 110;  // bis etwa 5000 Blöcke weit
+    static constexpr int BIOME_LAND = -2;  // ab 1.90: beliebiges Biom außer Ozean
     wgen::Biome biomeAt(int x, int z) const { return gen_.biomeAt(x, z); }
     template <class Fn> void caveFeaturesNear(int x0, int z0, int x1, int z1, Fn fn) const { gen_.caveFeaturesNear(x0, z0, x1, z1, fn); }  // ab 1.75
     bool findBiomeStep(BiomeFind& f, int maxPoints) {
@@ -611,10 +612,11 @@ public:
                 else { i = -r; j = r - (k - 3 * s); }
             }
             const int x = i * BIOME_STEP, z = j * BIOME_STEP;
-            if (int(biomeAt(x, z)) == f.biome) {
-                const int D = 40;
-                const bool inner = int(biomeAt(x + D, z)) == f.biome && int(biomeAt(x - D, z)) == f.biome &&
-                                   int(biomeAt(x, z + D)) == f.biome && int(biomeAt(x, z - D)) == f.biome;
+            // ab 1.90: biome == BIOME_LAND sucht nur Land, also irgendein Biom außer dem Ozean (zufälliges Start-Biom)
+            auto ok = [&](int qx, int qz) { const int b = int(biomeAt(qx, qz)); return f.biome == BIOME_LAND ? b != int(wgen::OCEAN) : b == f.biome; };
+            if (ok(x, z)) {
+                const int D = f.biome == BIOME_LAND ? 120 : 40;  // Land: nicht direkt am Ozean
+                const bool inner = ok(x + D, z) && ok(x - D, z) && ok(x, z + D) && ok(x, z - D);
                 if (inner) { f.x = x; f.z = z; f.found = true; f.done = true; break; }
                 if (!f.edgeFound) { f.edgeFound = true; f.ex = x; f.ez = z; }
             }

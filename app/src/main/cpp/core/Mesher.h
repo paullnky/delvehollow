@@ -39,7 +39,7 @@ inline int phantomChestTile(int face, int dir) {
 inline int tileFor(uint8_t b, int face, int meta = 0) {
     if (isDoor(b)) {  // ab 1.39: Vorderseite (Griff) innen, Rückseite außen, Kanten, oben/unten
         const bool up = doorUpper(b);
-        const int w = meta >= 0 && meta < 6 ? meta : 0;  // ab 1.71 Holzart im Blockzustand
+        const int w = meta >= 0 && meta < WOOD_TYPES ? meta : 0;  // ab 1.71 Holzart im Blockzustand (ab 1.90 bis Rostholz)
         if (face == 2) return doorTileWood(TILE_DOOR_TOP, w);
         if (face == 3) return doorTileWood(TILE_DOOR_BOTTOM, w);
         static const int FD[6] = {1, 3, 0, 0, 2, 0};  // Fläche -> Himmelsrichtung
@@ -155,6 +155,7 @@ inline int tileFor(uint8_t b, int face, int meta = 0) {
         case GOLD_SAPLING: return TILE_GOLD_SAPLING;
         case WILD_GRASS: return TILE_WG0;  // ab 1.62 (Form und Farbe setzt das Meshen)
         case YELLOW_GRASS: return face == 2 ? TILE_YELLOW_GRASS_TOP : face == 3 ? TILE_DIRT : TILE_YELLOW_GRASS_SIDE;
+        case RUST_GRASS: return face == 2 ? TILE_RUST_GRASS_TOP : face == 3 ? TILE_DIRT : TILE_RUST_GRASS_SIDE;  // ab 1.90 gesäter Rostgrasblock
         case RUBY_GRASS: return face == 2 ? TILE_RUBY_GRASS_TOP : face == 3 ? TILE_DIRT : TILE_RUBY_GRASS_SIDE;  // gesäte Grasblöcke (ab 1.52)
         case AZURE_GRASS: return face == 2 ? TILE_AZURE_GRASS_TOP : face == 3 ? TILE_DIRT : TILE_AZURE_GRASS_SIDE;
         case SERPENTINITE: return TILE_SERPENTINITE;  // ab 1.50
@@ -846,6 +847,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         else if (g == AZURE_GRASS) col = 2;
                         else if (g == YELLOW_GRASS) col = 3;
                         else if (g == VIOLET_GRASS_B) col = 4;  // ab 1.75 hohes violettes Gras
+                        else if (g == RUST_GRASS) col = 5;      // ab 1.90 auf gesätem Rostgras
                         else if (g == GRASS && !(c.getMeta(x, y - 1, z) & GRASS_GREEN)) {  // ab 1.85 gesetztes grünes Gras bleibt grün
                             const uint8_t bio = c.biome[z * CX + x];
                             col = bio == wgen::RUBY_FOREST ? 1 : (bio == wgen::AZURE_FOREST ? 2 : (bio == wgen::RUST_WOOD ? 5 : 0));
@@ -935,7 +937,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                             int t = plast ? TILE_PLASTIC0 + pcol : furn::planksTile(wood);
                             bool stretch = false;
                             if (part.mat == 1) { t = TILE_CUSHION; }
-                            else if (part.mat == 2) { if (f == FRONT[fac]) { t = plast ? TILE_PDRAWER0 + pcol : TILE_DRAWER0 + wood; stretch = true; } }
+                            else if (part.mat == 2) { if (f == FRONT[fac]) { t = plast ? TILE_PDRAWER0 + pcol : drawerTile(wood); stretch = true; } }
                             else if (part.mat == 3) t = TILE_METAL;
                             else if (part.mat == 4) { if (f == 2 || f == 3) t = TILE_METAL; else { t = TILE_SAW_BLADE; stretch = true; } }
                             else if (part.mat == 5) { t = f == 2 ? TILE_SAW_TOP : (f == 3 ? TILE_SAW_SIDE : TILE_SAW_SIDE); stretch = f != 3; }

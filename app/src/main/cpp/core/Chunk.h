@@ -122,9 +122,12 @@ constexpr uint8_t AZURE_LOG = 194, AZURE_LEAVES = 195, AZURE_PLANKS = 196, AZURE
 // ab 1.89 Rosthain: Laub und Feueropal-Erz liegen nur in der Welt (nie im Inventar) und nutzen IDs, die als Block frei waren
 // (130 und 131 sind im Inventar Giftflasche und Rubin)
 constexpr uint8_t RUST_LEAVES = 130, FIRE_OPAL_ORE = 131;
+// ab 1.90 Rostgrasblock (gesät aus Rostgrassamen; das natürliche Gras im Rosthain bleibt GRASS und wird nach Biom gefärbt).
+// Nur in der Welt (als Gegenstand trägt die ID 150 die Bernsteinkette); im Inventar ist er XITEM XI_RUST_GRASS
+constexpr uint8_t RUST_GRASS = 150;
 constexpr uint8_t RUBY_GRASS = 199, AZURE_GRASS = 253;
 constexpr uint8_t AZURITE_ORE = 254;  // ab 1.52: Azuriterz, nur unter dem Azurwald  // eigene Grasblöcke (aus Grassamen); natürliches Gras ist GRASS, gefärbt je Biom
-inline bool isGrassB(uint8_t b) { return b == GRASS || b == RUBY_GRASS || b == AZURE_GRASS || b == YELLOW_GRASS || b == 117 /* ab 1.75 VIOLET_GRASS_B */; }
+inline bool isGrassB(uint8_t b) { return b == GRASS || b == RUBY_GRASS || b == AZURE_GRASS || b == YELLOW_GRASS || b == 117 /* ab 1.75 VIOLET_GRASS_B */ || b == RUST_GRASS /* ab 1.90 */; }
 // Holzarten zusammengefasst: normal und Rubin verhalten sich gleich (Abbau, Laubzerfall, Licht, Kollision)
 inline bool isLeaves(uint8_t b) { return b == LEAVES || b == RUBY_LEAVES || b == PALM_LEAVES || b == SPRUCE_LEAVES || b == AZURE_LEAVES || b == GOLD_LEAVES || b == RUST_LEAVES; }
 // ab 1.73: Zustand Bit 4 eines Stamms = vom Spieler gesetzt (Bit 0-1: Achse). Nur gewachsene Stämme fällt das Spiel als ganzen Baum.
@@ -165,7 +168,9 @@ inline bool isFence(uint8_t b) { return b == FENCE; }
 inline bool isGate(uint8_t b) { return b == FENCE_GATE; }
 // ab 1.69: weitere Welt-Blöcke auf IDs, die sonst nur Gegenstände tragen (64..105; Gegenstände liegen nie in der Welt):
 // Möbel (6 Arten x 6 Holzarten), Sägetisch, freie Glasscheiben (4 IDs) und Erdöl. Der Blockzustand hat nur 4 Bit.
-constexpr int FURN_KINDS = 6, WOOD_TYPES = 6;   // Stuhl, Tisch, Kommode, Hocker, Bank, Couch; Eiche, Rubin, Palme, Nadelholz, Azur, Gold
+constexpr int FURN_KINDS = 6, WOOD_TYPES = 7;   // Stuhl, Tisch, Kommode, Hocker, Bank, Couch; Eiche, Rubin, Palme, Nadelholz, Azur, Gold, ab 1.90 Rost
+constexpr int FURN_WOOD_STRIDE = 6;              // die Möbel-IDs 64..99 tragen die ersten sechs Holzarten (Art * 6 + Holz)
+constexpr int WOOD_RUST = 6;                     // ab 1.90 Rostholz: Möbel auf eigenen IDs (RW_FURN), Tür und Floß wie die anderen
 enum FurnKind : int { FK_CHAIR = 0, FK_TABLE, FK_DRESSER, FK_STOOL, FK_BENCH, FK_COUCH, FK_SAWTABLE };
 constexpr uint8_t FURN_FIRST = 64, FURN_LAST = 99, SAWTABLE_B = 100;
 constexpr uint8_t PANE_FREE_FIRST = 101, PANE_FREE_LAST = 104, OIL = 105;
@@ -188,10 +193,14 @@ constexpr int LAMP_LIGHTS = 28;  // Lichtfarben: 0..13 Kunststofflampe (ab 1.75 
 inline int lampLightIndex(int meta) { return (meta >> 4) & 15; }
 inline bool isPlasticFurn(uint8_t b) { return b >= PFURN_FIRST && b <= PFURN_LAST; }
 inline int plasticColorOf(int meta) { return (meta >> 4) & 15; }
-inline bool isFurnB(uint8_t b) { return (b >= FURN_FIRST && b <= FURN_LAST) || isPlasticFurn(b); }
-inline int furnKind(uint8_t b) { return isPlasticFurn(b) ? b - PFURN_FIRST : (b - FURN_FIRST) / WOOD_TYPES; }
-inline int furnWood(uint8_t b) { return isPlasticFurn(b) ? 0 : (b - FURN_FIRST) % WOOD_TYPES; }
-inline uint8_t furnBlock(int kind, int wood) { return uint8_t(FURN_FIRST + kind * WOOD_TYPES + wood); }
+// ab 1.90 Rostholzmöbel: je Art eine eigene ID (nur in der Welt; als Gegenstände tragen diese IDs Rubinspitzhacke, Garn,
+// Baumwollsamen, Rucksack, Angel und Bernstein)
+inline const uint8_t* rwFurnIds() { static const uint8_t I[FURN_KINDS] = {132, 143, 144, 145, 146, 147}; return I; }
+inline int rwFurnKind(uint8_t b) { if (b != 132 && (b < 143 || b > 147)) return -1; return b == 132 ? 0 : b - 142; }
+inline bool isFurnB(uint8_t b) { return (b >= FURN_FIRST && b <= FURN_LAST) || isPlasticFurn(b) || rwFurnKind(b) >= 0; }
+inline int furnKind(uint8_t b) { if (const int k = rwFurnKind(b); k >= 0) return k; return isPlasticFurn(b) ? b - PFURN_FIRST : (b - FURN_FIRST) / FURN_WOOD_STRIDE; }
+inline int furnWood(uint8_t b) { if (rwFurnKind(b) >= 0) return WOOD_RUST; return isPlasticFurn(b) ? 0 : (b - FURN_FIRST) % FURN_WOOD_STRIDE; }
+inline uint8_t furnBlock(int kind, int wood) { return wood == WOOD_RUST ? rwFurnIds()[kind] : uint8_t(FURN_FIRST + kind * FURN_WOOD_STRIDE + wood); }
 // Zustand der Möbel: Bit 0-1 Richtung (Vorderseite: 0 Norden/-Z, 1 Osten, 2 Süden, 3 Westen), Bit 2: rechte Hälfte (Bank, Couch)
 inline int furnFacing(int meta) { return meta & 3; }
 inline bool furnRight(int meta) { return (meta & 4) != 0; }
@@ -215,7 +224,7 @@ inline bool gateAlongX(int meta) { return (meta & 1) == 0; }  // geschlossene Pl
 constexpr uint8_t GLOWSTICK_B = 148, VOLTARITE_ORE = 149;
 inline bool isStairs(uint8_t b);
 inline bool isSlab(uint8_t b);
-inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || b == RUST_LEAVES || b == FIRE_OPAL_ORE /* ab 1.89 */ || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B || b == VEG_B || isSulfurBlock181(b) || b == SNOW_BLOCK_B) ; }
+inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || b == RUST_LEAVES || b == FIRE_OPAL_ORE /* ab 1.89 */ || b == RUST_GRASS /* ab 1.90 */ || rwFurnKind(b) >= 0 /* ab 1.90 Rostholzmöbel */ || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B || b == VEG_B || isSulfurBlock181(b) || b == SNOW_BLOCK_B) ; }
 
 inline bool isLava(uint8_t b) { return b >= LAVA && b <= LAVA_FLOW3; }
 inline int lavaLevel(uint8_t b) { return b - LAVA; }  // 0 = Quelle, 1..3 = fließend

@@ -28,7 +28,7 @@ inline SoundMat soundMat(uint8_t b) {
     if (b == 120 || b == 121) return SM_WOOD;          // Großpilz
     if (b == 122 || b == 123 || b == 124 || b == 126) return SM_LEAVES;  // Leuchtpilz, Spinnwebe, Eiersack, Ranke
     switch (b) {
-        case GRASS: case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: return SM_GRASS;  // ab 1.46 eigene Schritte auf Gras
+        case GRASS: case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: case RUST_GRASS: return SM_GRASS;  // ab 1.46 eigene Schritte auf Gras
         case DIRT: return SM_DIRT;
         case SAND: case GRAVEL: return SM_SAND;
         case WOOD: case PLANKS: case RUBY_WOOD: case RUBY_PLANKS: case PALM_LOG: case PALM_PLANKS: case SPRUCE_LOG: case SPRUCE_PLANKS: case AZURE_LOG: case AZURE_PLANKS: case GOLD_LOG: case GOLD_PLANKS: case RUST_LOG: case RUST_PLANKS: case CRAFTING_TABLE: case CHEST: case PHANTOM_CHEST: case PHANTOM_TORCH: case TORCH: case TORCH_N: case TORCH_E: case TORCH_S: case TORCH_W:

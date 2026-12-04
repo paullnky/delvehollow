@@ -1192,11 +1192,11 @@ struct Game {
         } else if (screenMode == 2 && crushOpen) {  // ab 1.76 Zerkleinerer: Stein, Bruchstein, Kies hinein, Brennstoff wie im Ofen
             Furnace& f = curFurnace();
             if (crushResult(st.type) != AIR) v.push_back(&f.in);
-            else if (fuelTime(st.type) > 0.f) v.push_back(&f.fuel);
+            else if (fuelTime(st.type, st.dmg) > 0.f) v.push_back(&f.fuel);
         } else if (screenMode == 2) {  // Ofen: Schmelzbares hinein, Brennbares in den Brennstoffplatz
             Furnace& f = furnaces[furnaceKey];
             if (smeltResult(st.type) != AIR) v.push_back(&f.in);
-            else if (fuelTime(st.type) > 0.f) v.push_back(&f.fuel);
+            else if (fuelTime(st.type, st.dmg) > 0.f) v.push_back(&f.fuel);
         } else if (screenMode == 8) {  // Recycler: Kohle als Brennstoff, Recycelbares in die Eingänge
             Recycler& r = recyclers[recyclerKey];
             RecycleOut ro;
@@ -2735,7 +2735,7 @@ struct Game {
         for (uint32_t k = 0; k < n; ++k) {
             Balloon b; b.kind = 1;
             if (!getF32(p, e, b.x) || !getF32(p, e, b.y) || !getF32(p, e, b.z) || !getF32(p, e, b.yaw) || p >= e) return false;
-            b.wood = uint8_t(std::min(5, int(*p++)));
+            b.wood = uint8_t(std::min(WOOD_TYPES - 1, int(*p++)));  // ab 1.90 bis Rostholz
             if (std::isfinite(b.x) && std::isfinite(b.y) && std::isfinite(b.z) && std::isfinite(b.yaw)) v.push_back(b);
         }
         if (!getU32(p, e, r)) return false;
@@ -2865,7 +2865,7 @@ struct Game {
         recyclers.clear();
         ashSkyInit = false; butterflies.clear(); dragonflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
         particles.clear();
-        drops.clear(); saplings.clear(); respawnCores.clear(); lastPortal = {0, -1, 0}; mistOrbs.clear(); portalFade = portalCd = 0.f; kbX = kbZ = 0.f; graves.clear(); lastDeath = {0, -1, 0}; waypoints.clear(); glowLife.clear(); glowProj.clear(); spells.clear(); bolts.clear(); dmgNums.clear(); mana = MANA_MAX; wandCd[0] = wandCd[1] = wandCd[2] = wandCd[3] = 0.f; wpEdit = -1; kbOpen = false; mobs.clear(); balloons.clear(); riding = -1; seated = false; balVert = 0.f; balBreak = -1; balProg = 0.f; pebbles.clear(); lastShotT = -10.0; eagleSpawnT = 0.f; jellySpawnT = 0.f; spawnedChunks.clear(); mobSpawnT = 0.f; leafQ = decltype(leafQ)(); leafQueued.clear(); leafScanned.clear();
+        drops.clear(); saplings.clear(); respawnCores.clear(); lastPortal = {0, -1, 0}; mistOrbs.clear(); portalFade = portalCd = 0.f; kbX = kbZ = 0.f; graves.clear(); lastDeath = {0, -1, 0}; waypoints.clear(); glowLife.clear(); glowProj.clear(); spells.clear(); bolts.clear(); dmgNums.clear(); mana = MANA_MAX; wandCd[0] = wandCd[1] = wandCd[2] = wandCd[3] = 0.f; wpEdit = -1; kbOpen = false; mobs.clear(); balloons.clear(); riding = -1; seated = false; balVert = 0.f; balBreak = -1; balProg = 0.f; pebbles.clear(); lastShotT = -10.0; eagleSpawnT = 0.f; jellySpawnT = 0.f; orcaSpawnT = 0.f; spawnedChunks.clear(); mobSpawnT = 0.f; leafQ = decltype(leafQ)(); leafQueued.clear(); leafScanned.clear();
         thumbNextT = 0.0; menuAfterThumb = false; thumbUnsaved = false;  // ab 1.70
         worldTime = 120.f; clockT = 0; bobPhase = bobAmp = landDip = 0.f;
         // ab 1.50: alle Zeitpunkte, die an clockT hängen, zurücksetzen (sonst blieb nach dem erneuten Öffnen einer Welt z.B. der
@@ -2899,8 +2899,8 @@ struct Game {
         spawnSearch = World::SpawnSearch();
         biomeFind = World::BiomeFind();
         startBiome = fromCreate ? pendingBiome : -1;
-        biomeFind.biome = std::max(0, startBiome);
-        loadStage = startBiome >= 0 ? -1 : 0;
+        biomeFind.biome = startBiome >= 0 ? startBiome : World::BIOME_LAND;  // ab 1.90 ohne Vorgabe: Land suchen (nicht im Ozean starten)
+        loadStage = -1;
         preload.clear();
         preloadIdx = 0;
         loadMeshDone = loadMeshTotal = 0;
@@ -4251,11 +4251,12 @@ struct Game {
         const Chunk* ch = world.find(int(std::floor(float(x) / CX)), int(std::floor(float(z) / CZ)));
         if (!ch) return GRASS;
         const uint8_t bio = ch->biome[(z - ch->cz * CZ) * CX + (x - ch->cx * CX)];
-        return bio == wgen::RUBY_FOREST ? RUBY_GRASS : bio == wgen::AZURE_FOREST ? AZURE_GRASS : uint8_t(GRASS);
+        return bio == wgen::RUBY_FOREST ? RUBY_GRASS : bio == wgen::AZURE_FOREST ? AZURE_GRASS : bio == wgen::RUST_WOOD ? RUST_GRASS : uint8_t(GRASS);  // ab 1.90 Rosthain
     }
-    uint8_t grassSeedFor(uint8_t b, int x, int z, uint8_t meta = 0) const {
+    Stack grassSeedFor(uint8_t b, int x, int z, uint8_t meta = 0) const {
         const uint8_t k = grassKind(b, x, z, meta);
-        return k == RUBY_GRASS ? RUBY_GRASS_SEED : k == AZURE_GRASS ? AZURE_GRASS_SEED : k == YELLOW_GRASS ? YELLOW_GRASS_SEED : GRASS_SEED;
+        if (k == RUST_GRASS) return Stack{XITEM, 1, XI_RUST_GRASS_SEED};  // ab 1.90 Rostgrassamen
+        return Stack{k == RUBY_GRASS ? RUBY_GRASS_SEED : k == AZURE_GRASS ? AZURE_GRASS_SEED : k == YELLOW_GRASS ? YELLOW_GRASS_SEED : GRASS_SEED, 1, 0};
     }
     static uint8_t saplingFor(uint8_t leaves) {
         switch (leaves) {
@@ -4526,7 +4527,7 @@ struct Game {
             }
         }
         if (b == VIOLET_GRASS_B) { if (harvest && frand() < 0.5f) spawnDropStack(Stack{XITEM, 1, XI_VIOLET_SEEDS}, cx, cy, cz); }  // ab 1.75: 50 % violette Grassamen
-        else if (isGrassB(b) && frand() < 0.20f) spawnDrop(grassSeedFor(b, x, z, uint8_t(brokenMeta))  /* ab 1.85 */, cx, cy, cz);  // ab 1.52: 20 % Grassamen derselben Sorte
+        else if (isGrassB(b) && frand() < 0.20f) spawnDropStack(grassSeedFor(b, x, z, uint8_t(brokenMeta))  /* ab 1.85; ab 1.90 als Stapel */, cx, cy, cz);  // ab 1.52: 20 % Grassamen derselben Sorte
         if (b == MUSHROOM_B) spawnDropStack(Stack{XITEM, 1, XI_MUSHROOM}, cx, y + 0.3f, cz);  // ab 1.75 Leuchtpilz
         if (b == WILD_GRASS && harvest && frand() < 0.5f) spawnDrop(WILD_GRASS_SEED, cx, y + 0.3f, cz);  // ab 1.62: 50 % Wildgrassamen
         if (isLeaves(b) && frand() < 0.05f) spawnDrop(saplingFor(b), cx, cy, cz);  // ab 1.49 auch Palmen-Setzlinge  // Palmblätter (ab 1.48): kein Setzling  // Laub: 5 % Setzling (bis 1.37: 25 %; Rubinlaub: Rubin-Setzling)
@@ -5086,6 +5087,7 @@ struct Game {
             spawnTrollsYetis(dt);  // ab 1.73
             spawnEagles(dt);
             spawnJellies(dt);
+            spawnOrcas(dt);    // ab 1.90 Orcas im Ozean
             updateFeatureCaves(dt);  // ab 1.75 Spinnen, Königin, Quallen der Pilzhöhle
         }
         const bool ghostDay = daynight::daylightAt(worldTime) > 0.f;
@@ -5124,6 +5126,15 @@ struct Game {
                     ++i;
                     continue;
                 }
+            }
+            if (m.type == MOB_ORCA) {  // ab 1.90 Orca: schwimmt im Ozean, greift nur an, wenn man ihn angreift
+                if (std::fabs(m.x - pos.x) > 128.f || std::fabs(m.z - pos.z) > 128.f) { mobs[i] = mobs.back(); mobs.pop_back(); continue; }
+                if (std::fabs(m.x - pos.x) < MOB_RANGE && std::fabs(m.z - pos.z) < MOB_RANGE && world.loaded((int)std::floor(m.x), (int)std::floor(m.z)))
+                    { if (!stunned) updateOrca(m, dt * effMul); }
+                if (m.y < -20.f) m.hp = 0.f;
+                if (m.hp <= 0.f) { killMob(i); continue; }
+                ++i;
+                continue;
             }
             if (m.type == MOB_JELLY) {  // ab 1.62 Qualle: treibt langsam im Wasser, wehrt sich nicht
                 if (std::fabs(m.x - pos.x) > 96.f || std::fabs(m.z - pos.z) > 96.f) { mobs[i] = mobs.back(); mobs.pop_back(); continue; }
@@ -5336,7 +5347,7 @@ struct Game {
         for (const Mob& m0 : mobs) {
             const Mob m = interpMob(m0);
             const float dx = m.x - pos.x, dz = m.z - pos.z;
-            if (dx * dx + dz * dz > 36.f * 36.f || m.type == MOB_EAGLE || m.type == MOB_JELLY || m.vanish >= 0.f) continue;
+            if (dx * dx + dz * dz > 36.f * 36.f || m.type == MOB_EAGLE || m.type == MOB_JELLY || m.type == MOB_ORCA || m.vanish >= 0.f) continue;
             if (!fr.box(m.x - 2.f, m.y - 6.f, m.z - 2.f, m.x + 2.f, m.y + 1.f, m.z + 2.f)) continue;
             const MobInfo& mi = mobInfo(m.type);
             addShadow(m.x, m.y, m.z, std::max(0.3f, mi.radius * mi.scale * 1.75f), m.type == MOB_GHOST ? 0.25f : 0.62f);
@@ -5405,6 +5416,10 @@ struct Game {
             const int l = 1 + int(mrnd() * 2.f) % 2; for (int k = 0; k < l; ++k) spawnDrop(LEATHER, m.x, y + 0.4f, m.z);
         }
         else if (m.type == MOB_JELLY) { const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(JELLY_GOO, m.x, y, m.z); }  // ab 1.63: 1-3 Quallengelee
+        else if (m.type == MOB_ORCA) {  // ab 1.90: 8 bis 16 Walfett
+            const int n = 8 + int(mrnd() * 9.f) % 9;
+            spawnDropStack(Stack{XITEM, uint8_t(n), XI_WHALE_FAT}, m.x, y + 0.3f, m.z);
+        }
         else if (m.type == MOB_SPIDER) { const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(CHITIN, m.x, y, m.z); }  // ab 1.76: 1-3 Chitin (vorher Seide)
         else if (m.type == MOB_QUEEN) {  // ab 1.76: 3-5 Chitin und das Spinnenherz; das Nest bleibt danach leer
             const int n = 3 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(CHITIN, m.x, y + 0.5f, m.z);
@@ -5677,6 +5692,115 @@ struct Game {
         return shore >= 5;
     }
     float jellySpawnT = 0.f;
+    // ===== ab 1.90: Orca =====
+    // Lebt im Ozean (eigenes Biom, tiefes Wasser). Schwimmt in allen Tiefen umher und taucht ab und zu auf. Er ist friedlich, bis
+    // man ihn trifft: dann verfolgt er den Spieler eine halbe Minute lang im Wasser und beißt (3 Herzen). An Land kann er nicht.
+    static constexpr float ORCA_HP = 50.f * HP_SCALE;  // 25 Herzen
+    static constexpr float ORCA_BITE = 6.f;            // alte Einheiten: 60 HP, 3 Herzen
+    float orcaSpawnT = 0.f;
+    bool orcaWater(int x, int y, int z) const { return world.get(x, y, z) == WATER; }
+    bool orcaFits(float x, float y, float z, float yaw) const {  // Rumpf und Kopf ganz im Wasser
+        const float fx = x + std::sin(yaw) * 1.6f, fz = z - std::cos(yaw) * 1.6f;   // Kopf vorn (Modell: -z, vorwärts = (sin, -cos) wie bei allen Tieren)
+        const float bx = x - std::sin(yaw) * 1.4f, bz = z + std::cos(yaw) * 1.4f;   // Schwanz
+        for (float yy : {y + 0.1f, y + 0.8f})
+            if (!orcaWater((int)std::floor(x), (int)std::floor(yy), (int)std::floor(z)) ||
+                !orcaWater((int)std::floor(fx), (int)std::floor(yy), (int)std::floor(fz)) ||
+                !orcaWater((int)std::floor(bx), (int)std::floor(yy), (int)std::floor(bz))) return false;
+        return true;
+    }
+    void updateOrca(Mob& m, float dt) {
+        m.hurt = std::max(0.f, m.hurt - dt);
+        m.attackCD = std::max(0.f, m.attackCD - dt);
+        m.aggroT = std::max(0.f, m.aggroT - dt);
+        m.phase += dt;
+        if (!orcaFits(m.x, m.y, m.z, m.yaw) && !orcaWater((int)std::floor(m.x), (int)std::floor(m.y + 0.4f), (int)std::floor(m.z))) {
+            // auf dem Trockenen: fällt und verliert langsam Leben
+            const float ny = m.y - 4.f * dt;
+            if (!mobSolid((int)std::floor(m.x), (int)std::floor(ny), (int)std::floor(m.z))) m.y = ny;
+            m.hp -= dt * 2.f * HP_SCALE;
+            m.speed = 0.f;
+            return;
+        }
+        const int ix = (int)std::floor(m.x), iz = (int)std::floor(m.z), iy = (int)std::floor(m.y + 0.4f);
+        int lo = iy, hi = iy;
+        while (lo > 1 && iy - lo < 60 && orcaWater(ix, lo - 1, iz)) --lo;
+        while (hi < CY - 2 && hi - iy < 60 && orcaWater(ix, hi + 1, iz)) ++hi;
+        const float bot = float(lo) + 0.3f, top = float(hi) - 0.55f;  // ganz oben schaut der Rücken mit der Flosse heraus
+        const bool angry = m.aggroT > 0.f && !dead && !calmMobs();
+        const float pdx = pos.x - m.x, pdz = pos.z - m.z, pdy = pos.y + 0.6f - (m.y + 0.45f);
+        const float pd = std::sqrt(pdx * pdx + pdz * pdz);
+        float sp;
+        if (angry && pd < 32.f) {  // verfolgen: auf den Spieler zu, in seiner Höhe (soweit Wasser da ist)
+            m.targetYaw = std::atan2(pdx, -pdz);
+            m.ty = std::max(bot, std::min(top, pos.y + 0.2f));
+            sp = 4.6f;
+            // Biss: Kopf nah am Spieler
+            const float hx = m.x + std::sin(m.yaw) * 1.7f, hz = m.z - std::cos(m.yaw) * 1.7f;
+            const float bdx = pos.x - hx, bdz = pos.z - hz;
+            if (bdx * bdx + bdz * bdz < 1.5f * 1.5f && std::fabs(pdy) < 1.6f && m.attackCD <= 0.f) {
+                m.attackCD = 1.4f;
+                hurt(ORCA_BITE);
+                kbX += std::sin(m.yaw) * 4.f; kbZ -= std::cos(m.yaw) * 4.f;  // stößt den Spieler weg
+            }
+        } else {
+            m.idleT -= dt;
+            if (m.idleT <= 0.f || m.ty <= 0.f) {  // neue Richtung und Tiefe; manchmal zum Atmen an die Oberfläche
+                m.idleT = 5.f + 8.f * m.rnd();
+                m.targetYaw = m.yaw + (m.rnd() - 0.5f) * 2.6f;
+                m.ty = m.rnd() < 0.3f ? top : bot + (top - bot) * m.rnd();
+            }
+            sp = 2.4f;
+        }
+        float dy = m.yaw - m.targetYaw;
+        while (dy > 3.14159265f) dy -= 6.2831853f;
+        while (dy < -3.14159265f) dy += 6.2831853f;
+        m.yaw -= dy * std::min(1.f, dt * (angry ? 2.5f : 0.8f));
+        m.speed += (sp - m.speed) * std::min(1.f, dt * 1.5f);
+        // vorwärts: Kopf zeigt nach -z des Modells, also in Richtung (sin, -cos) wie beim Biss
+        const float vx = std::sin(m.yaw) * m.speed, vz = -std::cos(m.yaw) * m.speed;
+        const float vy = std::max(-1.6f, std::min(1.6f, (m.ty - m.y) * 0.9f));
+        m.pitch += (std::max(-0.45f, std::min(0.45f, vy * 0.28f)) - m.pitch) * std::min(1.f, dt * 3.f);
+        const float nx = m.x + vx * dt, nz = m.z + vz * dt, ny = m.y + vy * dt;
+        bool blocked = false;
+        if (orcaFits(nx, m.y, m.z, m.yaw)) m.x = nx; else blocked = true;
+        if (orcaFits(m.x, m.y, nz, m.yaw)) m.z = nz; else blocked = true;
+        if (orcaFits(m.x, ny, m.z, m.yaw)) m.y = ny; else m.ty = -1.f;
+        if (blocked && !angry) { m.targetYaw = m.yaw + 3.14159265f * (0.6f + 0.6f * m.rnd()); m.idleT = 4.f; }
+    }
+    // Erscheinen: höchstens 2 in der Nähe, nur im Ozean, in mindestens 8 Blöcke tiefem Wasser, 24 bis 64 Blöcke vom Spieler
+    void spawnOrcas(float dt) {
+        orcaSpawnT += dt;
+        if (orcaSpawnT < 8.f) return;
+        orcaSpawnT = 0.f;
+        if (dead || mobs.size() >= 300) return;
+        int near = 0;
+        for (const Mob& m : mobs) if (m.type == MOB_ORCA && std::fabs(m.x - pos.x) < 96.f && std::fabs(m.z - pos.z) < 96.f) ++near;
+        if (near >= 2) return;
+        for (int tries = 0; tries < 16; ++tries) {
+            const float a = mrnd() * 6.2831853f, r = 24.f + 40.f * mrnd();
+            const int x = (int)std::floor(pos.x + std::cos(a) * r), z = (int)std::floor(pos.z + std::sin(a) * r);
+            if (!world.loaded(x, z)) continue;
+            const Chunk* ch = world.find(World::floorDiv(x, CX), World::floorDiv(z, CZ));
+            if (!ch || ch->biome[(z - ch->cz * CZ) * CX + (x - ch->cx * CX)] != wgen::OCEAN) continue;
+            int topW = -1;
+            for (int y = CY - 2; y > 2; --y) { const uint8_t b = world.get(x, y, z); if (b == WATER) { topW = y; break; } if (b != AIR) break; }
+            if (topW < 0) continue;
+            int floorY = topW;
+            while (floorY > 1 && orcaWater(x, floorY - 1, z)) --floorY;
+            if (topW - floorY < 8) continue;
+            Mob m;
+            m.type = MOB_ORCA;
+            m.hp = ORCA_HP;
+            m.x = x + 0.5f; m.z = z + 0.5f;
+            m.y = float(floorY) + 2.f + float(topW - floorY - 4) * mrnd();
+            m.yaw = mrnd() * 6.2831853f; m.targetYaw = m.yaw;
+            m.idleT = 2.f + 4.f * mrnd();
+            m.rng = uint32_t(mrnd() * 4e9f) | 1u;
+            if (!orcaFits(m.x, m.y, m.z, m.yaw)) continue;
+            mobs.push_back(m);
+            return;
+        }
+    }
     // ===== ab 1.75 Spinnenhöhle und Pilzhöhle =====
     static constexpr float SPIDER_HP = 3.f * 2.f * HP_SCALE;   // 3 Herzen: schnell besiegt
     static constexpr float QUEEN_HP = 40.f * 2.f * HP_SCALE;   // 40 Herzen: ein Boss
@@ -7301,9 +7425,9 @@ struct Game {
             approxLight(b.x, b.y + 2.5f, b.z, light, torchL, blueL);
             const size_t v0 = V.size();
             if (b.isRaft()) {  // ab 1.74 Floß in den Texturen seiner Holzart
-                static const uint8_t LOGS[6] = {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG};
-                static const uint8_t PLK[6] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS};
-                const int w = std::min(5, int(b.wood));
+                static const uint8_t LOGS[WOOD_TYPES] = {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG, RUST_LOG};  // ab 1.90 auch Rostholz
+                static const uint8_t PLK[WOOD_TYPES] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, RUST_PLANKS};
+                const int w = std::min(WOOD_TYPES - 1, int(b.wood));
                 raftMesh(b, raftBob(b), raftRoll(b), tileFor(LOGS[w], 0), tileFor(LOGS[w], 2), tileFor(PLK[w], 0), TILE_RAFT_SAIL, light, V);
             } else balloonMesh(b, float(clockT), light, V);
             for (size_t k = v0; k < V.size(); ++k) { V[k].sky = light; V[k].torch = std::max(V[k].torch, torchL); }
@@ -7735,13 +7859,13 @@ struct Game {
             return;
         }
         if ((inv.slots[selected].type == GRASS_SEED || inv.slots[selected].type == RUBY_GRASS_SEED || inv.slots[selected].type == AZURE_GRASS_SEED ||
-             inv.slots[selected].type == YELLOW_GRASS_SEED || isX(inv.slots[selected], XI_VIOLET_SEEDS))  // ab 1.75 violette Grassamen
+             inv.slots[selected].type == YELLOW_GRASS_SEED || isX(inv.slots[selected], XI_VIOLET_SEEDS) || isX(inv.slots[selected], XI_RUST_GRASS_SEED))  // ab 1.75 violette Grassamen, ab 1.90 Rostgrassamen
             && !inv.slots[selected].empty()) {  // ab 1.52 Grassamen: der angetippte Erdblock wird sofort zum Grasblock dieser Sorte
             if (!h.hit || target != DIRT || h.y + 1 >= CY) return;
             const uint8_t above = world.get(h.x, h.y + 1, h.z);
             if (above != AIR && !isCrossPlant(above) && !isTorch(above) && !isSaplingB(above) && !isCotton(above)) return;  // bedeckte Erde nicht
             const uint8_t st = inv.slots[selected].type;
-            world.set(h.x, h.y, h.z, st == XITEM ? VIOLET_GRASS_B : st == RUBY_GRASS_SEED ? RUBY_GRASS : st == AZURE_GRASS_SEED ? AZURE_GRASS : st == YELLOW_GRASS_SEED ? YELLOW_GRASS : uint8_t(GRASS),
+            world.set(h.x, h.y, h.z, st == XITEM ? (inv.slots[selected].dmg == XI_RUST_GRASS_SEED ? RUST_GRASS : VIOLET_GRASS_B) : st == RUBY_GRASS_SEED ? RUBY_GRASS : st == AZURE_GRASS_SEED ? AZURE_GRASS : st == YELLOW_GRASS_SEED ? YELLOW_GRASS : uint8_t(GRASS),
                       uint8_t(st == GRASS_SEED ? GRASS_GREEN : 0));  // ab 1.85 gesätes grünes Gras bleibt grün
             spawnBreakParticles(h.x, h.y + 1, h.z, GRASS, 6);
             sfx.play(SM_GRASS, SK_PLACE, 0.8f);
@@ -9807,7 +9931,7 @@ struct Game {
         drawTitle(H * 0.035f, std::max(2.f, std::floor(m.titlePx * 0.55f)));
         const float hp0 = std::floor(H * 0.0085f);
         drawTextShadowC("STATISTIKEN", W * 0.5f, H * 0.125f, fitPx("STATISTIKEN", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);
-        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN", "BASALTKOLOSS", "GLIMMAUGE", "BASALTKOENIG", "SALZKRABBE", "FUCHS"};
+        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN", "BASALTKOLOSS", "GLIMMAUGE", "BASALTKOENIG", "SALZKRABBE", "FUCHS", "ORCA"};
         struct Row { std::string k, v; };
         std::vector<Row> L, R;
         char b[48];
@@ -10459,8 +10583,8 @@ struct Game {
                     HbItem r;
                     r.item = t; r.dmg = raftDmg(0);
                     r.title = title(t, r.dmg, nullptr, nullptr);
-                    r.body = en ? "Floats on water: tap open water to put it down, tap it to get on, steer like walking. Made at the crafting table from 4 logs, 4 planks, 2 sticks and 1 cloth, in all six wood types."
-                                : "Schwimmt auf dem Wasser: auf offenes Wasser tippen setzt es ab, Antippen zum Aufsteigen, gesteuert wird wie beim Gehen. Entsteht an der Werkbank aus 4 Holzstaemmen, 4 Brettern, 2 Stoecken und 1 Stoff, in allen sechs Holzarten.";
+                    r.body = en ? "Floats on water: tap open water to put it down, tap it to get on, steer like walking. Made at the crafting table from 4 logs, 4 planks, 2 sticks and 1 cloth, in all seven wood types."
+                                : "Schwimmt auf dem Wasser: auf offenes Wasser tippen setzt es ab, Antippen zum Aufsteigen, gesteuert wird wie beim Gehen. Entsteht an der Werkbank aus 4 Holzstaemmen, 4 Brettern, 2 Stoecken und 1 Stoff, in allen sieben Holzarten.";
                     r.recipe = hbRecipe(t, r.dmg) != nullptr;
                     L.push_back(r);
                 }
@@ -10472,7 +10596,7 @@ struct Game {
                 h.tile = hb::mobIconTile(m);
                 h.title = en ? mt.nameEn : mt.nameDe;
                 char b[64];
-                const float mhp = m == MOB_SPIDER ? SPIDER_HP : m == MOB_QUEEN ? QUEEN_HP : (m == MOB_TROLL || m == MOB_YETI) ? MOB_MAX_HP * 1.5f : m == MOB_WALKER ? WALKER_HP : m == MOB_EYE ? EYE_HP : m == MOB_WARDEN ? WARDEN_HP : MOB_MAX_HP;  // ab 1.73 (ab 1.74 Yeti wie Troll, ab 1.75 Spinnen, ab 1.81 Schwefeltiefe)
+                const float mhp = m == MOB_SPIDER ? SPIDER_HP : m == MOB_QUEEN ? QUEEN_HP : (m == MOB_TROLL || m == MOB_YETI) ? MOB_MAX_HP * 1.5f : m == MOB_WALKER ? WALKER_HP : m == MOB_EYE ? EYE_HP : m == MOB_WARDEN ? WARDEN_HP : m == MOB_ORCA ? ORCA_HP : MOB_MAX_HP;  // ab 1.73 (ab 1.90 Orca) (ab 1.74 Yeti wie Troll, ab 1.75 Spinnen, ab 1.81 Schwefeltiefe)
                 std::snprintf(b, sizeof b, en ? "\nHEALTH: %d HP." : "\nLEBEN: %d HP.", int(mhp));
                 h.body = std::string(en ? mt.en : mt.de) + b;
                 L.push_back(h);
@@ -11725,7 +11849,7 @@ struct Game {
                          EMPTY_BUCKET, WATER_BUCKET, LAVA_BUCKET, OIL_BUCKET})) >= 0) return 100000 + k * 10;  // Grundlagen und Arbeitsplätze (ab 1.82 mit Lücken)
         // Natur (Katalog): Böden, Sand und Gestein, Erze, Stämme, Laub, Setzlinge, Pflanzen
         if ((k = idx(t, {GRASS, RUBY_GRASS, AZURE_GRASS, YELLOW_GRASS, DIRT, SNOW, SAND, GRAVEL, SANDSTONE, STONE, COBBLE,
-                         SERPENTINITE, GNEISS, FLUORITE, RHYOLITE, LIMONITE, BLUESCHIST})) >= 0) return 200000 + k;  // ab 1.87 ohne Grundgestein (23 ist der Schwefelstab)
+                         SERPENTINITE, GNEISS, FLUORITE, RHYOLITE, LIMONITE, BLUESCHIST})) >= 0) return 200000 + 2 * k;  // ab 1.87 ohne Grundgestein (23 ist der Schwefelstab); ab 1.90 Abstand 2
         if (t == MARBLE) return 200021;  // ab 1.82 Salz: hinter dem Basalt
         if ((k = idx(t, {COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, FIRE_OPAL_ORE, GLASIT_ORE, FROSTIUM_ORE, RUBY_ORE, AZURITE_ORE})) >= 0) return 201000 + k;
         if ((k = idx(t, {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG, RUST_LOG})) >= 0) return 202000 + k;
@@ -11779,6 +11903,7 @@ struct Game {
         if (t == XITEM && d == XI_SULFUR_TORCH) return 100025;    // ab 1.82 Schwefelfackel: hinter der Phantomfackel
         if (t == XITEM && d == XI_SULFUR_BLOCK) return 200022;    // Schwefelblock: hinter dem Salz
         if (t == XITEM && d == XI_SULFUR_BRICKS) return 301011;   // Schwefelziegel: hinter den Salzziegeln
+        if (t == XITEM && d == XI_RUST_GRASS) return 200007;      // ab 1.90 Rostgrasblock: hinter dem gelben Gras
         if (t == XITEM && d == XI_SNOW_BLOCK) return 301001;      // ab 1.84 Schneeblock: bei den Schneeziegeln (das Rezept steht davor)
         if (t == XITEM && d == XI_CRYSTAL) return 201009;         // Schwefelkristall: hinter den Erzen
         if (t == XITEM && d == XI_CRUSHER) return 100085;  // ab 1.76 Zerkleinerer: bei den Arbeitsplätzen, gleich hinter dem Polymerisator

@@ -102,11 +102,12 @@ inline void makeAtlas180(std::vector<uint8_t>& px);
 inline void makeAtlas181(std::vector<uint8_t>& px);
 inline void makeAtlas182(std::vector<uint8_t>& px);
 inline void makeAtlas189(std::vector<uint8_t>& px);
+inline void makeAtlas190(std::vector<uint8_t>& px);
 inline void makeAtlas181Mobs(std::vector<uint8_t>& px);
 inline void makeAtlas(std::vector<uint8_t>& px) {
     using namespace atlas_detail;
     px.assign(size_t(ATLAS_PX) * ATLAS_PX * 4, 255);
-    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); makeAtlas189(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
+    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); makeAtlas189(p); makeAtlas190(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
 
     // Paletten, jeweils dunkel -> hell
     static const Col STONE_P[5] = {{0.38f, 0.39f, 0.42f}, {0.46f, 0.47f, 0.50f}, {0.53f, 0.54f, 0.57f}, {0.60f, 0.61f, 0.64f}, {0.68f, 0.69f, 0.71f}};
@@ -1440,10 +1441,11 @@ inline const int* doorKinds() {
     return K;
 }
 // Kachel einer Türseite in Holzart wood (0 = Eiche: die alte Kachel)
+inline int rwDoorTile0();  // ab 1.90 Rostholz (eigene Kacheln, weiter hinten im Atlas)
 inline int doorTileWood(int tile, int wood) {
-    if (wood <= 0 || wood > 5) return tile;
+    if (wood <= 0 || wood > 6) return tile;
     const int* K = doorKinds();
-    for (int k = 0; k < 10; ++k) if (K[k] == tile) return TILE_DOOR_W0 + (wood - 1) * 10 + k;
+    for (int k = 0; k < 10; ++k) if (K[k] == tile) return wood == 6 ? rwDoorTile0() + k : TILE_DOOR_W0 + (wood - 1) * 10 + k;
     return tile;
 }
 static_assert(TILE_DOOR_ICON0 + 4 < ATLAS_N * ATLAS_N, "Atlas voll");
@@ -1539,6 +1541,17 @@ constexpr int TILE_RUST_LOG_SIDE = TILE_C187_END, TILE_RUST_LOG_TOP = TILE_C187_
               TILE_RUST_GRASS_SIDE = TILE_C187_END + 6, TILE_RUST_WG0 = TILE_C187_END + 7, TILE_RFX0 = TILE_RUST_WG0 + 12,
               TILE_SULFUR_NECKLACE = TILE_RFX0 + 9 /* Schwefelkette */, TILE_C189_END = TILE_SULFUR_NECKLACE + 1;
 static_assert(TILE_C189_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.90: Rostgrassamen, Walfett, Rostholz für Möbel (Schubladen-Front, 6 Symbole), Tür (10 Seiten, Symbol) und Floß (Symbol), Orca (orcatex)
+constexpr int TILE_RUST_GRASS_SEED = TILE_C189_END, TILE_WHALE_FAT = TILE_C189_END + 1, TILE_RW_DRAWER = TILE_C189_END + 2,
+              TILE_RW_FURN_ICON0 = TILE_C189_END + 3, TILE_RW_DOOR0 = TILE_RW_FURN_ICON0 + 6, TILE_RW_DOOR_ICON = TILE_RW_DOOR0 + 10,
+              TILE_RW_RAFT_ICON = TILE_RW_DOOR_ICON + 1, TILE_ORCA0 = TILE_RW_RAFT_ICON + 1, TILE_C190_END = TILE_ORCA0 + 22;
+static_assert(TILE_C190_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+inline int rwDoorTile0() { return TILE_RW_DOOR0; }
+// Kacheln je Holzart (ab 1.90 mit Rostholz auf eigenen Plätzen)
+inline int drawerTile(int wood) { return wood == 6 ? TILE_RW_DRAWER : TILE_DRAWER0 + std::max(0, std::min(5, wood)); }
+inline int furnIconTile(int kind, int wood) { return wood == 6 ? TILE_RW_FURN_ICON0 + kind : TILE_FURN_ICON0 + kind * 6 + std::max(0, std::min(5, wood)); }
+inline int doorIconTile(int wood) { return wood == 6 ? TILE_RW_DOOR_ICON : wood >= 1 && wood <= 5 ? TILE_DOOR_ICON0 + wood - 1 : TILE_DOOR_ICON_OAK; }
+inline int raftIconTile(int wood) { return wood == 6 ? TILE_RW_RAFT_ICON : TILE_RAFT_ICON0 + std::max(0, std::min(5, wood)); }
 // Farben des Kunststoffs (0 Naturweiß, 1 Schwarz, 2 Rot, 3 Zitronengelb, 4 Grün, 5 Blau, 6 Türkis, 7 Pink, 8 Hellblau, 9 Hellgrün,
 // 10 Mint, 11 Orange, 12 Violett, 13 Magenta)
 inline const uint8_t* plasticRGB(int c) {
@@ -1995,4 +2008,5 @@ inline void makeAtlasExtras169(std::vector<uint8_t>& px) {
 #include "Textures181.h"
 #include "Textures182.h"
 #include "Textures189.h"
+#include "Textures190.h"
 #include "CaveTextures.h"

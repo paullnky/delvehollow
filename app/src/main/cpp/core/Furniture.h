@@ -94,11 +94,11 @@ inline int collision(int kind, int meta, Box out[6]) {
 inline float seatHeight(int kind) { return kind == FK_BENCH ? 8.f * P : kind == FK_COUCH ? 8.f * P : 9.f * P; }
 
 inline int planksTile(int wood) {
-    static const int T[WOOD_TYPES] = {TILE_PLANKS, TILE_RUBY_PLANKS, TILE_PALM_PLANKS, TILE_SPRUCE_PLANKS, TILE_AZURE_PLANKS, TILE_GOLD_PLANKS};
+    static const int T[WOOD_TYPES] = {TILE_PLANKS, TILE_RUBY_PLANKS, TILE_PALM_PLANKS, TILE_SPRUCE_PLANKS, TILE_AZURE_PLANKS, TILE_GOLD_PLANKS, TILE_RUST_PLANKS};
     return T[wood < 0 || wood >= WOOD_TYPES ? 0 : wood];
 }
 inline uint8_t planksBlock(int wood) {
-    static const uint8_t B[WOOD_TYPES] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS};
+    static const uint8_t B[WOOD_TYPES] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, RUST_PLANKS};
     return B[wood < 0 || wood >= WOOD_TYPES ? 0 : wood];
 }
 inline int woodOfPlanks(uint8_t b) { for (int w = 0; w < WOOD_TYPES; ++w) if (planksBlock(w) == b) return w; return -1; }

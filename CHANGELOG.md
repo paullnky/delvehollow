@@ -2,6 +2,34 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.90 – 04.12.2026
+
+### Neu
+- **Ozean:** neues Biom in neuen Welten. Es gibt etwa so viele Ozeane wie Gebiete jedes anderen Bioms, jeder ist aber im
+  Mittel doppelt so groß; zusammen nehmen sie gut ein Fünftel der Fläche ein, die übrigen sieben Biome teilen sich den Rest
+  gleichmäßig. Das Wasser ist meist 20 bis 40 Blöcke tief, der Grund aus Sand mit einzelnen Kiesflecken. Unter dem Ozean liegt
+  Diamant. Neue Welten beginnen immer an Land.
+- **Orca:** lebt im tiefen Wasser des Ozeans, schwimmt in allen Tiefen und taucht ab und zu auf. Er greift nur an, wenn man ihn
+  angreift: dann verfolgt er den Spieler eine halbe Minute lang im Wasser und beißt (60 HP je Biss). 500 HP, an Land hilflos.
+  Lässt 8 bis 16 **Walfett** fallen, das im Ofen so lange brennt wie Kohle.
+- **Rostgrasblock und Rostgrassamen:** Gras im Rosthain und Rostgrasblöcke lassen wie die anderen Grasarten Samen fallen; auf
+  Erde gesät wird daraus ein Rostgrasblock. Der Rostgrasblock steht im Rezeptbuch bei den anderen Grasblöcken.
+- **Rostholz in allen Formen:** Möbel aller sechs Arten am Sägetisch, Rostholztür, Rostholzfloß aus Rostholzstämmen und
+  -brettern. Rostholz brennt im Ofen wie anderes Holz. Unterirdische Räume können Rostholzmöbel und einen Boden aus
+  Rostholzbrettern haben.
+
+### Geändert
+- **Oranges Granulat** entsteht jetzt aus Rostgrassamen und 4 weißem Granulat statt aus Rot und Gelb.
+- **Biomgrenzen** verlaufen unregelmäßiger, mit Buchten und Zungen statt glatter Linien. Bestehende Welten behalten ihre
+  Biomanteile und bekommen keine Ozeane.
+- Die Bretter aus Rostholz heißen **Rostholzbretter**.
+
+### Behoben
+- Rostholzstämme hießen im Rezeptbuch „Verbrannte Erde“ und ließen beim Abbau Erde fallen; Rostholzbretter und Rost-Setzlinge
+  hatten ebenfalls noch Namen, Härte und Beute der entfernten Blöcke. Auch Salz und Salzziegel trugen in der Blockliste noch
+  ihre früheren Namen.
+- Türen aus Rostholz wurden in der Welt in Eiche gezeichnet.
+
 ## 1.89 – 04.12.2026
 
 ### Neu

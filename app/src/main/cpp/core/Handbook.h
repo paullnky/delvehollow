@@ -175,10 +175,10 @@ inline const std::vector<Entry>& basics() {
          "Place the balloon on the ground and tap it to get in. While riding, a height control on the right moves up and down, steering works like walking.\n"
          "Hold to take the balloon down again."},
         {BALLOON, RAFT_DMG, -1, "FLOSS", "RAFT",
-         "Das Floss entsteht an der Werkbank aus 4 Holzstaemmen, 4 Brettern, 2 Stoecken und 1 Stoff, in jeder der sechs Holzarten, Stamm und Bretter derselben Art.\n"
+         "Das Floss entsteht an der Werkbank aus 4 Holzstaemmen, 4 Brettern, 2 Stoecken und 1 Stoff, in jeder der sieben Holzarten, Stamm und Bretter derselben Art.\n"
          "Auf offenes Wasser tippen setzt es ab. Antippen zum Aufsteigen, gesteuert wird wie beim Gehen: Das Floss gleitet traege an, dreht seinen Bug in die Fahrtrichtung und plaetschert dabei. An Land und unter Bruecken faehrt es nicht.\n"
          "Der Knopf zum Aussteigen wie beim Ballon oder Antippen des Decks bringt einen ans naechste Ufer. Gedrueckt halten baut das Floss wieder ab.",
-         "The raft is made at the crafting table from 4 logs, 4 planks, 2 sticks and 1 cloth, in each of the six wood types, logs and planks of the same kind.\n"
+         "The raft is made at the crafting table from 4 logs, 4 planks, 2 sticks and 1 cloth, in each of the seven wood types, logs and planks of the same kind.\n"
          "Tap open water to put it down. Tap it to get on. Steering works like walking: the raft glides off slowly, turns its bow into the direction of travel and splashes along. It does not go onto land or under bridges.\n"
          "The get-off button as on the balloon or tapping the deck takes you to the nearest shore. Hold to take the raft down again."},
         {0, 0, TILE_SPIDER_HEAD, "SPINNENHOEHLE", "SPIDER CAVE",
@@ -224,22 +224,22 @@ inline const std::vector<Entry>& basics() {
          "Lava burns, items in it are lost.\n"
          "Deep down there are a great many lava lakes, each in its own hall that grows with the lake: mostly small and medium ones, now and then a huge lake more than 30 blocks across under a hall up to 17 blocks high. Sparks rise above the lava. The lava reaches at most height 6 and is three to four blocks deep. Mushroom caves never touch lava."},
         {AZURE_GRASS, 0, -1, "BIOME UND EDELSTEINE", "BIOMES AND GEMS",
-         "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Rosthain, Winterwald und Berge. In neuen Welten haben die Waelder kleine Lichtungen. Im Rosthain sind Gras und Laub orange-braun, die Baeume aus Rostholz, dort lebt der Fuchs. In Wueste und Winterwald fuehren zusaetzliche Hoehleneingaenge in die Tiefe: flach gewundene Gaenge, trichterfoermige Senken oder schmale hohe Spalten.\n"
-         "Tief im Gestein, unter etwa Hoehe 16, liegt je Biom ein Edelstein: Diamant unter Wald und Sonnenheide, Glasit unter der Wueste, Feueropal unter dem Rosthain, Frostium unter dem Winterwald, Rubin unter dem Rubinwald, Azurit unter dem Azurwald. Dafuer reicht eine Eisenspitzhacke.\n"
+         "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Rosthain, Winterwald, Berge und in neuen Welten der Ozean. Der Ozean ist weit und tief, mit Sandgrund, und nimmt doppelt so viel Flaeche ein wie jedes andere Biom, dort lebt der Orca. In neuen Welten haben die Waelder kleine Lichtungen. Im Rosthain sind Gras und Laub orange-braun, die Baeume aus Rostholz, dort lebt der Fuchs. In Wueste und Winterwald fuehren zusaetzliche Hoehleneingaenge in die Tiefe: flach gewundene Gaenge, trichterfoermige Senken oder schmale hohe Spalten.\n"
+         "Tief im Gestein, unter etwa Hoehe 16, liegt je Biom ein Edelstein: Diamant unter Wald, Sonnenheide und Ozean, Glasit unter der Wueste, Feueropal unter dem Rosthain, Frostium unter dem Winterwald, Rubin unter dem Rubinwald, Azurit unter dem Azurwald. Dafuer reicht eine Eisenspitzhacke.\n"
          "Voltarit gibt es nur auf den fliegenden Inseln.",
-         "Biomes: forest, sunheath, desert, ruby forest, azure forest, rustwood, winter forest and mountains. In new worlds the forests have small clearings. In the rustwood grass and leaves are orange-brown and the trees are rustwood, and the fox lives there. In desert and winter forest extra cave entrances lead into the depths: gently winding passages, funnel-shaped sinkholes or narrow tall clefts.\n"
-         "Deep in the rock, below about height 16, each biome has a gem: diamond under forest and sunheath, glasit under the desert, fire opal under the rustwood, frostium under the winter forest, ruby under the ruby forest, azurite under the azure forest. An iron pickaxe is enough for them.\n"
+         "Biomes: forest, sunheath, desert, ruby forest, azure forest, rustwood, winter forest, mountains and, in new worlds, the ocean. The ocean is wide and deep with a sandy floor and covers twice as much area as any other biome, and the orca lives there. In new worlds the forests have small clearings. In the rustwood grass and leaves are orange-brown and the trees are rustwood, and the fox lives there. In desert and winter forest extra cave entrances lead into the depths: gently winding passages, funnel-shaped sinkholes or narrow tall clefts.\n"
+         "Deep in the rock, below about height 16, each biome has a gem: diamond under forest, sunheath and ocean, glasit under the desert, fire opal under the rustwood, frostium under the winter forest, ruby under the ruby forest, azurite under the azure forest. An iron pickaxe is enough for them.\n"
          "Voltarite only exists on the floating islands."},
         // ab 1.69
         {FURNITURE, 48, -1, "MOEBEL UND SAEGETISCH", "FURNITURE AND SAW TABLE",
          "Den Saegetisch stellt man an der Werkbank her: oben 3 Eisenbarren, darunter 6 Bretter, jede Holzart, auch gemischt.\n"
-         "Antippen oeffnet ihn. Links stehen alle Moebel in allen sechs Holzarten, rechts nur die Kosten. Der Haken stellt das Moebel her.\n"
+         "Antippen oeffnet ihn. Links stehen alle Moebel in allen sieben Holzarten, auch Rostholz, rechts nur die Kosten. Der Haken stellt das Moebel her.\n"
          "Kosten: Stuhl 3 Bretter + 2 Stoecke, Hocker 2 Bretter + 2 Stoecke, Tisch 3 Bretter + 4 Stoecke, Kommode 6 Bretter, "
          "Bank 4 Bretter + 2 Stoecke, Couch 4 Bretter + 3 Stoff. Die Bretter muessen von der Holzart des Moebels sein.\n"
          "Moebel schauen beim Setzen zum Spieler. Kommode, Bank und Couch sind zwei Bloecke breit.\n"
          "Auf Tisch und Kommode kann man Fackeln und Phantomfackeln stellen.",
          "The saw table is made at the crafting table: 3 iron ingots on top, 6 planks below, any wood, also mixed.\n"
-         "Tap it to open it. On the left are all pieces of furniture in all six woods, on the right only the cost. The tick makes it.\n"
+         "Tap it to open it. On the left are all pieces of furniture in all seven woods, rustwood included, on the right only the cost. The tick makes it.\n"
          "Cost: chair 3 planks + 2 sticks, stool 2 planks + 2 sticks, table 3 planks + 4 sticks, dresser 6 planks, "
          "bench 4 planks + 2 sticks, couch 4 planks + 3 cloth. The planks must be of the same wood as the furniture.\n"
          "Furniture faces the player when placed. Dresser, bench and couch are two blocks wide.\n"
@@ -390,13 +390,13 @@ inline const std::vector<Entry>& basics() {
         {POLYMERIZER_ITEM, 0, -1, "KUNSTSTOFF UND POLYMERISATOR", "PLASTIC AND POLYMERIZER",
          "Der Polymerisator macht aus Erdoel Kunststoffgranulat. Er entsteht an der Werkbank aus 8 Eisenbarren.\n"
          "Oben ein Erdoeleimer, unten eine Kohle: nach 20 Sekunden gibt es 16 weisses Granulat, der leere Eimer bleibt im Feld. Waehrend er arbeitet, leuchtet seine Anzeige.\n"
-         "Granulat faerben an der Werkbank, aus 4 weissen und einem Farbstoff: Kohle schwarz, Rubingrassamen rot, gelbe Grassamen gelb, Grassamen gruen, Azurgrassamen blau, Ektoplasma tuerkis.\n"
-         "Mischen, je 1 und 1 ergeben 2: Rot und Weiss pink, Blau und Weiss hellblau, Gruen und Weiss hellgruen, Tuerkis und Weiss mint, Rot und Gelb orange, Rot und Blau violett, Violett und Pink magenta.\n"
+         "Granulat faerben an der Werkbank, aus 4 weissen und einem Farbstoff: Kohle schwarz, Rubingrassamen rot, gelbe Grassamen gelb, Grassamen gruen, Azurgrassamen blau, Ektoplasma tuerkis, Rostgrassamen orange.\n"
+         "Mischen, je 1 und 1 ergeben 2: Rot und Weiss pink, Blau und Weiss hellblau, Gruen und Weiss hellgruen, Tuerkis und Weiss mint, Rot und Blau violett, Violett und Pink magenta.\n"
          "Aus 4 Granulat wird 1 Kunststoffblock, daraus Stufen und Treppen. Moebel entstehen direkt aus Granulat: Hocker 4, Stuhl 6, Tisch 8, Bank 8, Kommode 12, Couch 8 und 3 Stoff. Lampen aus 4 Granulat und einer Fackel oder Phantomfackel. 1 Glas und 1 Granulat ergeben farbiges Glas, etwa blaues Glas, 4 davon 8 farbige Glasscheiben. Alles in 14 Farben.",
          "The polymerizer turns crude oil into plastic granulate. It is made at the crafting table from 8 iron ingots.\n"
          "An oil bucket on top, a piece of coal below: after 20 seconds you get 16 white granulate, the empty bucket stays in the slot. While it works, its display glows.\n"
-         "Dye granulate at the crafting table, 4 white and one dye: coal black, ruby grass seeds red, yellow grass seeds yellow, grass seeds green, azure grass seeds blue, ectoplasm turquoise.\n"
-         "Mix 1 and 1 to get 2: red and white pink, blue and white light blue, green and white light green, turquoise and white mint, red and yellow orange, red and blue violet, violet and pink magenta.\n"
+         "Dye granulate at the crafting table, 4 white and one dye: coal black, ruby grass seeds red, yellow grass seeds yellow, grass seeds green, azure grass seeds blue, ectoplasm turquoise, rust grass seeds orange.\n"
+         "Mix 1 and 1 to get 2: red and white pink, blue and white light blue, green and white light green, turquoise and white mint, red and blue violet, violet and pink magenta.\n"
          "4 granulate make 1 plastic block, and blocks make slabs and stairs. Furniture is made directly from granulate: stool 4, chair 6, table 8, bench 8, dresser 12, couch 8 plus 3 cloth. Lamps from 4 granulate and a torch or phantom torch. 1 glass and 1 granulate make coloured glass, such as blue glass, and 4 of it make 8 coloured glass panes. Everything in 14 colours."},
         {GOLD_STAIRS, 0, -1, "TREPPEN UND DAECHER", "STAIRS AND ROOFS",
          "Treppen zeigen mit der hohen Seite in Blickrichtung. Setzt man sie an die Unterseite eines Blocks oder in die obere Haelfte einer Seitenflaeche, haengen sie umgedreht.\n"
@@ -556,6 +556,7 @@ inline int mobIconTile(int m) {
         case MOB_WALKER: return TILE_WALKER0; case MOB_EYE: return TILE_EYE0;  // ab 1.81
         case MOB_WARDEN: return TILE_EYE0; case MOB_SALTCRAB: return TILE_SALC_FRONT;  // ab 1.85
         case MOB_RFOX: return TILE_RFX0;  // ab 1.89
+        case MOB_ORCA: return TILE_ORCA0;  // ab 1.90 (Kopfabschnitt der Seite)
         default: return TILE_JF_SIDE;  // ab 1.75
     }
 }
@@ -604,6 +605,8 @@ inline const MobText& mobText(int m) {
          "Lives only in the sulfur rift, on the shores where salt lies next to the sud, and does not stray far from it. A salt-white shell, otherwise like the crab on the beach: it scuttles around, digs itself in now and then and fights back when hit. Drops 1 to 3 chitin."},
         {"FUCHS", "FOX", "Lebt nur im Rosthain: ein Fuchs in Fuchsfarben, rotorange mit heller Brust, dunklen Pfoten und weisser Schwanzspitze. Verhaelt sich wie der Rubinfuchs und wehrt sich, wenn man ihn angreift. Laesst 1 bis 3 Fleisch und 1 bis 3 Leder fallen.",
          "Lives only in the rustwood: a fox in fox colours, red-orange with a light chest, dark paws and a white tail tip. Behaves like the ruby fox and fights back when attacked. Drops 1 to 3 meat and 1 to 3 leather."},
+        {"ORCA", "ORCA", "Lebt im Ozean, in tiefem Wasser: schwarz mit weissem Bauch und weissem Fleck hinter dem Auge, eine hohe Rueckenflosse, etwa vier Bloecke lang. Schwimmt in allen Tiefen umher und taucht ab und zu auf. Er greift nur an, wenn man ihn angreift: dann verfolgt er dich eine halbe Minute lang im Wasser und beisst, 60 HP je Biss. An Land kann er nicht. Laesst 8 bis 16 Walfett fallen.",
+         "Lives in the ocean, in deep water: black with a white belly and a white patch behind the eye, a tall dorsal fin, about four blocks long. Swims around at all depths and surfaces now and then. It only attacks when you attack it: then it chases you through the water for half a minute and bites, 60 HP per bite. It cannot go on land. Drops 8 to 16 whale blubber."},
     };
     return T[std::max(0, std::min(MOB_COUNT - 1, m))];
 }
@@ -638,6 +641,12 @@ inline void xitemDesc(int k, const char*& de, const char*& en) {
                                en = "4 sulfur blocks make 4 sulfur bricks. At the crafting table they make sulfur brick stairs and slabs."; break;
         case XI_SULFUR_CORE: de = "Laesst der Basaltkoenig fallen, immer genau einen. Mit 2 Stoecken wird daraus an der Werkbank der Schwefelstab, mit 1 Garn die Schwefelkette.";
                              en = "Dropped by the basalt king, always exactly one. With 2 sticks it becomes the sulfur wand at the crafting table, with 1 yarn the sulfur necklace."; break;
+        case XI_RUST_GRASS_SEED: de = "Fallen beim Abbau von Gras im Rosthain und von Rostgrasbloecken, wie die anderen Grassamen. Auf Erde saeen: wird zum Rostgrasblock. Mit 4 weissem Granulat entsteht oranges Granulat.";
+                                 en = "Dropped when breaking grass in the rustwood and rust grass blocks, like the other grass seeds. Sow on dirt: becomes a rust grass block. With 4 white granulate it makes orange granulate."; break;
+        case XI_RUST_GRASS: de = "Orange-braunes Gras wie im Rosthain. Entsteht aus Rostgrassamen auf Erde. Beim Abbau gibt es Erde und manchmal Rostgrassamen.";
+                            en = "Orange-brown grass like in the rustwood. Grows from rust grass seeds on dirt. Breaking it gives dirt and sometimes rust grass seeds."; break;
+        case XI_WHALE_FAT: de = "Vom Orca, 8 bis 16 Stueck. Brennt im Ofen so lange wie Kohle, 80 Sekunden.";
+                           en = "From the orca, 8 to 16 pieces. Burns in the furnace as long as coal, 80 seconds."; break;
         case XI_SULFUR_NECKLACE: de = "Aus dem Schwefelkern und 1 Garn. Liegt sie in ihrem eigenen Platz im Inventar, neben dem Platz der Spinnenkette, schadet dir der Schwefelsud nicht mehr. Unter der Oberflaeche geht trotzdem die Luft aus.";
                                  en = "Made from the sulfur core and 1 yarn. In its own slot in the inventory, next to the spider necklace slot, sulfur brew no longer harms you. Below the surface you still run out of air."; break;
         case XI_IRON_BARS: de = "Aus 4 Eisenbarren werden 8 Metallgitter. Gesetzt wie Glasscheiben, man sieht hindurch, kommt aber nicht hindurch.";
@@ -731,12 +740,12 @@ inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
 // ab 1.69: Möbel (Art aus dem Stapel); Kosten stehen im Sägetisch
 inline void furnDesc(int kind, const char*& de, const char*& en) {
     switch (kind) {
-        case FK_CHAIR: de = "Antippen zum Hinsetzen. Kostet am Saegetisch 3 Bretter und 2 Stoecke. In allen sechs Holzarten."; en = "Tap to sit down. Costs 3 planks and 2 sticks at the saw table. In all six woods."; break;
-        case FK_STOOL: de = "Antippen zum Hinsetzen. Kostet am Saegetisch 2 Bretter und 2 Stoecke. In allen sechs Holzarten."; en = "Tap to sit down. Costs 2 planks and 2 sticks at the saw table. In all six woods."; break;
-        case FK_TABLE: de = "Ein Block mit vier Beinen. Fackeln koennen darauf stehen. Kostet 3 Bretter und 4 Stoecke. In allen sechs Holzarten."; en = "One block with four legs. Torches can stand on it. Costs 3 planks and 4 sticks. In all six woods."; break;
-        case FK_DRESSER: de = "Zwei Bloecke breit mit vier Schubladen. Fackeln koennen darauf stehen. Kostet 6 Bretter. In allen sechs Holzarten."; en = "Two blocks wide with four drawers. Torches can stand on it. Costs 6 planks. In all six woods."; break;
-        case FK_BENCH: de = "Zwei Bloecke breit, zwei Sitzplaetze. Kostet 4 Bretter und 2 Stoecke. In allen sechs Holzarten."; en = "Two blocks wide, two seats. Costs 4 planks and 2 sticks. In all six woods."; break;
-        case FK_COUCH: de = "Zwei Bloecke breit mit Stoffpolster, zwei Sitzplaetze. Kostet 4 Bretter und 3 Stoff. In allen sechs Holzarten."; en = "Two blocks wide with cloth cushions, two seats. Costs 4 planks and 3 cloth. In all six woods."; break;
+        case FK_CHAIR: de = "Antippen zum Hinsetzen. Kostet am Saegetisch 3 Bretter und 2 Stoecke. In allen sieben Holzarten."; en = "Tap to sit down. Costs 3 planks and 2 sticks at the saw table. In all seven woods."; break;
+        case FK_STOOL: de = "Antippen zum Hinsetzen. Kostet am Saegetisch 2 Bretter und 2 Stoecke. In allen sieben Holzarten."; en = "Tap to sit down. Costs 2 planks and 2 sticks at the saw table. In all seven woods."; break;
+        case FK_TABLE: de = "Ein Block mit vier Beinen. Fackeln koennen darauf stehen. Kostet 3 Bretter und 4 Stoecke. In allen sieben Holzarten."; en = "One block with four legs. Torches can stand on it. Costs 3 planks and 4 sticks. In all seven woods."; break;
+        case FK_DRESSER: de = "Zwei Bloecke breit mit vier Schubladen. Fackeln koennen darauf stehen. Kostet 6 Bretter. In allen sieben Holzarten."; en = "Two blocks wide with four drawers. Torches can stand on it. Costs 6 planks. In all seven woods."; break;
+        case FK_BENCH: de = "Zwei Bloecke breit, zwei Sitzplaetze. Kostet 4 Bretter und 2 Stoecke. In allen sieben Holzarten."; en = "Two blocks wide, two seats. Costs 4 planks and 2 sticks. In all seven woods."; break;
+        case FK_COUCH: de = "Zwei Bloecke breit mit Stoffpolster, zwei Sitzplaetze. Kostet 4 Bretter und 3 Stoff. In allen sieben Holzarten."; en = "Two blocks wide with cloth cushions, two seats. Costs 4 planks and 3 cloth. In all seven woods."; break;
         default: de = "Stellt Moebel her. Oben 3 Eisenbarren, darunter 6 Bretter jeder Holzart. Antippen oeffnet ihn."; en = "Makes furniture. 3 iron ingots on top, 6 planks of any wood below. Tap to open it."; break;
     }
 }

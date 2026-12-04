@@ -7,7 +7,7 @@ Das Spiel ist auf Deutsch und Englisch spielbar.
 Alle Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Die aktuelle Versionsnummer steht unten im Startmenü.
 
 ## Spielinhalt
-- **Welt:** Wald, Sonnenheide, Wüste, Rubinwald, Azurwald, Rosthain, Winterwald und fliegende Inseln; Berge, Flüsse und Meere;
+- **Welt:** Wald, Sonnenheide, Wüste, Rubinwald, Azurwald, Rosthain, Winterwald, Ozean und fliegende Inseln; Berge, Flüsse und Meere;
   Höhlen mit unterirdischen Seen, Erdöl, Lavaseen in der Tiefe und versteckten Räumen; Pilzhöhlen und Spinnenhöhlen.
 - **Schwefelbruch:** eine zweite Welt aus Basalt mit Sudflüssen und -seen, Tafelbergen in Terrassen, Brücken, Höhlen und Kristallen, erreichbar durch ein seltenes Schwefelloch tief unter der Erde.
 - **Tag und Nacht, Wetter:** Abendrot, Polarlichter, Regen, Schnee und Sandsturm; Schmetterlinge, Glühwürmchen und Vogelschwärme.
@@ -15,7 +15,7 @@ Alle Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Die aktuelle
   hergestellt wird über eine Rezeptliste mit Rubriken und Lieblingsrezepten.
 - **Bauen:** Gesteine, Ziegel, Treppen, Stufen, Glas und Buntglas, Türen, Zäune, Möbel aus Holz und Kunststoff, farbige Lampen.
 - **Garten:** Brokkoli, Bohnen, Blumenkohl, Karotten und Tomaten aus Samen ziehen, mit der Gießkanne oder vom Regen schneller wachsen lassen, Gemüsesuppe für Kraft und Tempo.
-- **Tiere und Gegner:** von Wildschwein und Pinguin bis Troll, Yeti, Mumie, Spinnen, der Spinnenkönigin sowie Basaltkoloss, Glimmauge und Basaltkönig im Schwefelbruch.
+- **Tiere und Gegner:** von Wildschwein und Pinguin bis Troll, Yeti, Mumie, Spinnen, der Spinnenkönigin, dem Orca im Ozean sowie Basaltkoloss, Glimmauge und Basaltkönig im Schwefelbruch.
 - **Unterwegs:** Heißluftballon, Floß, Karte mit Wegpunkten, Zauberstäbe, Ketten mit besonderen Fähigkeiten.
 - **Eigene Skins:** ein Skin-Editor im Hauptmenü.
 - **Handbuch im Spiel:** erklärt alle Blöcke, Gegenstände, Tiere und Abläufe.

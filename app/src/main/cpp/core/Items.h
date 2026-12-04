@@ -64,7 +64,7 @@ constexpr uint8_t SHADOW_PICK = 212, SHADOW_AXE = 213, SHADOW_SHOVEL = 214, SHAD
 constexpr uint8_t ITEM2_FIRST = 200, ITEM2_LAST = 215;
 // ab 1.54 auf den Türzuständen mit Scharnier B (231..246): Ektoplasma (lässt der Geist fallen)
 // ab 1.58: Asche (fällt aus verbrannter Erde, macht Erde und Gras zu verbrannter Erde)
-constexpr uint8_t ECTOPLASM = 231, ASH_ITEM = 232, YELLOW_GRASS_SEED = 233;  // 233 ab 1.60
+constexpr uint8_t ECTOPLASM = 231, YELLOW_GRASS_SEED = 233;  // 233 ab 1.60; 232 war bis 1.88 die Asche, ab 1.90 der Rostgrasblock (Chunk.h)
 // ab 1.61: Feder (Goldadler), Federkette, Steinschleuder, kleiner Stein (Munition), Stoff, Heißluftballon
 constexpr uint8_t FEATHER = 234, FEATHER_NECKLACE = 235, SLINGSHOT = 236, PEBBLE = 237, CLOTH = 238, BALLOON = 239;
 constexpr uint8_t JELLY_GOO = 241;  // ab 1.63: Quallengelee (lässt die Qualle fallen)
@@ -79,7 +79,9 @@ enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET
                             XI_BASALT = 19, XI_BASALT_BRICKS = 20, XI_SUD_BUCKET = 21, XI_CRYSTAL = 22, XI_SALT = 23 /* ab 1.81 Schwefeltiefe */,
                             XI_SULFUR_BLOCK = 24, XI_SULFUR_BRICKS = 25, XI_SULFUR_TORCH = 26 /* ab 1.82 */,
                             XI_SNOW_BLOCK = 27 /* ab 1.84 */, XI_IRON_BARS = 28 /* ab 1.87 Metallgitter */, XI_SULFUR_CORE = 29 /* ab 1.87 Beute des Basaltkönigs */,
-                            XI_SULFUR_NECKLACE = 30 /* ab 1.89 Schwefelkette: immun gegen Schwefelsud */, XI_END = 31 };
+                            XI_SULFUR_NECKLACE = 30 /* ab 1.89 Schwefelkette: immun gegen Schwefelsud */,
+                            XI_RUST_GRASS_SEED = 31 /* ab 1.90 Rostgrassamen */, XI_WHALE_FAT = 32 /* ab 1.90 Walfett (Brennstoff wie Kohle) */,
+                            XI_RUST_GRASS = 33 /* ab 1.90 Rostgrasblock (in der Welt RUST_GRASS) */, XI_END = 34 };
 // ab 1.82 ist Salz ein eigener Block (der frühere weiße Marmor, ID 156): das Bleichsalz aus 1.81 (XI_SALT) wird beim Laden dazu
 // ab 1.81: Sorten, die als Block gesetzt werden (AIR = keine)
 inline bool xitemCube(uint16_t d);
@@ -89,10 +91,11 @@ inline uint8_t xitemBlock(uint16_t d) {
         case XI_BASALT: return BASALT_B; case XI_BASALT_BRICKS: return BASALT_BRICK_B; case XI_CRYSTAL: return SULFUR_CRYSTAL_B;
         case XI_SULFUR_BLOCK: return SULFUR_BLOCK_B; case XI_SULFUR_BRICKS: return SULFUR_BRICK_B; case XI_SULFUR_TORCH: return SULFUR_TORCH_B;  // ab 1.82
         case XI_SNOW_BLOCK: return SNOW_BLOCK_B;  // ab 1.84
+        case XI_RUST_GRASS: return RUST_GRASS;    // ab 1.90
         default: return uint8_t(AIR);
     }
 }
-inline bool xitemCube(uint16_t d) { return d == XI_CRUSHER || d == XI_BASALT || d == XI_BASALT_BRICKS || d == XI_SULFUR_BLOCK || d == XI_SULFUR_BRICKS || d == XI_SNOW_BLOCK; }  // als Würfel in der Hand
+inline bool xitemCube(uint16_t d) { return d == XI_CRUSHER || d == XI_BASALT || d == XI_BASALT_BRICKS || d == XI_SULFUR_BLOCK || d == XI_SULFUR_BRICKS || d == XI_SNOW_BLOCK || d == XI_RUST_GRASS; }  // als Würfel in der Hand
 inline uint16_t xitemOfBlock(uint8_t b) {  // ab 1.82: Gegenstand, den ein Block der Schwefeltiefe fallen lässt (0 = keiner)
     switch (b) {
         case BASALT_B: return XI_BASALT; case BASALT_BRICK_B: return XI_BASALT_BRICKS; case SULFUR_CRYSTAL_B: return XI_CRYSTAL;
@@ -193,7 +196,7 @@ inline int vegSeedKind(const Stack& s) { return !s.empty() && s.type == XITEM &&
 inline int vegKind(const Stack& s) { return !s.empty() && s.type == XITEM && s.dmg >= XI_VEG0 && s.dmg < XI_VEG0 + VEG_KINDS ? int(s.dmg - XI_VEG0) : -1; }
 
 inline bool isItem(uint8_t t) {
-    if (t == ASH_ITEM) return false;  // ab 1.89 keine Asche mehr (mit der Ascheöde entfernt)
+    if (t == 232) return false;  // bis 1.88 die Asche (ab 1.89 entfernt, die ID ist frei)
     return (t >= ITEM_BASE && t < ITEM_END && t != GOLD_SWORD_REMOVED && t != OLD_PENGUIN_MEAT && t != OLD_COOKED_PENGUIN) || (t >= ITEM2_FIRST && t <= ITEM2_LAST) || (t >= ITEM3_FIRST && t <= ITEM3_LAST) || isExtraItem(t);
 }
 inline bool isBlockType(uint8_t t) {
@@ -211,12 +214,12 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
         return TILE_PLASTIC0 + c;
     }
     if (t == FURNITURE && furnDmgIsPlastic(dmg)) return TILE_PFURN_ICON0 + furnDmgKind(dmg) * PLASTIC_COLORS + furnDmgColor(dmg);
-    if (t == FURNITURE) return furnDmgKind(dmg) == FK_SAWTABLE ? TILE_SAW_ICON : TILE_FURN_ICON0 + furnDmgKind(dmg) * 6 + furnDmgWood(dmg);  // ab 1.69
+    if (t == FURNITURE) return furnDmgKind(dmg) == FK_SAWTABLE ? TILE_SAW_ICON : furnIconTile(furnDmgKind(dmg), furnDmgWood(dmg));  // ab 1.69 (ab 1.90 mit Rostholz)
     if (t == STONE_BRICKS_ITEM) return TILE_STONE_BRICKS;  // ab 1.70
     if (t == SNOW_BRICKS_ITEM) return TILE_SNOW_BRICKS;    // ab 1.72
     if (t == SNOWBALL) return TILE_SNOWBALL;
-    if (t == WOOD_DOOR && dmg >= 1 && dmg < WOOD_TYPES) return TILE_DOOR_ICON0 + dmg - 1;  // ab 1.71 Türen je Holzart
-    if (t == BALLOON && isRaftDmg(dmg)) return TILE_RAFT_ICON0 + raftWood(dmg);  // ab 1.74 Floß je Holzart
+    if (t == WOOD_DOOR && dmg >= 1 && dmg < WOOD_TYPES) return doorIconTile(dmg);  // ab 1.71 Türen je Holzart (ab 1.90 auch Rostholz)
+    if (t == BALLOON && isRaftDmg(dmg)) return raftIconTile(raftWood(dmg));  // ab 1.74 Floß je Holzart (ab 1.90 auch Rostholz)
     if (t == XITEM && dmg == XI_CRUSHER) return TILE_CRUSH_FRONT;  // ab 1.76 Zerkleinerer
     if (t == XITEM && dmg >= XI_SEED0 && dmg < XI_SEED0 + VEG_KINDS) return TILE_VEG0 + int(dmg - XI_SEED0) * 5 + 1;  // ab 1.78 Samen
     if (t == XITEM && dmg >= XI_VEG0 && dmg < XI_VEG0 + VEG_KINDS) return TILE_VEG0 + int(dmg - XI_VEG0) * 5;        // Gemüse
@@ -234,6 +237,9 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == XITEM && dmg == XI_IRON_BARS) return TILE_BARS;  // ab 1.87 Metallgitter
     if (t == XITEM && dmg == XI_SULFUR_CORE) return TILE_SULFUR_CORE;  // ab 1.87 Schwefelkern
     if (t == XITEM && dmg == XI_SULFUR_NECKLACE) return TILE_SULFUR_NECKLACE;  // ab 1.89 Schwefelkette
+    if (t == XITEM && dmg == XI_RUST_GRASS_SEED) return TILE_RUST_GRASS_SEED;  // ab 1.90
+    if (t == XITEM && dmg == XI_WHALE_FAT) return TILE_WHALE_FAT;
+    if (t == XITEM && dmg == XI_RUST_GRASS) return TILE_RUST_GRASS_SIDE;
     if (t == SULFUR_WAND) return TILE_SULFUR_WAND;
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
     if (isBucket(t)) return TILE_ITEM0 + 144 + (t == EMPTY_BUCKET ? 0 : t == WATER_BUCKET ? 1 : t == LAVA_BUCKET ? 2 : 3);  // 144-147 Eimer
@@ -312,11 +318,11 @@ inline const char* itemName(uint8_t t) {
         case VOLTARITE: return "VOLTARIT"; case FIRE_CORE: return "FEUERKERN"; case FROST_CORE: return "FROSTKERN"; case BOLT_CORE: return "BLITZKERN";
         case VOLTARITE_HELMET: return "VOLTARITHELM"; case VOLTARITE_CHESTPLATE: return "VOLTARITBRUSTPANZER"; case VOLTARITE_LEGGINGS: return "VOLTARITHOSE"; case VOLTARITE_BOOTS: return "VOLTARITSTIEFEL";
         case VOLTARITE_PICK: return "VOLTARIT-SPITZHACKE"; case VOLTARITE_AXE: return "VOLTARIT-AXT"; case VOLTARITE_SHOVEL: return "VOLTARIT-SCHAUFEL";
-        case FIRE_WAND: return "FEUERSTAB"; case FROST_WAND: return "FROSTSTAB"; case BOLT_WAND: return "BLITZSTAB"; case GLOWSTICK: return "LEUCHTSTAB"; case BOLT_NECKLACE: return "BLITZKETTE"; case JELLY_BLOCK: return "GELEEBLOCK"; case WILD_GRASS: return "WILDGRAS"; case BALLOON: return "HEISSLUFTBALLON"; case ASH_ITEM: return "";  /* bis 1.88 Asche */           case GRAVEL: return "KIES";
+        case FIRE_WAND: return "FEUERSTAB"; case FROST_WAND: return "FROSTSTAB"; case BOLT_WAND: return "BLITZSTAB"; case GLOWSTICK: return "LEUCHTSTAB"; case BOLT_NECKLACE: return "BLITZKETTE"; case JELLY_BLOCK: return "GELEEBLOCK"; case WILD_GRASS: return "WILDGRAS"; case BALLOON: return "HEISSLUFTBALLON"; case 232: return "";  /* bis 1.88 Asche */           case GRAVEL: return "KIES";
         case SULFUR_WAND: return "SCHWEFELSTAB";  /* ab 1.87 (ID des Grundgesteins, das nie im Inventar liegt) */     case SAPLING: return "SETZLING";
         case RUST_SAPLING: return "ROST-SETZLING";  // ab 1.89 (ID des früheren Obsidianit-Erzes; das Feueropal-Erz liegt nur in der Welt)
         case PLANK_STAIRS: return "HOLZTREPPE";  case STONE_STAIRS: return "STEINTREPPE"; case COBBLE_STAIRS: return "BRUCHSTEINTREPPE";
-        case LADDER: return "LEITER";            case RUST_LOG: return "ROSTHOLZSTAMM";          case RUST_PLANKS: return "ROSTBRETTER";  // ab 1.89
+        case LADDER: return "LEITER";            case RUST_LOG: return "ROSTHOLZSTAMM";          case RUST_PLANKS: return "ROSTHOLZBRETTER";  // ab 1.89 (ab 1.90 Rostholzbretter)
         case GLASIT_ORE: return "GLASIT-ERZ";    case FROSTIUM_ORE: return "FROSTIUM-ERZ";
         case RUBY_WOOD: return "RUBINHOLZSTAMM";  case RUBY_LEAVES: return "RUBINLAUB";  case RUBY_PLANKS: return "RUBINBRETTER";
         case RUBY_ORE: return "RUBINERZ";        case RUBY_SAPLING: return "RUBIN-SETZLING";
@@ -396,24 +402,24 @@ inline bool toolInfo(uint8_t t, ToolInfo& out) {
 inline bool isVoltOreStack(const Stack& s) { return s.type == AZURITE_ORE && s.dmg == 1; }
 inline const char* furnName(int kind, int wood) {
     static const char* N[FURN_KINDS][WOOD_TYPES] = {
-        {"HOLZSTUHL", "RUBINHOLZSTUHL", "PALMENHOLZSTUHL", "NADELHOLZSTUHL", "AZURHOLZSTUHL", "GOLDHOLZSTUHL"},
-        {"HOLZTISCH", "RUBINHOLZTISCH", "PALMENHOLZTISCH", "NADELHOLZTISCH", "AZURHOLZTISCH", "GOLDHOLZTISCH"},
-        {"HOLZKOMMODE", "RUBINHOLZKOMMODE", "PALMENHOLZKOMMODE", "NADELHOLZKOMMODE", "AZURHOLZKOMMODE", "GOLDHOLZKOMMODE"},
-        {"HOLZHOCKER", "RUBINHOLZHOCKER", "PALMENHOLZHOCKER", "NADELHOLZHOCKER", "AZURHOLZHOCKER", "GOLDHOLZHOCKER"},
-        {"HOLZBANK", "RUBINHOLZBANK", "PALMENHOLZBANK", "NADELHOLZBANK", "AZURHOLZBANK", "GOLDHOLZBANK"},
-        {"HOLZCOUCH", "RUBINHOLZCOUCH", "PALMENHOLZCOUCH", "NADELHOLZCOUCH", "AZURHOLZCOUCH", "GOLDHOLZCOUCH"}};
+        {"HOLZSTUHL", "RUBINHOLZSTUHL", "PALMENHOLZSTUHL", "NADELHOLZSTUHL", "AZURHOLZSTUHL", "GOLDHOLZSTUHL", "ROSTHOLZSTUHL"},
+        {"HOLZTISCH", "RUBINHOLZTISCH", "PALMENHOLZTISCH", "NADELHOLZTISCH", "AZURHOLZTISCH", "GOLDHOLZTISCH", "ROSTHOLZTISCH"},
+        {"HOLZKOMMODE", "RUBINHOLZKOMMODE", "PALMENHOLZKOMMODE", "NADELHOLZKOMMODE", "AZURHOLZKOMMODE", "GOLDHOLZKOMMODE", "ROSTHOLZKOMMODE"},
+        {"HOLZHOCKER", "RUBINHOLZHOCKER", "PALMENHOLZHOCKER", "NADELHOLZHOCKER", "AZURHOLZHOCKER", "GOLDHOLZHOCKER", "ROSTHOLZHOCKER"},
+        {"HOLZBANK", "RUBINHOLZBANK", "PALMENHOLZBANK", "NADELHOLZBANK", "AZURHOLZBANK", "GOLDHOLZBANK", "ROSTHOLZBANK"},
+        {"HOLZCOUCH", "RUBINHOLZCOUCH", "PALMENHOLZCOUCH", "NADELHOLZCOUCH", "AZURHOLZCOUCH", "GOLDHOLZCOUCH", "ROSTHOLZCOUCH"}};
     if (kind >= FK_SAWTABLE || kind < 0) return "SAEGETISCH";
     return N[kind][wood < 0 || wood >= WOOD_TYPES ? 0 : wood];
 }
 // ab 1.71 Holztüren in allen Holzarten: im Inventar dmg = Holzart, in der Welt steht sie im Blockzustand beider Hälften
 inline const char* doorName(int wood) {
-    static const char* N[WOOD_TYPES] = {"HOLZTUER", "RUBINHOLZTUER", "PALMENHOLZTUER", "NADELHOLZTUER", "AZURHOLZTUER", "GOLDHOLZTUER"};
+    static const char* N[WOOD_TYPES] = {"HOLZTUER", "RUBINHOLZTUER", "PALMENHOLZTUER", "NADELHOLZTUER", "AZURHOLZTUER", "GOLDHOLZTUER", "ROSTHOLZTUER"};
     return N[wood < 0 || wood >= WOOD_TYPES ? 0 : wood];
 }
 inline int doorWoodOf(int meta) { return meta >= 0 && meta < WOOD_TYPES ? meta : 0; }
 inline bool isRaftStack(const Stack& s) { return !s.empty() && s.type == BALLOON && isRaftDmg(s.dmg); }
 inline const char* raftName(int wood) {
-    static const char* N[WOOD_TYPES] = {"FLOSS", "RUBINHOLZFLOSS", "PALMENHOLZFLOSS", "NADELHOLZFLOSS", "AZURHOLZFLOSS", "GOLDHOLZFLOSS"};
+    static const char* N[WOOD_TYPES] = {"FLOSS", "RUBINHOLZFLOSS", "PALMENHOLZFLOSS", "NADELHOLZFLOSS", "AZURHOLZFLOSS", "GOLDHOLZFLOSS", "ROSTHOLZFLOSS"};
     return N[wood < 0 || wood >= WOOD_TYPES ? 0 : wood];
 }
 static_assert(WOOD_DOOR - ITEM_BASE == 61, "Türsymbol (TILE_DOOR_ICON_OAK)");
@@ -428,7 +434,8 @@ inline const char* stackName(const Stack& s) {
                                         "SCHWEFELBLOCK", "SCHWEFELZIEGEL", "SCHWEFELFACKEL",  // ab 1.82
                                         "SCHNEEBLOCK",  // ab 1.84
                                         "METALLGITTER", "SCHWEFELKERN",  // ab 1.87
-                                        "SCHWEFELKETTE"};  // ab 1.89
+                                        "SCHWEFELKETTE",  // ab 1.89
+                                        "ROSTGRASSAMEN", "WALFETT", "ROSTGRASBLOCK"};  // ab 1.90
         return N[s.dmg < XI_END ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -584,7 +591,7 @@ inline BlockProps blockProps(uint8_t b) {
     if (const reg::BlockDef* d = reg::def(b)) return {d->hardness, d->tool, d->needsTool, d->minTier};  // ab 1.55 aus blocks.json
     switch (b) {
         case DIRT: case SAND:   return {0.5f, TC_SHOVEL, false, 0};
-        case GRASS: case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: return {0.6f, TC_SHOVEL, false, 0};
+        case GRASS: case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: case RUST_GRASS: return {0.6f, TC_SHOVEL, false, 0};
         case SNOW:              return {0.6f, TC_SHOVEL, false, 0};  // ab 1.72 Schnee-Erde wie ein Grasblock
         case WOOD: case PLANKS: case RUBY_WOOD: case RUBY_PLANKS: case PALM_LOG: case PALM_PLANKS: case SPRUCE_LOG: case SPRUCE_PLANKS:
         case AZURE_LOG: case AZURE_PLANKS: case GOLD_LOG: case GOLD_PLANKS: case RUST_LOG: case RUST_PLANKS: return {2.0f, TC_AXE, false, 0};
@@ -667,7 +674,7 @@ inline uint8_t dropFor(uint8_t b, bool harvest) {
     if (const reg::BlockDef* d = reg::def(b)) return d->drop < 0 ? b : uint8_t(d->drop);  // ab 1.55 aus blocks.json
     switch (b) {
         case AIR: case WATER: case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case GOLD_LEAVES: case RUST_LEAVES: case GLASS: case DGLASS_B: case CACTUS: return AIR;
-        case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: return DIRT;
+        case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: case RUST_GRASS: return DIRT;
         case COTTON_LOWER: case COTTON_UPPER: return AIR;  // Baumwolle: Garn und Samen verteilt das Spiel selbst
         case COTTON_SPROUT: return COTTON_SEED;
         case GRASS: return DIRT;
@@ -751,8 +758,8 @@ inline const std::vector<Recipe>& recipes() {
         add(ANVIL, 1, {{IRON_INGOT, 9}}, T);
         add(RESPAWN_CORE, 1, {{IRON_INGOT, 8}, {DIAMOND, 1}}, T);
         {   // Holztür aus 3 Brettern in jeder Holzart (dmg = Holzart wie bei den Möbeln)
-            const uint8_t planks[6] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS};
-            for (int w = 5; w >= 0; --w) add(WOOD_DOOR, 1, {{planks[w], 3}}, T, uint16_t(w));
+            const uint8_t planks[WOOD_TYPES] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, RUST_PLANKS};  // ab 1.90 auch Rostholz
+            for (int w = WOOD_TYPES - 1; w >= 0; --w) add(WOOD_DOOR, 1, {{planks[w], 3}}, T, uint16_t(w));
         }
         // Rüstung: Helm 5, Brustpanzer 8, Hose 7, Stiefel 4
         auto armor = [&](uint8_t m, uint8_t helmet) {
@@ -820,9 +827,9 @@ inline const std::vector<Recipe>& recipes() {
         add(SLINGSHOT, 1, {{YARN, 2}, {LEATHER, 1}, {STICK, 3}}, T);
         add(BALLOON, 1, {{CLOTH, 5}, {TORCH, 1}, {PLANKS, 3}}, T);
         {   // ab 1.74 Floß: 4 Stämme, 4 Bretter (derselben Holzart wie das Floß), 2 Stöcke und 1 Stoff fürs Segel
-            const uint8_t logs[6] = {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG};
-            const uint8_t planks[6] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS};
-            for (int w = 0; w < 6; ++w) add(BALLOON, 1, {{logs[w], 4}, {planks[w], 4}, {STICK, 2}, {CLOTH, 1}}, T, raftDmg(w));
+            const uint8_t logs[WOOD_TYPES] = {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG, RUST_LOG};  // ab 1.90 auch Rostholz
+            const uint8_t planks[WOOD_TYPES] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, RUST_PLANKS};
+            for (int w = 0; w < WOOD_TYPES; ++w) add(BALLOON, 1, {{logs[w], 4}, {planks[w], 4}, {STICK, 2}, {CLOTH, 1}}, T, raftDmg(w));
         }
         // ab 1.75: die Spinnenkette aus dem Spinnenherz und Garn (ab 1.76 ohne Spinnenseide)
         // ab 1.78 Gemüsesuppe aus allen fünf Gemüsesorten
@@ -856,8 +863,9 @@ inline const std::vector<Recipe>& recipes() {
             struct Dye { uint8_t t; int c; };
             const Dye dyes[6] = {{COAL, 1}, {RUBY_GRASS_SEED, 2}, {YELLOW_GRASS_SEED, 3}, {GRASS_SEED, 4}, {AZURE_GRASS_SEED, 5}, {ECTOPLASM, 6}};
             for (const Dye& d : dyes) add(PLASTIC, 4, {{d.t, 1}, {PLASTIC, 4, W}}, T, plasticDmg(PF_GRANULATE, d.c), d.c);
+            add(PLASTIC, 4, {{XITEM, 1, XI_RUST_GRASS_SEED}, {PLASTIC, 4, W}}, T, plasticDmg(PF_GRANULATE, 11), 11);  // ab 1.90 Orange aus Rostgrassamen (vorher Rot und Gelb)
             struct Mix { int a, b, c; };
-            const Mix mix[7] = {{2, 0, 7}, {5, 0, 8}, {4, 0, 9}, {6, 0, 10}, {2, 3, 11}, {2, 5, 12}, {12, 7, 13}};  // Pink, Hellblau, Hellgrün, Mint, Orange, Violett, Magenta
+            const Mix mix[6] = {{2, 0, 7}, {5, 0, 8}, {4, 0, 9}, {6, 0, 10}, {2, 5, 12}, {12, 7, 13}};  // Pink, Hellblau, Hellgrün, Mint, Violett, Magenta
             for (const Mix& m : mix)  // ab 1.75 je 1 und 1 ergeben 2 (vorher 2 und 2 = 4)
                 add(PLASTIC, 2, {{PLASTIC, 1, plasticDmg(PF_GRANULATE, m.a)}, {PLASTIC, 1, plasticDmg(PF_GRANULATE, m.b)}}, false, plasticDmg(PF_GRANULATE, m.c), m.c);
             for (int c = 0; c < PLASTIC_COLORS; ++c) {
@@ -917,10 +925,15 @@ inline int swordWear(uint16_t dmg) { return dmg & 0x0FFF; }
 inline uint16_t withPoison(uint16_t dmg, int charges) { return uint16_t((dmg & 0x0FFF) | (std::max(0, std::min(7, charges)) << 12)); }
 
 // ---------- Ofen ----------
+inline float fuelTime(uint8_t t);
+inline float fuelTime(uint8_t t, uint16_t d) {  // ab 1.90 mit Sorte: Walfett brennt wie Kohle
+    if (t == XITEM) return d == XI_WHALE_FAT ? 80.f : 0.f;
+    return fuelTime(t);
+}
 inline float fuelTime(uint8_t t) {  // Sekunden Brenndauer
     switch (t) {
         case COAL: return 80.f;
-        case WOOD: case PLANKS: case RUBY_WOOD: case RUBY_PLANKS: case PALM_LOG: case PALM_PLANKS: case SPRUCE_LOG: case SPRUCE_PLANKS: case AZURE_LOG: case AZURE_PLANKS: case GOLD_LOG: case GOLD_PLANKS: return 15.f;
+        case WOOD: case PLANKS: case RUBY_WOOD: case RUBY_PLANKS: case PALM_LOG: case PALM_PLANKS: case SPRUCE_LOG: case SPRUCE_PLANKS: case AZURE_LOG: case AZURE_PLANKS: case GOLD_LOG: case GOLD_PLANKS: case RUST_LOG: case RUST_PLANKS: return 15.f;
         case STICK: return 5.f;
         case OIL_BUCKET: return 1280.5f;  // ab 1.69: 128 Stück (je 10 s, ab 1.74 mit kleiner Reserve gegen Rundung), danach bleibt der leere Eimer liegen
         default: return 0.f;
@@ -956,8 +969,8 @@ struct Furnace {
     void update(float dt, uint8_t (*resultOf)(uint8_t) = smeltResult) {  // ab 1.76 auch der Zerkleinerer (crushResult)
         uint8_t res = in.empty() ? uint8_t(AIR) : resultOf(in.type);
         bool can = res != AIR && (out.empty() || (out.type == res && out.count < stackMax(res)));
-        if (burn <= 0.f && can && !fuel.empty() && fuelTime(fuel.type) > 0.f) {
-            burn = burnMax = fuelTime(fuel.type);
+        if (burn <= 0.f && can && !fuel.empty() && fuelTime(fuel.type, fuel.dmg) > 0.f) {
+            burn = burnMax = fuelTime(fuel.type, fuel.dmg);
             if (fuel.type == OIL_BUCKET) fuel = Stack{EMPTY_BUCKET, 1, 0};  // ab 1.69: der Eimer bleibt leer im Brennstoffplatz
             else if (--fuel.count == 0) fuel = Stack();
         }

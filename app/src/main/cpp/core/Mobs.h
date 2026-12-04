@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_SPIDER = 14 /* ab 1.75 Spinne (Spinnenhöhle) */, MOB_QUEEN = 15 /* ab 1.75 Spinnenkönigin */, MOB_WALKER = 16 /* ab 1.81 Basaltkoloss */, MOB_EYE = 17 /* ab 1.81 Glimmauge */, MOB_WARDEN = 18 /* ab 1.85 Basaltkönig (Endgegner der Basaltfestung) */, MOB_SALTCRAB = 19 /* ab 1.85 Salzkrabbe */, MOB_RFOX = 20 /* ab 1.89 Fuchs im Rosthain */, MOB_COUNT };
+enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_SPIDER = 14 /* ab 1.75 Spinne (Spinnenhöhle) */, MOB_QUEEN = 15 /* ab 1.75 Spinnenkönigin */, MOB_WALKER = 16 /* ab 1.81 Basaltkoloss */, MOB_EYE = 17 /* ab 1.81 Glimmauge */, MOB_WARDEN = 18 /* ab 1.85 Basaltkönig (Endgegner der Basaltfestung) */, MOB_SALTCRAB = 19 /* ab 1.85 Salzkrabbe */, MOB_RFOX = 20 /* ab 1.89 Fuchs im Rosthain */, MOB_ORCA = 21 /* ab 1.90 Orca (Ozean) */, MOB_COUNT };
 // ab 1.81 Wesen der Schwefeltiefe (eigenes Verhalten im Spiel: Ausholen und Seitschlag bzw. Schweben und Nebelkugeln)
 inline bool sulfurMob(int t) { return t == 16 || t == 17 || t == 18; }  // ab 1.85 auch der Basaltkönig
 // ab 1.72: Gruftschreiter und Mumie jagen den Spieler von sich aus und verhalten sich gleich; ab 1.73 auch Troll und Yeti
@@ -21,7 +21,7 @@ inline bool nightHunter(int t) { return t == 8 /* MOB_GHOST */ || t == 11 || t =
 inline bool skinHumanoid(int t) { return t == 11 || t == 12 || t == 13; }
 // Verhalten bei einem Treffer: der Gruftschreiter greift ohnehin an; diese Tiere wehren sich (verfolgen und beißen wie die Ratte),
 // die übrigen (Pinguin) laufen weg.
-inline bool mobDefends(int t) { return t == MOB_FOX || t == MOB_RFOX || t == MOB_LYNX || t == MOB_CRAB || t == MOB_SALTCRAB || t == MOB_BOAR || t == MOB_SCORPION || t == MOB_EAGLE; }
+inline bool mobDefends(int t) { return t == MOB_ORCA /* ab 1.90 */ || t == MOB_FOX || t == MOB_RFOX || t == MOB_LYNX || t == MOB_CRAB || t == MOB_SALTCRAB || t == MOB_BOAR || t == MOB_SCORPION || t == MOB_EAGLE; }
 
 struct MobInfo {
     float radius, height;  // Kollision und Treffer: halbe Breite, Höhe
@@ -53,6 +53,7 @@ inline const MobInfo& mobInfo(int t) {
         {0.72f, 2.00f, 0.75f, 2.4f, 3.0f},    // Basaltkönig (ab 1.85): breiter als der Basaltkoloss; ab 1.88 nur noch 1,5-mal so groß (vorher doppelt)
         {0.50f, 0.50f, 0.70f, 14.f, 1.3f},    // Salzkrabbe (ab 1.85): wie die Krabbe
         {0.30f, 0.95f, 1.15f, 9.f, 1.0f},     // Fuchs (ab 1.89, Rosthain): wie der Rubinfuchs
+        {0.75f, 0.90f, 2.4f, 0.f, 1.0f},      // Orca (ab 1.90): etwa 4 Blöcke lang, schwimmt (eigenes Verhalten)
     };
     return I[t];
 }
@@ -692,6 +693,40 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
                 w.flipU = sd > 0;
                 P.push_back(w);
             }
+        }
+    } else if (m.type == MOB_ORCA) {  // ab 1.90 Orca nach der Vorlage: Rumpf aus vier Abschnitten, Rückenflosse, Brustflossen, Fluke
+        // Kopf zeigt nach -z. Kacheln: orcatex (Seiten links/rechts, Rücken, Bauch je 4 Abschnitte, Kopf, Ende, Flossen)
+        const int T = TILE_ORCA0;
+        const float beat = std::sin(m.phase * 2.2f) * (0.12f + 0.25f * std::min(1.f, m.speed / 3.f));  // Schwanzschlag
+        struct Seg { float z0, z1, hw, y0, y1; };
+        static const Seg S[4] = {{-1.85f, -0.95f, 0.40f, 0.10f, 0.80f}, {-0.95f, -0.05f, 0.46f, 0.02f, 0.90f},
+                                 {-0.05f, 0.85f, 0.42f, 0.06f, 0.84f}, {0.85f, 1.70f, 0.30f, 0.18f, 0.66f}};
+        for (int i = 0; i < 4; ++i) {
+            const Seg& s = S[i];
+            // der hintere Abschnitt schwingt mit dem Schwanz (um seine Vorderkante)
+            MobPart p = part({-s.hw, s.y0, s.z0, s.hw, s.y1, s.z1}, T + 0, 0.f, 0.45f, s.z0, i == 3 ? 0 : -1, i == 3 ? beat * 0.5f : 0.f);
+            p.tile[0] = T + 0 + i;   // +x
+            p.tile[1] = T + 4 + i;   // -x
+            p.tile[2] = T + 8 + i;   // Rücken
+            p.tile[3] = T + 12 + i;  // Bauch
+            p.tile[4] = i == 3 ? T + 17 : T + 8 + i;   // hinten: Schwanzende
+            p.tile[5] = i == 0 ? T + 16 : T + 8 + i;   // vorn: Kopf
+            P.push_back(p);
+        }
+        // Rückenflosse: hoch und schmal, Kachel mit durchsichtigem Rand
+        MobPart fin = part({-0.04f, 0.88f, -0.75f, 0.04f, 1.75f, -0.05f}, T + 18);
+        P.push_back(fin);
+        // Brustflossen: seitlich nach unten
+        for (int sd = -1; sd <= 1; sd += 2) {
+            const float x0 = sd < 0 ? -0.95f : 0.40f, x1 = sd < 0 ? -0.40f : 0.95f;
+            MobPart fl = part({x0, 0.12f, -1.15f, x1, 0.20f, -0.70f}, T + 19, 0.42f * sd, 0.16f, -0.9f, 2, -0.45f * sd + beat * 0.3f * sd);
+            P.push_back(fl);
+        }
+        // Fluke: zwei waagerechte Hälften am Schwanzende, schlagen auf und ab
+        for (int sd = -1; sd <= 1; sd += 2) {
+            const float x0 = sd < 0 ? -0.80f : 0.f, x1 = sd < 0 ? 0.f : 0.80f;
+            MobPart fk = part({x0, 0.38f, 1.62f, x1, 0.46f, 2.30f}, sd < 0 ? T + 20 : T + 21, 0.f, 0.42f, 0.85f, 0, beat);
+            P.push_back(fk);
         }
     } else if (m.type == MOB_JELLY) {  // Qualle nach der Vorlage (ab 1.62): Schirm, der sich beim Schwimmstoß zusammenzieht; Tentakel wehen nach
         glow = 0.30f;  // leuchtet leicht (auch im trüben Wasser zu sehen)

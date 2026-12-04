@@ -272,18 +272,24 @@ enum Biome : uint8_t { RAINFOREST, SWAMPLAND, SEASONAL_FOREST, FOREST, SAVANNA, 
                        RUBY_FOREST,  // Rubinwald (ab 1.33): Wald mit Rubinbäumen und rötlichem Gras, darunter Rubinerz
                        AZURE_FOREST, // Azurwald (ab 1.52): Wald mit blauen Bäumen und blauem Gras, darunter Diamant
                        RIFT_EDGE,    // ab 1.89 Weltrand zum Schwefelbruch und der Schwefelbruch selbst (eigene Regeln im Spiel)
+                       OCEAN,        // ab 1.90 Ozean (nur Welten ab Geländestand 6): weite, tiefe See mit Sandgrund, dort lebt der Orca
                        BIOME_COUNT };
 
 // Ab 1.40 gibt es nur noch sechs Biome: Wald, Savanne (beide aus dem Klima), Wüste, Rubinwald, Aschebiom, Schneebiom (je aus
 // eigenem Rauschen). Regenwald, Sumpf, Buschland, Laubwald, Ebene und Taiga werden nicht mehr erzeugt (die Werte bleiben im Enum,
 // damit ältere Spielstände lesbar bleiben). Das Klima entscheidet nur noch zwischen feucht (Wald) und trocken (Savanne).
-struct BiomeTuning {  // Schwellen, abgestimmt über 8 Welten (ab 1.52 Ziel: Wald 20, Savanne 20, die anderen fünf je 12 %)
-    double savannaClimate = 0.3686;  // Feuchtigkeit x Temperatur darunter: Savanne
-    double ash = 0.95, desert = 1.2923, ruby = 1.1900, azure = 1.0601, snow = 0.8147;  // je Rauschen: darüber liegt das Biom (in dieser Reihenfolge); ash: ab 1.89 Rosthain, etwa so viel Fläche wie Rubin- und Azurwald
+// ab 1.90 abgestimmt über 8 Welten zu je 14 x 14 km: jeder Ozean ist doppelt so groß wie ein Gebiet der anderen Biome und es gibt
+// etwa gleich viele, zusammen also 2/9 der Fläche (etwa 22 %); die sieben Landbiome teilen sich den Rest gleich (je 1/9, etwa 11 %). Welten vor Geländestand 6 haben keinen Ozean; dort sind die
+// Landbiome entsprechend etwas größer.
+struct BiomeTuning {
+    double savannaClimate = 0.3668;  // Feuchtigkeit x Temperatur darunter: Savanne
+    double ash = 0.8099, desert = 1.2494, ruby = 1.1416, azure = 1.0181, snow = 0.4594;  // je Rauschen: darüber liegt das Biom (in dieser Reihenfolge); ash: ab 1.89 Rosthain
 };
 inline BiomeTuning& biomeTuning() { static BiomeTuning t; return t; }
-inline Biome biomeFor(float t, float h) { return double(h) * double(t) < biomeTuning().savannaClimate ? SAVANNA : FOREST; }
-inline Biome biomeLookup(double t, double h) { return biomeFor(float(t), float(h)); }
+// Welten vor Geländestand 6 (ohne Ozean) behalten die Schwellen bis 1.89, damit ihre Biome an derselben Stelle bleiben
+inline BiomeTuning& biomeTuningLegacy() { static BiomeTuning t{0.3686, 0.95, 1.2923, 1.1900, 1.0601, 0.8147}; return t; }
+inline Biome biomeFor(float t, float h, const BiomeTuning& bt = biomeTuning()) { return double(h) * double(t) < bt.savannaClimate ? SAVANNA : FOREST; }
+inline Biome biomeLookup(double t, double h, const BiomeTuning& bt = biomeTuning()) { return biomeFor(float(t), float(h), bt); }
 
 constexpr int H = 128;  // Höhe
 constexpr int SEA_Y = 63;  // Meeresspiegel (oberste Wasserzelle)
@@ -559,7 +565,9 @@ public:
           rubyR_(int64_t(uint64_t(seed) * 2685821657736338717ULL + 1181783497276652981ULL)), ruby_(rubyR_, 3),
           azureR_(int64_t(uint64_t(seed) * 1442695040888963407ULL + 0x2A2A2A2AULL)), azure_(azureR_, 3),
           rivR_(int64_t(uint64_t(seed) * 1103515245ULL + 12345ULL) ^ 0x52495645LL), riv_(rivR_, 3), rivWA_(rivR_, 2), rivWB_(rivR_, 2),
-          mntR_(int64_t(uint64_t(seed) * 0x9E3779B97F4A7C15ULL + 0x4D4F554EULL)), mnt_(mntR_, 3), mnt3_(mntR_, 2) { sd_ = sulfur::Gen(seed); }
+          mntR_(int64_t(uint64_t(seed) * 0x9E3779B97F4A7C15ULL + 0x4D4F554EULL)), mnt_(mntR_, 3), mnt3_(mntR_, 2),
+          edgeR_(int64_t(uint64_t(seed) * 0xD1B54A32D192ED03ULL + 0x45444745ULL)), edge_(edgeR_, 3),
+          oceanR_(int64_t(uint64_t(seed) * 0x94D049BB133111EBULL + 0x4F4345414EULL)), ocean_(oceanR_, 3) { sd_ = sulfur::Gen(seed); }
 
     // Erzeugt den fertigen Chunk (Blöcke im Layout von Chunk: (y*16+z)*16+x)
     // biomeCols (optional, [z*16+x]): Biom jeder Spalte
@@ -675,7 +683,7 @@ public:
                 while (y > 0 && col[y] == AIR) --y;
                 if (y <= 0 || col[y + 1] != AIR) continue;
                 const uint8_t g = col[y];
-                if (g != GRASS && g != RUBY_GRASS && g != AZURE_GRASS && g != YELLOW_GRASS) continue;
+                if (g != GRASS && g != RUBY_GRASS && g != AZURE_GRASS && g != YELLOW_GRASS && g != RUST_GRASS) continue;
                 uint32_t hh = uint32_t(cx * 16 + x) * 0x27d4eb2du ^ uint32_t(cz * 16 + z) * 0x165667b1u ^ uint32_t(seed_) * 0x9E3779B1u;
                 hh ^= hh >> 15; hh *= 0x2c1b3c6du; hh ^= hh >> 12;
                 if ((hh & 1023u) < 115u) col[y + 1] = WILD_GRASS;
@@ -1238,13 +1246,17 @@ public:
         if (bestY < 0) return;  // keine Höhle in der Nähe: kein Raum
         const int fy = bestY;
         static const uint8_t WALLS[8] = {SERP_BRICKS, GNEISS_BRICKS, FLUORITE_BRICKS, RHYOLITE_BRICKS, LIMONITE_BRICKS, STONE_BRICKS_B /* bis 1.81 Marmorziegel */, BLUESCHIST_BRICKS, STONE_BRICKS_B};
-        static const uint8_t PL[6] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS};
+        static const uint8_t PL[WOOD_TYPES] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, RUST_PLANKS};
         const uint8_t wall = WALLS[R(8)];
-        const int wood = R(6);  // Möbel
-        // Boden immer aus einer anderen Holzart als die Möbel (Kontrast); zu ähnliche Paare (Eiche/Palme, Palme/Gold) fallen weg
-        auto similar = [](int a, int b) { return a == b || (a == 0 && b == 2) || (a == 2 && b == 0) || (a == 2 && b == 5) || (a == 5 && b == 2); };
-        int floorWood = (wood + 1 + R(5)) % 6;
-        while (similar(wood, floorWood)) floorWood = (floorWood + 1) % 6;
+        const int wood = R(WOOD_TYPES);  // Möbel (ab 1.90 auch Rostholz)
+        // Boden immer aus einer anderen Holzart als die Möbel (Kontrast); zu ähnliche Paare (Eiche/Palme, Palme/Gold, ab 1.90 Rubin/Rost)
+        // fallen weg. Ab 1.90 kann auch der Boden aus Rostholz sein.
+        auto similar = [](int a, int b) {
+            auto pair = [&](int p, int q) { return (a == p && b == q) || (a == q && b == p); };
+            return a == b || pair(0, 2) || pair(2, 5) || pair(1, 6);
+        };
+        int floorWood = (wood + 1 + R(WOOD_TYPES - 1)) % WOOD_TYPES;
+        while (similar(wood, floorWood)) floorWood = (floorWood + 1) % WOOD_TYPES;
         // Hülle: Boden (Bretter), Wände und Decke (Ziegel), innen Luft
         for (int x = x0 - 1; x <= x0 + sx; ++x)
             for (int z = z0 - 1; z <= z0 + sz; ++z)
@@ -1487,7 +1499,7 @@ public:
     // nicht). Gilt auch für alte Welten in den Chunks, die noch nicht verändert wurden.
     static constexpr double BIOME_ZOOM = 1.0 / 1.2;
     void climate(int x0, int z0, int xs, int zs, double* temp, double* humid, uint8_t* biome, double* ashOut = nullptr, double* desOut = nullptr) const {
-        std::vector<double> t, h, n, a, ds, sn, rb, az;
+        std::vector<double> t, h, n, a, ds, sn, rb, az, oc;
         if (biome) {
             const double S = ASH_SCALE * BIOME_ZOOM;
             ash_.gen(a, double(x0), double(z0), xs, zs, S, S, 0.5);  // ab 1.89 Rosthain (Rauschen der früheren Ascheöde, so groß wie die Wälder)
@@ -1497,6 +1509,8 @@ public:
             snow_.gen(sn, double(x0), double(z0), xs, zs, S, S, 0.5);
             ruby_.gen(rb, double(x0), double(z0), xs, zs, S, S, 0.5);
             azure_.gen(az, double(x0), double(z0), xs, zs, S, S, 0.5);
+            roughenEdges(x0, z0, xs, zs, a, ds, sn, rb, az);
+            if (terrain_ >= 6) ocean_.gen(oc, double(x0), double(z0), xs, zs, oceanTuning().scale, oceanTuning().scale, 0.5);  // ab 1.90
         }
         temp_.gen(t, double(x0), double(z0), xs, zs, 0.025 * BIOME_ZOOM, 0.025 * BIOME_ZOOM, 0.25);
         hum_.gen(h, double(x0), double(z0), xs, zs, 0.05 * BIOME_ZOOM, 0.05 * BIOME_ZOOM, 0.33333333333333331);
@@ -1514,7 +1528,7 @@ public:
                 d4 = std::min(1.0, std::max(0.0, d4));
                 if (temp) temp[i1] = d3;
                 if (humid) humid[i1] = d4;
-                if (biome) biome[i1] = uint8_t(overlayBiome(a[i1], ds[i1], sn[i1], rb[i1], az[i1], biomeLookup(d3, d4)));
+                if (biome) biome[i1] = uint8_t(!oc.empty() && oceanFromRaw(oc[i1]) > OCEAN_BIOME ? OCEAN : overlayBiome(a[i1], ds[i1], sn[i1], rb[i1], az[i1], biomeLookup(d3, d4, tuning()), tuning()));
                 ++i1;
             }
     }
@@ -1527,19 +1541,34 @@ public:
     // Wüste und Schnee berühren sich nie (ab 1.31): rund um jede Wüste liegt ein Gürtel ohne Schnee (Grasland/Savanne),
     // auch wenn dort das Schnee-Rauschen hoch oder das Klima kalt ist.
     static constexpr double DESERT_BUFFER = 0.30;  // in Rausch-Einheiten, etwa 25-40 Blöcke
-    static bool nearDesert(double des) { return des > biomeTuning().desert - DESERT_BUFFER; }
+    static bool nearDesert(double des, const BiomeTuning& bt = biomeTuning()) { return des > bt.desert - DESERT_BUFFER; }
+    const BiomeTuning& tuning() const { return terrain_ >= 6 ? biomeTuning() : biomeTuningLegacy(); }  // ab 1.90
     // Rubinwald: eigenes Rauschen mit derselben Größe und Schwelle wie die Wüste (also ebenso selten und groß)
-    static Biome overlayBiome(double ash, double des, double snow, double ruby, double azure, Biome climateBiome) {
-        const BiomeTuning& bt = biomeTuning();
+    static Biome overlayBiome(double ash, double des, double snow, double ruby, double azure, Biome climateBiome, const BiomeTuning& bt = biomeTuning()) {
         if (des > bt.desert) return DESERT;
         if (ruby > bt.ruby) return RUBY_FOREST;
         if (azure > bt.azure) return AZURE_FOREST;
         if (ash > bt.ash) return RUST_WOOD;  // ab 1.89 Rosthain (eigenes Rauschen, Größe wie Rubin- und Azurwald)
-        if (nearDesert(des)) return climateBiome;  // nie Schnee direkt an der Wüste: dort Wald oder Savanne
+        if (nearDesert(des, bt)) return climateBiome;  // nie Schnee direkt an der Wüste: dort Wald oder Savanne
         if (snow > bt.snow) return TUNDRA;
         return climateBiome;                      // Wald oder Savanne
     }
 
+    // ab 1.90 unregelmäßigere Biomgrenzen: zu jedem der fünf Biom-Rauschen ein feineres Rauschen (etwa fünfmal kleinere Gebilde)
+    // dazu, je Biom an einer anderen Stelle abgetastet. Wo das Biom-Rauschen nahe an seiner Schwelle liegt, beult das die Grenze
+    // in Buchten und Zungen aus; mitten im Biom ändert sich nichts.
+    static constexpr double EDGE_FREQ = 16.0, EDGE_AMP = 0.05;
+    static double& edgeAmp() { static double a = EDGE_AMP; return a; }  // zum Abstimmen (Werkzeug)
+    void roughenEdges(int x0, int z0, int xs, int zs, std::vector<double>& a, std::vector<double>& ds, std::vector<double>& sn,
+                      std::vector<double>& rb, std::vector<double>& az) const {
+        thread_local std::vector<double> e;
+        const double S = ASH_SCALE * BIOME_ZOOM * EDGE_FREQ, amp = edgeAmp();
+        std::vector<double>* V[5] = {&a, &ds, &sn, &rb, &az};
+        for (int k = 0; k < 5; ++k) {
+            edge_.gen(e, double(x0) + 7919.0 * (k + 1), double(z0) - 6271.0 * (k + 1), xs, zs, S, S, 0.5);
+            for (size_t i = 0; i < e.size(); ++i) (*V[k])[i] += amp * e[i];
+        }
+    }
     // Rohwerte für das Abstimmen der Biomanteile (Werkzeug außerhalb des Spiels): Asche, Wüste, Schnee, Rubin, Azur, Klima-Biom
     void biomeRaw(int x, int z, double out[5], Biome& climateBiome) const {
         std::vector<double> a, ds, sn, rb, az;
@@ -1549,10 +1578,11 @@ public:
         snow_.gen(sn, double(x), double(z), 1, 1, S, S, 0.5);
         ruby_.gen(rb, double(x), double(z), 1, 1, S, S, 0.5);
         azure_.gen(az, double(x), double(z), 1, 1, S, S, 0.5);
+        roughenEdges(x, z, 1, 1, a, ds, sn, rb, az);
         double t, h; uint8_t b;
         climate(x, z, 1, 1, &t, &h, &b);
         out[0] = a[0]; out[1] = ds[0]; out[2] = sn[0]; out[3] = rb[0]; out[4] = az[0];
-        climateBiome = biomeLookup(t, h);
+        climateBiome = biomeLookup(t, h, tuning());
     }
     static Biome overlayFor(const double v[5], Biome climateBiome) { return overlayBiome(v[0], v[1], v[2], v[3], v[4], climateBiome); }
 
@@ -1589,6 +1619,10 @@ private:
     JRandom mntR_;
     SimplexOctaves mnt_;  // ab 1.63: Berggebiete (eigenes Rauschen, damit das übrige Gelände gleich bleibt)
     Octaves mnt3_;        // ab 1.63: grobes 3D-Rauschen für Felswände, Überhänge und Bögen in den Bergen
+    JRandom edgeR_;
+    SimplexOctaves edge_;  // ab 1.90 feines Rauschen, das die Biomgrenzen unregelmäßiger macht (je Biom an anderer Stelle abgetastet)
+    JRandom oceanR_;
+    SimplexOctaves ocean_; // ab 1.90 Ozean: großräumiges Rauschen, wo es hoch ist, sinkt das Gelände tief unter den Meeresspiegel
     sulfur::Gen sd_{0};   // ab 1.81 Schwefeltiefe (im Konstruktor mit dem Seed belegt)
     bool mountains_ = true;
     int terrain_ = TERRAIN_LATEST;
@@ -1603,7 +1637,26 @@ public:
     }
     // ab 1.64 Geländestand: 0 = wie bis 1.62, 1 = mit Bergen (1.63), 2 = dazu breitere, verschnörkeltere Flüsse (1.64), 3 = sanftere Gewässerböden (1.65),
     // 4 = seltenere Berge mit Ebenen dazwischen (1.66)
-    static constexpr int TERRAIN_LATEST = 5;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen
+    static constexpr int TERRAIN_LATEST = 6;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen; 6 ab 1.90: Ozeane
+    // ab 1.90 Ozean (Geländestand 6): eigenes Rauschen. Wo es hoch ist, sinkt das Gelände um bis zu gut
+    // 30 Blöcke unter den Meeresspiegel (weicher Übergang zur Küste); im Kern liegt das Biom Ozean.
+    // Abgestimmt über 6 Welten zu je 9,6 x 9,6 km: es gibt etwa so viele Ozeane wie Gebiete jedes anderen Bioms, aber jeder ist im
+    // Mittel doppelt so groß (flächengewichtet etwa 54 statt 26 Hektar); zusammen 2/9 der Fläche
+    struct OceanTuning { double scale = 0.0045 / 1.2 * 1.3, lo = 0.680, hi = 1.130; };
+    static OceanTuning& oceanTuning() { static OceanTuning t; return t; }
+    static constexpr double OCEAN_DROP = 3.9, OCEAN_BIOME = 0.62;
+    double oceanRaw(double x, double z) const {
+        thread_local std::vector<double> v;
+        ocean_.gen(v, x, z, 1, 1, oceanTuning().scale, oceanTuning().scale, 0.5);
+        return v[0];
+    }
+    double oceanFromRaw(double raw) const {
+        if (terrain_ < 6) return 0.0;
+        double t = (raw - oceanTuning().lo) / (oceanTuning().hi - oceanTuning().lo);
+        t = std::max(0.0, std::min(1.0, t));
+        return t * t * (3.0 - 2.0 * t);
+    }
+    double oceanAt(double x, double z) const { return oceanFromRaw(oceanRaw(x, z)); }
     void setTerrain(int t) { terrain_ = std::max(0, std::min(TERRAIN_LATEST, t)); mountains_ = terrain_ >= 1; cache_.clear(); }
     // ab 1.85 die Schwefeltiefe ist eine eigene Welt: WM_OVERWORLD erzeugt überall Oberwelt (hinter der alten Grenze nur noch
     // Grundgestein als Weltrand), WM_SULFUR überall Schwefeltiefe. WM_AUTO (Werkzeuge, ältere Prüfungen) entscheidet nach x.
@@ -1704,10 +1757,15 @@ private:
                 // ab 1.63 Berge: im Berggebiet höher und viel zerklüfteter (das 3D-Rauschen bekommt mehr Gewicht: Steilwände,
                 // Überhänge, Felsbögen, schwebende Brocken – wie die alten Klötzchen-Berge, nicht realistisch)
                 const double mraw = mountains_ ? mountainRaw(double((i + j2) * 4), double((k + l2) * 4)) : -9.0;
-                const double mnt = mountainFromRaw(mraw);
+                const double ocn = terrain_ >= 6 ? oceanAt(double((i + j2) * 4), double((k + l2) * 4)) : 0.0;  // ab 1.90 Ozean
+                const double mnt = mountainFromRaw(mraw) * (1.0 - ocn);
                 if (terrain_ >= 4) d5 = std::max(0.35, d5 * (1.0 - PLAIN_FLAT4 * plainFromRaw(mraw)));  // ab 1.66: Ebenen
                 d5 += mnt * MOUNTAIN_ROUGH;
                 d7 += mnt * MOUNTAIN_RISE;
+                if (ocn > 0.0) {  // ab 1.90 Ozean: tiefer und flacher Grund
+                    d7 -= ocn * OCEAN_DROP;
+                    d5 = std::max(0.35, d5 * (1.0 - 0.45 * ocn));
+                }
                 ++l1;
                 for (int j3 = 0; j3 < i1; ++j3) {
                     double d8;
@@ -1841,8 +1899,9 @@ private:
                 int i1 = int(stoneN[k + l * 16] / 3.0 + 3.0 + rand.nextDouble() * 0.25);
                 if (i1 <= 0) i1 = 1;  // ab 1.40 keine kahlen Steinflecken mehr: immer mindestens eine dünne Boden-/Sandschicht
                 int j1 = -1;
-                uint8_t top = bg == DESERT ? uint8_t(SAND) : uint8_t(GRASS);
-                uint8_t filler = bg == DESERT ? uint8_t(SAND) : uint8_t(DIRT);
+                uint8_t top = bg == DESERT || bg == OCEAN ? uint8_t(SAND) : uint8_t(GRASS);
+                uint8_t filler = bg == DESERT || bg == OCEAN ? uint8_t(SAND) : uint8_t(DIRT);  // ab 1.90 Ozean: Sandgrund
+                if (bg == OCEAN && ashDither(cx * 16 + l - 3301, cz * 16 + k + 5113) < 0.10f) top = filler = GRAVEL;  // vereinzelt Kies
                 uint8_t b1 = top, b2 = filler;
                 for (int k1 = 127; k1 >= 0; --k1) {
                     int l1 = (l * 16 + k) * H + k1;
@@ -2897,11 +2956,12 @@ private:
     // Aschebiom: kleine, flache Lavaseen und verbrannte Büsche (eigener Zufallsgenerator je Gebiet)
     // ab 1.89 ohne Ascheöde: keine Lavaseen, kahlen Stämme und verbrannten Büsche mehr an der Oberfläche
 
-    // Tiefes Erz (y 0..16) je Biom, ab 1.41 überall gleich häufig: Diamant unter Wald und Savanne, Frostium unter Schnee,
+    // Tiefes Erz (y 0..16) je Biom, ab 1.41 überall gleich häufig: Diamant unter Wald und Savanne (ab 1.90 auch unter dem Ozean), Frostium unter Schnee,
     // Glasit unter der Wüste, Feueropal unter der Asche, ab 1.42 Rubin unter dem Rubinwald.
     static uint8_t deepOre(Biome b) {
         switch (b) {
             case FOREST: case SAVANNA: return DIAMOND_ORE;
+            case OCEAN: return DIAMOND_ORE;  // ab 1.90 auch unter dem Ozean
             case TUNDRA: return FROSTIUM_ORE;
             case DESERT: return GLASIT_ORE;
             case RUST_WOOD: return FIRE_OPAL_ORE;  // ab 1.89 Feueropal unter dem Rosthain (bis 1.88 Obsidianit unter der Ascheöde)
@@ -2992,7 +3052,7 @@ private:
         }
         {   // Feueropal und Glasit: eigener Zufallsgenerator, damit die übrige Zufallsfolge unverändert bleibt.
             // Je Chunk mit 1/2 Wahrscheinlichkeit eine kleine Ader (bis 4 Blöcke) auf y = 0..16, aber nur unter dem passenden Biom:
-            // Feueropal nur unter dem Aschebiom, Glasit nur unter der Wüste.
+            // Feueropal nur unter dem Rosthain, Glasit nur unter der Wüste (ab 1.90 Diamant auch unter dem Ozean).
             JRandom orand(int64_t((uint64_t(int64_t(X)) * 341873128712ULL + uint64_t(int64_t(Z)) * 132897987541ULL) ^ uint64_t(seed_) ^ 0x0B5D1A41ULL));
             if (orand.nextFloat() < ORE_DEEP_P) {  // tiefes Erz: eine weitere Ader (Diamant bzw. Frostium/Glasit/Feueropal/Rubin)
                 int x = k + orand.nextInt(16), y = orand.nextInt(17), z = l + orand.nextInt(16);
@@ -3066,7 +3126,7 @@ private:
                 if (y <= 0) continue;
                 uint8_t bl = w.get(x, y, z);
                 if (bl == WATER || bl == SNOW || bl == BEDROCK || isLava(bl) || bl == YELLOW_GRASS || y >= ISLAND_LOW) continue;
-                if (bl == SAND || bl == SANDSTONE || nearDesert(colDes[idx])) continue;  // nie Schnee auf Sand, in der Wüste oder an ihrem Rand
+                if (bl == SAND || bl == SANDSTONE || nearDesert(colDes[idx], tuning())) continue;  // nie Schnee auf Sand, in der Wüste oder an ihrem Rand
                 if (colBiome[idx] == RUBY_FOREST || colBiome[idx] == AZURE_FOREST || colBiome[idx] == RUST_WOOD) continue;                                // das rötliche Gras des Rubinwalds bleibt frei
                 if (isCotton(w.get(x, y + 1, z))) continue;                                // unter Baumwolle kein Schnee
                 // ab 1.40 Schnee nur noch im Schneebiom (dort immer), nicht mehr in kalten Gegenden oder auf hohen Bergen anderer Biome
