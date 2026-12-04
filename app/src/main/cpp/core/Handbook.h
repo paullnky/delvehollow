@@ -28,12 +28,12 @@ inline const std::vector<Entry>& basics() {
          "Kurz tippen: Block setzen, Werkbank, Ofen oder Truhe oeffnen, einen Gegenstand benutzen. Haeltst du etwas Essbares, erscheint der Knopf ESSEN.\n"
          "Gedrueckt halten: abbauen oder ein Tier angreifen. Der Pfeil rechts unten springt.\n"
          "Unten liegt die Schnellleiste, der Knopf oben rechts oeffnet das Inventar. Dort gibt es auch die Knoepfe KARTE und MENU.\n"
-         "In den Optionen unter ALLGEMEIN: Blickempfindlichkeit, Groesse der Anzeige, Auto-Springen und Blick umkehren. Die Groesse der Anzeige macht Schnellleiste, Lebensbalken, Knoepfe und Joystick kleiner oder groesser, von 60 bis 140.",
+         "In den Optionen unter ALLGEMEIN: Blickempfindlichkeit, Auto-Springen und Blick umkehren. Unter GRAFIK die Groesse der Anzeige, von 60 bis 140: Sie macht Schnellleiste, Lebensbalken, Knoepfe, Joystick, MENU und KARTE sowie Inventar, Werkbank, Ofen, Truhen, Rezeptbuch, Saegetisch und Karte kleiner oder groesser. Ein Bedienfeld wird nur so weit vergroessert, wie es noch ganz auf den Bildschirm passt.",
          "Left half of the screen: walk. Right half: swipe to look around.\n"
          "Short tap: place a block, open a crafting table, furnace or chest, use an item. When you hold something edible, the EAT button appears.\n"
          "Hold: mine or attack an animal. The arrow at the bottom right jumps.\n"
          "The hotbar is at the bottom, the button at the top right opens the inventory. It also has the MAP and MENU buttons.\n"
-         "In the options under GENERAL: look sensitivity, HUD size, auto jump and invert look. The HUD size makes the hotbar, health bar, buttons and joystick smaller or larger, from 60 to 140."},
+         "In the options under GENERAL: look sensitivity, auto jump and invert look. Under GRAPHICS the HUD size, from 60 to 140: it makes the hotbar, health bar, buttons, joystick, MENU and MAP as well as the inventory, crafting table, furnace, chests, recipe book, saw table and map smaller or larger. A panel only grows as far as it still fits on the screen fully."},
         {IRON_PICK, 0, -1, "ABBAUEN UND WERKZEUGE", "MINING AND TOOLS",
          "Spitzhacken bauen Stein und Erze ab, Aexte Holz, Schaufeln Erde, Sand und Kies.\n"
          "Stufen: Holz, Stein, Eisen, Diamant, danach die Edelsteine Feueropal, Glasit, Frostium, Rubin, Azurit und Voltarit. Bessere Werkzeuge bauen schneller ab und halten laenger.\n"

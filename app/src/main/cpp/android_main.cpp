@@ -1291,7 +1291,8 @@ struct Game {
     void drawPadSlotSelection() {
         if (!padSlotNav() || pad.sel < 0 || pad.sel > int(uiSlots.size())) return;
         float ux, uy, uw, uh;
-        if (pad.sel == int(uiSlots.size())) menuBtnRect(ux, uy, uw, uh);  // MENU-Knopf
+        const bool xf = uiXfOn;
+        if (pad.sel == int(uiSlots.size())) { menuBtnRect(ux, uy, uw, uh); uiXfOn = false; }  // MENU-Knopf (nicht im Bedienfeld, ab 1.92 ungeskaliert)
         else { const UiSlot& u = uiSlots[pad.sel]; ux = u.x; uy = u.y; uw = uh = u.s; }
         const float b = std::max(3.f, H * 0.007f), o = b * 0.6f;
         const float x = ux - o - b, y = uy - o - b, w = uw + 2 * (o + b), h = uh + 2 * (o + b);
@@ -1299,6 +1300,7 @@ struct Game {
         rect(x, y + h - b, w, b, 1.f, 0.88f, 0.2f, 1.f);
         rect(x, y, b, h, 1.f, 0.88f, 0.2f, 1.f);
         rect(x + w - b, y, b, h, 1.f, 0.88f, 0.2f, 1.f);
+        uiXfOn = xf;
     }
 
 
@@ -5782,17 +5784,20 @@ struct Game {
         if (orcaFits(m.x, ny, m.z, m.yaw)) m.y = ny; else m.ty = -1.f;
         if (blocked && !angry) { m.targetYaw = m.yaw + 3.14159265f * (0.6f + 0.6f * m.rnd()); m.idleT = 4.f; }
     }
-    // Erscheinen: höchstens 2 in der Nähe, nur im Ozean, in mindestens 8 Blöcke tiefem Wasser, 24 bis 64 Blöcke vom Spieler
+    // Erscheinen: höchstens 2 in der Nähe, nur im Ozean, 20 bis 56 Blöcke vom Spieler.
+    // ab 1.92 genügt Wasser ab ORCA_MIN_DEPTH Blöcken Tiefe (vorher 8: in flachen Ozeanen erschien kaum einer), mehr Versuche,
+    // und solange keiner in der Nähe ist, wird alle 3 statt alle 8 Sekunden gesucht
+    static constexpr int ORCA_MIN_DEPTH = 5;
     void spawnOrcas(float dt) {
         orcaSpawnT += dt;
-        if (orcaSpawnT < 8.f) return;
-        orcaSpawnT = 0.f;
-        if (dead || mobs.size() >= 300) return;
         int near = 0;
         for (const Mob& m : mobs) if (m.type == MOB_ORCA && std::fabs(m.x - pos.x) < 96.f && std::fabs(m.z - pos.z) < 96.f) ++near;
+        if (orcaSpawnT < (near == 0 ? 3.f : 8.f)) return;
+        orcaSpawnT = 0.f;
+        if (dead || mobs.size() >= 300) return;
         if (near >= 2) return;
-        for (int tries = 0; tries < 16; ++tries) {
-            const float a = mrnd() * 6.2831853f, r = 24.f + 40.f * mrnd();
+        for (int tries = 0; tries < 28; ++tries) {
+            const float a = mrnd() * 6.2831853f, r = 20.f + 36.f * mrnd();
             const int x = (int)std::floor(pos.x + std::cos(a) * r), z = (int)std::floor(pos.z + std::sin(a) * r);
             if (!world.loaded(x, z)) continue;
             const Chunk* ch = world.find(World::floorDiv(x, CX), World::floorDiv(z, CZ));
@@ -5802,12 +5807,12 @@ struct Game {
             if (topW < 0) continue;
             int floorY = topW;
             while (floorY > 1 && orcaWater(x, floorY - 1, z)) --floorY;
-            if (topW - floorY < 8) continue;
+            if (topW - floorY < ORCA_MIN_DEPTH) continue;
             Mob m;
             m.type = MOB_ORCA;
             m.hp = ORCA_HP;
             m.x = x + 0.5f; m.z = z + 0.5f;
-            m.y = float(floorY) + 2.f + float(topW - floorY - 4) * mrnd();
+            m.y = float(floorY) + 1.2f + float(std::max(0, topW - floorY - 3)) * mrnd();
             m.yaw = mrnd() * 6.2831853f; m.targetYaw = m.yaw;
             m.idleT = 2.f + 4.f * mrnd();
             m.rng = uint32_t(mrnd() * 4e9f) | 1u;
@@ -8289,14 +8294,54 @@ struct Game {
     size_t uiVboCap = 0;
     int uiFlushes = 0;  // (für Tests)
     float uiFade = 1.f;  // ab 1.69: Deckkraft der Spiel-Oberfläche (Optionen > Grafik > Transparenz der Oberfläche)
+    // ab 1.92: Bedienfelder (Inventar, Werkbank, Ofen, Truhen, Rezeptbuch, Sägetisch, Karte) werden mit der Größe der Anzeige
+    // um die Bildmitte skaliert. Die Felder rechnen weiter in ihren gewohnten Maßen; erst beim Ablegen der Ecken wird skaliert,
+    // Fingerpositionen werden umgekehrt zurückgerechnet (panelInX/Y). Ganzflächige Rechtecke (Abdunkeln) bleiben unverändert.
+    bool uiXfOn = false;
+    float uiXfK = 1.f;
+    float uiXfBox[4] = {1e9f, 1e9f, -1e9f, -1e9f};  // Ausdehnung des Bedienfelds (ungeskaliert) im laufenden Bild
+    float panelExt[4] = {0.f, 0.f, 0.f, 0.f};       // ... im letzten Bild (0 = noch unbekannt)
+    float panelKCur = 1.f;                          // Faktor des zuletzt gezeichneten Bedienfelds (für die Finger)
+    float panelK() const {  // vergrößern nur so weit, wie das Feld noch ganz auf den Bildschirm passt
+        const float k = hudK();
+        if (k <= 1.f || panelExt[2] <= panelExt[0]) return std::min(k, 1.f);
+        const float cx = W * 0.5f, cy = H * 0.5f, m = H * 0.01f;
+        const float top = bagY() + bagR() + m;  // oben nicht unter die Knöpfe (MENU, KARTE, Einstellungen, Handbuch, Kamera, Inventar)
+        const float ex = std::max(cx - panelExt[0], panelExt[2] - cx);
+        float fit = ex > 1.f ? (cx - m) / ex : k;
+        if (cy - panelExt[1] > 1.f) fit = std::min(fit, (cy - top) / (cy - panelExt[1]));
+        if (panelExt[3] - cy > 1.f) fit = std::min(fit, (H - m - cy) / (panelExt[3] - cy));
+        return std::max(1.f, std::min(k, fit));
+    }
+    float panelInX(float x) const { return W * 0.5f + (x - W * 0.5f) / panelKCur; }
+    float panelInY(float y) const { return H * 0.5f + (y - H * 0.5f) / panelKCur; }
+    void beginPanelXf() {
+        panelKCur = panelK();
+        uiXfK = panelKCur; uiXfOn = true;
+        uiXfBox[0] = uiXfBox[1] = 1e9f; uiXfBox[2] = uiXfBox[3] = -1e9f;
+    }
+    void endPanelXf() {
+        uiXfOn = false;
+        if (uiXfBox[2] > uiXfBox[0]) for (int i = 0; i < 4; ++i) panelExt[i] = uiXfBox[i];
+    }
+    bool uiXfFull(float x0, float y0, float x1, float y1) const { return x0 <= 1.f && y0 <= 1.f && x1 >= W - 1.f && y1 >= H - 1.f; }
+    void uiXfPt(float& x, float& y) {
+        uiXfBox[0] = std::min(uiXfBox[0], x); uiXfBox[1] = std::min(uiXfBox[1], y);
+        uiXfBox[2] = std::max(uiXfBox[2], x); uiXfBox[3] = std::max(uiXfBox[3], y);
+        x = W * 0.5f + (x - W * 0.5f) * uiXfK; y = H * 0.5f + (y - H * 0.5f) * uiXfK;
+    }
     void uiTri(float x0, float y0, float x1, float y1, float x2, float y2, float r, float g, float b, float a) {
+        if (uiXfOn) { uiXfPt(x0, y0); uiXfPt(x1, y1); uiXfPt(x2, y2); }
         a *= uiFade;
         uiB.push_back(UiV{x0, y0, 0, 0, r, g, b, a, 0}); uiB.push_back(UiV{x1, y1, 0, 0, r, g, b, a, 0}); uiB.push_back(UiV{x2, y2, 0, 0, r, g, b, a, 0});
     }
     // Viereck aus 4 Ecken in Streifen-Reihenfolge (0 1 / 2 3); tex: uv der Ecken (nullptr = einfarbig)
-    void uiQuad(const float* v, const float* uv, float r, float g, float b, float a) {
+    void uiQuad(const float* v0, const float* uv, float r, float g, float b, float a) {
         const float m = uv ? 1.f : 0.f;
         a *= uiFade;
+        float v[8] = {v0[0], v0[1], v0[2], v0[3], v0[4], v0[5], v0[6], v0[7]};
+        if (uiXfOn && !uiXfFull(std::min(v[0], v[6]), std::min(v[1], v[7]), std::max(v[0], v[6]), std::max(v[1], v[7])))
+            for (int i = 0; i < 4; ++i) uiXfPt(v[2 * i], v[2 * i + 1]);
         auto P = [&](int i) { return UiV{v[2 * i], v[2 * i + 1], uv ? uv[2 * i] : 0.f, uv ? uv[2 * i + 1] : 0.f, r, g, b, a, m}; };
         uiB.push_back(P(0)); uiB.push_back(P(1)); uiB.push_back(P(2));
         uiB.push_back(P(1)); uiB.push_back(P(3)); uiB.push_back(P(2));
@@ -10815,7 +10860,7 @@ struct Game {
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
-        static const std::vector<int> S[OPT_TABS] = {{6, 16}, {0, 15, 3, 4, 5, 13}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};  // ab 1.91 Regler 16: Größe der Anzeige
+        static const std::vector<int> S[OPT_TABS] = {{6}, {0, 15, 3, 4, 5, 13, 16}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};  // Regler 16 (ab 1.91): Größe der Anzeige, ab 1.92 unter GRAFIK
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
@@ -11460,13 +11505,13 @@ struct Game {
 
     // "MENU"-Knopf im Inventar-Bildschirm (oben links neben dem Lautsprecher)
     void menuBtnRect(float& x, float& y, float& w, float& h) const {
-        w = H * 0.22f; h = bagR() * 2.f; x = H * 0.03f; y = bagY() - bagR();
+        w = H * 0.22f * hudK(); h = bagR() * 2.f; x = H * 0.03f * hudK(); y = bagY() - bagR();  // ab 1.92 auch die Breite mit der Größe der Anzeige
     }
     void drawMenuButton() {
         float x, y, w, h;
         menuBtnRect(x, y, w, h);
         panelBox(x, y, w, h);
-        const float px = fitPx("MENU", w * 0.8f, std::floor(H * 0.0075f));
+        const float px = fitPx("MENU", w * 0.8f, std::max(1.f, std::floor(H * 0.0075f * hudK())));  // ab 1.92 Schrift mit der Größe der Anzeige
         drawTextShadowC("MENU", x + w * 0.5f, y + (h - 7 * px) * 0.5f, px, 1.f, 1.f, 1.f);
     }
 
@@ -11498,7 +11543,7 @@ struct Game {
     static constexpr float MAP_ZMIN = 0.5f, MAP_ZMAX = 24.f;
     void mapBtnRect(float& x, float& y, float& w, float& h) const {
         menuBtnRect(x, y, w, h);
-        y += h + H * 0.025f;  // unter dem MENU-Knopf
+        y += h + H * 0.025f * hudK();  // unter dem MENU-Knopf
     }
     void mapRect(float& x, float& y, float& w, float& h) const {  // etwa so groß wie das Inventar
         w = std::min(W * 0.70f, H * 1.40f); h = H * 0.66f;
@@ -11562,7 +11607,7 @@ struct Game {
         float x, y, w, h;
         mapBtnRect(x, y, w, h);
         panelBox(x, y, w, h);
-        const float px = fitPx("KARTE", w * 0.8f, std::floor(H * 0.0075f));
+        const float px = fitPx("KARTE", w * 0.8f, std::max(1.f, std::floor(H * 0.0075f * hudK())));
         drawTextShadowC("KARTE", x + w * 0.5f, y + (h - 7 * px) * 0.5f, px, 1.f, 1.f, 1.f);
     }
     // Kartenbild neu berechnen, wenn sich Ausschnitt, Zoom oder erkundete Chunks geändert haben
@@ -13318,9 +13363,9 @@ struct Game {
                 circle(tc.sx + dx, tc.sy + dy, H * 0.06f * hudK(), 1, 1, 1, 0.4f);
             }
         } else if (mapOpen) {
-            drawMap();  // ab 1.56: Karte statt Inventar
+            beginPanelXf(); drawMap(); endPanelXf();  // ab 1.56: Karte statt Inventar (ab 1.92 mit der Größe der Anzeige)
         } else {
-            drawInventory();
+            beginPanelXf(); drawInventory(); endPanelXf();
         }
         if (!dead) drawBagButton();
         if (!dead && invOpen && !mapOpen) { drawCameraButton(); drawHandbookButton(); drawOptionsButton(); }  // nur bei geöffnetem Inventar wählbar (Handbuch ab 1.72, Einstellungen ab 1.73)
@@ -13477,6 +13522,11 @@ struct Game {
                 return;
             }
         }
+        if (invOpen) {  // ab 1.92: im Bedienfeld gelten seine eigenen (ungeskalierten) Maße
+            x = panelInX(x); y = panelInY(y);
+            t->x = t->sx = t->lx = x;
+            t->y = t->sy = t->ly = y;
+        }
         if (invOpen && mapOpen) {  // ab 1.56 Karte (ab 1.58 nach dem MENU-Knopf, damit der auch bei offener Karte geht): Knöpfe, sonst Finger zum Verschieben/Zoomen
             mapTouchDown(*t, x, y);
             return;
@@ -13576,6 +13626,7 @@ struct Game {
         if (mode == Mode::SKINS) { skinTouch(x, y, false); return; }  // ab 1.74 Malen mit dem Finger
         Touch* t = findTouch(id);
         if (!t) return;
+        if (t->role == Touch::MAP || t->role == Touch::INV) { x = panelInX(x); y = panelInY(y); }  // ab 1.92 Bedienfeld skaliert
         if (t->role == Touch::MAP) { mapTouchMove(*t, x, y); return; }
         t->x = x;
         t->y = y;

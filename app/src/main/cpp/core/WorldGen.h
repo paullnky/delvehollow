@@ -1641,7 +1641,7 @@ public:
     }
     // ab 1.64 Geländestand: 0 = wie bis 1.62, 1 = mit Bergen (1.63), 2 = dazu breitere, verschnörkeltere Flüsse (1.64), 3 = sanftere Gewässerböden (1.65),
     // 4 = seltenere Berge mit Ebenen dazwischen (1.66)
-    static constexpr int TERRAIN_LATEST = 7;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen; 6 ab 1.90: Ozeane; 7 ab 1.91: flachere Ozeane mit sanften Hängen
+    static constexpr int TERRAIN_LATEST = 8;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen; 6 ab 1.90: Ozeane; 7 ab 1.91: flachere Ozeane mit sanften Hängen; 8 ab 1.92: Ozean an den tiefsten Stellen 2 Blöcke tiefer
     // ab 1.90 Ozean (Geländestand 6): eigenes Rauschen. Wo es hoch ist, sinkt das Gelände um bis zu gut
     // 30 Blöcke unter den Meeresspiegel (weicher Übergang zur Küste); im Kern liegt das Biom Ozean.
     // Abgestimmt über 6 Welten zu je 9,6 x 9,6 km: es gibt etwa so viele Ozeane wie Gebiete jedes anderen Bioms, aber jeder ist im
@@ -1652,7 +1652,7 @@ public:
     static constexpr int SHORE_SLOPE_R = 16;          // ab 1.91 so weit reicht die Uferböschung (Rand des 3x3-Puffers)
     static constexpr float SHORE_SLOPE = 1.2f, SHORE_SLOPE2 = 0.1f;  // Blöcke tiefer je Block vom Ufer, nach außen steiler (am Rand 30 tief)
     // ab 1.91 (Geländestand 7): weniger tief, und das 3D-Rauschen wird im Ozean gedämpft (vorher senkrechte Sandwände unter Wasser)
-    struct OceanShape { double drop = 2.75, flat = 0.62, noiseDamp = 0.72; };
+    struct OceanShape { double drop = 2.75, drop8 = 3.0, flat = 0.62, noiseDamp = 0.72; };  // drop8 ab 1.92 (Geländestand 8): +0,25 Zellen = 2 Blöcke
     static OceanShape& oceanShape() { static OceanShape s; return s; }
     double oceanRaw(double x, double z) const {
         thread_local std::vector<double> v;
@@ -1772,7 +1772,7 @@ private:
                 d5 += mnt * MOUNTAIN_ROUGH;
                 d7 += mnt * MOUNTAIN_RISE;
                 if (ocn > 0.0 && terrain_ >= 7) {  // ab 1.91: flacher, sanft abfallend
-                    d7 -= ocn * oceanShape().drop;
+                    d7 -= ocn * (terrain_ >= 8 ? oceanShape().drop8 : oceanShape().drop);
                     d5 = std::max(0.2, d5 * (1.0 - oceanShape().flat * ocn));
                 } else if (ocn > 0.0) {  // 1.90 Ozean: tiefer und flacher Grund
                     d7 -= ocn * OCEAN_DROP;

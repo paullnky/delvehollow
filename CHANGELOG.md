@@ -2,6 +2,24 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.92 – 04.12.2026
+
+### Neu
+- **Bedienfelder in der Größe der Anzeige:** Inventar, Werkbank, Ofen, Truhen, Rucksack, Grabstein, Recycler, Rezeptbuch,
+  Sägetisch und Karte werden mit dem Regler kleiner oder größer, samt Schrift. Vergrößert wird nur so weit, wie das Feld noch
+  ganz auf den Bildschirm und unter die Knöpfe am oberen Rand passt.
+
+### Geändert
+- Der Regler **Größe der Anzeige** steht jetzt unter Optionen > Grafik.
+- **MENU und KARTE** werden mit der Größe der Anzeige auch schmaler bzw. breiter, ihre Schrift wächst und schrumpft mit.
+- **Ozean** in neuen Welten an den tiefsten Stellen 2 Blöcke tiefer; die flachen Ufer bleiben. Welten aus 1.91 behalten ihr
+  Gelände.
+
+### Behoben
+- **Orcas** erschienen in den flacheren Ozeanen von 1.91 kaum noch: Sie brauchten mindestens 8 Blöcke Wasser. Jetzt genügen 5,
+  sie erscheinen 20 bis 56 Blöcke vom Spieler entfernt, und solange keiner in der Nähe ist, wird alle 3 statt alle 8 Sekunden
+  gesucht.
+
 ## 1.91 – 04.12.2026
 
 ### Neu
