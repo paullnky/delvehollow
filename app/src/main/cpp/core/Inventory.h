@@ -46,8 +46,8 @@ inline bool getStack(const uint8_t*& p, const uint8_t* e, Stack& s) {
     if (t.type == XITEM && t.dmg == XI_SILK) t = Stack{CHITIN, t.count, 0};  // ab 1.76: aus Spinnenseide wird Chitin
     // ab 1.82: das Bleichsalz aus 1.81 ist jetzt Salz (früher weißer Marmor); seine Treppe und Stufe die Salztreppe bzw. -stufe
     if (t.type == XITEM && t.dmg == XI_SALT) t = Stack{MARBLE, t.count, 0};
-    if (t.type == RUBY_STAIRS && t.dmg == 1) t = Stack{MARBLE_STAIRS, t.count, 1};
-    if (t.type == SPRUCE_PLANK_SLAB && t.dmg == 1) t = Stack{MARBLE_SLAB, t.count, 0};
+    // (bis 1.88 wurden hier auch Bleichsalztreppe und -stufe umgewandelt; ab 1.89 tragen diese Formen das Rostholz)
+    if (t.type == ASH_ITEM) t = Stack();  // ab 1.89 gibt es keine Asche mehr
     // bis 1.68 verschwanden hier Kakteen (ID 18); ab 1.69 trägt die 18 die Möbel
     // ab 1.59 tragen 116 (früher Goldschwert) und 128/129 (Pinguinfleisch aus 1.29) Glasscheibe, Zaun und Zauntor
     if (!validStack(t)) return false;
@@ -71,6 +71,7 @@ struct Inventory {
     Stack jewel3;            // dritter Kettenplatz (ab 1.61, für die Federkette)
     Stack jewel4;            // vierter Kettenplatz (ab 1.67, für die Blitzkette)
     Stack spiderJewel;       // ab 1.75 eigener Platz für die Spinnenkette (Wände hochklettern); gespeichert im Zusatzblock Q
+    Stack sulfurJewel;       // ab 1.89 eigener Platz für die Schwefelkette (immun gegen Schwefelsud); ebenfalls im Zusatzblock Q
     bool hasBag() const { return !backpack.empty() && backpack.type == BACKPACK; }
     bool bagEmpty() const { for (auto& s : bag) if (!s.empty()) return false; return true; }
     // Alles aus dem Inventar (ohne Hotbar) in den Rucksack bzw. zurück; was nicht passt, bleibt liegen
@@ -258,18 +259,18 @@ struct Inventory {
         int need[ING_KEYS] = {0};
         for (const Ing& i : rc.ing) need[ingKey(i.t, i.d)] += int(i.n) * sets;
         if (!isStairItem(rc.out) && !isPlanks(rc.out) && !isSlab(rc.out) && rc.out != WOOD_DOOR && !(rc.out == BALLOON && rc.outDmg != 0)) {  // ab 1.74 Floß: Holz seiner Art
-            static const uint8_t FAM[2][6] = {{PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS}, {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG}};
+            static const uint8_t FAM[2][7] = {{PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, RUST_PLANKS}, {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG, RUST_LOG}};  // ab 1.89 mit Rostholz
             for (const auto& fam : FAM) {
                 const int want = need[fam[0]];
                 if (want == 0) continue;
                 need[fam[0]] = 0;
-                int left[6];
-                for (int k = 0; k < 6; ++k) left[k] = availK(fam[k]) - need[fam[k]];
+                int left[7];
+                for (int k = 0; k < 7; ++k) left[k] = availK(fam[k]) - need[fam[k]];
                 int pick = -1;
-                for (int k = 0; k < 6 && pick < 0; ++k) if (left[k] >= want) pick = k;
+                for (int k = 0; k < 7 && pick < 0; ++k) if (left[k] >= want) pick = k;
                 if (pick >= 0) { need[fam[pick]] += want; continue; }
                 int rest = want;  // keine Holzart reicht allein: mischen
-                for (int k = 0; k < 6 && rest > 0; ++k) { const int t = std::min(rest, std::max(0, left[k])); need[fam[k]] += t; rest -= t; }
+                for (int k = 0; k < 7 && rest > 0; ++k) { const int t = std::min(rest, std::max(0, left[k])); need[fam[k]] += t; rest -= t; }
                 if (rest > 0) return false;
             }
         }
@@ -288,7 +289,7 @@ struct Inventory {
     // Reichen die Zutaten (Inventar + Truhen) für dieses Rezept (sets-mal), und ist man am richtigen Ort?
     bool canCraft(const Recipe& rc, int sets = 1) const {
         if (rc.table && !atTable) return false;  // z.B. Werkzeuge brauchen die Werkbank
-        if (anvilItem(rc.out) != anvilStation) return false;  // ab 1.71: Diamant, Sondererze und Schatten nur am Amboss, dort nur sie
+        if (anvilItem(rc.out) != anvilStation) return false;  // ab 1.71: Diamant, Edelsteine und Schatten nur am Amboss, dort nur sie
         if (int(rc.n) * sets > stackMax(rc.out, rc.outDmg) && sets > 1) return false;
         return resolve(rc, sets);
     }

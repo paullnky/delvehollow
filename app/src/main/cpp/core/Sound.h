@@ -30,12 +30,12 @@ inline SoundMat soundMat(uint8_t b) {
     switch (b) {
         case GRASS: case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: return SM_GRASS;  // ab 1.46 eigene Schritte auf Gras
         case DIRT: return SM_DIRT;
-        case SAND: case GRAVEL: case ASH: return SM_SAND;
-        case WOOD: case PLANKS: case RUBY_WOOD: case RUBY_PLANKS: case PALM_LOG: case PALM_PLANKS: case SPRUCE_LOG: case SPRUCE_PLANKS: case AZURE_LOG: case AZURE_PLANKS: case GOLD_LOG: case GOLD_PLANKS: case CRAFTING_TABLE: case CHEST: case PHANTOM_CHEST: case PHANTOM_TORCH: case TORCH: case TORCH_N: case TORCH_E: case TORCH_S: case TORCH_W:
+        case SAND: case GRAVEL: return SM_SAND;
+        case WOOD: case PLANKS: case RUBY_WOOD: case RUBY_PLANKS: case PALM_LOG: case PALM_PLANKS: case SPRUCE_LOG: case SPRUCE_PLANKS: case AZURE_LOG: case AZURE_PLANKS: case GOLD_LOG: case GOLD_PLANKS: case RUST_LOG: case RUST_PLANKS: case CRAFTING_TABLE: case CHEST: case PHANTOM_CHEST: case PHANTOM_TORCH: case TORCH: case TORCH_N: case TORCH_E: case TORCH_S: case TORCH_W:
         case 200: case 201: case 202: case 203: case 204: case 205: case 206: case 207:  // Holztür
         case 208: case 209: case 210: case 211: case 212: case 213: case 214: case 215:
         case LADDER: case LADDER_E: case LADDER_S: case LADDER_W: return SM_WOOD;
-        case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case AZURE_SAPLING: case GOLD_LEAVES: case GOLD_SAPLING: case PALM_SAPLING: case SPRUCE_SAPLING: case SAPLING: case RUBY_SAPLING: case BURNT_BUSH: case COTTON_LOWER: case COTTON_UPPER: case COTTON_SPROUT: return SM_LEAVES;
+        case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case AZURE_SAPLING: case GOLD_LEAVES: case GOLD_SAPLING: case PALM_SAPLING: case SPRUCE_SAPLING: case SAPLING: case RUBY_SAPLING: case RUST_SAPLING: case RUST_LEAVES: case COTTON_LOWER: case COTTON_UPPER: case COTTON_SPROUT: return SM_LEAVES;
         case GLASS: case GLASS_PANE: case DGLASS_B: return SM_GLASS;
         case JELLY_BLOCK: return SM_SNOW;  // ab 1.63: weich
         case FENCE: case FENCE_GATE: return SM_WOOD;

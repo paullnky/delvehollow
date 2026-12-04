@@ -78,7 +78,7 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
     uint32_t r = st.seed;
     auto rnd = [&]() { r = mix(r, 0x51u); return float(r & 0xFFFFFFu) / 16777216.f; };
     auto R = [&](int n) { return std::min(n - 1, int(rnd() * float(n))); };
-    L->nx = 8 + R(3); L->nz = 8 + R(3);
+    L->nx = 10 + R(2); L->nz = 10 + R(2);  // ab 1.89 10 oder 11 Zellen je Seite (vorher 8 bis 10), Platz für die größere Halle
     L->W = L->nx * CELL + 1; L->D = L->nz * CELL + 1;
     L->x0 = st.cx - L->W / 2; L->z0 = st.cz - L->D / 2;
     {
@@ -103,9 +103,9 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
     }
     const int along = (L->gateSide & 1) ? nz : nx;
     L->gateCell = 1 + R(along - 2);
-    // Halle am anderen Ende: ab 1.88 doppelt so viel Fläche wie bis 1.87 (3 Zellen tief, 3 oder 4 breit): 6 Zellen breit und
-    // 3 oder 4 tief (innen 23 x 11 statt 11 x 11 bzw. 23 x 15 statt 15 x 11 Blöcke)
-    const int hallDeep = 3 + R(2), hallW = 6;
+    // Halle am anderen Ende: ab 1.88 doppelt so viel Fläche wie bis 1.87; ab 1.89 immer quadratisch, 6 x 6 Zellen
+    // (innen 23 x 23 Blöcke statt 23 x 11 bzw. 23 x 15)
+    const int hallDeep = 6, hallW = 6;
     if (L->gateSide & 1) { L->hw = hallDeep; L->hd = hallW; } else { L->hw = hallW; L->hd = hallDeep; }
     switch (L->gateSide) {
         case 0: L->hz0 = nz - L->hd; L->hx0 = 1 + R(nx - L->hw - 1); break;
@@ -416,7 +416,11 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
             for (int z = t.cz - h - 1; z <= t.cz + h + 1; ++z) {
                 const int ax = std::abs(x - t.cx), az = std::abs(z - t.cz);
                 if (std::max(ax, az) != h + 1 || (ax == h + 1 && az == h + 1)) continue;
-                if (x >= X0 && x <= X1 && z >= Z0 && z <= Z1) continue;
+                // ab 1.89 ringsum (vorher fehlte die Seite über der Festung); nur wo dort noch nichts gebaut ist
+                if (const uint8_t cur = get(x, t.top, z); cur != KEEP && cur != AIR) continue;
+                bool inOther = false;  // nie in einen Nachbarturm hinein (dort ist die Luft die Öffnung über seiner Treppe)
+                for (const Tower& o : towers) if (&o != &t && std::abs(x - o.cx) <= o.half && std::abs(z - o.cz) <= o.half) inOther = true;
+                if (inOther) continue;
                 const int d = ax == h + 1 ? (x > t.cx ? 3 : 1) : (z > t.cz ? 0 : 2);
                 set(x, t.top, z, SPRUCE_STAIRS, stairMeta(d, true));
             }
@@ -432,7 +436,7 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
             const int y = t.floor + k;
             set(t.cx + c.first, y, t.cz + c.second, SPRUCE_STAIRS, stairMeta(d, false));
             if (k >= K - 3) for (int yy = y + 1; yy <= t.top + 1; ++yy) set(t.cx + c.first, yy, t.cz + c.second, AIR);
-            if (k % 5 == 2) {  // Kristall an der Mittelsäule über der Stufe
+            if (k % 5 == 2 && k < K - 3 && y + 3 < t.top) {  // Kristall an der Mittelsäule über der Stufe (ab 1.89 nur unter dem Dach, nicht über den Dachöffnungen)
                 const int sx = c.first == a ? -1 : (c.first == -a ? 1 : 0), sz = c.second == a ? -1 : (c.second == -a ? 1 : 0);
                 const int dToCore = sx > 0 ? 1 : (sx < 0 ? 3 : (sz > 0 ? 2 : 0));
                 if (sx == 0 || sz == 0) set(t.cx + c.first, y + 3, t.cz + c.second, SULFUR_CRYSTAL_B, uint8_t(2 + dToCore));
@@ -495,7 +499,8 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
                 const int x = ox + gax * k + gdx * t, z = oz + gaz * k + gdz * t;
                 const bool rail = k == -1 || k == 3;
                 clearCol(x, z, y + 1);
-                for (int yy = y + 1; yy < L->by0 + L->BH; ++yy) set(x, yy, z, AIR);
+                // ab 1.89 bleibt Gebautes hoch über dem Weg stehen (das Gesims der Tortürme ragt über den ersten Absatz)
+                for (int yy = y + 1; yy < L->by0 + L->BH; ++yy) if (yy <= y + 4 || get(x, yy, z) == KEEP) set(x, yy, z, AIR);
                 if (rail) { set(x, y, z, BRICK); set(x, y + 1, z, (t == 5) ? uint8_t(SULFUR_CRYSTAL_B) : uint8_t(PALM_PLANK_SLAB), (t == 5) ? crystalMeta(0) : slabMeta(false)); }
                 else set(x, y, z, stair ? uint8_t(SPRUCE_STAIRS) : BRICK, stair ? stairMeta(hi, false) : 0);
                 foundAt(x, z, y);
@@ -519,11 +524,11 @@ inline std::shared_ptr<Layout> layoutOf(const sulfur::Gen& g, const Site& st) {
 }
 inline Site siteAt(uint32_t s, int x, int z) { return siteOf(s, floorDiv(x, REG), floorDiv(z, REG)); }
 // grobe Ausdehnung um die Mitte (ohne Layout): reicht, um Chunks ohne Festung schnell auszusortieren
-constexpr int MAX_EXT = (10 * CELL + 1) / 2 + MARGIN + 2;
+constexpr int MAX_EXT = (11 * CELL + 1) / 2 + MARGIN + 2;  // ab 1.89 bis 11 Zellen
 
 // Festung in einen Chunk der Schwefeltiefe eintragen. get(lx,y,lz), put(lx,y,lz,b,m) in Chunk-Koordinaten.
-template <class Get, class Put>
-inline void apply(const sulfur::Gen& g, int ox, int oz, int H, const Get& get, const Put& put) {
+template <class Get, class Put, class GetMeta>
+inline void apply(const sulfur::Gen& g, int ox, int oz, int H, const Get& get, const Put& put, const GetMeta& getMeta) {
     const Site st = siteAt(g.s, ox + 8, oz + 8);
     if (!st.ok) return;
     if (ox + 15 < st.cx - MAX_EXT || ox > st.cx + MAX_EXT || oz + 15 < st.cz - MAX_EXT || oz > st.cz + MAX_EXT) return;
@@ -551,6 +556,29 @@ inline void apply(const sulfur::Gen& g, int ox, int oz, int H, const Get& get, c
                     if (cur != AIR && cur != SUD && cur != SULFUR_MIST_B && cur != SULFUR_CRYSTAL_B && !isCrossPlant(cur)) break;
                     put(lx, y, lz, BRICK, 0);
                 }
+            }
+        }
+    // ab 1.89: Schwefelkristalle des Geländes, deren Halt (Boden, Decke oder Wand) die Festung entfernt hat, verschwinden auch
+    // (sonst schwebten sie in der Luft). Entschieden wird nur nach dem Plan, damit es nicht von der Reihenfolge der Chunks abhängt.
+    auto cleared = [&](int x, int y, int z) {
+        if (x < L->bx0 || x >= L->bx0 + L->BW || z < L->bz0 || z >= L->bz0 + L->BD) return false;
+        if (y >= L->by0 + L->BH) return L->clearUp[L->col(x, z)] != 0;
+        if (y < L->by0) return false;
+        const uint8_t b = L->blk[L->idx(x, y, z)];
+        return b != KEEP && !L->soft[L->idx(x, y, z)] && (b == AIR || isCrossPlant(b) || b == SULFUR_CRYSTAL_B || isPane(b));
+    };
+    for (int lx = 0; lx < 16; ++lx)
+        for (int lz = 0; lz < 16; ++lz) {
+            const int x = ox + lx, z = oz + lz;
+            if (x < L->bx0 - 1 || x > L->bx0 + L->BW || z < L->bz0 - 1 || z > L->bz0 + L->BD) continue;
+            const bool inside = x >= L->bx0 && x < L->bx0 + L->BW && z >= L->bz0 && z < L->bz0 + L->BD;
+            for (int y = std::max(1, L->by0 - 1); y < H - 1; ++y) {
+                if (get(lx, y, lz) != SULFUR_CRYSTAL_B) continue;
+                if (inside && y >= L->by0 && y < L->by0 + L->BH && L->blk[L->idx(x, y, z)] != KEEP) continue;  // von der Festung gesetzt
+                const int f = crystalFace(getMeta(lx, y, lz));
+                int sx = x, sy = y, sz = z;
+                if (f == 0) --sy; else if (f == 1) ++sy; else { int dx, dz; wallDirOffset(f - 2, dx, dz); sx += dx; sz += dz; }
+                if (cleared(sx, sy, sz)) put(lx, y, lz, AIR, 0);
             }
         }
 }

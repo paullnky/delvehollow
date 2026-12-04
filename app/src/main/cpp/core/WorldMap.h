@@ -78,6 +78,7 @@ struct WorldMap {
                     const uint8_t bio = c.biome[z * CX + x];
                     if (bio == wgen::RUBY_FOREST) b = RUBY_GRASS;
                     else if (bio == wgen::AZURE_FOREST) b = AZURE_GRASS;
+                    else if (bio == wgen::RUST_WOOD) b = RUST_LEAVES;  // ab 1.89 Rosthain: orange-braun (es gibt keinen eigenen Grasblock)
                 }
                 t.top[z * 16 + x] = b;
                 t.h[z * 16 + x] = h;

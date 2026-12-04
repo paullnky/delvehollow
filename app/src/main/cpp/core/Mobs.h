@@ -6,11 +6,13 @@
 #include <cstdint>
 #include <vector>
 
-enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_SPIDER = 14 /* ab 1.75 Spinne (Spinnenhöhle) */, MOB_QUEEN = 15 /* ab 1.75 Spinnenkönigin */, MOB_WALKER = 16 /* ab 1.81 Basaltkoloss */, MOB_EYE = 17 /* ab 1.81 Glimmauge */, MOB_WARDEN = 18 /* ab 1.85 Basaltkönig (Endgegner der Basaltfestung) */, MOB_SALTCRAB = 19 /* ab 1.85 Salzkrabbe */, MOB_COUNT };
+enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_SPIDER = 14 /* ab 1.75 Spinne (Spinnenhöhle) */, MOB_QUEEN = 15 /* ab 1.75 Spinnenkönigin */, MOB_WALKER = 16 /* ab 1.81 Basaltkoloss */, MOB_EYE = 17 /* ab 1.81 Glimmauge */, MOB_WARDEN = 18 /* ab 1.85 Basaltkönig (Endgegner der Basaltfestung) */, MOB_SALTCRAB = 19 /* ab 1.85 Salzkrabbe */, MOB_RFOX = 20 /* ab 1.89 Fuchs im Rosthain */, MOB_COUNT };
 // ab 1.81 Wesen der Schwefeltiefe (eigenes Verhalten im Spiel: Ausholen und Seitschlag bzw. Schweben und Nebelkugeln)
 inline bool sulfurMob(int t) { return t == 16 || t == 17 || t == 18; }  // ab 1.85 auch der Basaltkönig
 // ab 1.72: Gruftschreiter und Mumie jagen den Spieler von sich aus und verhalten sich gleich; ab 1.73 auch Troll und Yeti
-inline bool mobHunts(int t) { return t == 4 /* MOB_CRYPT */ || t == 11 /* MOB_MUMMY */ || t == 12 /* MOB_TROLL */ || t == 13 /* MOB_YETI */ || t == 14 || t == 15 /* ab 1.75 Spinnen */; }
+inline bool mobHunts(int t) { return t == 4 /* MOB_CRYPT */ || t == 11 /* MOB_MUMMY */ || t == 12 /* MOB_TROLL */ || t == 13 /* MOB_YETI */ || t == 14 || t == 15 /* ab 1.75 Spinnen */ || t == 3 /* ab 1.89 Magmakrokodil */; }
+// ab 1.89: das Magmakrokodil schwimmt in Lava (wie andere Tiere im Wasser) und geht von selbst hinein und wieder heraus
+inline bool lavaSwimmer(int t) { return t == 3; }
 // ab 1.75: Spinnen klettern Wände hoch (auch um den Spieler zu verfolgen) und gehen ohne Zögern über Kanten
 inline bool mobClimbs(int t) { return t == 14 || t == 15; }
 // ab 1.73: Wesen der Nacht (Geist, Mumie, Troll, Yeti): verschwinden bei Tagesanbruch, nachts bemerken sie den Spieler früher und jagen schneller
@@ -19,7 +21,7 @@ inline bool nightHunter(int t) { return t == 8 /* MOB_GHOST */ || t == 11 || t =
 inline bool skinHumanoid(int t) { return t == 11 || t == 12 || t == 13; }
 // Verhalten bei einem Treffer: der Gruftschreiter greift ohnehin an; diese Tiere wehren sich (verfolgen und beißen wie die Ratte),
 // die übrigen (Pinguin) laufen weg.
-inline bool mobDefends(int t) { return t == MOB_FOX || t == MOB_LYNX || t == MOB_CRAB || t == MOB_SALTCRAB || t == MOB_CROC || t == MOB_BOAR || t == MOB_SCORPION || t == MOB_EAGLE; }
+inline bool mobDefends(int t) { return t == MOB_FOX || t == MOB_RFOX || t == MOB_LYNX || t == MOB_CRAB || t == MOB_SALTCRAB || t == MOB_BOAR || t == MOB_SCORPION || t == MOB_EAGLE; }
 
 struct MobInfo {
     float radius, height;  // Kollision und Treffer: halbe Breite, Höhe
@@ -50,6 +52,7 @@ inline const MobInfo& mobInfo(int t) {
         {0.40f, 1.10f, 1.8f, 0.f, 1.0f},      // Glimmauge (ab 1.81): schwebt (Kern und kreisende Scherben)
         {0.72f, 2.00f, 0.75f, 2.4f, 3.0f},    // Basaltkönig (ab 1.85): breiter als der Basaltkoloss; ab 1.88 nur noch 1,5-mal so groß (vorher doppelt)
         {0.50f, 0.50f, 0.70f, 14.f, 1.3f},    // Salzkrabbe (ab 1.85): wie die Krabbe
+        {0.30f, 0.95f, 1.15f, 9.f, 1.0f},     // Fuchs (ab 1.89, Rosthain): wie der Rubinfuchs
     };
     return I[t];
 }
@@ -150,10 +153,14 @@ inline void mobUpdate(Mob& m, float dt, const S& solid, const L& liquid, const W
     const float turn = (m.chaseT > 0.f ? 7.f : 3.f) * dt;
     m.yaw += std::max(-turn, std::min(turn, d));
     float want = walking ? mi.speed * (m.chaseT > 0.f ? 2.6f + 0.6f * m.rage : (m.panicT > 0.f ? 2.2f : 1.f)) : 0.f;  // jagende Ratte: ~3,2 Blöcke/s
-    // ab 1.73 schwimmen: im Wasser langsamer, der Kopf bleibt über Wasser
+    // ab 1.73 schwimmen: im Wasser langsamer, der Kopf bleibt über Wasser (ab 1.89 das Magmakrokodil ebenso in Lava)
+    const bool ls = lavaSwimmer(m.type);
+    auto swimIn = [&](int x, int y, int z) { return water(x, y, z) || (ls && lava(x, y, z)); };
     const int wfx = (int)std::floor(m.x), wfz = (int)std::floor(m.z);
-    const bool feetWet = water(wfx, (int)std::floor(m.y + 0.1f), wfz);
-    const bool bodyWet = water(wfx, (int)std::floor(m.y + std::min(1.2f, mi.height * mi.scale * 0.55f)), wfz);
+    const bool feetWet = swimIn(wfx, (int)std::floor(m.y + 0.1f), wfz);
+    const bool bodyWet = swimIn(wfx, (int)std::floor(m.y + std::min(1.2f, mi.height * mi.scale * 0.55f)), wfz);
+    if (ls && m.chaseT <= 0.f && m.panicT <= 0.f && std::hypot(m.tx - m.x, m.tz - m.z) > 14.f && (m.tx != 0.f || m.tz != 0.f))
+        m.targetYaw = std::atan2(m.tx - m.x, -(m.tz - m.z));  // ab 1.89 bleibt bei seinem Lavasee
     m.inWater = feetWet;
     if (feetWet) want *= 0.6f;
     m.speed += (want - m.speed) * std::min(1.f, dt * 6.f);
@@ -165,10 +172,10 @@ inline void mobUpdate(Mob& m, float dt, const S& solid, const L& liquid, const W
         const float ax = m.x + std::sin(m.yaw) * (mi.radius + 0.35f), az = m.z - std::cos(m.yaw) * (mi.radius + 0.35f);
         const int fx = (int)std::floor(ax), fz = (int)std::floor(az), fy = (int)std::floor(m.y + 0.01f);
         // freier Fall vor dem Tier: so viele Zellen sind unter der nächsten Zelle frei (Wasser bremst den Sturz: zählt als Boden)
-        auto freeBelow = [&](int k) { return !solid(fx, fy - k, fz) && !water(fx, fy - k, fz); };
+        auto freeBelow = [&](int k) { return !solid(fx, fy - k, fz) && !swimIn(fx, fy - k, fz); };
         const bool drop = freeBelow(1) && freeBelow(2) && freeBelow(3) && (!hunting || freeBelow(4)) && !(hunting && mobClimbs(m.type));  // ab 1.75 Spinnen springen auf der Jagd hinunter
-        const bool wetAhead = liquid(fx, fy, fz) || liquid(fx, fy - 1, fz);
-        const bool lavaAhead = lava(fx, fy, fz) || lava(fx, fy - 1, fz);
+        const bool wetAhead = ls ? (water(fx, fy, fz) || water(fx, fy - 1, fz)) : (liquid(fx, fy, fz) || liquid(fx, fy - 1, fz));
+        const bool lavaAhead = !ls && (lava(fx, fy, fz) || lava(fx, fy - 1, fz));  // ab 1.89 das Magmakrokodil geht gern in die Lava
         if (lavaAhead || drop || (wetAhead && !hunting && !feetWet)) {
             m.targetYaw = m.yaw + PI * (0.6f + 0.8f * m.rnd());
             m.speed = 0.f;
@@ -520,7 +527,8 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
         }
         P.push_back(limb({-0.50f, 0.75f, -0.125f, -0.25f, 1.50f, 0.125f}, T0 + SKN_ARM_F, T0 + SKN_ARM_B, T0 + SKN_ARM_S, -0.375f, 1.40f, 0.f, armL));
         P.push_back(limb({0.25f, 0.75f, -0.125f, 0.50f, 1.50f, 0.125f}, T0 + SKN_ARM_F, T0 + SKN_ARM_B, T0 + SKN_ARM_S, 0.375f, 1.40f, 0.f, armR));
-    } else if (m.type == MOB_FOX) {  // Rubinfuchs nach der Vorlage: rotes Fell, helle Brust und Schnauze, dunkle Pfoten, Schwanz mit heller Spitze
+    } else if (m.type == MOB_FOX || m.type == MOB_RFOX) {  // Rubinfuchs nach der Vorlage: rotes Fell, helle Brust und Schnauze, dunkle Pfoten, Schwanz mit heller Spitze
+        const size_t foxFirst = P.size();  // ab 1.89: der Fuchs im Rosthain bekommt dieselben Teile in Fuchsfarben
         MobPart body = part({-0.17f, 0.38f, -0.44f, 0.17f, 0.70f, 0.42f}, TILE_FX_SIDE);
         body.tile[2] = TILE_FX_TOP;
         body.tile[3] = TILE_FX_CHEST;
@@ -552,6 +560,9 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
                 const float a = ((i + j) % 2 == 0 ? 1.f : -1.f) * sw;
                 P.push_back(part({lx[i] - 0.055f, 0.f, lz[j] - 0.055f, lx[i] + 0.055f, 0.40f, lz[j] + 0.055f}, TILE_FX_LEG, lx[i], 0.40f, lz[j], 0, a));
             }
+        if (m.type == MOB_RFOX)
+            for (size_t k = foxFirst; k < P.size(); ++k)
+                for (int& t : P[k].tile) if (t >= TILE_FX_FACE && t <= TILE_FX_TIP) t += TILE_RFX0 - TILE_FX_FACE;
     } else if (m.type == MOB_LYNX) {  // Azurluchs nach der Vorlage (ab 1.52): blaugrau gesprenkelt, helle Brust, Pinselohren, kurzer Stummelschwanz
         MobPart body = part({-0.18f, 0.46f, -0.44f, 0.18f, 0.80f, 0.42f}, TILE_LX_SIDE);
         body.tile[2] = TILE_LX_TOP;

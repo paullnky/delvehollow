@@ -36,15 +36,15 @@ inline const std::vector<Entry>& basics() {
          "In the options under GENERAL: look sensitivity, auto jump and invert look."},
         {IRON_PICK, 0, -1, "ABBAUEN UND WERKZEUGE", "MINING AND TOOLS",
          "Spitzhacken bauen Stein und Erze ab, Aexte Holz, Schaufeln Erde, Sand und Kies.\n"
-         "Stufen: Holz, Stein, Eisen, Diamant, danach die Sondermaterialien Obsidianit, Glasit, Frostium, Rubin, Azurit und Voltarit. Bessere Werkzeuge bauen schneller ab und halten laenger.\n"
+         "Stufen: Holz, Stein, Eisen, Diamant, danach die Edelsteine Feueropal, Glasit, Frostium, Rubin, Azurit und Voltarit. Bessere Werkzeuge bauen schneller ab und halten laenger.\n"
          "Viele Erze brauchen eine Spitzhacke einer bestimmten Stufe, sonst fallen sie nicht heraus.\n"
          "Werkzeuge, Schwerter und Ruestung aus Holz, Stein und Eisen entstehen an der Werkbank, alles ab Diamant am Amboss.\n"
-         "Werkzeuge nutzen sich ab. Schattenwerkzeuge vom Amboss halten ein Viertel laenger als die aus Sondererzen.",
+         "Werkzeuge nutzen sich ab. Schattenwerkzeuge vom Amboss halten ein Viertel laenger als die aus Edelsteinen.",
          "Pickaxes mine stone and ores, axes wood, shovels dirt, sand and gravel.\n"
-         "Tiers: wood, stone, iron, diamond, then the special materials obsidianite, glasit, frostium, ruby, azurite and voltarite. Better tools mine faster and last longer.\n"
+         "Tiers: wood, stone, iron, diamond, then the gems fire opal, glasit, frostium, ruby, azurite and voltarite. Better tools mine faster and last longer.\n"
          "Many ores need a pickaxe of a certain tier, otherwise they drop nothing.\n"
          "Tools, swords and armor of wood, stone and iron are made at the crafting table, everything from diamond up at the anvil.\n"
-         "Tools wear out. Shadow tools from the anvil last a quarter longer than those made of special ores."},
+         "Tools wear out. Shadow tools from the anvil last a quarter longer than those made of gems."},
         {CRAFTING_TABLE, 0, -1, "HERSTELLEN", "CRAFTING",
          "Es gibt kein Crafting-Gitter: Hergestellt wird aus einer Liste. Im Inventar oeffnet der Knopf mit dem Buch die einfachen Rezepte, "
          "die Werkbank zeigt beim Antippen alle. Werkzeuge, Schwerter und Ruestung ab Diamant gibt es nur am Amboss.\n"
@@ -102,36 +102,38 @@ inline const std::vector<Entry>& basics() {
          "Worlds with KEEP INVENTORY: everything stays in the inventory when you die."},
         {IRON_CHESTPLATE, 0, -1, "RUESTUNG UND SETS", "ARMOR AND SETS",
          "Helm, Brustpanzer, Hose und Stiefel geben Ruestungspunkte und verringern Schaden. Doppeltippen im Inventar zieht ein Teil an und tauscht es gegen das getragene.\n"
-         "Ein volles Set aus einem Sondermaterial hat eine Wirkung:\n"
-         "Obsidianit: immun gegen Lava und Feuer. Glasit: 30 Prozent schneller. Frostium: kein Fallschaden.\n"
+         "Ein volles Set aus einem Edelstein hat eine Wirkung:\n"
+         "Feueropal: immun gegen Lava und Feuer. Glasit: 30 Prozent schneller. Frostium: kein Fallschaden.\n"
          "Rubin: Tiere koennen dir nicht schaden. Azurit: unter Wasser atmen. Voltarit: gleiten.\n"
-         "Schatten: alle Wirkungen zusammen und ein Viertel haltbarer als die Sondererze.\n"
-         "Wer den Basaltkoenig in einer Basaltfestung der Schwefeltiefe besiegt, dessen gerade getragene Ruestung wird unzerstoerbar. Solche Teile schimmern violett, im Inventar und an der Figur.",
+         "Schatten: alle Wirkungen zusammen und ein Viertel haltbarer als die Edelsteine.\n"
+         "Wer den Basaltkoenig in einer Basaltfestung des Schwefelbruchs besiegt, dessen gerade getragene Ruestung wird unzerstoerbar. Solche Teile schimmern violett, im Inventar und an der Figur.",
          "Helmet, chestplate, leggings and boots give armor points and reduce damage. Double-tap in the inventory to equip a piece and swap it with the worn one.\n"
-         "A full set of a special material has an effect:\n"
-         "Obsidianite: immune to lava and fire. Glasit: 30 percent faster. Frostium: no fall damage.\n"
+         "A full set of one gem has an effect:\n"
+         "Fire opal: immune to lava and fire. Glasit: 30 percent faster. Frostium: no fall damage.\n"
          "Ruby: animals cannot hurt you. Azurite: breathe under water. Voltarite: glide.\n"
-         "Shadow: all effects together and a quarter more durable than the special ores.\n"
-         "Whoever defeats the basalt king in a basalt fortress of the sulfur depths gets their currently worn armour made unbreakable. Such pieces shimmer violet, in the inventory and on the figure."},
+         "Shadow: all effects together and a quarter more durable than the gems.\n"
+         "Whoever defeats the basalt king in a basalt fortress of the sulfur rift gets their currently worn armour made unbreakable. Such pieces shimmer violet, in the inventory and on the figure."},
         {ANVIL, 0, -1, "AMBOSS UND SCHATTENTEILE", "ANVIL AND SHADOW GEAR",
          "Der Amboss ist eine zweite Werkbank: Antippen zeigt seine Rezeptliste. Hier entstehen alle Werkzeuge, Schwerter und Ruestungen "
-         "aus Diamant, Obsidianit, Glasit, Frostium, Rubin, Azurit und Voltarit, und die Schattenteile.\n"
-         "Ein Schattenteil braucht je ein Teil derselben Art aus Diamant, Obsidianit, Glasit, Frostium, Rubin, Azurit und Voltarit, zum Beispiel sieben Helme. "
+         "aus Diamant, Feueropal, Glasit, Frostium, Rubin, Azurit und Voltarit, und die Schattenteile.\n"
+         "Ein Schattenteil braucht je ein Teil derselben Art aus Diamant, Feueropal, Glasit, Frostium, Rubin, Azurit und Voltarit, zum Beispiel sieben Helme. "
          "Bei Werkzeugen und Schwertern genuegen sechs, ohne Voltarit.\n"
          "Wie an der Werkbank stehen rechts die Zutaten mit Menge, und der Amboss nimmt sie auch aus Truhen im Umkreis von 16 Bloecken.\n"
-         "Schattenteile halten ein Viertel laenger als die aus Sondererzen, die Schattenruestung hat alle Wirkungen.",
-         "The anvil is a second crafting table: tap it to see its recipe list. All tools, swords and armor of diamond, obsidianite, glasit, "
+         "Schattenteile halten ein Viertel laenger als die aus Edelsteinen, die Schattenruestung hat alle Wirkungen.",
+         "The anvil is a second crafting table: tap it to see its recipe list. All tools, swords and armor of diamond, fire opal, glasit, "
          "frostium, ruby, azurite and voltarite are made here, and the shadow gear.\n"
-         "A shadow piece needs one piece of the same kind each of diamond, obsidianite, glasit, frostium, ruby, azurite and voltarite, for example seven helmets. "
+         "A shadow piece needs one piece of the same kind each of diamond, fire opal, glasit, frostium, ruby, azurite and voltarite, for example seven helmets. "
          "Tools and swords need six, without voltarite.\n"
          "As at the crafting table the ingredients are shown with their amount on the right, and the anvil also takes them from chests within 16 blocks.\n"
-         "Shadow gear lasts a quarter longer than special ore gear, shadow armor has all effects."},
+         "Shadow gear lasts a quarter longer than gem gear, shadow armor has all effects."},
         {AMBER_NECKLACE, 0, -1, "KETTEN", "NECKLACES",
          "Im Inventar gibt es vier Kettenplaetze. Jede Kette wirkt, solange sie dort liegt:\n"
          "Bernsteinkette: 20 Prozent schneller. Kreuzkette: auf Wasser laufen. Federkette: kein Fallschaden. Blitzkette: Doppelsprung.\n"
+         "Darueber haben zwei Ketten je einen eigenen Platz: die Spinnenkette, mit der man Waende hochklettert, und die Schwefelkette aus dem Schwefelkern des Basaltkoenigs und 1 Garn, die immun gegen den Schwefelsud macht.\n"
          "Doppeltippen auf eine Kette zieht sie an.",
          "The inventory has four necklace slots. Each necklace works while it is there:\n"
          "Amber necklace: 20 percent faster. Cross necklace: walk on water. Feather necklace: no fall damage. Lightning necklace: double jump.\n"
+         "Above them two necklaces have a slot of their own: the spider necklace, which lets you climb walls, and the sulfur necklace from the sulfur core of the basalt king and 1 yarn, which makes you immune to sulfur brew.\n"
          "Double-tap a necklace to put it on."},
         {FIRE_WAND, 0, -1, "MANA UND ZAUBERSTAEBE", "MANA AND WANDS",
          "Die blaue Leiste ueber der Schnellleiste ist dein Mana: 200 Punkte, 10 Punkte je Sekunde kommen zurueck.\n"
@@ -221,12 +223,12 @@ inline const std::vector<Entry>& basics() {
          "Where water and lava meet, stone appears.\n"
          "Lava burns, items in it are lost.\n"
          "Deep down there are a great many lava lakes, each in its own hall that grows with the lake: mostly small and medium ones, now and then a huge lake more than 30 blocks across under a hall up to 17 blocks high. Sparks rise above the lava. The lava reaches at most height 6 and is three to four blocks deep. Mushroom caves never touch lava."},
-        {AZURE_GRASS, 0, -1, "BIOME UND SONDERERZE", "BIOMES AND SPECIAL ORES",
-         "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Ascheoede, Winterwald und Berge. In neuen Welten haben die Waelder kleine Lichtungen. In Wueste, Winterwald und Ascheoede fuehren zusaetzliche Hoehleneingaenge in die Tiefe: flach gewundene Gaenge, trichterfoermige Senken oder schmale hohe Spalten.\n"
-         "Tief im Gestein, unter etwa Hoehe 16, liegt je Biom ein Sondererz: Diamant unter Wald und Sonnenheide, Glasit unter der Wueste, Obsidianit unter der Ascheoede, Frostium unter dem Winterwald, Rubin unter dem Rubinwald, Azurit unter dem Azurwald. Dafuer reicht eine Eisenspitzhacke.\n"
+        {AZURE_GRASS, 0, -1, "BIOME UND EDELSTEINE", "BIOMES AND GEMS",
+         "Biome: Wald, Sonnenheide, Wueste, Rubinwald, Azurwald, Rosthain, Winterwald und Berge. In neuen Welten haben die Waelder kleine Lichtungen. Im Rosthain sind Gras und Laub orange-braun, die Baeume aus Rostholz, dort lebt der Fuchs. In Wueste und Winterwald fuehren zusaetzliche Hoehleneingaenge in die Tiefe: flach gewundene Gaenge, trichterfoermige Senken oder schmale hohe Spalten.\n"
+         "Tief im Gestein, unter etwa Hoehe 16, liegt je Biom ein Edelstein: Diamant unter Wald und Sonnenheide, Glasit unter der Wueste, Feueropal unter dem Rosthain, Frostium unter dem Winterwald, Rubin unter dem Rubinwald, Azurit unter dem Azurwald. Dafuer reicht eine Eisenspitzhacke.\n"
          "Voltarit gibt es nur auf den fliegenden Inseln.",
-         "Biomes: forest, sunheath, desert, ruby forest, azure forest, ash waste, winter forest and mountains. In new worlds the forests have small clearings. In desert, winter forest and ash waste extra cave entrances lead into the depths: gently winding passages, funnel-shaped sinkholes or narrow tall clefts.\n"
-         "Deep in the rock, below about height 16, each biome has a special ore: diamond under forest and sunheath, glasit under the desert, obsidianite under the ash waste, frostium under the winter forest, ruby under the ruby forest, azurite under the azure forest. An iron pickaxe is enough for them.\n"
+         "Biomes: forest, sunheath, desert, ruby forest, azure forest, rustwood, winter forest and mountains. In new worlds the forests have small clearings. In the rustwood grass and leaves are orange-brown and the trees are rustwood, and the fox lives there. In desert and winter forest extra cave entrances lead into the depths: gently winding passages, funnel-shaped sinkholes or narrow tall clefts.\n"
+         "Deep in the rock, below about height 16, each biome has a gem: diamond under forest and sunheath, glasit under the desert, fire opal under the rustwood, frostium under the winter forest, ruby under the ruby forest, azurite under the azure forest. An iron pickaxe is enough for them.\n"
          "Voltarite only exists on the floating islands."},
         // ab 1.69
         {FURNITURE, 48, -1, "MOEBEL UND SAEGETISCH", "FURNITURE AND SAW TABLE",
@@ -293,14 +295,14 @@ inline const std::vector<Entry>& basics() {
          "WEATHER: normal, that is now and then, always on or always off. See basics: weather.\n"
          "In the world list every world shows a picture of the last moment."},
         {SNOWBALL, 0, -1, "WETTER", "WEATHER",
-         "Ab und zu zieht Wetter auf, jedes Biom hat sein eigenes: Regen in Wald, Sonnenheide, Rubinwald und Azurwald, Schneefall im Winterwald, "
-         "Ascheregen in der Ascheoede und Sandstuerme in der Wueste. Ein Wetter dauert einige Minuten und zieht langsam auf und wieder ab.\n"
+         "Ab und zu zieht Wetter auf, jedes Biom hat sein eigenes: Regen in Wald, Sonnenheide, Rubinwald, Azurwald und Rosthain, Schneefall im Winterwald "
+         "und Sandstuerme in der Wueste. Ein Wetter dauert einige Minuten und zieht langsam auf und wieder ab.\n"
          "Der Himmel wird grauer, die Sicht kuerzer, im Sandsturm sieht man nur etwa 45 Bloecke weit. Sandstuerme gibt es nur tagsueber. Unter Daechern, Baeumen und in Hoehlen bleibt es trocken.\n"
-         "Regen und Sandsturm hoert man, Schnee und Asche fallen lautlos. Die Lautstaerke regelt der Regler WETTER in den Optionen unter SOUND.\n"
+         "Regen und Sandsturm hoert man, Schnee faellt lautlos. Die Lautstaerke regelt der Regler WETTER in den Optionen unter SOUND.\n"
          "Das Wetter wird mit der Welt gespeichert: Regnet es beim Verlassen, regnet es beim naechsten Mal weiter.\n"
          "In den Welt-Einstellungen: WETTER normal, immer an oder immer aus.",
-         "Now and then the weather changes, and every biome has its own: rain in forest, sunheath, ruby forest and azure forest, snowfall in the winter forest, "
-         "ash rain in the ash waste and sandstorms in the desert. Weather lasts a few minutes and slowly comes and goes.\n"
+         "Now and then the weather changes, and every biome has its own: rain in forest, sunheath, ruby forest, azure forest and rustwood, snowfall in the winter forest "
+         "and sandstorms in the desert. Weather lasts a few minutes and slowly comes and goes.\n"
          "The sky turns greyer and you see less far, in a sandstorm about 45 blocks. Sandstorms only happen during the day. Under roofs, trees and in caves it stays dry.\n"
          "You hear rain and sandstorms, snow and ash fall silently. The volume is set by the WEATHER slider in the options under SOUND.\n"
          "The weather is saved with the world: if it rains when you leave, it keeps raining next time.\n"
@@ -317,50 +319,50 @@ inline const std::vector<Entry>& basics() {
          "RENDER QUALITY in the options under GRAPHICS: 100 draws the world at full resolution, lower values down to 50 draw it at that percentage of the resolution and then enlarge it to the whole screen. This saves a lot of power on high-resolution phones while the controls stay sharp.\n"
          "PERFORMANCE MODE saves even more: fewer particles and less wildlife, no clouds and no shadows, simpler tree tops."},
         {GRASS, 0, -1, "TIERE DER UMGEBUNG", "WILDLIFE",
-         "Tagsueber flattern Schmetterlinge ueber dem Gras in Wald, Sonnenheide, Rubinwald und Azurwald, bei Regen nicht. Nachts leuchten in den Waeldern Gluehwuermchen dicht ueber dem Boden. Im Gras springen Grillen herum, und ueber Seen und Fluessen schwirren am Tag Libellen, die immer wieder kurz in der Luft stehen.\n"
+         "Tagsueber flattern Schmetterlinge ueber dem Gras in Wald, Sonnenheide, Rubinwald und Azurwald, bei Regen nicht. Nachts leuchten in den Waeldern Gluehwuermchen dicht ueber dem Boden. Ueber Seen und Fluessen schwirren am Tag Libellen, die immer wieder kurz in der Luft stehen.\n"
          "Ab und zu zieht am Tag ein Vogelschwarm knapp unter den Wolken quer ueber den Himmel. In der Pilzhoehle schweben leuchtende Sporen.\n"
          "Sie sind nur Teil der Umgebung: Man kann sie nicht fangen, und sie tun niemandem etwas.",
-         "During the day butterflies flutter above the grass in forest, sunheath, ruby forest and azure forest, but not in the rain. At night fireflies glow close to the ground in the forests. Crickets hop about in the grass, and during the day dragonflies dart over lakes and rivers, stopping in mid-air again and again.\n"
+         "During the day butterflies flutter above the grass in forest, sunheath, ruby forest and azure forest, but not in the rain. At night fireflies glow close to the ground in the forests. During the day dragonflies dart over lakes and rivers, stopping in mid-air again and again.\n"
          "Now and then during the day a flock of birds crosses the sky just below the clouds. In the mushroom cave glowing spores float through the air.\n"
          "They are only part of the scenery: they cannot be caught and do no harm."},
-        {0, 0, TILE_SULFUR_MIST, "DIE SCHWEFELTIEFE", "THE SULFUR DEPTHS",
+        {0, 0, TILE_SULFUR_MIST, "DER SCHWEFELBRUCH", "THE SULFUR RIFT",
          "Eine Welt aus schwarzem Basalt unter giftgruenem Himmel. Grosse Seen und gewundene Fluesse aus leuchtendem Schwefelsud, darin kleine Basaltinseln mit weissem Salzrand. Die Ufer liegen eben mit dem Sud, dahinter steigen weiche Huegel und Berge an, und Gruppen hoher Felsnadeln mit leuchtend gelbgruenen Spitzen ragen in den Dunst. An den Haengen liegen Sudbecken auf verschiedenen Stufen hintereinander, jedes mit Salzrand, und aus einer Kerbe im Rand fliesst der Sud ins naechste hinab. Ueber allem Sud steigt gruener Nebel auf.\n"
          "Weisses Salz ueberzieht die Oberkanten der Klippen und die Ufer, einzelne Salzzapfen haengen die Waende hinab. Alte Bruecken aus Basaltziegeln mit Boegen und Pfeilern verbinden gleich hohe Haenge, manche knapp ueber dem Tal, andere bis zu 20 Bloecke hoch, und lange flache Bruecken fuehren ueber viele der grossen Sudseen, an beiden Enden mit flachen Stufen zum Ufer.\n"
          "Unter der Oberflaeche ist alles Basalt mit Salzadern und Schwefeladern. Hoehlen ziehen sich durch den Fels, an Boden, Waenden und Decken wachsen Schwefelkristalle. Ganz unten liegen Schwefelseen in flachen Hallen mit Salzrand, so wie die Lavaseen der Oberwelt. Es gibt keinen Tag und keine Nacht und kein Wetter.\n"
          "Hier leben der Basaltkoloss und das Glimmauge, und an den salzigen Ufern die Salzkrabbe. Auf schmalen Bruecken ist der Basaltkoloss besonders gefaehrlich, weil sein Schlag weit nach hinten stoesst.\n"
-         "Die Schwefeltiefe ist eine eigene Welt: Beim Sprung in das Schwefelloch erscheint ein Ladebildschirm, waehrend die Umgebung aufgebaut wird, ebenso auf dem Rueckweg.\n"
-         "Zurueck geht es nur durch das Schwefelloch, durch das du gekommen bist: Es gibt in der Schwefeltiefe nur dieses eine. Zurueck laesst es dich immer, auch wenn die Schattenruestung verloren oder zerbrochen ist. Stirbst du dort, wachst du wie sonst in der Oberwelt auf.",
+         "Der Schwefelbruch ist eine eigene Welt: Beim Sprung in das Schwefelloch erscheint ein Ladebildschirm, waehrend die Umgebung aufgebaut wird, ebenso auf dem Rueckweg.\n"
+         "Zurueck geht es nur durch das Schwefelloch, durch das du gekommen bist: Es gibt im Schwefelbruch nur dieses eine. Zurueck laesst es dich immer, auch wenn die Schattenruestung verloren oder zerbrochen ist. Stirbst du dort, wachst du wie sonst in der Oberwelt auf.",
          "A world of black basalt under a toxic green sky. Big lakes and winding rivers of glowing sulfur brew, with small basalt islands and white salt rims. The shores lie level with the brew, behind them soft hills and mountains rise, and groups of tall rock spires with glowing yellow-green tips reach into the haze. On the slopes brew pools lie on different levels one after another, each with a salt rim, and the brew flows from a notch in the rim down into the next. Green mist rises above all brew.\n"
          "White salt covers the cliff tops and the shores, and single salt drips hang down the walls. Old bridges of basalt bricks with arches and pillars link slopes of the same height, some just above the valley, others up to 20 blocks high, and long flat bridges cross many of the big brew lakes, with shallow steps down to the shore at both ends.\n"
          "Below the surface everything is basalt with veins of salt and sulfur. Caves run through the rock, and sulfur crystals grow on their floors, walls and ceilings. At the very bottom lie sulfur lakes in flat halls with salt rims, just like the lava lakes of the overworld. There is no day, no night and no weather.\n"
          "The basalt colossus and the glimmer eye live here, and on the salty shores the salt crab. On narrow bridges the basalt colossus is especially dangerous because its blow knocks you far back.\n"
-         "The sulfur depths are a world of their own: when you jump into the sulfur hole a loading screen appears while the surroundings are built, and the same on the way back.\n"
-         "The only way back is the sulfur hole you came through: there is just this one in the sulfur depths. It always lets you back, even if the shadow armour was lost or broke. If you die there, you wake up in the overworld as usual."},
+         "The sulfur rift is a world of its own: when you jump into the sulfur hole a loading screen appears while the surroundings are built, and the same on the way back.\n"
+         "The only way back is the sulfur hole you came through: there is just this one in the sulfur rift. It always lets you back, even if the shadow armour was lost or broke. If you die there, you wake up in the overworld as usual."},
         {0, 0, TILE_BASALT_BRICKS, "BASALTFESTUNG", "BASALT FORTRESS",
-         "Selten steht in der Schwefeltiefe eine Basaltfestung, oft Hunderte Bloecke vom Schwefelloch entfernt: Man muss sie wirklich suchen. Jede sieht anders aus: Mauern mit Zinnen, Gesimsen und Strebepfeilern, mehrere Tuerme und ein Torhaus, alles aus Basaltziegeln, Basaltziegelstufen und Basaltziegeltreppen. Das Tor liegt immer auf der tiefsten Seite, davor fuehrt ein freier Weg mit Stufen hinauf, neben dem Tor leuchten Schwefelkristalle.\n"
+         "Selten steht im Schwefelbruch eine Basaltfestung, oft Hunderte Bloecke vom Schwefelloch entfernt: Man muss sie wirklich suchen. Jede sieht anders aus: Mauern mit Zinnen, Gesimsen und Strebepfeilern, mehrere Tuerme und ein Torhaus, alles aus Basaltziegeln, Basaltziegelstufen und Basaltziegeltreppen. Das Tor liegt immer auf der tiefsten Seite, davor fuehrt ein freier Weg mit Stufen hinauf, neben dem Tor leuchten Schwefelkristalle.\n"
          "Innen fuehren 3 Bloecke breite, niedrige Gaenge wie ein Labyrinth durch die Festung, auf zwei Ebenen mit Treppen dazwischen, mit Boegen in den Durchgaengen und Baenken in Sackgassen. Schwefelkristalle an den Decken beleuchten die Gaenge, Fenster in Augenhoehe sind mit Metallgittern verschlossen. Die Tuerme sind hohl: Eine Wendeltreppe aus Basaltziegeltreppen fuehrt bis aufs Dach.\n"
          "Am Ende liegt eine grosse, hohe Halle, 23 Bloecke breit, mit einem Podest und vier Pfeilern. Sobald du sie betrittst, erscheint der Basaltkoenig, der Endgegner. Besiegst du ihn, wird die Ruestung, die du gerade traegst, unzerstoerbar.",
-         "Rarely a basalt fortress stands in the sulfur depths, often hundreds of blocks from the sulfur hole: you really have to search for it. Each one looks different: walls with battlements, cornices and buttresses, several towers and a gatehouse, all of basalt bricks, basalt brick slabs and basalt brick stairs. The gate is always on the lowest side, a clear path with steps leads up to it, and sulfur crystals glow beside the gate.\n"
+         "Rarely a basalt fortress stands in the sulfur rift, often hundreds of blocks from the sulfur hole: you really have to search for it. Each one looks different: walls with battlements, cornices and buttresses, several towers and a gatehouse, all of basalt bricks, basalt brick slabs and basalt brick stairs. The gate is always on the lowest side, a clear path with steps leads up to it, and sulfur crystals glow beside the gate.\n"
          "Inside, low corridors 3 blocks wide lead through the fortress like a maze, on two levels with stairs between them, with arches in the passages and benches in dead ends. Sulfur crystals on the ceilings light the corridors, and windows at eye level are closed with iron bars. The towers are hollow: a spiral staircase of basalt brick stairs leads up to the roof.\n"
          "At the end lies a great, high hall, 23 blocks wide, with a dais and four pillars. As soon as you enter it the basalt king, the final boss, appears. If you defeat it, the armour you are wearing becomes unbreakable."},
         {XITEM, XI_SULFUR_BLOCK, -1, "SALZ UND SCHWEFEL", "SALT AND SULFUR",
-         "Salz gibt es nur in der Schwefeltiefe: an Klippenkanten, Ufern und Inseln und als Adern im Basalt. Wie die anderen Gesteine wird es an der Werkbank zu Salzziegeln, Salztreppen und Salzstufen, aus den Ziegeln zu Salzziegeltreppen und Salzziegelstufen.\n"
-         "Schwefelkristalle wachsen an den Ufern und in den Hoehlen der Schwefeltiefe. Man kann sie auf den Boden, an die Decke und an jede Wand setzen, dort leuchten sie hellgruen. 4 Kristalle ergeben einen Schwefelblock, 4 Schwefelbloecke 4 Schwefelziegel, daraus werden Schwefelziegeltreppen und Schwefelziegelstufen. Schwefeladern liegen im Basalt, manche reichen bis an die Oberflaeche.\n"
+         "Salz gibt es nur im Schwefelbruch: an Klippenkanten, Ufern und Inseln und als Adern im Basalt. Wie die anderen Gesteine wird es an der Werkbank zu Salzziegeln, Salztreppen und Salzstufen, aus den Ziegeln zu Salzziegeltreppen und Salzziegelstufen.\n"
+         "Schwefelkristalle wachsen an den Ufern und in den Hoehlen des Schwefelbruchs. Man kann sie auf den Boden, an die Decke und an jede Wand setzen, dort leuchten sie hellgruen. 4 Kristalle ergeben einen Schwefelblock, 4 Schwefelbloecke 4 Schwefelziegel, daraus werden Schwefelziegeltreppen und Schwefelziegelstufen. Schwefeladern liegen im Basalt, manche reichen bis an die Oberflaeche.\n"
          "Aus einem Stock und einem Schwefelkristall werden 4 Schwefelfackeln. Sie leuchten so hell wie Fackeln, aber gruen, und lassen sich wie Fackeln auf den Boden oder an Waende setzen und in die Zweithand nehmen.",
-         "Salt only exists in the sulfur depths: on cliff edges, shores and islands and as veins in the basalt. Like the other rocks it makes salt bricks, salt stairs and salt slabs at the crafting table, and the bricks make salt brick stairs and salt brick slabs.\n"
-         "Sulfur crystals grow on the shores and in the caves of the sulfur depths. They can be placed on the floor, on the ceiling and on any wall, where they glow light green. 4 crystals make a sulfur block, 4 sulfur blocks make 4 sulfur bricks, and those make sulfur brick stairs and sulfur brick slabs. Sulfur veins lie in the basalt, and some reach the surface.\n"
+         "Salt only exists in the sulfur rift: on cliff edges, shores and islands and as veins in the basalt. Like the other rocks it makes salt bricks, salt stairs and salt slabs at the crafting table, and the bricks make salt brick stairs and salt brick slabs.\n"
+         "Sulfur crystals grow on the shores and in the caves of the sulfur rift. They can be placed on the floor, on the ceiling and on any wall, where they glow light green. 4 crystals make a sulfur block, 4 sulfur blocks make 4 sulfur bricks, and those make sulfur brick stairs and sulfur brick slabs. Sulfur veins lie in the basalt, and some reach the surface.\n"
          "A stick and a sulfur crystal make 4 sulfur torches. They shine as bright as torches but green, and like torches they go on the floor or on walls and into the off hand."},
         {0, 0, TILE_BASALT, "SCHWEFELLOCH UND BASALTHOEHLE", "SULFUR HOLE AND BASALT CAVE",
          "Selten liegt tief unter der Erde, zwischen etwa y 16 und y 50, eine Basalthoehle: eine Hoehlenkammer mit rauen Basaltwaenden, einem Boden aus Basaltziegeln und vier Ziegelpfeilern, an denen Schwefelkristalle hellgruen leuchten. Ein kurzer Gang fuehrt zur naechsten Hoehle.\n"
-         "In der Mitte liegt, eine Stufe tiefer und mit Ziegeln eingefasst, das Schwefelloch, eine quadratische Oeffnung voll wirbelndem gruenem Nebel. Spring hinein: Sobald du im Nebel versinkst, kommst du in die Schwefeltiefe. Dort steht das Schwefelloch frei auf einer ebenen Flaeche, auf einem Boden aus Basaltziegeln mit vier niedrigen Pfeilern. Jedes Schwefelloch der Oberwelt fuehrt dorthin. Hinein laesst es dich aber nur, wenn du alle vier Teile der Schattenruestung traegst, sonst stoesst dich der Nebel wieder hinaus.\nAuf der Karte ist das Schwefelloch markiert: in der Schwefeltiefe immer das eine, in der Oberwelt das, durch das du zuletzt hinein bist.\n"
+         "In der Mitte liegt, eine Stufe tiefer und mit Ziegeln eingefasst, das Schwefelloch, eine quadratische Oeffnung voll wirbelndem gruenem Nebel. Spring hinein: Sobald du im Nebel versinkst, kommst du in den Schwefelbruch. Dort steht das Schwefelloch frei auf einer ebenen Flaeche, auf einem Boden aus Basaltziegeln mit vier niedrigen Pfeilern. Jedes Schwefelloch der Oberwelt fuehrt dorthin. Hinein laesst es dich aber nur, wenn du alle vier Teile der Schattenruestung traegst, sonst stoesst dich der Nebel wieder hinaus.\nAuf der Karte ist das Schwefelloch markiert: im Schwefelbruch immer das eine, in der Oberwelt das, durch das du zuletzt hinein bist.\n"
          "Springst du dort wieder hinein, landest du am Schwefelloch, durch das du gekommen bist. Das Schwefelloch selbst laesst sich nicht abbauen.",
          "Rarely, deep underground between about y 16 and y 50, lies a basalt cave: a cave chamber with rough basalt walls, a floor of basalt bricks and four brick pillars on which sulfur crystals glow light green. A short passage leads to the nearest cave.\n"
-         "In the middle, one step lower and framed with bricks, lies the sulfur hole, a square opening full of swirling green mist. Jump in: as soon as you sink into the mist you arrive in the sulfur depths. There the sulfur hole stands in the open on flat ground, on a floor of basalt bricks with four low pillars. Every sulfur hole of the overworld leads there. But it only lets you in while you wear all four pieces of the shadow armour, otherwise the mist throws you back out.\nThe map marks the sulfur hole: in the sulfur depths always the one there, in the overworld the one you last went through.\n"
+         "In the middle, one step lower and framed with bricks, lies the sulfur hole, a square opening full of swirling green mist. Jump in: as soon as you sink into the mist you arrive in the sulfur rift. There the sulfur hole stands in the open on flat ground, on a floor of basalt bricks with four low pillars. Every sulfur hole of the overworld leads there. But it only lets you in while you wear all four pieces of the shadow armour, otherwise the mist throws you back out.\nThe map marks the sulfur hole: in the sulfur rift always the one there, in the overworld the one you last went through.\n"
          "Jump in there again and you land at the sulfur hole you came through. The sulfur hole itself cannot be mined."},
         {0, 0, TILE_SUD, "SCHWEFELSUD", "SULFUR BREW",
-         "Die gruene Fluessigkeit der Schwefeltiefe. Sie schimmert schwach, ist fast so durchsichtig wie Wasser, fliesst wie Wasser und ist giftig: Wer darin steht oder schwimmt, verliert jede Sekunde 10 HP, durch jede Ruestung, und unter der Oberflaeche geht die Luft aus. Ueber dem Sud steigt gruener Nebel auf.\n"
+         "Die gruene Fluessigkeit des Schwefelbruchs. Sie schimmert schwach, ist fast so durchsichtig wie Wasser, fliesst wie Wasser und ist giftig: Wer darin steht oder schwimmt, verliert jede Sekunde 10 HP, durch jede Ruestung, und unter der Oberflaeche geht die Luft aus. Nur die Schwefelkette macht immun gegen das Gift. Ueber dem Sud steigt gruener Nebel auf.\n"
          "Mit einem leeren Eimer laesst sich eine Quelle schoepfen und in der Oberwelt wieder ausgiessen. Trifft Lava auf Schwefelsud, wird daraus Basalt. Ein Floss schwimmt auf Schwefelsud wie auf Wasser, so kommt man ueber die grossen Sudseen.",
-         "The green liquid of the sulfur depths. It glows faintly, is almost as clear as water, flows like water and is poisonous: standing or swimming in it costs 10 HP every second, through any armour, and below the surface you run out of air. Green mist rises above the brew.\n"
+         "The green liquid of the sulfur rift. It glows faintly, is almost as clear as water, flows like water and is poisonous: standing or swimming in it costs 10 HP every second, through any armour, and below the surface you run out of air. Only the sulfur necklace makes you immune to the poison. Green mist rises above the brew.\n"
          "An empty bucket scoops up a source, and it can be poured out again in the overworld. Where lava meets sulfur brew, basalt forms. A raft floats on sulfur brew just like on water, which gets you across the big brew lakes."},
         {XITEM, XI_VEG0 + 4, -1, "GEMUESE", "VEGETABLES",
          "Fuenf Gemuesesorten: Brokkoli, Bohnen, Blumenkohl, Karotten und Tomaten. Ihre Samen findet man in den Truhen der unterirdischen Raeume, jeweils von ein oder zwei Sorten.\n"
@@ -402,10 +404,10 @@ inline const std::vector<Entry>& basics() {
          "Stairs face their high side in the direction you look. Placed against the underside of a block or the upper half of a side face, they hang upside down.\n"
          "Stairs next to each other join around corners into inner and outer corners, which makes nice roofs."},
         {SNOW, 0, -1, "POLARLICHTER", "NORTHERN LIGHTS",
-         "Nachts wehen Polarlichter am Nordhimmel, in allen Biomen ausser der Ascheoede.\n"
+         "Nachts wehen Polarlichter am Nordhimmel, in allen Biomen.\n"
          "Jede Nacht sehen sie anders aus: mal gruen, mal violett, blau, blaugruen oder mit rosa Spitzen, mit zwei bis vier Baendern, "
          "anderer Hoehe und anderen Uebergaengen.",
-         "At night northern lights wave across the northern sky, in all biomes except the ash waste.\n"
+         "At night northern lights wave across the northern sky, in all biomes.\n"
          "Every night they look different: green, violet, blue, blue-green or with pink tips, with two to four bands, "
          "different heights and different transitions."},
         {GLASS_PANE, 0, -1, "GLASSCHEIBEN", "GLASS PANES",
@@ -531,7 +533,7 @@ inline const std::vector<Entry>& blocks() {
          "Rare. The furnace turns it into a gold ingot. Needs an iron pickaxe."},
         {DIAMOND_ORE, 0, -1, nullptr, nullptr, "Tief unter Wald und Sonnenheide. Gibt Diamanten. Braucht eine Eisenspitzhacke.",
          "Deep under forest and sunheath. Gives diamonds. Needs an iron pickaxe."},
-        {OBSIDIANITE_ORE, 0, -1, nullptr, nullptr, "Tief unter der Ascheoede. Gibt Obsidianit. Braucht eine Eisenspitzhacke.", "Deep under the ash waste. Gives obsidianite. Needs an iron pickaxe."},
+        {FIRE_OPAL_ORE, 0, TILE_FIRE_OPAL_ORE, "FEUEROPALERZ", "FIRE OPAL ORE", "Tief unter dem Rosthain. Gibt Feueropal. Braucht eine Eisenspitzhacke.", "Deep under the rustwood. Gives fire opal. Needs an iron pickaxe."},
         {GLASIT_ORE, 0, -1, nullptr, nullptr, "Tief unter der Wueste. Gibt Glasit. Braucht eine Eisenspitzhacke.", "Deep under the desert. Gives glasit. Needs an iron pickaxe."},
         {FROSTIUM_ORE, 0, -1, nullptr, nullptr, "Tief unter dem Winterwald. Gibt Frostium-Kristalle. Braucht eine Eisenspitzhacke.", "Deep under the winter forest. Gives frostium crystals. Needs an iron pickaxe."},
         {RUBY_ORE, 0, -1, nullptr, nullptr, "Tief unter dem Rubinwald. Gibt Rubine. Braucht eine Eisenspitzhacke.", "Deep under the ruby forest. Gives rubies. Needs an iron pickaxe."},
@@ -553,6 +555,7 @@ inline int mobIconTile(int m) {
         case MOB_SPIDER: return TILE_SPIDER_HEAD; case MOB_QUEEN: return TILE_QUEEN_HEAD;
         case MOB_WALKER: return TILE_WALKER0; case MOB_EYE: return TILE_EYE0;  // ab 1.81
         case MOB_WARDEN: return TILE_EYE0; case MOB_SALTCRAB: return TILE_SALC_FRONT;  // ab 1.85
+        case MOB_RFOX: return TILE_RFX0;  // ab 1.89
         default: return TILE_JF_SIDE;  // ab 1.75
     }
 }
@@ -565,8 +568,8 @@ inline const MobText& mobText(int m) {
          "Lives in the winter forest and waddles around peacefully. Drops 1 to 3 meat."},
         {"WILDSCHWEIN", "BOAR", "Lebt in Wald und Sonnenheide. Wehrt sich. Laesst 1 bis 3 Fleisch und 1 bis 3 Leder fallen.",
          "Lives in forest and sunheath. Fights back. Drops 1 to 3 meat and 1 to 3 leather."},
-        {"MAGMAKROKODIL", "MAGMA CROCODILE", "Lebt in der Ascheoede. Wehrt sich. Laesst 1 bis 3 Fleisch fallen.",
-         "Lives in the ash waste. Fights back. Drops 1 to 3 meat."},
+        {"MAGMAKROKODIL", "MAGMA CROCODILE", "Lebt an den Lavaseen tief unter der Erde. Es schwimmt in der Lava, steigt ans Ufer und taucht wieder hinein. Feindlich: Es greift dich an, sobald es dich bemerkt, und folgt dir auch durch die Lava. Laesst 1 bis 3 Fleisch fallen.",
+         "Lives at the lava lakes deep underground. It swims in the lava, climbs onto the shore and dives back in. Hostile: it attacks you as soon as it notices you and follows you through the lava too. Drops 1 to 3 meat."},
         {"GRUFTSCHREITER", "CRYPT WALKER", "Lauert in dunklen Hoehlen und jagt dich mit seinem Eisenschwert. Laesst zu 25 Prozent sein Eisenschwert fallen.",
          "Lurks in dark caves and hunts you with its iron sword. Drops its iron sword 25 percent of the time."},
         {"RUBINFUCHS", "RUBY FOX", "Lebt im Rubinwald. Wehrt sich. Laesst 1 bis 3 Fleisch und 1 bis 3 Leder fallen.",
@@ -591,14 +594,16 @@ inline const MobText& mobText(int m) {
          "Lives in the spider cave, a few of them around the queen. Attacks you at once and climbs walls to follow you. Quick but weak: 60 HP of health, a bite costs 20 HP. Drops 1 to 3 chitin."},
         {"SPINNENKOENIGIN", "SPIDER QUEEN", "Bewacht ihr Nest tief in der Spinnenhoehle. Ein Gegner wie ein Boss: 800 HP Leben, ein Biss kostet 80 HP, sie klettert und hat ein paar kleine Spinnen bei sich. Oben zeigt eine Leiste ihr Leben. Laesst 3 bis 5 Chitin und das violette Spinnenherz fallen. Jedes Nest hat nur eine Koenigin.",
          "Guards her nest deep in the spider cave. A boss-like enemy: 800 HP of health, a bite costs 80 HP, she climbs and keeps a few small spiders around her. A bar at the top shows her health. Drops 3 to 5 chitin and the violet spider heart. Each nest has only one queen."},
-        {"BASALTKOLOSS", "BASALT COLOSSUS", "Lebt nur in der Schwefeltiefe: ein aufrechter Riese, etwa vier Bloecke hoch, mit breiten weissen Salzschultern, langen Armen und gruenen Spalten im Brustkorb. Er geht langsam ueber Plateaus und Bruecken. Bemerkt er dich, kommt er naeher, bleibt kurz stehen und holt mit dem rechten Arm aus. Dann macht er einen langen Schritt nach vorn und schlaegt gerade nach vorn zu: 300 HP vor der Ruestung, mit der Schattenruestung 45 HP, dazu ein starker Rueckstoss, auf einer schmalen Bruecke oft toedlich. Er hat 400 HP, und jeder Treffer gegen ihn zaehlt nur halb. Weiche zurueck, sobald er ausholt. Laesst 1 bis 3 Basalt und zur Haelfte einen Schwefelkristall fallen.",
-         "Lives only in the sulfur depths: an upright giant about four blocks tall, with broad white salt shoulders, long arms and green slits in its chest. It walks slowly across plateaus and bridges. When it notices you it comes closer, stops for a moment and draws back its right arm. Then it takes a long step forward and punches straight ahead: 300 HP before armour, 45 HP with the shadow armour, plus a strong knockback, often deadly on a narrow bridge. It has 400 HP, and every hit against it counts only half. Back off as soon as it draws back. Drops 1 to 3 basalt and half of the time a sulfur crystal."},
-        {"GLIMMAUGE", "GLIMMER EYE", "Schwebt in der Schwefeltiefe ein paar Bloecke ueber dem Boden: ein gruener Kern mit dunkler Pupille, um den drei Steinscherben kreisen. Es haelt Abstand. Kurz bevor es eine Nebelkugel abschiesst, ziehen sich die Scherben eng um den Kern zusammen, dann fliegt die Kugel auf dich zu: 160 HP vor der Ruestung, mit der Schattenruestung 24 HP. Hinter Felsen bist du sicher. Es hat 400 HP, jeder Treffer dagegen zaehlt nur halb. Laesst 1 bis 2 Schwefelkristalle fallen.",
-         "Floats a few blocks above the ground in the sulfur depths: a green core with a dark pupil, circled by three stone shards. It keeps its distance. Just before it fires a mist orb the shards pull in tight around the core, then the orb flies at you: 160 HP before armour, 24 HP with the shadow armour. Behind rock you are safe. It has 400 HP, and every hit against it counts only half. Drops 1 to 2 sulfur crystals."},
-        {"BASALTKOENIG", "BASALT KING", "Der Endgegner der Schwefeltiefe. Er wartet in der grossen Halle am Ende jeder Basaltfestung und erscheint, sobald man die Halle betritt. Anderthalbmal so gross wie der Basaltkoloss und breiter, mit weissen Salzschultern, statt des Gesichts das gruene Auge des Glimmauges, um seinen Kopf kreisen drei Scherben. 6000 HP, eine Lebensleiste zeigt sie oben an. Im Nahkampf holt er aus und schlaegt mit einem langen Schritt zu: 400 HP vor der Ruestung und ein sehr starker Rueckstoss. Auf Abstand hebt er die Arme, die Scherben ziehen sich zusammen, dann schiesst er drei Nebelkugeln im Faecher: je 240 HP vor der Ruestung. Wer ihn besiegt, dessen gerade getragene Ruestung wird unzerstoerbar und schimmert danach violett, im Inventar und an der Figur. Dazu 8 bis 12 Schwefelkristalle, 4 Basalt und immer genau ein Schwefelkern, aus dem sich der Schwefelstab herstellen laesst. Jede Festung hat nur einen Basaltkoenig, besiegt bleibt die Halle leer.",
-         "The final boss of the sulfur depths. It waits in the great hall at the end of every basalt fortress and appears as soon as you enter the hall. One and a half times as tall as the basalt colossus and broader, with white salt shoulders, the green eye of the glimmer eye instead of a face, and three shards circling its head. 6000 HP, shown by a health bar at the top. Up close it draws back and strikes with a long step: 400 HP before armour and a very strong knockback. At a distance it raises its arms, the shards pull in, and it fires three mist orbs in a fan: 240 HP each before armour. Whoever defeats it gets their currently worn armour made unbreakable, and from then on it shimmers violet, in the inventory and on the figure. It also drops 8 to 12 sulfur crystals, 4 basalt and always exactly one sulfur core, from which the sulfur wand can be made. Each fortress has only one basalt king, once defeated the hall stays empty."},
-        {"SALZKRABBE", "SALT CRAB", "Lebt nur in der Schwefeltiefe an den Ufern, wo Salz am Sud liegt, und entfernt sich nicht weit davon. Ein salzweisser Panzer, sonst wie die Krabbe am Strand: trippelt herum, graebt sich ab und zu ein und wehrt sich, wenn man sie schlaegt. Laesst 1 bis 3 Chitin fallen.",
-         "Lives only in the sulfur depths, on the shores where salt lies next to the sud, and does not stray far from it. A salt-white shell, otherwise like the crab on the beach: it scuttles around, digs itself in now and then and fights back when hit. Drops 1 to 3 chitin."},
+        {"BASALTKOLOSS", "BASALT COLOSSUS", "Lebt nur im Schwefelbruch: ein aufrechter Riese, etwa vier Bloecke hoch, mit breiten weissen Salzschultern, langen Armen und gruenen Spalten im Brustkorb. Er geht langsam ueber Plateaus und Bruecken. Bemerkt er dich, kommt er naeher, bleibt kurz stehen und holt mit dem rechten Arm aus. Dann macht er einen langen Schritt nach vorn und schlaegt gerade nach vorn zu: 300 HP vor der Ruestung, mit der Schattenruestung 45 HP, dazu ein starker Rueckstoss, auf einer schmalen Bruecke oft toedlich. Er hat 400 HP, und jeder Treffer gegen ihn zaehlt nur halb. Weiche zurueck, sobald er ausholt. Laesst 1 bis 3 Basalt und zur Haelfte einen Schwefelkristall fallen.",
+         "Lives only in the sulfur rift: an upright giant about four blocks tall, with broad white salt shoulders, long arms and green slits in its chest. It walks slowly across plateaus and bridges. When it notices you it comes closer, stops for a moment and draws back its right arm. Then it takes a long step forward and punches straight ahead: 300 HP before armour, 45 HP with the shadow armour, plus a strong knockback, often deadly on a narrow bridge. It has 400 HP, and every hit against it counts only half. Back off as soon as it draws back. Drops 1 to 3 basalt and half of the time a sulfur crystal."},
+        {"GLIMMAUGE", "GLIMMER EYE", "Schwebt im Schwefelbruch ein paar Bloecke ueber dem Boden: ein gruener Kern mit dunkler Pupille, um den drei Steinscherben kreisen. Es haelt Abstand. Kurz bevor es eine Nebelkugel abschiesst, ziehen sich die Scherben eng um den Kern zusammen, dann fliegt die Kugel auf dich zu: 160 HP vor der Ruestung, mit der Schattenruestung 24 HP. Hinter Felsen bist du sicher. Es hat 400 HP, jeder Treffer dagegen zaehlt nur halb. Laesst 1 bis 2 Schwefelkristalle fallen.",
+         "Floats a few blocks above the ground in the sulfur rift: a green core with a dark pupil, circled by three stone shards. It keeps its distance. Just before it fires a mist orb the shards pull in tight around the core, then the orb flies at you: 160 HP before armour, 24 HP with the shadow armour. Behind rock you are safe. It has 400 HP, and every hit against it counts only half. Drops 1 to 2 sulfur crystals."},
+        {"BASALTKOENIG", "BASALT KING", "Der Endgegner des Schwefelbruchs. Er wartet in der grossen Halle am Ende jeder Basaltfestung und erscheint, sobald man die Halle betritt. Anderthalbmal so gross wie der Basaltkoloss und breiter, mit weissen Salzschultern, statt des Gesichts das gruene Auge des Glimmauges, um seinen Kopf kreisen drei Scherben. 6000 HP, eine Lebensleiste zeigt sie oben an. Im Nahkampf holt er aus und schlaegt mit einem langen Schritt zu: 400 HP vor der Ruestung und ein sehr starker Rueckstoss. Auf Abstand hebt er die Arme, die Scherben ziehen sich zusammen, dann schiesst er drei Nebelkugeln im Faecher: je 240 HP vor der Ruestung. Wer ihn besiegt, dessen gerade getragene Ruestung wird unzerstoerbar und schimmert danach violett, im Inventar und an der Figur. Dazu 8 bis 12 Schwefelkristalle, 4 Basalt und immer genau ein Schwefelkern, aus dem sich der Schwefelstab herstellen laesst. Jede Festung hat nur einen Basaltkoenig, besiegt bleibt die Halle leer.",
+         "The final boss of the sulfur rift. It waits in the great hall at the end of every basalt fortress and appears as soon as you enter the hall. One and a half times as tall as the basalt colossus and broader, with white salt shoulders, the green eye of the glimmer eye instead of a face, and three shards circling its head. 6000 HP, shown by a health bar at the top. Up close it draws back and strikes with a long step: 400 HP before armour and a very strong knockback. At a distance it raises its arms, the shards pull in, and it fires three mist orbs in a fan: 240 HP each before armour. Whoever defeats it gets their currently worn armour made unbreakable, and from then on it shimmers violet, in the inventory and on the figure. It also drops 8 to 12 sulfur crystals, 4 basalt and always exactly one sulfur core, from which the sulfur wand can be made. Each fortress has only one basalt king, once defeated the hall stays empty."},
+        {"SALZKRABBE", "SALT CRAB", "Lebt nur im Schwefelbruch an den Ufern, wo Salz am Sud liegt, und entfernt sich nicht weit davon. Ein salzweisser Panzer, sonst wie die Krabbe am Strand: trippelt herum, graebt sich ab und zu ein und wehrt sich, wenn man sie schlaegt. Laesst 1 bis 3 Chitin fallen.",
+         "Lives only in the sulfur rift, on the shores where salt lies next to the sud, and does not stray far from it. A salt-white shell, otherwise like the crab on the beach: it scuttles around, digs itself in now and then and fights back when hit. Drops 1 to 3 chitin."},
+        {"FUCHS", "FOX", "Lebt nur im Rosthain: ein Fuchs in Fuchsfarben, rotorange mit heller Brust, dunklen Pfoten und weisser Schwanzspitze. Verhaelt sich wie der Rubinfuchs und wehrt sich, wenn man ihn angreift. Laesst 1 bis 3 Fleisch und 1 bis 3 Leder fallen.",
+         "Lives only in the rustwood: a fox in fox colours, red-orange with a light chest, dark paws and a white tail tip. Behaves like the ruby fox and fights back when attacked. Drops 1 to 3 meat and 1 to 3 leather."},
     };
     return T[std::max(0, std::min(MOB_COUNT - 1, m))];
 }
@@ -617,22 +622,24 @@ inline void xitemDesc(int k, const char*& de, const char*& en) {
         case XI_SOUP:
             de = "Aus Brokkoli, Bohnen, Blumenkohl, Karotte und Tomate, je eines. Heilt 100 HP und macht dich einen ganzen Tag lang 15 Prozent staerker und 15 Prozent schneller. Wie lange es noch wirkt, steht im Inventar oben neben dem Helm.";
             en = "Made from broccoli, beans, cauliflower, carrot and tomato, one of each. Heals 100 HP and makes you 15 percent stronger and 15 percent faster for a whole day. The inventory shows how long it lasts, top right next to the helmet slot."; break;
-        case XI_BASALT: de = "Das Gestein der Schwefeltiefe, entsteht auch, wenn Lava auf Schwefelsud trifft. Daraus werden Basaltziegel, Basalttreppen und Basaltstufen.";
-                        en = "The rock of the sulfur depths, also forms where lava meets sulfur brew. Makes basalt bricks, basalt stairs and basalt slabs."; break;
+        case XI_BASALT: de = "Das Gesteim Schwefelbruch, entsteht auch, wenn Lava auf Schwefelsud trifft. Daraus werden Basaltziegel, Basalttreppen und Basaltstufen.";
+                        en = "The rock of the sulfur rift, also forms where lava meets sulfur brew. Makes basalt bricks, basalt stairs and basalt slabs."; break;
         case XI_BASALT_BRICKS: de = "Aus 4 Basalt ergeben sich 4 Basaltziegel. Daraus werden an der Werkbank Treppen und Stufen.";
                                en = "4 basalt make 4 basalt bricks. At the crafting table they make stairs and slabs."; break;
         case XI_SUD_BUCKET: de = "Ein leerer Eimer schoepft eine Quelle Schwefelsud. Ausgegossen fliesst der Sud wie Wasser, auch in der Oberwelt, und ueber ihm steigt gruener Nebel auf. Wer darin steht oder schwimmt, verliert jede Sekunde 10 HP, durch jede Ruestung.";
                             en = "An empty bucket scoops up a source of sulfur brew. Poured out, the brew flows like water, in the overworld too, and green mist rises above it. Standing or swimming in it costs 10 HP every second, through any armour."; break;
-        case XI_CRYSTAL: de = "Waechst in der Schwefeltiefe an den Ufern und in den Hoehlen und faellt von Basaltkoloss und Glimmauge. Gesetzt leuchtet er hellgruen, auf dem Boden, an der Decke oder an einer Wand. 4 Kristalle ergeben einen Schwefelblock, mit einem Stock 4 Schwefelfackeln.";
-                         en = "Grows in the sulfur depths on the shores and in the caves and drops from basalt colossi and glimmer eyes. Placed on the floor, the ceiling or a wall, it glows light green. 4 crystals make a sulfur block, with a stick 4 sulfur torches."; break;
-        case XI_SALT: de = "Salz aus der Schwefeltiefe.";
-                      en = "Salt from the sulfur depths."; break;
-        case XI_SULFUR_BLOCK: de = "Aus 4 Schwefelkristallen. Schwefeladern im Basalt der Schwefeltiefe bestehen daraus. 4 Schwefelbloecke ergeben 4 Schwefelziegel.";
-                              en = "Made from 4 sulfur crystals. Sulfur veins in the basalt of the sulfur depths are made of it. 4 sulfur blocks make 4 sulfur bricks."; break;
+        case XI_CRYSTAL: de = "Waechst im Schwefelbruch an den Ufern und in den Hoehlen und faellt von Basaltkoloss und Glimmauge. Gesetzt leuchtet er hellgruen, auf dem Boden, an der Decke oder an einer Wand. 4 Kristalle ergeben einen Schwefelblock, mit einem Stock 4 Schwefelfackeln.";
+                         en = "Grows in the sulfur rift on the shores and in the caves and drops from basalt colossi and glimmer eyes. Placed on the floor, the ceiling or a wall, it glows light green. 4 crystals make a sulfur block, with a stick 4 sulfur torches."; break;
+        case XI_SALT: de = "Salz aus dem Schwefelbruch.";
+                      en = "Salt from the sulfur rift."; break;
+        case XI_SULFUR_BLOCK: de = "Aus 4 Schwefelkristallen. Schwefeladern im Basalt des Schwefelbruchs bestehen daraus. 4 Schwefelbloecke ergeben 4 Schwefelziegel.";
+                              en = "Made from 4 sulfur crystals. Sulfur veins in the basalt of the sulfur rift are made of it. 4 sulfur blocks make 4 sulfur bricks."; break;
         case XI_SULFUR_BRICKS: de = "Aus 4 Schwefelbloecken ergeben sich 4 Schwefelziegel. Daraus werden an der Werkbank Schwefelziegeltreppen und Schwefelziegelstufen.";
                                en = "4 sulfur blocks make 4 sulfur bricks. At the crafting table they make sulfur brick stairs and slabs."; break;
-        case XI_SULFUR_CORE: de = "Laesst der Basaltkoenig fallen, immer genau einen. Mit 2 Stoecken wird daraus an der Werkbank der Schwefelstab.";
-                             en = "Dropped by the basalt king, always exactly one. With 2 sticks it becomes the sulfur wand at the crafting table."; break;
+        case XI_SULFUR_CORE: de = "Laesst der Basaltkoenig fallen, immer genau einen. Mit 2 Stoecken wird daraus an der Werkbank der Schwefelstab, mit 1 Garn die Schwefelkette.";
+                             en = "Dropped by the basalt king, always exactly one. With 2 sticks it becomes the sulfur wand at the crafting table, with 1 yarn the sulfur necklace."; break;
+        case XI_SULFUR_NECKLACE: de = "Aus dem Schwefelkern und 1 Garn. Liegt sie in ihrem eigenen Platz im Inventar, neben dem Platz der Spinnenkette, schadet dir der Schwefelsud nicht mehr. Unter der Oberflaeche geht trotzdem die Luft aus.";
+                                 en = "Made from the sulfur core and 1 yarn. In its own slot in the inventory, next to the spider necklace slot, sulfur brew no longer harms you. Below the surface you still run out of air."; break;
         case XI_IRON_BARS: de = "Aus 4 Eisenbarren werden 8 Metallgitter. Gesetzt wie Glasscheiben, man sieht hindurch, kommt aber nicht hindurch.";
                            en = "4 iron ingots make 8 iron bars. Placed like glass panes, you can see through them but not pass."; break;
         case XI_SNOW_BLOCK: de = "Reiner weisser Schnee, aus 4 Schneebaellen. 3 Schneebloecke ergeben an der Werkbank 6 Schneestufen.";
@@ -661,12 +668,12 @@ inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
         case IRON_INGOT: de = "Aus Eisenerz im Ofen. Fuer Eisenwerkzeuge, Eisenruestung, Recycler und Respawnkern."; en = "From iron ore in the furnace. For iron tools, iron armor, recycler and respawn core."; break;
         case GOLD_INGOT: de = "Aus Golderz im Ofen."; en = "From gold ore in the furnace."; break;
         case DIAMOND: de = "Aus Diamanterz. Fuer Diamantwerkzeuge und -ruestung, Recycler und Respawnkern."; en = "From diamond ore. For diamond tools and armor, recycler and respawn core."; break;
-        case OBSIDIANITE: de = "Sondermaterial aus Obsidianiterz unter der Ascheoede. 9 davon ergeben einen Feuerkern."; en = "Special material from obsidianite ore under the ash waste. 9 make a fire core."; break;
-        case GLASIT: de = "Sondermaterial aus Glasiterz unter der Wueste."; en = "Special material from glasit ore under the desert."; break;
-        case FROSTIUM: de = "Sondermaterial aus Frostiumerz unter dem Winterwald. 9 davon ergeben einen Frostkern."; en = "Special material from frostium ore under the winter forest. 9 make a frost core."; break;
-        case RUBY: de = "Sondermaterial aus Rubinerz unter dem Rubinwald."; en = "Special material from ruby ore under the ruby forest."; break;
-        case AZURITE: de = "Sondermaterial aus Azuriterz unter dem Azurwald."; en = "Special material from azurite ore under the azure forest."; break;
-        case VOLTARITE: de = "Sondermaterial aus Voltariterz, nur auf den fliegenden Inseln. 9 davon ergeben einen Blitzkern."; en = "Special material from voltarite ore, only on the floating islands. 9 make a lightning core."; break;
+        case FIRE_OPAL: de = "Edelstein aus Feueropalerz unter dem Rosthain. Fuer Feueropal-Werkzeuge und -Ruestung, die volle Ruestung macht immun gegen Feuer und Lava. 9 davon ergeben einen Feuerkern."; en = "Gem from fire opal ore under the rustwood. For fire opal tools and armour, the full armour makes you immune to fire and lava. 9 make a fire core."; break;
+        case GLASIT: de = "Edelstein aus Glasiterz unter der Wueste."; en = "Gem from glasit ore under the desert."; break;
+        case FROSTIUM: de = "Edelstein aus Frostiumerz unter dem Winterwald. 9 davon ergeben einen Frostkern."; en = "Gem from frostium ore under the winter forest. 9 make a frost core."; break;
+        case RUBY: de = "Edelstein aus Rubinerz unter dem Rubinwald."; en = "Gem from ruby ore under the ruby forest."; break;
+        case AZURITE: de = "Edelstein aus Azuriterz unter dem Azurwald."; en = "Gem from azurite ore under the azure forest."; break;
+        case VOLTARITE: de = "Edelstein aus Voltariterz, nur auf den fliegenden Inseln. 9 davon ergeben einen Blitzkern."; en = "Gem from voltarite ore, only on the floating islands. 9 make a lightning core."; break;
         case WOOD_DOOR: de = "Tuer zum Setzen. Antippen oeffnet und schliesst sie. Aus drei Brettern einer Holzart, die Tuer hat dann deren Farbe."; en = "Door to place. Tap to open and close. Made from three planks of one wood, the door then has its colour."; break;
         case MEAT: de = "Von Tieren. Roh heilt es 20 HP, im Ofen gebraten 80 HP."; en = "From animals. Raw it heals 20 HP, cooked in the furnace 80 HP."; break;
         case COOKED_MEAT: de = "Gebratenes Fleisch heilt 80 HP."; en = "Cooked meat heals 80 HP."; break;
@@ -692,7 +699,6 @@ inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
         case YELLOW_GRASS_SEED: de = "Auf Erde saeen: wird zu gelbem Gras."; en = "Sow on dirt: becomes yellow grass."; break;
         case WILD_GRASS_SEED: de = "Auf jeden Grasblock saeen: dort waechst Wildgras."; en = "Sow on any grass block: wild grass grows there."; break;
         case ECTOPLASM: de = "Vom Geist. Fuer Phantomfackel und Phantomtruhe. Drei in einer Reihe ergeben 16 Leuchtstaebe."; en = "From the ghost. For phantom torch and phantom chest. Three in a row make 16 glowsticks."; break;
-        case ASH_ITEM: de = "Faellt manchmal aus verbrannter Erde. Macht Erde und Gras zu verbrannter Erde."; en = "Sometimes drops from burnt soil. Turns dirt and grass into burnt soil."; break;
         case FEATHER: de = "Vom Goldadler. Mit Garn wird daraus die Federkette."; en = "From the golden eagle. With yarn it becomes the feather necklace."; break;
         case SLINGSHOT: de = "Schiesst kleine Steine, 40 Schaden, einmal je Sekunde. Die Steine kommen aus dem Inventar."; en = "Shoots small stones, 40 damage, once per second. The stones come from the inventory."; break;
         case PEBBLE: de = "Munition fuer die Steinschleuder."; en = "Ammunition for the slingshot."; break;
@@ -700,7 +706,7 @@ inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
         case BALLOON: de = "Auf den Boden setzen und einsteigen. Fliegt mit der Hoehenleiste auf und ab."; en = "Place on the ground and get in. Flies up and down with the height control."; break;
         case JELLY_GOO: de = "Von der Qualle. 9 davon ergeben einen Geleeblock, drei in einer Reihe 16 Leuchtstaebe."; en = "From the jellyfish. 9 make a jelly block, three in a row make 16 glowsticks."; break;
         case XITEM: de = "Hoehlenfund aus der Spinnen- oder Pilzhoehle."; en = "A find from the spider or mushroom cave."; break;
-        case FIRE_CORE: de = "Aus 9 Obsidianit. Zutat fuer den Feuerstab."; en = "Made from 9 obsidianite. Ingredient for the fire wand."; break;
+        case FIRE_CORE: de = "Aus 9 Feueropal. Zutat fuer den Feuerstab."; en = "Made from 9 fire opal. Ingredient for the fire wand."; break;
         case FROST_CORE: de = "Aus 9 Frostium. Zutat fuer den Froststab."; en = "Made from 9 frostium. Ingredient for the frost wand."; break;
         case BOLT_CORE: de = "Aus 9 Voltarit. Zutat fuer Blitzstab und Blitzkette."; en = "Made from 9 voltarite. Ingredient for the lightning wand and necklace."; break;
         case FIRE_WAND: de = "Schiesst eine Feuerkugel: 70 Schaden, das Ziel brennt 3 Sekunden. Kostet 50 Mana."; en = "Shoots a fireball: 70 damage, the target burns for 3 seconds. Costs 50 mana."; break;

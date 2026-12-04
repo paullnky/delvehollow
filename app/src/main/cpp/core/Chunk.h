@@ -10,14 +10,14 @@ enum Block : uint8_t { AIR = 0, GRASS, DIRT, STONE, SAND, WOOD, LEAVES, WATER,
              PLANKS, COBBLE, CRAFTING_TABLE, FURNACE, SANDSTONE, CACTUS, GLASS, CHEST, TORCH, GRAVEL, BEDROCK, SAPLING,
              LAVA,                                  // Lava-Quelle (füllt Höhlen unter y = 10)
              LAVA_FLOW1, LAVA_FLOW2, LAVA_FLOW3,    // fließende Lava: 1 = direkt an der Quelle bzw. fallend, 3 = äußerster Rand
-             OBSIDIANITE_ORE,                       // Obsidianit-Erz: seltener und härter als Diamant
+             RUST_SAPLING,                          // ab 1.89 Rostholz-Setzling (bis 1.88 Obsidianit-Erz, alte Spielstände: Feueropal-Erz)
              // Treppen (Richtung ab 1.53 im Blockzustand); die IDs der früheren gedrehten Treppen tragen ab 1.53 Stufen (halbe Blöcke)
              PLANK_STAIRS, PLANK_SLAB, RUBY_PLANK_SLAB, PALM_PLANK_SLAB,
              STONE_STAIRS, SPRUCE_PLANK_SLAB, AZURE_PLANK_SLAB, STONE_SLAB,
              COBBLE_STAIRS, COBBLE_SLAB, SANDSTONE_SLAB, SERPENTINITE_SLAB,
              LADDER, LADDER_E, LADDER_S, LADDER_W,  // Leiter, hängt an einer Wand: 0 Wand im Norden (-Z), 1 Osten, 2 Süden, 3 Westen
-             ASH,                                   // ab 1.58 verbrannte Erde (vorher Ascheblock): Boden des Aschebioms
-             BURNT_BUSH,                            // verbrannter Busch (Aschebiom), lässt nichts fallen
+             RUST_LOG,                              // ab 1.89 Rostholzstamm (bis 1.88 verbrannte Erde der Ascheöde)
+             RUST_PLANKS,                           // ab 1.89 Rostholzbretter (bis 1.88 verbrannter Busch)
              GLASIT_ORE,                            // Glasit-Erz: nur unter der Wüste
              FROSTIUM_ORE,                          // Frostium-Erz: nur unter dem Schneebiom (Tundra)
              TORCH_N, TORCH_E, TORCH_S, TORCH_W,    // Fackel an der Wand: 0 Wand im Norden (-Z), 1 Osten, 2 Süden, 3 Westen
@@ -119,19 +119,22 @@ constexpr uint8_t FLUORITE_STAIRS = 163, RHYOLITE_STAIRS = 164, LIMONITE_STAIRS 
 constexpr uint8_t EXTRA2_FIRST = 153, EXTRA2_LAST = 193;
 // ab 1.52: Azurwald (Holz, Blätter, Bretter, Treppe, Setzling) und gesätes Rubin-/Azurgras auf den letzten freien IDs
 constexpr uint8_t AZURE_LOG = 194, AZURE_LEAVES = 195, AZURE_PLANKS = 196, AZURE_STAIRS = 197, AZURE_SAPLING = 198;
+// ab 1.89 Rosthain: Laub und Feueropal-Erz liegen nur in der Welt (nie im Inventar) und nutzen IDs, die als Block frei waren
+// (130 und 131 sind im Inventar Giftflasche und Rubin)
+constexpr uint8_t RUST_LEAVES = 130, FIRE_OPAL_ORE = 131;
 constexpr uint8_t RUBY_GRASS = 199, AZURE_GRASS = 253;
 constexpr uint8_t AZURITE_ORE = 254;  // ab 1.52: Azuriterz, nur unter dem Azurwald  // eigene Grasblöcke (aus Grassamen); natürliches Gras ist GRASS, gefärbt je Biom
 inline bool isGrassB(uint8_t b) { return b == GRASS || b == RUBY_GRASS || b == AZURE_GRASS || b == YELLOW_GRASS || b == 117 /* ab 1.75 VIOLET_GRASS_B */; }
 // Holzarten zusammengefasst: normal und Rubin verhalten sich gleich (Abbau, Laubzerfall, Licht, Kollision)
-inline bool isLeaves(uint8_t b) { return b == LEAVES || b == RUBY_LEAVES || b == PALM_LEAVES || b == SPRUCE_LEAVES || b == AZURE_LEAVES || b == GOLD_LEAVES; }
+inline bool isLeaves(uint8_t b) { return b == LEAVES || b == RUBY_LEAVES || b == PALM_LEAVES || b == SPRUCE_LEAVES || b == AZURE_LEAVES || b == GOLD_LEAVES || b == RUST_LEAVES; }
 // ab 1.73: Zustand Bit 4 eines Stamms = vom Spieler gesetzt (Bit 0-1: Achse). Nur gewachsene Stämme fällt das Spiel als ganzen Baum.
 constexpr int LOG_PLACED_BIT = 16;
-inline bool isLog(uint8_t b) { return b == WOOD || b == RUBY_WOOD || b == PALM_LOG || b == SPRUCE_LOG || b == AZURE_LOG || b == GOLD_LOG; }
+inline bool isLog(uint8_t b) { return b == WOOD || b == RUBY_WOOD || b == PALM_LOG || b == SPRUCE_LOG || b == AZURE_LOG || b == GOLD_LOG || b == RUST_LOG; }
 // Bretter aller Holzarten (für Rezepte gleichwertig, ab 1.49)
-inline bool isPlanks(uint8_t b) { return b == PLANKS || b == RUBY_PLANKS || b == PALM_PLANKS || b == SPRUCE_PLANKS || b == AZURE_PLANKS || b == GOLD_PLANKS; }
-inline bool isSaplingB(uint8_t b) { return b == SAPLING || b == RUBY_SAPLING || b == COTTON_SPROUT || b == PALM_SAPLING || b == SPRUCE_SAPLING || b == AZURE_SAPLING || b == GOLD_SAPLING; }  // wächst mit der Zeit
+inline bool isPlanks(uint8_t b) { return b == PLANKS || b == RUBY_PLANKS || b == PALM_PLANKS || b == SPRUCE_PLANKS || b == AZURE_PLANKS || b == GOLD_PLANKS || b == RUST_PLANKS; }
+inline bool isSaplingB(uint8_t b) { return b == SAPLING || b == RUBY_SAPLING || b == COTTON_SPROUT || b == PALM_SAPLING || b == SPRUCE_SAPLING || b == AZURE_SAPLING || b == GOLD_SAPLING || b == RUST_SAPLING; }  // wächst mit der Zeit
 // Pflanzen aus zwei gekreuzten Flächen (durchlässig, nicht fest): Setzlinge, Baumwolle, verbrannter Busch
-inline bool isCrossPlant(uint8_t b) { return isSaplingB(b) || isCotton(b) || b == BURNT_BUSH || b == 255 /* WILD_GRASS */ ||
+inline bool isCrossPlant(uint8_t b) { return isSaplingB(b) || isCotton(b) || b == 255 /* WILD_GRASS */ ||
                                             b == MUSHROOM_B || b == COBWEB_B || b == VIOLET_VINE_B || b == VEG_B || b == SULFUR_CRYSTAL_B; }  // ab 1.75 Höhlenpflanzen, ab 1.78 Gemüse, ab 1.81 Schwefelkristall
 
 // Holztür: braucht 16 Zustände (unten/oben, offen/zu, 4 Richtungen) und liegt deshalb oberhalb der Items (200..215);
@@ -212,7 +215,7 @@ inline bool gateAlongX(int meta) { return (meta & 1) == 0; }  // geschlossene Pl
 constexpr uint8_t GLOWSTICK_B = 148, VOLTARITE_ORE = 149;
 inline bool isStairs(uint8_t b);
 inline bool isSlab(uint8_t b);
-inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B || b == VEG_B || isSulfurBlock181(b) || b == SNOW_BLOCK_B) ; }
+inline bool validBlockId(uint8_t b) { return (b < BLOCK_COUNT || b == RUST_LEAVES || b == FIRE_OPAL_ORE /* ab 1.89 */ || isDoor(b) || (b >= EXTRA_FIRST && b <= EXTRA_LAST) || (b >= 247 && b <= 252) || (b >= EXTRA2_FIRST && b <= 199) || b == AZURE_GRASS || b == AZURITE_ORE || isConnBlock(b) || b == 255 /* ab 1.62 Wildgras */ || b == GLOWSTICK_B || b == VOLTARITE_ORE || (b >= FURN_FIRST && b <= SNOW_BRICKS_B) || (b >= PFURN_FIRST && b <= PLASTIC_B) || b == POLY_B || b == PLAMP_B || isCaveBlock175(b) || b == CRUSHER_B || b == VEG_B || isSulfurBlock181(b) || b == SNOW_BLOCK_B) ; }
 
 inline bool isLava(uint8_t b) { return b >= LAVA && b <= LAVA_FLOW3; }
 inline int lavaLevel(uint8_t b) { return b - LAVA; }  // 0 = Quelle, 1..3 = fließend
@@ -285,13 +288,14 @@ inline uint8_t stairAltMat(uint8_t b) {
         case PALM_STAIRS: return BASALT_B;          // ab 1.81 Basalttreppe
         case AZURE_STAIRS: return SULFUR_BRICK_B;   // ab 1.82 Schwefelziegeltreppe (die Salztreppe ist die zweite Form der Salzziegeltreppe)
         case SPRUCE_STAIRS: return BASALT_BRICK_B;  // ab 1.81 Basaltziegeltreppe
+        case RUBY_STAIRS: return RUST_PLANKS;       // ab 1.89 Rostholztreppe
         default: return AIR;
     }
 }
 constexpr int STAIR_ALT_BIT = 4;
 // ab 1.70 auch Stufen mit zweitem Material (Bit 3 im Zustand, die Seite steht in Bit 0-2): Bruchsteinstufe -> Steinziegelstufe
 constexpr int SLAB_ALT_BIT = 8;
-inline uint8_t slabAltMat(uint8_t b) { return b == COBBLE_SLAB ? STONE_BRICKS_B : (b == STONE_SLAB ? SNOW_BRICKS_B : (b == GOLD_PLANK_SLAB ? PLASTIC_B : (b == RUBY_PLANK_SLAB ? BASALT_B : (b == PALM_PLANK_SLAB ? BASALT_BRICK_B : (b == AZURE_PLANK_SLAB ? SULFUR_BRICK_B : (b == PLANK_SLAB ? SNOW_BLOCK_B : uint8_t(AIR))))))); }  // ab 1.84 Schneestufe  // ab 1.81 Basalt- und Basaltziegelstufe, ab 1.82 Schwefelziegelstufe  // ab 1.72 Schneeziegelstufe, ab 1.73 Kunststoffstufe
+inline uint8_t slabAltMat(uint8_t b) { return b == COBBLE_SLAB ? STONE_BRICKS_B : (b == STONE_SLAB ? SNOW_BRICKS_B : (b == GOLD_PLANK_SLAB ? PLASTIC_B : (b == RUBY_PLANK_SLAB ? BASALT_B : (b == PALM_PLANK_SLAB ? BASALT_BRICK_B : (b == AZURE_PLANK_SLAB ? SULFUR_BRICK_B : (b == PLANK_SLAB ? SNOW_BLOCK_B : (b == SPRUCE_PLANK_SLAB ? RUST_PLANKS /* ab 1.89 Rostholzstufe */ : uint8_t(AIR)))))))); }  // ab 1.84 Schneestufe  // ab 1.81 Basalt- und Basaltziegelstufe, ab 1.82 Schwefelziegelstufe  // ab 1.72 Schneeziegelstufe, ab 1.73 Kunststoffstufe
 inline uint8_t shapeAltMat(uint8_t b) { return isStairs(b) ? stairAltMat(b) : (isSlab(b) ? slabAltMat(b) : uint8_t(AIR)); }
 inline int shapeAltBit(uint8_t b) { return isStairs(b) ? STAIR_ALT_BIT : SLAB_ALT_BIT; }
 inline uint8_t shapeMatM(uint8_t b, int meta) {  // Material eines Formblocks samt zweitem Treppenmaterial
@@ -375,7 +379,7 @@ inline bool smallShape(uint8_t b, Box& o, int meta = 0) {
         }
         return true;
     }
-    if (b == SAPLING || b == BURNT_BUSH) { o = {0.1f, 0.f, 0.1f, 0.9f, 0.8f, 0.9f}; return true; }  // Pflanze
+    if (b == SAPLING || b == RUST_SAPLING) { o = {0.1f, 0.f, 0.1f, 0.9f, 0.8f, 0.9f}; return true; }  // Pflanze (ab 1.89 auch der Rostholz-Setzling)
     if (b == 255) { o = {0.18f, 0.f, 0.18f, 0.82f, 0.62f, 0.82f}; return true; }  // ab 1.62 Wildgras: nur so groß wie das Gras
     if (isLadder(b)) {  // dünne Platte an der Wand (3/16 dick)
         const float t = 3.f / 16.f;
@@ -498,7 +502,7 @@ inline int stairShapeBoxes(int meta, int shape, Box out[3]) {
 // ganzer, fester Würfel: daran schließen Zäune und Scheiben an
 inline bool fullCube(uint8_t b) {
     return b != AIR && !isLiquid(b) && !isShaped(b) && !isDoor(b) && !isLadder(b) && !isTorch(b) && b != 18 /* CACTUS */ &&
-           b != SAPLING && b != BURNT_BUSH && b != 255 && b != COTTON_LOWER && b != COTTON_UPPER && b != COTTON_SPROUT && b != RUBY_SAPLING &&
+           b != SAPLING && b != RUST_SAPLING && b != 255 && b != COTTON_LOWER && b != COTTON_UPPER && b != COTTON_SPROUT && b != RUBY_SAPLING &&
            b != PALM_SAPLING && b != SPRUCE_SAPLING && b != AZURE_SAPLING && b != GOLD_SAPLING && !isLeaves(b) && b != ANVIL && b != RESPAWN_CORE &&
            b != GRAVE && !isConnBlock(b) && b != PALM_LEAVES && b != SULFUR_MIST_B && b != SULFUR_CRYSTAL_B;
 }

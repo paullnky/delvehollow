@@ -18,26 +18,26 @@ enum Item : uint8_t {
     WOOD_PICK = 69, STONE_PICK, IRON_PICK, DIAMOND_PICK,
     WOOD_AXE = 73, STONE_AXE, IRON_AXE, DIAMOND_AXE,
     WOOD_SHOVEL = 77, STONE_SHOVEL, IRON_SHOVEL, DIAMOND_SHOVEL,
-    OBSIDIANITE = 81,  // Obsidianit (Edelstein aus dem Obsidianit-Erz)
-    OBSIDIANITE_PICK = 82, OBSIDIANITE_AXE, OBSIDIANITE_SHOVEL,  // Werkzeuge der 5. Stufe (über Diamant)
+    FIRE_OPAL = 81,  // Feueropal (Edelstein aus dem Feueropal-Erz)
+    FIRE_OPAL_PICK = 82, FIRE_OPAL_AXE, FIRE_OPAL_SHOVEL,  // Werkzeuge der 5. Stufe (über Diamant)
     IRON_HELMET = 85, IRON_CHESTPLATE, IRON_LEGGINGS, IRON_BOOTS,              // Rüstung: je Material Helm, Brustpanzer, Hose, Stiefel
     DIAMOND_HELMET = 89, DIAMOND_CHESTPLATE, DIAMOND_LEGGINGS, DIAMOND_BOOTS,
-    OBSIDIANITE_HELMET = 93, OBSIDIANITE_CHESTPLATE, OBSIDIANITE_LEGGINGS, OBSIDIANITE_BOOTS,
+    FIRE_OPAL_HELMET = 93, FIRE_OPAL_CHESTPLATE, FIRE_OPAL_LEGGINGS, FIRE_OPAL_BOOTS,
     GLASIT_HELMET = 97, GLASIT_CHESTPLATE, GLASIT_LEGGINGS, GLASIT_BOOTS,
     GLASIT = 101,                                           // grünes Erz aus dem Glasit-Erz (wird ohne Schmelzen verarbeitet)
-    GLASIT_PICK = 102, GLASIT_AXE, GLASIT_SHOVEL,           // so stark wie Obsidianit
+    GLASIT_PICK = 102, GLASIT_AXE, GLASIT_SHOVEL,           // so stark wie Feueropal
     FROSTIUM_HELMET = 105, FROSTIUM_CHESTPLATE, FROSTIUM_LEGGINGS, FROSTIUM_BOOTS,
     FROSTIUM = 109,                                         // Frostium aus dem Frostium-Erz (wird ohne Schmelzen verarbeitet)
-    FROSTIUM_PICK = 110, FROSTIUM_AXE, FROSTIUM_SHOVEL,     // so stark wie Obsidianit
+    FROSTIUM_PICK = 110, FROSTIUM_AXE, FROSTIUM_SHOVEL,     // so stark wie Feueropal
     WOOD_SWORD = 113, STONE_SWORD, IRON_SWORD, GOLD_SWORD_REMOVED, DIAMOND_SWORD,   // Schwerter (noch ohne Gegner, für später); 116 war das Goldschwert (entfernt)
-    OBSIDIANITE_SWORD, GLASIT_SWORD, FROSTIUM_SWORD,
-    SHADOW_HELMET = 121, SHADOW_CHESTPLATE, SHADOW_LEGGINGS, SHADOW_BOOTS,  // Schattenrüstung (nur im Amboss: Obsidianit + Glasit + Frostium)
+    FIRE_OPAL_SWORD, GLASIT_SWORD, FROSTIUM_SWORD,
+    SHADOW_HELMET = 121, SHADOW_CHESTPLATE, SHADOW_LEGGINGS, SHADOW_BOOTS,  // Schattenrüstung (nur im Amboss: Feueropal + Glasit + Frostium)
     WOOD_DOOR = 125,                                         // Holztür (wird als zwei Türblöcke gesetzt)
     MEAT = 126, COOKED_MEAT,                                 // Fleisch (Wildschwein, Pinguin, Magmakrokodil), roh und gebraten
     OLD_PENGUIN_MEAT = 128, OLD_COOKED_PENGUIN = 129,        // nur in 1.29: wird beim Laden zu Fleisch
     POISON_BOTTLE = 130,                                     // Giftflasche vom Skorpion (mit einem Schwert kombinieren)
     RUBY = 131,                                              // Rubin aus dem Rubinerz (wird ohne Schmelzen verarbeitet)
-    RUBY_PICK = 132, RUBY_AXE, RUBY_SHOVEL,                  // so stark wie Obsidianit, Glasit und Frostium
+    RUBY_PICK = 132, RUBY_AXE, RUBY_SHOVEL,                  // so stark wie Feueropal, Glasit und Frostium
     RUBY_SWORD = 135,
     RUBY_HELMET = 136, RUBY_CHESTPLATE, RUBY_LEGGINGS, RUBY_BOOTS,  // volle Rubinrüstung: immun gegen Angriffe von Tieren
     CHITIN = 140,                                            // Chitin (von Krabben und Skorpionen)
@@ -78,7 +78,8 @@ enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET
                             XI_SEED0 = 7, XI_VEG0 = 12, XI_SOUP = 17, XI_CAN = 18 /* ab 1.80 Gießkanne */,
                             XI_BASALT = 19, XI_BASALT_BRICKS = 20, XI_SUD_BUCKET = 21, XI_CRYSTAL = 22, XI_SALT = 23 /* ab 1.81 Schwefeltiefe */,
                             XI_SULFUR_BLOCK = 24, XI_SULFUR_BRICKS = 25, XI_SULFUR_TORCH = 26 /* ab 1.82 */,
-                            XI_SNOW_BLOCK = 27 /* ab 1.84 */, XI_IRON_BARS = 28 /* ab 1.87 Metallgitter */, XI_SULFUR_CORE = 29 /* ab 1.87 Beute des Basaltkönigs */, XI_END = 30 };
+                            XI_SNOW_BLOCK = 27 /* ab 1.84 */, XI_IRON_BARS = 28 /* ab 1.87 Metallgitter */, XI_SULFUR_CORE = 29 /* ab 1.87 Beute des Basaltkönigs */,
+                            XI_SULFUR_NECKLACE = 30 /* ab 1.89 Schwefelkette: immun gegen Schwefelsud */, XI_END = 31 };
 // ab 1.82 ist Salz ein eigener Block (der frühere weiße Marmor, ID 156): das Bleichsalz aus 1.81 (XI_SALT) wird beim Laden dazu
 // ab 1.81: Sorten, die als Block gesetzt werden (AIR = keine)
 inline bool xitemCube(uint16_t d);
@@ -192,6 +193,7 @@ inline int vegSeedKind(const Stack& s) { return !s.empty() && s.type == XITEM &&
 inline int vegKind(const Stack& s) { return !s.empty() && s.type == XITEM && s.dmg >= XI_VEG0 && s.dmg < XI_VEG0 + VEG_KINDS ? int(s.dmg - XI_VEG0) : -1; }
 
 inline bool isItem(uint8_t t) {
+    if (t == ASH_ITEM) return false;  // ab 1.89 keine Asche mehr (mit der Ascheöde entfernt)
     return (t >= ITEM_BASE && t < ITEM_END && t != GOLD_SWORD_REMOVED && t != OLD_PENGUIN_MEAT && t != OLD_COOKED_PENGUIN) || (t >= ITEM2_FIRST && t <= ITEM2_LAST) || (t >= ITEM3_FIRST && t <= ITEM3_LAST) || isExtraItem(t);
 }
 inline bool isBlockType(uint8_t t) {
@@ -231,6 +233,7 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == XITEM && dmg == XI_SNOW_BLOCK) return TILE_SNOW;  // ab 1.84
     if (t == XITEM && dmg == XI_IRON_BARS) return TILE_BARS;  // ab 1.87 Metallgitter
     if (t == XITEM && dmg == XI_SULFUR_CORE) return TILE_SULFUR_CORE;  // ab 1.87 Schwefelkern
+    if (t == XITEM && dmg == XI_SULFUR_NECKLACE) return TILE_SULFUR_NECKLACE;  // ab 1.89 Schwefelkette
     if (t == SULFUR_WAND) return TILE_SULFUR_WAND;
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
     if (isBucket(t)) return TILE_ITEM0 + 144 + (t == EMPTY_BUCKET ? 0 : t == WATER_BUCKET ? 1 : t == LAVA_BUCKET ? 2 : 3);  // 144-147 Eimer
@@ -309,10 +312,11 @@ inline const char* itemName(uint8_t t) {
         case VOLTARITE: return "VOLTARIT"; case FIRE_CORE: return "FEUERKERN"; case FROST_CORE: return "FROSTKERN"; case BOLT_CORE: return "BLITZKERN";
         case VOLTARITE_HELMET: return "VOLTARITHELM"; case VOLTARITE_CHESTPLATE: return "VOLTARITBRUSTPANZER"; case VOLTARITE_LEGGINGS: return "VOLTARITHOSE"; case VOLTARITE_BOOTS: return "VOLTARITSTIEFEL";
         case VOLTARITE_PICK: return "VOLTARIT-SPITZHACKE"; case VOLTARITE_AXE: return "VOLTARIT-AXT"; case VOLTARITE_SHOVEL: return "VOLTARIT-SCHAUFEL";
-        case FIRE_WAND: return "FEUERSTAB"; case FROST_WAND: return "FROSTSTAB"; case BOLT_WAND: return "BLITZSTAB"; case GLOWSTICK: return "LEUCHTSTAB"; case BOLT_NECKLACE: return "BLITZKETTE"; case JELLY_BLOCK: return "GELEEBLOCK"; case WILD_GRASS: return "WILDGRAS"; case BALLOON: return "HEISSLUFTBALLON"; case ASH_ITEM: return "ASCHE";           case GRAVEL: return "KIES";
-        case SULFUR_WAND: return "SCHWEFELSTAB";  // ab 1.87 (ID des Grundgesteins, das nie im Inventar liegt)     case SAPLING: return "SETZLING";       case OBSIDIANITE_ORE: return "OBSIDIANIT-ERZ";
+        case FIRE_WAND: return "FEUERSTAB"; case FROST_WAND: return "FROSTSTAB"; case BOLT_WAND: return "BLITZSTAB"; case GLOWSTICK: return "LEUCHTSTAB"; case BOLT_NECKLACE: return "BLITZKETTE"; case JELLY_BLOCK: return "GELEEBLOCK"; case WILD_GRASS: return "WILDGRAS"; case BALLOON: return "HEISSLUFTBALLON"; case ASH_ITEM: return "";  /* bis 1.88 Asche */           case GRAVEL: return "KIES";
+        case SULFUR_WAND: return "SCHWEFELSTAB";  /* ab 1.87 (ID des Grundgesteins, das nie im Inventar liegt) */     case SAPLING: return "SETZLING";
+        case RUST_SAPLING: return "ROST-SETZLING";  // ab 1.89 (ID des früheren Obsidianit-Erzes; das Feueropal-Erz liegt nur in der Welt)
         case PLANK_STAIRS: return "HOLZTREPPE";  case STONE_STAIRS: return "STEINTREPPE"; case COBBLE_STAIRS: return "BRUCHSTEINTREPPE";
-        case LADDER: return "LEITER";            case ASH: return "VERBRANNTE ERDE";              case BURNT_BUSH: return "GLUEHSTRAUCH";
+        case LADDER: return "LEITER";            case RUST_LOG: return "ROSTHOLZSTAMM";          case RUST_PLANKS: return "ROSTBRETTER";  // ab 1.89
         case GLASIT_ORE: return "GLASIT-ERZ";    case FROSTIUM_ORE: return "FROSTIUM-ERZ";
         case RUBY_WOOD: return "RUBINHOLZSTAMM";  case RUBY_LEAVES: return "RUBINLAUB";  case RUBY_PLANKS: return "RUBINBRETTER";
         case RUBY_ORE: return "RUBINERZ";        case RUBY_SAPLING: return "RUBIN-SETZLING";
@@ -330,7 +334,7 @@ inline const char* itemName(uint8_t t) {
         case RUBY_HELMET: return "RUBINHELM";    case RUBY_CHESTPLATE: return "RUBINBRUSTPANZER";
         case RUBY_LEGGINGS: return "RUBINHOSE";  case RUBY_BOOTS: return "RUBINSTIEFEL";
         case STICK: return "STOCK";              case COAL: return "KOHLE";             case IRON_INGOT: return "EISENBARREN";
-        case GOLD_INGOT: return "GOLDBARREN";    case DIAMOND: return "DIAMANT";        case OBSIDIANITE: return "OBSIDIANIT";
+        case GOLD_INGOT: return "GOLDBARREN";    case DIAMOND: return "DIAMANT";        case FIRE_OPAL: return "FEUEROPAL";
         case GLASIT: return "GLASIT";            case FROSTIUM: return "FROSTIUM-KRISTALL";
         case WOOD_SWORD: return "HOLZSCHWERT";          case STONE_SWORD: return "STEINSCHWERT";    case IRON_SWORD: return "EISENSCHWERT";
         case DIAMOND_SWORD: return "DIAMANTSCHWERT";
@@ -340,20 +344,20 @@ inline const char* itemName(uint8_t t) {
         case POISON_BOTTLE: return "GIFTFLASCHE";
         case SHADOW_HELMET: return "SCHATTENHELM";      case SHADOW_CHESTPLATE: return "SCHATTENBRUSTPANZER";
         case SHADOW_LEGGINGS: return "SCHATTENHOSE";    case SHADOW_BOOTS: return "SCHATTENSTIEFEL";
-        case OBSIDIANITE_SWORD: return "OBSIDIANIT-SCHWERT"; case GLASIT_SWORD: return "GLASIT-SCHWERT"; case FROSTIUM_SWORD: return "FROSTIUM-SCHWERT";
+        case FIRE_OPAL_SWORD: return "FEUEROPAL-SCHWERT"; case GLASIT_SWORD: return "GLASIT-SCHWERT"; case FROSTIUM_SWORD: return "FROSTIUM-SCHWERT";
         case WOOD_PICK: return "HOLZSPITZHACKE";        case WOOD_AXE: return "HOLZAXT";        case WOOD_SHOVEL: return "HOLZSCHAUFEL";
         case STONE_PICK: return "STEINSPITZHACKE";      case STONE_AXE: return "STEINAXT";      case STONE_SHOVEL: return "STEINSCHAUFEL";
         case IRON_PICK: return "EISENSPITZHACKE";       case IRON_AXE: return "EISENAXT";       case IRON_SHOVEL: return "EISENSCHAUFEL";
         case DIAMOND_PICK: return "DIAMANTSPITZHACKE";  case DIAMOND_AXE: return "DIAMANTAXT";  case DIAMOND_SHOVEL: return "DIAMANTSCHAUFEL";
-        case OBSIDIANITE_PICK: return "OBSIDIANIT-SPITZHACKE"; case OBSIDIANITE_AXE: return "OBSIDIANIT-AXT"; case OBSIDIANITE_SHOVEL: return "OBSIDIANIT-SCHAUFEL";
+        case FIRE_OPAL_PICK: return "FEUEROPAL-SPITZHACKE"; case FIRE_OPAL_AXE: return "FEUEROPAL-AXT"; case FIRE_OPAL_SHOVEL: return "FEUEROPAL-SCHAUFEL";
         case GLASIT_PICK: return "GLASIT-SPITZHACKE";   case GLASIT_AXE: return "GLASIT-AXT";   case GLASIT_SHOVEL: return "GLASIT-SCHAUFEL";
         case FROSTIUM_PICK: return "FROSTIUM-SPITZHACKE"; case FROSTIUM_AXE: return "FROSTIUM-AXT"; case FROSTIUM_SHOVEL: return "FROSTIUM-SCHAUFEL";
         case IRON_HELMET: return "EISENHELM";           case IRON_CHESTPLATE: return "EISENBRUSTPANZER";
         case IRON_LEGGINGS: return "EISENHOSE";         case IRON_BOOTS: return "EISENSTIEFEL";
         case DIAMOND_HELMET: return "DIAMANTHELM";      case DIAMOND_CHESTPLATE: return "DIAMANTBRUSTPANZER";
         case DIAMOND_LEGGINGS: return "DIAMANTHOSE";    case DIAMOND_BOOTS: return "DIAMANTSTIEFEL";
-        case OBSIDIANITE_HELMET: return "OBSIDIANIT-HELM";     case OBSIDIANITE_CHESTPLATE: return "OBSIDIANIT-BRUSTPANZER";
-        case OBSIDIANITE_LEGGINGS: return "OBSIDIANIT-HOSE";   case OBSIDIANITE_BOOTS: return "OBSIDIANIT-STIEFEL";
+        case FIRE_OPAL_HELMET: return "FEUEROPAL-HELM";     case FIRE_OPAL_CHESTPLATE: return "FEUEROPAL-BRUSTPANZER";
+        case FIRE_OPAL_LEGGINGS: return "FEUEROPAL-HOSE";   case FIRE_OPAL_BOOTS: return "FEUEROPAL-STIEFEL";
         case GLASIT_HELMET: return "GLASIT-HELM";       case GLASIT_CHESTPLATE: return "GLASIT-BRUSTPANZER";
         case GLASIT_LEGGINGS: return "GLASIT-HOSE";     case GLASIT_BOOTS: return "GLASIT-STIEFEL";
         case FROSTIUM_HELMET: return "FROSTIUM-HELM";   case FROSTIUM_CHESTPLATE: return "FROSTIUM-BRUSTPANZER";
@@ -363,12 +367,12 @@ inline const char* itemName(uint8_t t) {
 }
 
 enum ToolClass { TC_NONE = -1, TC_PICK = 0, TC_AXE = 1, TC_SHOVEL = 2 };
-constexpr int SHADOW_TOOL_DUR = 3903;  // ab 1.85: Schattenwerkzeuge und -schwert ein Viertel haltbarer als Sondererze (3122)
-struct ToolInfo { int cls, tier, maxDur; float speed; };  // tier: 0 Holz, 1 Stein, 2 Eisen, 3 Diamant, 4 Obsidianit
+constexpr int SHADOW_TOOL_DUR = 3903;  // ab 1.85: Schattenwerkzeuge und -schwert ein Viertel haltbarer als Edelsteine (3122)
+struct ToolInfo { int cls, tier, maxDur; float speed; };  // tier: 0 Holz, 1 Stein, 2 Eisen, 3 Diamant, 4 Feueropal
 inline bool toolInfo(uint8_t t, ToolInfo& out) {
-    static const int dur[5] = {59, 131, 250, 1561, 3122};          // Obsidianit hält doppelt so lange wie Diamant
+    static const int dur[5] = {59, 131, 250, 1561, 3122};          // Feueropal hält doppelt so lange wie Diamant
     static const float spd[5] = {2.f, 4.f, 6.f, 8.f, 8.f};         // baut ab 1.37 genauso schnell ab wie Diamant
-    if (t >= OBSIDIANITE_PICK && t <= OBSIDIANITE_SHOVEL) { out = {t - OBSIDIANITE_PICK, 4, dur[4], spd[4]}; return true; }
+    if (t >= FIRE_OPAL_PICK && t <= FIRE_OPAL_SHOVEL) { out = {t - FIRE_OPAL_PICK, 4, dur[4], spd[4]}; return true; }
     if (t >= GLASIT_PICK && t <= GLASIT_SHOVEL) { out = {t - GLASIT_PICK, 4, dur[4], spd[4]}; return true; }
     if (t >= FROSTIUM_PICK && t <= FROSTIUM_SHOVEL) { out = {t - FROSTIUM_PICK, 4, dur[4], spd[4]}; return true; }
     if (t >= RUBY_PICK && t <= RUBY_SHOVEL) { out = {t - RUBY_PICK, 4, dur[4], spd[4]}; return true; }
@@ -385,7 +389,7 @@ inline bool toolInfo(uint8_t t, ToolInfo& out) {
 }
 
 // ---------- Rüstung ----------
-// slot: 0 Helm, 1 Brustpanzer, 2 Hose, 3 Stiefel. Rüstungspunkte: Eisen 15, Diamant 20, Obsidianit 24.
+// slot: 0 Helm, 1 Brustpanzer, 2 Hose, 3 Stiefel. Rüstungspunkte: Eisen 15, Diamant 20, Feueropal 24.
 // ab 1.67: Name eines Stapels (Treppen mit zweitem Material heißen anders)
 // ab 1.68: Voltariterz als Stapel. Die Block-ID des Erzes (149) ist im Inventar gebratener Fisch, deshalb ist es dort
 // Azuriterz mit Zustand 1 (wie das zweite Treppenmaterial). Gesetzt wird daraus wieder VOLTARITE_ORE.
@@ -423,7 +427,8 @@ inline const char* stackName(const Stack& s) {
                                         "BASALT", "BASALTZIEGEL", "SCHWEFELSUDEIMER", "SCHWEFELKRISTALL", "SALZ",  // ab 1.81
                                         "SCHWEFELBLOCK", "SCHWEFELZIEGEL", "SCHWEFELFACKEL",  // ab 1.82
                                         "SCHNEEBLOCK",  // ab 1.84
-                                        "METALLGITTER", "SCHWEFELKERN"};  // ab 1.87
+                                        "METALLGITTER", "SCHWEFELKERN",  // ab 1.87
+                                        "SCHWEFELKETTE"};  // ab 1.89
         return N[s.dmg < XI_END ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -438,6 +443,7 @@ inline const char* stackName(const Stack& s) {
             case COBBLE_STAIRS: return "STEINZIEGELTREPPE";  // ab 1.70
             case PLANK_STAIRS: return "SCHNEEZIEGELTREPPE";  // ab 1.72
             case PALM_STAIRS: return "BASALTTREPPE";         // ab 1.81
+            case RUBY_STAIRS: return "ROSTHOLZTREPPE";       // ab 1.89
             case SPRUCE_STAIRS: return "BASALTZIEGELTREPPE";
             case AZURE_STAIRS: return "SCHWEFELZIEGELTREPPE";  // ab 1.82
             default: break;
@@ -449,6 +455,7 @@ inline const char* stackName(const Stack& s) {
     if (s.type == PALM_PLANK_SLAB && s.dmg == 1) return "BASALTZIEGELSTUFE";
     if (s.type == AZURE_PLANK_SLAB && s.dmg == 1) return "SCHWEFELZIEGELSTUFE";  // ab 1.82
     if (s.type == PLANK_SLAB && s.dmg == 1) return "SCHNEESTUFE";  // ab 1.84
+    if (s.type == SPRUCE_PLANK_SLAB && s.dmg == 1) return "ROSTHOLZSTUFE";  // ab 1.89
     return itemName(s.type);
 }
 // Material, das ein Stapel als Block zeigt (Symbol, Hand): Formblöcke nach ihrem Material
@@ -460,12 +467,12 @@ inline uint8_t stackShapeMat(const Stack& s) {
     if (s.type == SNOW_BRICKS_ITEM) return SNOW_BRICKS_B;  // ab 1.72
     return isShaped(s.type) ? shapeMat(s.type) : s.type;
 }
-struct ArmorInfo { int slot, tier, points, maxDur; };  // tier: 0 Eisen, 1 Diamant, 2 Obsidianit, 3 Glasit, 4 Frostium, 5 Schatten, 6 Rubin, 7 Azurit, 8 Voltarit (ab 1.67)
+struct ArmorInfo { int slot, tier, points, maxDur; };  // tier: 0 Eisen, 1 Diamant, 2 Feueropal, 3 Glasit, 4 Frostium, 5 Schatten, 6 Rubin, 7 Azurit, 8 Voltarit (ab 1.67)
 constexpr int ARMOR_RUBY = 6, ARMOR_AZURITE = 7, ARMOR_VOLTARITE = 8;
 inline bool armorInfo(uint8_t t, ArmorInfo& out) {
     static const int pts[9][4] = {{2, 6, 5, 2}, {3, 8, 6, 3}, {4, 9, 7, 4}, {4, 9, 7, 4}, {4, 9, 7, 4}, {4, 9, 7, 4}, {4, 9, 7, 4}, {4, 9, 7, 4}, {4, 9, 7, 4}};
     static const int dur[9][4] = {{165, 240, 225, 195}, {363, 528, 495, 429}, {545, 792, 743, 644}, {545, 792, 743, 644}, {545, 792, 743, 644},
-                                  {681, 990, 929, 805}, {545, 792, 743, 644}, {545, 792, 743, 644}, {545, 792, 743, 644}};  // Voltarit wie die anderen Sondererze  // Schatten: ab 1.85 wieder abnutzbar, ein Viertel haltbarer als die Sondererze; Azurit wie Rubin
+                                  {681, 990, 929, 805}, {545, 792, 743, 644}, {545, 792, 743, 644}, {545, 792, 743, 644}};  // Voltarit wie die anderen Edelsteine  // Schatten: ab 1.85 wieder abnutzbar, ein Viertel haltbarer als die Edelsteine; Azurit wie Rubin
     int tier, slot;
     if (t >= IRON_HELMET && t <= GLASIT_BOOTS) { tier = (t - IRON_HELMET) / 4; slot = (t - IRON_HELMET) % 4; }
     else if (t >= FROSTIUM_HELMET && t <= FROSTIUM_BOOTS) { tier = 4; slot = t - FROSTIUM_HELMET; }
@@ -477,8 +484,8 @@ inline bool armorInfo(uint8_t t, ArmorInfo& out) {
     out = {slot, tier, pts[tier][slot], dur[tier][slot]};
     return true;
 }
-// Amboss: ein Rüstungsteil kann die Eigenschaften anderer Materialien tragen (Obsidianit, Glasit, Frostium, Rubin).
-// Sie stehen in den oberen 4 Bits von Stack::dmg (Bit 12 Obsidianit, 13 Glasit, 14 Frostium, 15 Rubin), die Abnutzung in den unteren 12 Bits.
+// Amboss: ein Rüstungsteil kann die Eigenschaften anderer Materialien tragen (Feueropal, Glasit, Frostium, Rubin).
+// Sie stehen in den oberen 4 Bits von Stack::dmg (Bit 12 Feueropal, 13 Glasit, 14 Frostium, 15 Rubin), die Abnutzung in den unteren 12 Bits.
 constexpr uint16_t ARMOR_DMG_MASK = 0x07FF;       // ab 1.85 Abnutzung in 11 Bits (höchstens 1188 nötig)
 constexpr uint16_t ARMOR_UNBREAKABLE = 0x0800;    // ab 1.85 Bit 11: Belohnung des Basaltkönigs, das Teil nutzt sich nie mehr ab
 inline int armorExtra(uint16_t dmg) { return dmg >> 12; }
@@ -487,7 +494,7 @@ inline bool armorUnbreakable(const Stack& s) { ArmorInfo ai; return !s.empty() &
 // nur Materialien mit Sonderwirkung; Azurit (ab 1.52) hat Bit 16, das nur der Amboss braucht (in Stack::dmg ist dafür kein Platz)
 inline int tierBit(int tier) { return tier >= 2 && tier <= 4 ? 1 << (tier - 2) : (tier == ARMOR_RUBY ? 8 : (tier == ARMOR_AZURITE ? 16 : (tier == ARMOR_VOLTARITE ? 64 : 0))); }  // 64 ab 1.67 (nur Amboss)
 // Anteil des Schadens, den die Rüstung abfängt: 3,5 % je Punkt, höchstens 85 %
-// (volle Eisenrüstung 52,5 %, Diamant 70 %, Obsidianit 84 %)
+// (volle Eisenrüstung 52,5 %, Diamant 70 %, Feueropal 84 %)
 inline float armorReduction(int points) { return std::min(0.85f, points * 0.035f); }
 // Volle Rüstung eines Materials (alle 4 Teile)? material = tier aus ArmorInfo
 inline bool fullArmorSet(const Stack armor[4], int material) {
@@ -495,27 +502,27 @@ inline bool fullArmorSet(const Stack armor[4], int material) {
         ArmorInfo ai;
         if (armor[i].empty() || !armorInfo(armor[i].type, ai)) return false;
         if (ai.tier == material) continue;
-        if (ai.tier == 5 && ((material >= 2 && material <= 4) || material == ARMOR_RUBY || material == ARMOR_AZURITE || material == ARMOR_VOLTARITE)) continue;  // ab 1.67 auch Voltarit  // Schattenrüstung zählt als Obsidianit, Glasit, Frostium, Rubin und (ab 1.52) Azurit
+        if (ai.tier == 5 && ((material >= 2 && material <= 4) || material == ARMOR_RUBY || material == ARMOR_AZURITE || material == ARMOR_VOLTARITE)) continue;  // ab 1.67 auch Voltarit  // Schattenrüstung zählt als Feueropal, Glasit, Frostium, Rubin und (ab 1.52) Azurit
         if (!(armorExtra(armor[i].dmg) & tierBit(material))) return false;  // (Teile aus 1.24 mit übertragener Wirkung)
     }
     return true;
 }
 // Haltbarkeit (Werkzeuge und Rüstung); 0 = nicht abnutzbar
 // Schwerter: Schaden je Treffer (in Lebenspunkten, 2 = ein Herz) und Haltbarkeit;
-// Obsidianit, Glasit und Frostium eine Stufe über Diamant. Es gibt noch keine Gegner, die Werte sind für später.
+// Feueropal, Glasit und Frostium eine Stufe über Diamant. Es gibt noch keine Gegner, die Werte sind für später.
 inline bool isSword(uint8_t t) { return (t >= WOOD_SWORD && t <= FROSTIUM_SWORD && t != GOLD_SWORD_REMOVED) || t == RUBY_SWORD || t == AZURITE_SWORD || t == SHADOW_SWORD || t == VOLTARITE_SWORD; }
 struct SwordInfo { int maxDur; float damage; };
 inline bool swordInfo(uint8_t t, SwordInfo& out) {
     if (!isSword(t)) return false;
     if (t == SHADOW_SWORD) { out = {SHADOW_TOOL_DUR, 10.f}; return true; }  // ab 1.85 abnutzbar, ein Viertel haltbarer
-    if (t == RUBY_SWORD || t == AZURITE_SWORD || t == VOLTARITE_SWORD) { out = {3122, 10.f}; return true; }  // wie Obsidianit, Glasit, Frostium
-    // ab 1.37: Obsidianit, Glasit, Frostium und Rubin machen genauso viel Schaden wie Diamant (halten aber doppelt so lange)
+    if (t == RUBY_SWORD || t == AZURITE_SWORD || t == VOLTARITE_SWORD) { out = {3122, 10.f}; return true; }  // wie Feueropal, Glasit, Frostium
+    // ab 1.37: Feueropal, Glasit, Frostium und Rubin machen genauso viel Schaden wie Diamant (halten aber doppelt so lange)
     // ab 1.54 neu: Holz 1 Herz, Stein 2, Eisen 3, alle anderen 5 Herzen (2 Lebenspunkte = 1 Herz)
     static const SwordInfo S[8] = {{59, 2.f}, {131, 4.f}, {250, 6.f}, {32, 4.f}, {1561, 10.f}, {3122, 10.f}, {3122, 10.f}, {3122, 10.f}};
     out = S[t - WOOD_SWORD];
     return true;
 }
-// ab 1.71: Werkzeuge, Schwerter und Rüstung ab Diamant (Diamant, Sondererze, Schatten) entstehen nur noch am Amboss;
+// ab 1.71: Werkzeuge, Schwerter und Rüstung ab Diamant (Diamant, Edelsteine, Schatten) entstehen nur noch am Amboss;
 // an der Werkbank gibt es davon nur noch Holz, Stein und Eisen
 inline bool anvilItem(uint8_t t) {
     ToolInfo ti; ArmorInfo ai;
@@ -525,7 +532,7 @@ inline bool anvilItem(uint8_t t) {
     return false;
 }
 // Schattenteile (Rüstung, Werkzeuge, Schwert): zerlegt der Recycler nicht. Bis 1.84 waren sie unzerstörbar, ab 1.85 nutzen sie
-// sich ab (ein Viertel langsamer als die Sondererze)
+// sich ab (ein Viertel langsamer als die Edelsteine)
 inline bool isShadowGear(uint8_t t) { return (t >= SHADOW_HELMET && t <= SHADOW_BOOTS) || (t >= SHADOW_PICK && t <= SHADOW_SWORD); }
 constexpr int FISHING_ROD_USES = 64;  // so oft kann man mit einer Angel etwas fangen
 inline int maxDurability(uint8_t t) {
@@ -541,7 +548,7 @@ inline int maxDurability(uint8_t t) {
 inline bool isNecklace(uint8_t t) { return t == AMBER_NECKLACE || t == CROSS_NECKLACE || t == FEATHER_NECKLACE || t == BOLT_NECKLACE; }
 constexpr int STACK_MAX = 128;  // ab 1.61 (vorher 64)
 inline int stackMax(uint8_t t, uint16_t d = 0) {  // ab 1.75 mit dmg: die Spinnenkette einzeln
-    if (t == XITEM) return d == XI_SPIDER_NECKLACE || d == XI_CAN || d == XI_SUD_BUCKET ? 1 : STACK_MAX;  // ab 1.80 auch die Gießkanne einzeln  // (der Zerkleinerer stapelt wie Öfen)
+    if (t == XITEM) return d == XI_SPIDER_NECKLACE || d == XI_SULFUR_NECKLACE || d == XI_CAN || d == XI_SUD_BUCKET ? 1 : STACK_MAX;  // ab 1.80 auch die Gießkanne einzeln  // (der Zerkleinerer stapelt wie Öfen)
     return t == EMPTY_BUCKET ? 16 : (maxDurability(t) > 0 || t == BACKPACK || isNecklace(t) || t == SLINGSHOT || t == BALLOON || isWand(t) || isFullBucket(t)) ? 1 : STACK_MAX;
 }  // ab 1.69 Eimer: leer 16, voll einzeln
 
@@ -580,7 +587,7 @@ inline BlockProps blockProps(uint8_t b) {
         case GRASS: case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: return {0.6f, TC_SHOVEL, false, 0};
         case SNOW:              return {0.6f, TC_SHOVEL, false, 0};  // ab 1.72 Schnee-Erde wie ein Grasblock
         case WOOD: case PLANKS: case RUBY_WOOD: case RUBY_PLANKS: case PALM_LOG: case PALM_PLANKS: case SPRUCE_LOG: case SPRUCE_PLANKS:
-        case AZURE_LOG: case AZURE_PLANKS: case GOLD_LOG: case GOLD_PLANKS: return {2.0f, TC_AXE, false, 0};
+        case AZURE_LOG: case AZURE_PLANKS: case GOLD_LOG: case GOLD_PLANKS: case RUST_LOG: case RUST_PLANKS: return {2.0f, TC_AXE, false, 0};
         case CRAFTING_TABLE: case CHEST: case PHANTOM_CHEST: return {2.5f, TC_AXE, false, 0};
         case ANVIL: return {5.0f, TC_PICK, true, 1};  // mindestens Steinspitzhacke
         case RESPAWN_CORE: return {5.0f, TC_PICK, true, 1};
@@ -588,9 +595,9 @@ inline BlockProps blockProps(uint8_t b) {
         case TORCH: case TORCH_N: case TORCH_E: case TORCH_S: case TORCH_W: case PHANTOM_TORCH: return {0.0f, TC_NONE, false, 0};  // bricht sofort
         case GRAVEL:            return {0.6f, TC_SHOVEL, false, 0};
         case BEDROCK:           return {-1.0f, TC_NONE, false, 0};   // unzerstörbar
-        case SAPLING: case RUBY_SAPLING: case PALM_SAPLING: case SPRUCE_SAPLING: case AZURE_SAPLING: case GOLD_SAPLING: case COTTON_SPROUT: case COTTON_LOWER: case COTTON_UPPER: return {0.0f, TC_NONE, false, 0};    // bricht sofort
+        case SAPLING: case RUBY_SAPLING: case PALM_SAPLING: case SPRUCE_SAPLING: case AZURE_SAPLING: case GOLD_SAPLING: case RUST_SAPLING: case COTTON_SPROUT: case COTTON_LOWER: case COTTON_UPPER: return {0.0f, TC_NONE, false, 0};    // bricht sofort
         case LADDER: case LADDER_E: case LADDER_S: case LADDER_W: return {0.4f, TC_AXE, false, 0};
-        case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case GOLD_LEAVES: return {0.2f, TC_NONE, false, 0};
+        case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case GOLD_LEAVES: case RUST_LEAVES: return {0.2f, TC_NONE, false, 0};
         case GLASS: case DGLASS_B: return {0.3f, TC_NONE, false, 0};  // ab 1.75 auch Buntglas
         case JELLY_BLOCK:       return {0.4f, TC_NONE, false, 0};  // ab 1.63
         case GLASS_PANE:        return {0.3f, TC_NONE, false, 0};  // ab 1.59 (fällt als Scheibe heraus)
@@ -605,15 +612,13 @@ inline BlockProps blockProps(uint8_t b) {
         case COAL_ORE:          return {3.0f, TC_PICK, true, 0};
         case IRON_ORE:          return {3.0f, TC_PICK, true, 1};
         case GOLD_ORE: case DIAMOND_ORE: return {3.0f, TC_PICK, true, 2};
-        case OBSIDIANITE_ORE:   return {8.0f, TC_PICK, true, 2};  // ab 1.73 wie Diamanterz schon mit der Eisenspitzhacke (vorher Diamant)
-        case GLASIT_ORE:        return {8.0f, TC_PICK, true, 2};  // wie Obsidianit
-        case FROSTIUM_ORE:      return {8.0f, TC_PICK, true, 2};  // wie Obsidianit
-        case RUBY_ORE:          return {8.0f, TC_PICK, true, 2};  // wie Obsidianit
+        case FIRE_OPAL_ORE:   return {8.0f, TC_PICK, true, 2};  // ab 1.73 wie Diamanterz schon mit der Eisenspitzhacke (vorher Diamant)
+        case GLASIT_ORE:        return {8.0f, TC_PICK, true, 2};  // wie Feueropal
+        case FROSTIUM_ORE:      return {8.0f, TC_PICK, true, 2};  // wie Feueropal
+        case RUBY_ORE:          return {8.0f, TC_PICK, true, 2};  // wie Feueropal
         case AZURITE_ORE:       return {8.0f, TC_PICK, true, 2};  // ab 1.52 wie Rubinerz
-        case VOLTARITE_ORE:     return {8.0f, TC_PICK, true, 2};  // ab 1.67 wie die anderen Sondererze (ab 1.73 Eisenspitzhacke)
+        case VOLTARITE_ORE:     return {8.0f, TC_PICK, true, 2};  // ab 1.67 wie die anderen Edelsteine (ab 1.73 Eisenspitzhacke)
         case GLOWSTICK_B:       return {0.0f, TC_NONE, false, 0};  // ab 1.67: geworfener Leuchtstab, bricht sofort
-        case ASH:               return {0.5f, TC_SHOVEL, false, 0};
-        case BURNT_BUSH:        return {0.0f, TC_NONE, false, 0};  // bricht sofort
         case WILD_GRASS:        return {0.0f, TC_NONE, false, 0};  // ab 1.62
         default:                return {1.0f, TC_NONE, false, 0};
     }
@@ -661,23 +666,21 @@ inline uint8_t dropFor(uint8_t b, bool harvest) {
     if (isRecycler(b)) return RECYCLER;  // Tür: das Spiel lässt einmal WOOD_DOOR fallen; Grabstein: nur sein Inhalt
     if (const reg::BlockDef* d = reg::def(b)) return d->drop < 0 ? b : uint8_t(d->drop);  // ab 1.55 aus blocks.json
     switch (b) {
-        case AIR: case WATER: case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case GOLD_LEAVES: case GLASS: case DGLASS_B: case CACTUS: return AIR;
+        case AIR: case WATER: case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case GOLD_LEAVES: case RUST_LEAVES: case GLASS: case DGLASS_B: case CACTUS: return AIR;
         case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: return DIRT;
-        case ASH: return DIRT;  // ab 1.58 verbrannte Erde: Erde (dazu 20 % Asche)
         case COTTON_LOWER: case COTTON_UPPER: return AIR;  // Baumwolle: Garn und Samen verteilt das Spiel selbst
         case COTTON_SPROUT: return COTTON_SEED;
         case GRASS: return DIRT;
         case STONE: return COBBLE;
         case COAL_ORE: return COAL;
         case DIAMOND_ORE: return DIAMOND;
-        case OBSIDIANITE_ORE: return OBSIDIANITE;
+        case FIRE_OPAL_ORE: return FIRE_OPAL;
         case GLASIT_ORE: return GLASIT;
         case FROSTIUM_ORE: return FROSTIUM;
         case RUBY_ORE: return RUBY;
         case AZURITE_ORE: return AZURITE;
         case VOLTARITE_ORE: return VOLTARITE;  // ab 1.67
         case GLOWSTICK_B: return GLOWSTICK;     // ab 1.67: aufheben
-        case BURNT_BUSH: return AIR;  // verbrannte Büsche lassen nichts fallen
         case WILD_GRASS: return AIR;  // ab 1.62: Samen verteilt das Spiel selbst (50 %)
         case LADDER_E: case LADDER_S: case LADDER_W: return LADDER;
         case TORCH_N: case TORCH_E: case TORCH_S: case TORCH_W: return TORCH;
@@ -725,6 +728,7 @@ inline const std::vector<Recipe>& recipes() {
         // Stämme -> 4 Bretter (je Holzart)
         add(PLANKS, 4, {{WOOD, 1}}); add(RUBY_PLANKS, 4, {{RUBY_WOOD, 1}}); add(PALM_PLANKS, 4, {{PALM_LOG, 1}});
         add(SPRUCE_PLANKS, 4, {{SPRUCE_LOG, 1}}); add(AZURE_PLANKS, 4, {{AZURE_LOG, 1}}); add(GOLD_PLANKS, 4, {{GOLD_LOG, 1}});
+        add(RUST_PLANKS, 4, {{RUST_LOG, 1}});  // ab 1.89 Rostholz
         add(STICK, 4, {{PLANKS, 2}});
         add(CRAFTING_TABLE, 1, {{PLANKS, 4}});
         add(JELLY_BLOCK, 1, {{JELLY_GOO, 9}}, T);                      // Geleeblock aus 9 Quallengelee
@@ -741,7 +745,7 @@ inline const std::vector<Recipe>& recipes() {
         };
         const uint8_t mats[4] = {PLANKS, COBBLE, IRON_INGOT, DIAMOND};
         for (int t = 0; t < 4; ++t) tools(mats[t], uint8_t(WOOD_PICK + t), uint8_t(WOOD_AXE + t), uint8_t(WOOD_SHOVEL + t));
-        const uint8_t smats[8] = {PLANKS, COBBLE, IRON_INGOT, AIR, DIAMOND, OBSIDIANITE, GLASIT, FROSTIUM};  // kein Goldschwert
+        const uint8_t smats[8] = {PLANKS, COBBLE, IRON_INGOT, AIR, DIAMOND, FIRE_OPAL, GLASIT, FROSTIUM};  // kein Goldschwert
         for (int t = 0; t < 8; ++t)
             if (smats[t] != AIR) add(uint8_t(WOOD_SWORD + t), 1, {{smats[t], 2}, {STICK, 1}}, T);
         add(ANVIL, 1, {{IRON_INGOT, 9}}, T);
@@ -755,12 +759,14 @@ inline const std::vector<Recipe>& recipes() {
             add(helmet, 1, {{m, 5}}, T); add(uint8_t(helmet + 1), 1, {{m, 8}}, T);
             add(uint8_t(helmet + 2), 1, {{m, 7}}, T); add(uint8_t(helmet + 3), 1, {{m, 4}}, T);
         };
-        const uint8_t amats[5] = {IRON_INGOT, DIAMOND, OBSIDIANITE, GLASIT, FROSTIUM};
+        const uint8_t amats[5] = {IRON_INGOT, DIAMOND, FIRE_OPAL, GLASIT, FROSTIUM};
         for (int t = 0; t < 5; ++t) armor(amats[t], t < 4 ? uint8_t(IRON_HELMET + 4 * t) : uint8_t(FROSTIUM_HELMET));
         // Treppen: 6 Blöcke -> 4 Treppen; Ziegel: 4 Gestein -> 4 Ziegel (ab 1.88, vorher 2); Stufen: 3 Blöcke -> 6 Stufen
         auto stairs = [&](uint8_t m, uint8_t out, uint16_t od = 0) { add(out, 4, {{m, 6}}, T, od); };
         stairs(RUBY_PLANKS, RUBY_STAIRS); stairs(PALM_PLANKS, PALM_STAIRS); stairs(SPRUCE_PLANKS, SPRUCE_STAIRS);
         stairs(AZURE_PLANKS, AZURE_STAIRS); stairs(GOLD_PLANKS, GOLD_STAIRS);
+        stairs(RUST_PLANKS, RUBY_STAIRS, 1);              // ab 1.89 Rostholztreppe (zweites Material der Rubinholztreppe)
+        add(SPRUCE_PLANK_SLAB, 6, {{RUST_PLANKS, 3}}, T, 1);  // ab 1.89 Rostholzstufe (zweites Material der Nadelholzstufe)
         add(SERP_BRICKS, 4, {{SERPENTINITE, 4}}); add(GNEISS_BRICKS, 4, {{GNEISS, 4}});  // ab 1.88 je 4
         stairs(SERP_BRICKS, SERP_STAIRS); stairs(GNEISS_BRICKS, GNEISS_STAIRS);
         {
@@ -791,7 +797,7 @@ inline const std::vector<Recipe>& recipes() {
         add(FENCE_GATE, 1, {{STICK, 4}, {PLANKS, 2}}, T);
         add(GLASS_PANE, 8, {{GLASS, 4}});
         add(XITEM, 8, {{IRON_INGOT, 4}}, false, XI_IRON_BARS);          // ab 1.87 Metallgitter (wie die Glasscheibe gesetzt)
-        tools(OBSIDIANITE, OBSIDIANITE_PICK, OBSIDIANITE_AXE, OBSIDIANITE_SHOVEL);
+        tools(FIRE_OPAL, FIRE_OPAL_PICK, FIRE_OPAL_AXE, FIRE_OPAL_SHOVEL);
         tools(GLASIT, GLASIT_PICK, GLASIT_AXE, GLASIT_SHOVEL);
         tools(FROSTIUM, FROSTIUM_PICK, FROSTIUM_AXE, FROSTIUM_SHOVEL);
         tools(RUBY, RUBY_PICK, RUBY_AXE, RUBY_SHOVEL); add(RUBY_SWORD, 1, {{RUBY, 2}, {STICK, 1}}, T); armor(RUBY, RUBY_HELMET);
@@ -802,9 +808,10 @@ inline const std::vector<Recipe>& recipes() {
         add(AMBER_NECKLACE, 1, {{YARN, 1}, {AMBER, 1}});
         add(CROSS_NECKLACE, 1, {{YARN, 1}, {GOLD_CROSS, 1}});
         tools(VOLTARITE, VOLTARITE_PICK, VOLTARITE_AXE, VOLTARITE_SHOVEL); add(VOLTARITE_SWORD, 1, {{VOLTARITE, 2}, {STICK, 1}}, T); armor(VOLTARITE, VOLTARITE_HELMET);
-        add(BOLT_CORE, 1, {{VOLTARITE, 9}}, T); add(FIRE_CORE, 1, {{OBSIDIANITE, 9}}, T); add(FROST_CORE, 1, {{FROSTIUM, 9}}, T);
+        add(BOLT_CORE, 1, {{VOLTARITE, 9}}, T); add(FIRE_CORE, 1, {{FIRE_OPAL, 9}}, T); add(FROST_CORE, 1, {{FROSTIUM, 9}}, T);
         add(FIRE_WAND, 1, {{FIRE_CORE, 1}, {STICK, 2}}, T); add(FROST_WAND, 1, {{FROST_CORE, 1}, {STICK, 2}}, T); add(BOLT_WAND, 1, {{BOLT_CORE, 1}, {STICK, 2}}, T);
-        add(SULFUR_WAND, 1, {{XITEM, 1, XI_SULFUR_CORE}, {STICK, 2}}, T);  // ab 1.87 Schwefelstab aus dem Schwefelkern des Basaltkönigs
+        add(SULFUR_WAND, 1, {{XITEM, 1, XI_SULFUR_CORE}, {STICK, 2}}, T);
+        add(XITEM, 1, {{XITEM, 1, XI_SULFUR_CORE}, {YARN, 1}}, false, XI_SULFUR_NECKLACE);  // ab 1.89 Schwefelkette (wie die anderen Ketten ohne Werkbank)  // ab 1.87 Schwefelstab aus dem Schwefelkern des Basaltkönigs
         add(BOLT_NECKLACE, 1, {{YARN, 1}, {BOLT_CORE, 1}});
         add(GLOWSTICK, 16, {{ECTOPLASM, 3}}, T); add(GLOWSTICK, 16, {{JELLY_GOO, 3}}, T);
         add(FEATHER_NECKLACE, 1, {{YARN, 1}, {FEATHER, 3}});
@@ -869,20 +876,20 @@ inline const std::vector<Recipe>& recipes() {
                 }
             }
         }
-        {   // Schattenteile am Amboss: je ein Teil derselben Art aus Diamant, Obsidianit, Glasit, Frostium, Rubin, Azurit (Rüstung dazu Voltarit)
-            const uint8_t helm[7] = {DIAMOND_HELMET, OBSIDIANITE_HELMET, GLASIT_HELMET, FROSTIUM_HELMET, RUBY_HELMET, AZURITE_HELMET, VOLTARITE_HELMET};
+        {   // Schattenteile am Amboss: je ein Teil derselben Art aus Diamant, Feueropal, Glasit, Frostium, Rubin, Azurit (Rüstung dazu Voltarit)
+            const uint8_t helm[7] = {DIAMOND_HELMET, FIRE_OPAL_HELMET, GLASIT_HELMET, FROSTIUM_HELMET, RUBY_HELMET, AZURITE_HELMET, VOLTARITE_HELMET};
             for (int sl = 0; sl < 4; ++sl) {
                 Recipe r; r.out = uint8_t(SHADOW_HELMET + sl); r.n = 1; r.table = true;
                 for (uint8_t h : helm) r.ing.push_back(Ing{uint8_t(h + sl), 1, 0});
                 v.push_back(r);
             }
-            const uint8_t pick[6] = {DIAMOND_PICK, OBSIDIANITE_PICK, GLASIT_PICK, FROSTIUM_PICK, RUBY_PICK, AZURITE_PICK};
+            const uint8_t pick[6] = {DIAMOND_PICK, FIRE_OPAL_PICK, GLASIT_PICK, FROSTIUM_PICK, RUBY_PICK, AZURITE_PICK};
             for (int k = 0; k < 3; ++k) {
                 Recipe r; r.out = uint8_t(SHADOW_PICK + k); r.n = 1; r.table = true;
                 for (int m = 0; m < 6; ++m) r.ing.push_back(Ing{m == 0 ? uint8_t(WOOD_PICK + 4 * k + 3) : uint8_t(pick[m] + k), 1, 0});  // Diamant: WOOD_PICK + 4*Art + 3
                 v.push_back(r);
             }
-            add(SHADOW_SWORD, 1, {{DIAMOND_SWORD, 1}, {OBSIDIANITE_SWORD, 1}, {GLASIT_SWORD, 1}, {FROSTIUM_SWORD, 1}, {RUBY_SWORD, 1}, {AZURITE_SWORD, 1}}, T);
+            add(SHADOW_SWORD, 1, {{DIAMOND_SWORD, 1}, {FIRE_OPAL_SWORD, 1}, {GLASIT_SWORD, 1}, {FROSTIUM_SWORD, 1}, {RUBY_SWORD, 1}, {AZURITE_SWORD, 1}}, T);
         }
         return v;
     }();

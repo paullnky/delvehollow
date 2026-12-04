@@ -2,6 +2,44 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.89 – 04.12.2026
+
+### Neu
+- **Rosthain (Rustwood):** neues Waldbiom mit orange-braunem Gras, Wildgras und Laub, etwa so häufig wie Rubin- und Azurwald.
+  Seine Bäume liefern **Rostholzstämme**; aus einem Stamm werden 4 **Rostbretter**, daraus wie bei den anderen Holzarten
+  Rostholztreppe, Rostholzstufe, Werkbank, Stöcke, Truhe und alles andere aus beliebigen Brettern. Das Laub lässt Rost-Setzlinge fallen.
+- **Feueropal:** neuer Edelstein unter dem Rosthain, so selten wie Diamant und die anderen Edelsteine. Daraus entstehen am Amboss
+  Feueropal-Werkzeuge, -Schwert und -Rüstung; die volle Rüstung macht immun gegen Feuer und Lava. Für die Schattenrüstung werden
+  jetzt die Feueropal-Teile gebraucht.
+- **Fuchs:** Im Rosthain lebt ein Fuchs in Fuchsfarben (rotorange mit hellem Bauch und weißer Schwanzspitze).
+- **Schwefelkette:** Aus dem Schwefelkern des Basaltkönigs und 1 Garn. Sie hat einen eigenen Platz im Inventar neben dem der
+  Spinnenkette und macht immun gegen das Gift des Schwefelsuds. Der Schwefelkern hängt in der Mitte der Kette.
+
+### Geändert
+- **Magmakrokodil:** lebt nur noch an den Lavaseen im Untergrund, schwimmt in der Lava hin und her, steigt an Land und wieder
+  hinein und greift Spieler an.
+- **Basaltfestung:** Die Halle des Basaltkönigs ist immer quadratisch, 23 mal 23 Blöcke (vorher 23 mal 11 oder 15). Dafür ist
+  der Grundriss etwas größer (10 oder 11 Zellen je Seite).
+- **Kohle** ist wieder schwarz, als Gegenstand und im Erz.
+- Die Sondererze heißen jetzt überall **Edelsteine**.
+- Die Schwefeltiefe heißt jetzt **Schwefelbruch** (Sulfur Rift).
+- Die Glanzpunkte auf dem Feueropal sind goldgelb.
+
+### Entfernt
+- **Ascheöde** mit verbrannter Erde, Glutsträuchern, Asche und Ascheregen. In bereits gespeicherten Gegenden wird verbrannte Erde
+  zu Gras bzw. Erde, verbrannte Sträucher verschwinden; Asche im Inventar entfällt.
+- **Obsidianit:** Erz, Edelstein, Werkzeuge und Rüstung sind jetzt Feueropal. Vorhandene Obsidianit-Gegenstände werden zu den
+  entsprechenden Feueropal-Gegenständen, gespeichertes Obsidianit-Erz zu Feueropal-Erz.
+- **Grillen.**
+
+### Behoben
+- Schatten von Tieren und Gegnern lagen an Kanten und Stufen teilweise in der Luft. Sie erscheinen jetzt nur noch auf Boden
+  in ihrer Höhe.
+- Das Gesims aus Basalttreppen an den Türmen der Basaltfestung fehlte auf der Seite zur Festung und an den Tortürmen über dem Weg.
+- Schwefelkristalle schwebten manchmal in der Luft: an den Türmen über dem Dach und dort, wo die Festung oder ein Becken ihren
+  Halt entfernt hatte.
+- Der Name des Setzlings fehlte in einer Liste der Gegenstandsnamen.
+
 ## 1.88 – 04.12.2026
 
 ### Geändert
@@ -80,7 +118,7 @@ Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer 
 - **Die Schwefeltiefe ist eine eigene Welt:** Beim Sprung in das Schwefelloch erscheint ein Ladebildschirm, während die Umgebung
   aufgebaut wird, ebenso auf dem Rückweg und beim Wiederbeleben in der Oberwelt. Bestehende Spielstände werden beim Laden
   aufgeteilt; Bauwerke in der Schwefeltiefe bleiben erhalten. In der Oberwelt endet die Welt dort, wo früher die Schwefeltiefe lag.
-- **Schattenrüstung und Schattenwerkzeuge nutzen sich wieder ab**, halten aber ein Viertel länger als die aus Sondererzen.
+- **Schattenrüstung und Schattenwerkzeuge nutzen sich wieder ab**, halten aber ein Viertel länger als die aus Edelsteinen.
 - **Rückweg immer möglich:** Das Schwefelloch der Schwefeltiefe führt auch ohne Schattenrüstung zurück, etwa wenn sie verloren
   ging oder zerbrochen ist.
 - Hinweis am Schwefelloch: „Eintritt nur mit vollständiger Schattenrüstung“; der Text passt immer ganz auf den Bildschirm.
@@ -494,7 +532,7 @@ Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer 
 - **Schwimmende Gegner:** Wer den Spieler jagt, folgt ihm jetzt auch ins Wasser und schwimmt; von sich aus gehen Tiere weiterhin nicht
   ins Wasser. Jagende Gegner springen bis zu drei Blöcke tief hinunter, statt an der Kante stehen zu bleiben.
 - **Sandsturm:** deutlich weitere Sicht (etwa 45 statt 25 Blöcke), und Sandstürme gibt es nur noch tagsüber.
-- **Sondererze** (Obsidianit, Glasit, Frostium, Rubin, Azurit, Voltarit) lassen sich wie Diamanterz schon mit der Eisenspitzhacke abbauen.
+- **Edelsteine** (Obsidianit, Glasit, Frostium, Rubin, Azurit, Voltarit) lassen sich wie Diamanterz schon mit der Eisenspitzhacke abbauen.
 - **Holztüren** entstehen aus drei Brettern statt drei Stämmen (weiterhin in jeder Holzart).
 - **Baumfällen** nur noch bei gewachsenen Bäumen: Selbst gesetzte Stämme fallen nicht mehr als ganzer Stamm, Bauwerke bleiben heil.
 - **Unterirdische Räume** sind nochmals häufiger.
@@ -614,7 +652,7 @@ Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer 
   Einsammeln sowie Menüs und Knöpfe**.
 - **Handbuch** (neu im Hauptmenü): Grundlagen (Steuerung, Abbauen, Herstellen, Ofen, Leben und Essen, Tag und Nacht, Tod und Grabstein,
   Rüstung und Sets, Amboss, Ketten, Mana und Zauberstäbe, Truhen und Sortieren, Recycler, Angeln, Ballon, Karte und Wegpunkte, fliegende
-  Inseln, Wasser und Lava, Biome und Sondererze, Pflanzen), alle Gegenstände (mit Rezept als Gitter, Werten und Wirkung), Blöcke mit
+  Inseln, Wasser und Lava, Biome und Edelsteine, Pflanzen), alle Gegenstände (mit Rezept als Gitter, Werten und Wirkung), Blöcke mit
   besonderer Funktion und alle Erze sowie alle Tiere (Lebensraum, Verhalten, Beute, Leben). Deutsch und Englisch; jeder Gegenstand und jedes Tier hat einen
   Eintrag.
 - **Wasser fließt wie Lava:** fällt nach unten, breitet sich auf festem Grund bis zu 3 Blöcke weit aus (alle 0,5 s ein Schritt) und weicht
@@ -636,7 +674,7 @@ Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer 
 - **Kerne:** Feuerkern aus 9 Obsidianit, Frostkern aus 9 Frostium (Bild neu gezeichnet: Schneekristall), Blitzkern aus 9 Voltarit.
 - **Manabalken:** blau, rechts über der Schnellleiste, im Stil des Lebensbalkens mit 20 Punkten; 1 Mana je Sekunde zurück. Die
   Rüstungsanzeige rückt darüber.
-- **Voltarit:** neues Sondererz nur auf den fliegenden Inseln, in kleinen Nestern, etwa dreimal so dicht wie die Sondererze im Untergrund. Gelbe **Voltaritrüstung**, so stark wie die anderen
+- **Voltarit:** neuer Edelstein nur auf den fliegenden Inseln, in kleinen Nestern, etwa dreimal so dicht wie die Edelsteine im Untergrund. Gelbe **Voltaritrüstung**, so stark wie die anderen
   Sonderrüstungen. Volles Set: **Gleiten** – in der Luft die Sprungtaste halten, dann segelt man langsam nach vorn und unten (6 Blöcke je
   Sekunde vorwärts, 2 abwärts, kein Fallschaden). Die Wirkung steht wie bei den anderen Rüstungen unter dem Namen.
 - **Amboss** mit sieben Feldern: Für ein Schattenteil kommt ein Voltaritteil dazu; die Schattenrüstung kann damit auch gleiten.
@@ -932,7 +970,7 @@ Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer 
   Jetzt gerundet: Diamantspitzhacke neu oder kaum benutzt 3 Diamanten, halb verbraucht 2, fast kaputt 0. Kohleverbrauch gleich.
 - **Amboss mit sechs Feldern:** Schattenteile brauchen jetzt zusätzlich das Diamantteil (Rüstung, Spitzhacke, Axt, Schaufel,
   Schwert): Diamant + Obsidianit + Glasit + Frostium + Rubin + Azurit.
-- **Sonderwirkung im Namen:** Hält man im Inventar ein Rüstungsteil aus Sondererz, steht unter seinem Namen die Wirkung des vollen
+- **Sonderwirkung im Namen:** Hält man im Inventar ein Rüstungsteil aus einem Edelstein, steht unter seinem Namen die Wirkung des vollen
   Sets (Obsidianit: immun gegen Lava und Feuer, Glasit: 30 Prozent schneller, Frostium: kein Fallschaden, Rubin: Gegner und Tiere
   können nicht schaden, Azurit: unter Wasser atmen, Schatten: unzerstörbar und alle Wirkungen).
 
@@ -999,7 +1037,7 @@ Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer 
 - **Neue Biom-Anteile:** Wald 20 %, Savanne 20 %, Rubinwald, Azurwald, Wüste, Ascheöde und Winterwald je 12 %.
 - **Neues Tier Azurluchs** (Textur): lebt nur im Azurwald, verhält sich wie der Rubinfuchs (wehrt sich, wenn
   man ihn angreift) und lässt dieselben Sachen fallen (1–3 Fleisch, 1–3 Leder).
-- **Neues Sondererz Azurit** (tief königsblau, deutlich anders als Diamant, Frostium und Blauschiefer): nur unter dem Azurwald,
+- **Neuer Edelstein Azurit** (tief königsblau, deutlich anders als Diamant, Frostium und Blauschiefer): nur unter dem Azurwald,
   so selten wie Obsidianit, Glasit, Frostium und Rubin. Aus Azurit: Spitzhacke, Axt, Schaufel, Schwert und eine Azuritrüstung,
   so stark wie die Rubin-Sachen. **Volle Azuritrüstung: unter Wasser atmen.**
 - **Grassamen:** Beim Abbau jedes Grasblocks fällt zu 20 % ein Samen derselben Sorte (Grassamen, Rubingrassamen, Azurgrassamen;
@@ -1260,9 +1298,9 @@ Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer 
   - Aus dem Behälter geht es zurück ins Inventar, dann in die Hotbar.
   - Das Verschieben ist neu geschrieben: Was nicht passt, bleibt immer im Quellplatz. Vorher konnten Gegenstände verschwinden.
 - **Controller, MENU-Knopf:** Der Knopf im Inventar ist jetzt mit dem gelben Rahmen anwählbar (vom Inventar nach oben links).
-- **Seltene Erze in Höhlen:** Diamant und die Sondererze (Obsidianit, Glasit, Frostium, Rubin) liegen an Höhlenwänden deutlich seltener.
+- **Seltene Erze in Höhlen:** Diamant und die Edelsteine (Obsidianit, Glasit, Frostium, Rubin) liegen an Höhlenwänden deutlich seltener.
   - An Wänden bleibt nur ein Viertel statt der Hälfte.
-  - Diamant-Wandadern gibt es nur noch in jedem 4. Chunk, Sondererz-Wandadern in jedem 8.
+  - Diamant-Wandadern gibt es nur noch in jedem 4. Chunk, Edelstein-Wandadern in jedem 8.
 - **Gegenstand in der Hand** wird nicht mehr gespiegelt, sondern so gezeigt wie im Inventar.
 - **Tür:**
   - Neue Texturen: Vorderseite mit Griff, Rückseite, beide Kanten, Ober- und Unterseite. Der Griff sitzt immer
@@ -1391,7 +1429,7 @@ Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer 
   weichem Altrosa. Kein Schnee auf dem Rubinwald.
   * Rubinholz ergibt 4 **Rubinbretter**. Rubinbretter und Rubinholz gehen in allen Rezepten für Bretter bzw. Holz (Stöcke, Werkbank,
     Truhe, Tür...) und brennen im Ofen. Rubinlaub lässt **Rubin-Setzlinge** fallen, die zu Rubinbäumen wachsen.
-  * **Rubinerz** nur unter dem Rubinwald, auf derselben Höhe und ebenso selten wie Glasit, Frostium und Obsidianit. Die anderen Sondererze gibt es dort nicht.
+  * **Rubinerz** nur unter dem Rubinwald, auf derselben Höhe und ebenso selten wie Glasit, Frostium und Obsidianit. Die anderen Edelsteine gibt es dort nicht.
 - **Rubin-Werkzeuge, Rubin-Schwert, Rubinrüstung:** gleiche Rezepte wie bei den anderen Materialien, so stark wie Glasit, Frostium und
   Obsidianit. Die volle Rubinrüstung macht **immun gegen Angriffe von Tieren**.
 - **Amboss mit 4 Feldern** im Quadrat: Obsidianit + Glasit + Frostium + Rubin (je ein Teil derselben Art) ergeben ein Schattenteil.

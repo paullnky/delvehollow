@@ -230,6 +230,19 @@ public:
     static constexpr uint32_t SD182_FLAG = 0x10000000u;  // ab 1.82: Schwefeltiefe mit dem neuen Gelände (ältere Chunks dort werden neu erzeugt)
     static constexpr uint32_t SD183_FLAG = 0x08000000u;  // ab 1.83: nochmals neues Gelände der Schwefeltiefe
     static constexpr uint32_t SD184_FLAG = 0x04000000u;  // ab 1.84: fließende Hänge, Stufenbecken, neue Portalkammer
+    static constexpr uint32_t RW189_FLAG = 0x02000000u;  // ab 1.89: Rosthain statt Ascheöde (IDs 29, 46, 47 tragen Rostholz)
+    // ab 1.89: ältere Spielstände: Obsidianit-Erz (29) -> Feueropal-Erz, verbrannte Erde (46) -> Gras bzw. Erde, verbrannter Busch (47) -> Luft
+    static void migrate189(uint8_t* d) {
+        auto idx = [](int x, int y, int z) { return size_t((y * CZ + z) * CX + x); };  // wie Chunk::idx
+        for (int y = 0; y < CY; ++y)
+            for (int z = 0; z < CZ; ++z)
+                for (int x = 0; x < CX; ++x) {
+                    uint8_t& b = d[idx(x, y, z)];
+                    if (b == 29) b = FIRE_OPAL_ORE;
+                    else if (b == 47) b = AIR;
+                    else if (b == 46) b = (y + 1 < CY && (d[idx(x, y + 1, z)] == AIR || d[idx(x, y + 1, z)] == 47)) ? uint8_t(GRASS) : uint8_t(DIRT);
+                }
+    }
     // ab 1.82: Bleichsalz (138) -> Salz (156); Bleichsalztreppe/-stufe (zweites Material der Rubinholztreppe bzw. Nadelholzstufe) ->
     // Salztreppe/-stufe; Basalt mit Schwefelkruste -> Basalt
     static void migrate182(uint8_t* d, uint8_t* m) {
@@ -284,7 +297,7 @@ public:
             bytes += b.data.size();
         }
         out.reserve(out.size() + bytes + 4);
-        putU32(out, n | META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG | SD183_FLAG | SD184_FLAG);
+        putU32(out, n | META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG | SD183_FLAG | SD184_FLAG | RW189_FLAG);
         for (auto& kv : chunks_) {
             if (!kv.second->edited) continue;
             const auto& d = saveCache_[kv.first].data;
@@ -302,7 +315,8 @@ public:
         const bool orientMeta = (n & ORIENT_FLAG) != 0;  // ab 1.60
         const bool meta8 = (n & META8_FLAG) != 0;  // ab 1.73
         const bool sd181ok = (n & SD182_FLAG) != 0;  // ab 1.82 (Spielstände aus 1.81 hatten eine ganz andere Schwefeltiefe)
-        n &= ~(META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG | SD183_FLAG | SD184_FLAG);
+        const bool rw189 = (n & RW189_FLAG) != 0;  // ab 1.89
+        n &= ~(META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG | SD183_FLAG | SD184_FLAG | RW189_FLAG);
         if (n > 100000) return false;
         for (uint32_t k = 0; k < n; ++k) {
             uint32_t ucx, ucz, rc;
@@ -368,7 +382,7 @@ public:
             std::memcpy(c.rawMeta(), s.meta.data(), Chunk::META_BYTES);
             for (int i = 0; i < Chunk::SIZE; ++i)  // entfernte Blöcke (Eisenblock aus 1.24) verschwinden
                 if (c.raw()[i] == CACTUS) c.raw()[i] = AIR;  // ab 1.48 Kakteen (die frühere Eisenblock-ID ist ab 1.63 der Geleeblock)
-            migrate182(c.raw(), c.rawMeta());
+            if (!rw189) { migrate182(c.raw(), c.rawMeta()); migrate189(c.raw()); }  // ab 1.89 nur für ältere Spielstände
             c.torches.clear();  // Fackelliste aus den geladenen Blöcken neu aufbauen
             for (int y = 0; y < CY; ++y)
                 for (int z = 0; z < CZ; ++z)
@@ -633,7 +647,7 @@ public:
                         if (c.get(lx, y, lz) != AIR) { top = y; break; }
                     if (top < SEA_LEVEL + 1 || top > ROCK_Y) continue;
                     uint8_t b = c.get(lx, top, lz);
-                    if (b != GRASS && b != SAND && b != SNOW && !(b == ASH && s.biome == int(wgen::ASH_WASTE))) continue;
+                    if (b != GRASS && b != SAND && b != SNOW) continue;
                     if (c.get(lx, top + 1, lz) != AIR || c.get(lx, top + 2, lz) != AIR) continue;
                     int wx = dcx * CX + lx, wz = dcz * CZ + lz;
                     if (s.biome >= 0 && int(biomeAt(wx, wz)) != s.biome) continue;

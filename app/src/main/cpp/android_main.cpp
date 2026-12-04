@@ -95,7 +95,7 @@ int iconTile(uint8_t type, uint16_t dmg = 0) {
     if (type == SPRUCE_SAPLING) return TILE_SPRUCE_SAPLING;
     if (type == AZURE_SAPLING) return TILE_AZURE_SAPLING;
     if (type == GOLD_SAPLING) return TILE_GOLD_SAPLING;
-    if (type == BURNT_BUSH) return TILE_BURNT_BUSH;
+    if (type == RUST_SAPLING) return TILE_RUST_SAPLING;  // ab 1.89
     if (type == FENCE) return TILE_FENCE_ICON;     // ab 1.59
     if (type == FENCE_GATE) return TILE_GATE_ICON;
     if (type == GLASS_PANE) return TILE_PANE_ICON;
@@ -1131,6 +1131,7 @@ struct Game {
         if (armorInfo(st.type, ai)) return &inv.armor[ai.slot];
         if (st.type == BACKPACK) return &inv.backpack;
         if (isX(st, XI_SPIDER_NECKLACE)) return &inv.spiderJewel;  // ab 1.75
+        if (isX(st, XI_SULFUR_NECKLACE)) return &inv.sulfurJewel;  // ab 1.89
         if (isNecklace(st.type)) {  // freier Kettenplatz zuerst, sonst der erste
             if (inv.jewel.empty()) return &inv.jewel;
             if (inv.jewel2.empty()) return &inv.jewel2;
@@ -1211,7 +1212,7 @@ struct Game {
         if (!u.st || u.st->empty() || (u.kind != 0 && u.kind != 7)) return false;
         Stack& st = *u.st;
         const bool inInv = u.st >= &inv.slots[0] && u.st < &inv.slots[INV_SLOTS];
-        const bool worn = (u.st >= inv.armor && u.st < inv.armor + 4) || u.st == &inv.backpack || u.st == &inv.jewel || u.st == &inv.jewel2 || u.st == &inv.jewel3 || u.st == &inv.jewel4 || u.st == &inv.spiderJewel || u.st == &inv.offhand;
+        const bool worn = (u.st >= inv.armor && u.st < inv.armor + 4) || u.st == &inv.backpack || u.st == &inv.jewel || u.st == &inv.jewel2 || u.st == &inv.jewel3 || u.st == &inv.jewel4 || u.st == &inv.spiderJewel || u.st == &inv.sulfurJewel || u.st == &inv.offhand;
         bool done = false;
         if (containerScreen() && inInv) {  // ab 1.39: aus Inventar oder Hotbar in den Behälter (Ofen/Recycler nur, was passt)
             done = transferTo(st, containerTargets(st)) > 0;
@@ -2139,7 +2140,7 @@ struct Game {
         loadedWorldX = loadedActiveSulfur = false;
         wardensDone.clear(); rewardMsgUntil = -1.0;
         loadedRafts.clear(); loadedRaftRide = -1;  // ab 1.74
-        loadedSpiderJewel = Stack(); nightVisionT = 0.f; queensDone.clear();  // ab 1.75
+        loadedSpiderJewel = Stack(); loadedSulfurJewel = Stack(); nightVisionT = 0.f; queensDone.clear();  // ab 1.75
         soupT = 0.f;  // ab 1.78
         saver.wait();  // ab 1.66: ein noch laufender Hintergrund-Speichervorgang muss fertig sein
         FILE* f = fopen(slotPath(curSlot).c_str(), "rb");
@@ -2337,6 +2338,7 @@ struct Game {
 
         inv = loaded;
         inv.spiderJewel = loadedSpiderJewel; loadedSpiderJewel = Stack();  // ab 1.75
+        inv.sulfurJewel = loadedSulfurJewel; loadedSulfurJewel = Stack();  // ab 1.89
         (void)lgod;
         respawnCores = lcores;
         graves = lgraves;
@@ -2365,7 +2367,7 @@ struct Game {
         balloons.insert(balloons.end(), loadedRafts.begin(), loadedRafts.end());
         loadedRafts.clear(); loadedRaftRide = -1;
         recyclers = loadedR;
-        ashSkyInit = false; butterflies.clear(); crickets.clear(); dragonflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
+        ashSkyInit = false; butterflies.clear(); dragonflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
         pos = {x, y, z};
         yaw = yw;
         pitch = std::max(-1.5f, std::min(1.5f, pt));
@@ -2417,7 +2419,7 @@ struct Game {
         std::swap(mobs, otherMobs); std::swap(drops, otherDrops); std::swap(balloons, otherBalloons);
         riding = -1;
         particles.clear(); mistOrbs.clear(); corpses.clear(); dmgNums.clear(); spells.clear(); bolts.clear(); glowProj.clear();
-        butterflies.clear(); crickets.clear(); dragonflies.clear(); fireflies.clear(); flocks.clear();
+        butterflies.clear(); dragonflies.clear(); fireflies.clear(); flocks.clear();
         leafQ = decltype(leafQ)(); leafQueued.clear();
         ashSkyInit = false;
         loadOrderYaw = 1e9f;
@@ -2454,6 +2456,7 @@ struct Game {
     int loadedRaftRide = -1;
     // ----- ab 1.75: Zusatzblock Q (Spinnenkette, Nachtsicht in Sekunden, besiegte Spinnenköniginnen je Nest) -----
     Stack loadedSpiderJewel;
+    Stack loadedSulfurJewel;  // ab 1.89
     // ab 1.76 Essen über den Knopf ESSEN: die Figur isst EAT_TIME Sekunden lang (Kauen, Krümel), erst dann wirkt es.
     // Wer den Platz wechselt, das Inventar öffnet oder den Stapel verliert, bricht ab und behält das Stück.
     static constexpr float EAT_TIME = 1.25f;
@@ -2708,6 +2711,7 @@ struct Game {
         putU32(d, uint32_t(queensDone.size()));
         for (int64_t k : queensDone) { putU32(d, uint32_t(uint64_t(k) & 0xFFFFFFFFu)); putU32(d, uint32_t(uint64_t(k) >> 32)); }
         putF32(d, soupT);  // ab 1.78
+        putStack(d, inv.sulfurJewel);  // ab 1.89 Schwefelkette (ältere Stände enden vorher)
     }
     void deserializeCave175(const uint8_t* p, const uint8_t* e) {
         Stack s;
@@ -2720,6 +2724,9 @@ struct Game {
         for (uint32_t i = 0; i < n; ++i) { uint32_t lo, hi; if (!getU32(p, e, lo) || !getU32(p, e, hi)) return; queensDone.insert(int64_t(uint64_t(lo) | (uint64_t(hi) << 32))); }
         float st;
         if (getF32(p, e, st) && std::isfinite(st)) soupT = std::max(0.f, std::min(SOUP_TIME, st));  // ab 1.78
+        else return;
+        Stack sj;
+        if (getStack(p, e, sj) && (sj.empty() || isX(sj, XI_SULFUR_NECKLACE))) loadedSulfurJewel = sj;  // ab 1.89
     }
     bool deserializeRafts(const uint8_t*& p, const uint8_t* e) {
         uint32_t n = 0, r = 0;
@@ -2856,7 +2863,7 @@ struct Game {
         phantomChest = Chest();
         phantomOpen = false;
         recyclers.clear();
-        ashSkyInit = false; butterflies.clear(); crickets.clear(); dragonflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
+        ashSkyInit = false; butterflies.clear(); dragonflies.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
         particles.clear();
         drops.clear(); saplings.clear(); respawnCores.clear(); lastPortal = {0, -1, 0}; mistOrbs.clear(); portalFade = portalCd = 0.f; kbX = kbZ = 0.f; graves.clear(); lastDeath = {0, -1, 0}; waypoints.clear(); glowLife.clear(); glowProj.clear(); spells.clear(); bolts.clear(); dmgNums.clear(); mana = MANA_MAX; wandCd[0] = wandCd[1] = wandCd[2] = wandCd[3] = 0.f; wpEdit = -1; kbOpen = false; mobs.clear(); balloons.clear(); riding = -1; seated = false; balVert = 0.f; balBreak = -1; balProg = 0.f; pebbles.clear(); lastShotT = -10.0; eagleSpawnT = 0.f; jellySpawnT = 0.f; spawnedChunks.clear(); mobSpawnT = 0.f; leafQ = decltype(leafQ)(); leafQueued.clear(); leafScanned.clear();
         thumbNextT = 0.0; menuAfterThumb = false; thumbUnsaved = false;  // ab 1.70
@@ -3819,7 +3826,7 @@ struct Game {
         if (ladder && !inWater && pos.y > yPreV) stats.climbed += pos.y - yPreV;  // ab 1.66: geklettert (Leiter oder Krallen)
         if (onGround || inWater || inLava || ladder) fallPeak = pos.y; else fallPeak = std::max(fallPeak, pos.y);  // Leiter fängt den Fall ab
         // Lava: sofort und dann alle 0,5 s 4 Punkte (2 Herzen); danach brennt man noch 8 s (1 Punkt je Sekunde), Wasser löscht
-        const bool lavaProof = fullArmorSet(inv.armor, 2);  // volle Obsidianit-Rüstung: immun gegen Lava und Feuer (nur Obsidianit)
+        const bool lavaProof = fullArmorSet(inv.armor, 2);  // volle Feueropal-Rüstung: immun gegen Lava und Feuer (nur Feueropal)
         if (lavaProof) burnT = 0.f;
         if (inLava && !lavaProof) {
             lavaDmgT -= dt;
@@ -3835,9 +3842,10 @@ struct Game {
                 if (burnTickT <= 0.f) { hurt(1.f); burnTickT = 1.f; }
             }
         }
-        // ab 1.81 Schwefelsud ist giftig: solange man darin steht oder schwimmt, jede Sekunde ein halbes Herz (durch jede Rüstung)
+        // ab 1.81 Schwefelsud ist giftig: solange man darin steht oder schwimmt, jede Sekunde ein halbes Herz (durch jede Rüstung);
+        // ab 1.89 macht die Schwefelkette in ihrem Platz immun dagegen
         const uint8_t headB = world.get((int)std::floor(pos.x), (int)std::floor(pos.y + EYE_H), (int)std::floor(pos.z));
-        if ((bodyB == SUD || headB == SUD || world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.05f), (int)std::floor(pos.z)) == SUD) && !dead) {
+        if (!isX(inv.sulfurJewel, XI_SULFUR_NECKLACE) && (bodyB == SUD || headB == SUD || world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.05f), (int)std::floor(pos.z)) == SUD) && !dead) {
             sudDmgT -= dt;
             if (sudDmgT <= 0.f) { hurt(SUD_DMG, true); sudDmgT = 1.f; }
         } else sudDmgT = 0.f;
@@ -3983,7 +3991,7 @@ struct Game {
     static int mobVoice(int type) {
         switch (type) {
             case MOB_EAGLE: return AV_EAGLE;
-            case MOB_FOX: case MOB_LYNX: return AV_FOX;  // der Luchs bekommt später eigene Stimmen
+            case MOB_FOX: case MOB_RFOX: case MOB_LYNX: return AV_FOX;  // der Luchs bekommt später eigene Stimmen
             case MOB_BOAR: return AV_BOAR;
             case MOB_CRYPT: case MOB_MUMMY: case MOB_YETI: return AV_CRYPT;  // ab 1.72 die Mumie mit der Stimme des Gruftschreiters, ab 1.73 der Yeti tiefer
             case MOB_TROLL: return AV_BOAR;  // ab 1.73: tiefes Grunzen
@@ -4195,13 +4203,13 @@ struct Game {
                     const uint8_t b = c->get(lx, y, lz);
                     const int wx = c->cx * CX + lx, wz = c->cz * CZ + lz;
                     if (b == WATER) continue;
-                    if (!isGrassB(b) && b != SNOW && b != ASH && y > 0 && !isShaped(b) &&
-                        (isGrassB(c->get(lx, y - 1, lz)) || c->get(lx, y - 1, lz) == ASH)) {  // zugedecktes Gras und verbrannte Erde werden Erde (Schneedecke nicht)
+                    if (!isGrassB(b) && b != SNOW && y > 0 && !isShaped(b) &&
+                        isGrassB(c->get(lx, y - 1, lz))) {  // zugedecktes Gras wird Erde (Schneedecke nicht)
                         world.set(wx, y - 1, wz, DIRT);
                         needsSave = true;
                         continue;
                     }
-                    if ((isGrassB(b) || b == ASH) && c->get(lx, y + 1, lz) == WATER) {  // ab 1.59: unter Wasser wird Gras und verbrannte Erde zu Erde
+                    if (isGrassB(b) && c->get(lx, y + 1, lz) == WATER) {  // ab 1.59: unter Wasser wird Gras zu Erde
                         world.set(wx, y, wz, DIRT);
                         needsSave = true;
                         continue;
@@ -4253,6 +4261,7 @@ struct Game {
         switch (leaves) {
             case AZURE_LEAVES: return AZURE_SAPLING;    // ab 1.52
             case GOLD_LEAVES: return GOLD_SAPLING;      // ab 1.60
+            case RUST_LEAVES: return RUST_SAPLING;      // ab 1.89
             case RUBY_LEAVES: return RUBY_SAPLING;
             case PALM_LEAVES: return PALM_SAPLING;      // ab 1.49
             case SPRUCE_LEAVES: return SPRUCE_SAPLING;  // ab 1.49
@@ -4266,6 +4275,7 @@ struct Game {
             case SPRUCE_SAPLING: return SPRUCE_LEAVES;
             case AZURE_SAPLING: return AZURE_LEAVES;
             case GOLD_SAPLING: return GOLD_LEAVES;
+            case RUST_SAPLING: return RUST_LEAVES;  // ab 1.89
             default: return LEAVES;
         }
     }
@@ -4317,6 +4327,7 @@ struct Game {
         if (kind == RUBY_SAPLING) grown = wgen::treeCrownT(rb, r, sp.x, sp.y, sp.z);  // ab 1.52 mit den 13 Kronenformen
         else if (kind == AZURE_SAPLING) grown = wgen::treeCrownT(ab, r, sp.x, sp.y, sp.z);
         else if (kind == GOLD_SAPLING) { wgen::GoldTreeBuf<WorldBuf> gb{wb}; grown = wgen::treeCrownT(gb, r, sp.x, sp.y, sp.z); }  // ab 1.60
+        else if (kind == RUST_SAPLING) { wgen::RustTreeBuf<WorldBuf> tb{wb}; grown = wgen::treeCrownT(tb, r, sp.x, sp.y, sp.z); }  // ab 1.89
         else if (kind == PALM_SAPLING) grown = wgen::palmTreeT(wb, sp.x, sp.y, sp.z, 4 + r.nextInt(3), true);  // ab 1.49
         else if (kind == SPRUCE_SAPLING) grown = wgen::treeSpruceT(sb, r, sp.x, sp.y, sp.z);                 // ab 1.49
         else grown = wgen::treeCrownT(wb, r, sp.x, sp.y, sp.z);
@@ -4518,7 +4529,6 @@ struct Game {
         else if (isGrassB(b) && frand() < 0.20f) spawnDrop(grassSeedFor(b, x, z, uint8_t(brokenMeta))  /* ab 1.85 */, cx, cy, cz);  // ab 1.52: 20 % Grassamen derselben Sorte
         if (b == MUSHROOM_B) spawnDropStack(Stack{XITEM, 1, XI_MUSHROOM}, cx, y + 0.3f, cz);  // ab 1.75 Leuchtpilz
         if (b == WILD_GRASS && harvest && frand() < 0.5f) spawnDrop(WILD_GRASS_SEED, cx, y + 0.3f, cz);  // ab 1.62: 50 % Wildgrassamen
-        if (b == ASH && harvest && frand() < 0.20f) spawnDrop(ASH_ITEM, cx, cy, cz);  // ab 1.58: verbrannte Erde -> 20 % Asche
         if (isLeaves(b) && frand() < 0.05f) spawnDrop(saplingFor(b), cx, cy, cz);  // ab 1.49 auch Palmen-Setzlinge  // Palmblätter (ab 1.48): kein Setzling  // Laub: 5 % Setzling (bis 1.37: 25 %; Rubinlaub: Rubin-Setzling)
         if (isLog(b)) {  // Laub um den Stamm verliert evtl. den Anschluss und verschwindet langsam
             const int R = growth::LEAF_REACH;
@@ -4545,8 +4555,6 @@ struct Game {
             world.set(x, y + 1, z, AIR);
             if (isDoor(world.get(x, y + 2, z))) world.set(x, y + 2, z, AIR);
             spawnDropStack(Stack{WOOD_DOOR, 1, uint16_t(dw)}, cx, y + 1.3f, cz);
-        } else if (above == BURNT_BUSH) {
-            world.set(x, y + 1, z, AIR);  // ein Busch darauf zerfällt (lässt nichts fallen)
         } else if (above == WILD_GRASS || above == MUSHROOM_B || above == EGG_SAC_B) {
             removeBlockWithDrops(x, y + 1, z, above, true, false);  // ab 1.62: Wildgras darauf bricht mit ab (ab 1.75 auch Pilz und Eiersack)
         }
@@ -4636,6 +4644,7 @@ struct Game {
         take(inv.jewel3);
         take(inv.jewel4);
         take(inv.spiderJewel);  // ab 1.75
+        take(inv.sulfurJewel);  // ab 1.89
         take(inv.held);
         const int gx = (int)std::floor(pos.x), gz = (int)std::floor(pos.z);
         int gy = -1;
@@ -4769,7 +4778,7 @@ struct Game {
     // ----- Tiere -----
     // Biom eines Chunks aus der Oberfläche (4x4 Stichproben): Wüste = fast nur Sand, Schnee = viel Schnee, Asche, sonst Gras
     int chunkMobType(int cx, int cz, uint8_t& ground) const {
-        int sand = 0, snow = 0, grass = 0, water = 0, canopy = 0, ash = 0, desert = 0, ruby = 0, azure = 0;
+        int sand = 0, snow = 0, grass = 0, water = 0, canopy = 0, desert = 0, ruby = 0, azure = 0, rust = 0;
         const Chunk* ch = world.find(cx, cz);
         for (int i = 0; i < 4; ++i)
             for (int j = 0; j < 4; ++j) {
@@ -4785,21 +4794,22 @@ struct Game {
                 }
                 const uint8_t b = world.get(wx, y, wz);
                 if (tree) ++canopy;
-                if (b == SAND) ++sand; else if (b == SNOW) ++snow; else if (isGrassB(b)) ++grass; else if (b == ASH) ++ash; else if (isLiquid(b)) ++water;
+                if (b == SAND) ++sand; else if (b == SNOW) ++snow; else if (isGrassB(b)) ++grass; else if (isLiquid(b)) ++water;
                 if (ch) {
                     const uint8_t bio = ch->biome[(2 + 4 * j) * CX + (2 + 4 * i)];
                     if (bio == wgen::DESERT) ++desert;
                     if (bio == wgen::RUBY_FOREST) ++ruby;
                     if (bio == wgen::AZURE_FOREST) ++azure;
+                    if (bio == wgen::RUST_WOOD) ++rust;  // ab 1.89
                 }
             }
         if (sand >= 9 && water <= 1 && desert >= 8) { ground = SAND; return MOB_SCORPION; }  // Wüste
         if (sand >= 3 && water >= 2 && desert == 0) { ground = SAND; return MOB_CRAB; }       // Strand (nicht in der Wüste): Krabben
         if (snow >= 8) { ground = SNOW; return MOB_PENGUIN; }
         (void)canopy;
-        if (ash >= 8) { ground = ASH; return MOB_CROC; }                   // Aschebiom: Magmakrokodil
         if (grass >= 6 && ruby >= 8) { ground = GRASS; return MOB_FOX; }  // Rubinwald: Rubinfuchs
         if (grass >= 6 && azure >= 8) { ground = GRASS; return MOB_LYNX; }  // Azurwald (ab 1.52): Azurluchs
+        if (grass >= 6 && rust >= 8) { ground = GRASS; return MOB_RFOX; }  // ab 1.89 Rosthain: Fuchs
         if (grass >= 6) { ground = GRASS; return MOB_BOAR; }               // normale Biome (Gras): Wildschwein
         return -1;
     }
@@ -4825,6 +4835,7 @@ struct Game {
                 if (type == MOB_CRAB && bio == wgen::DESERT) continue;
                 if (type == MOB_FOX && bio != wgen::RUBY_FOREST) continue;
                 if (type == MOB_LYNX && bio != wgen::AZURE_FOREST) continue;
+                if (type == MOB_RFOX && bio != wgen::RUST_WOOD) continue;  // ab 1.89
             }
             Mob m;
             m.type = uint8_t(type);
@@ -4940,6 +4951,43 @@ struct Game {
     // ab 1.72 Mumie: nur nachts in der Wüste, auf Sand an der Oberfläche, 16-40 Blöcke vom Spieler; alle 15 s ein Versuch (60 %),
     // höchstens 3 in der Nähe. Bei Tagesanbruch versinken sie im Sand.
     float mummySpawnT = 0.f;
+    // ab 1.89 Magmakrokodil: lebt nur noch an den Lavaseen tief unten (Oberfläche auf Höhe 6). Alle 6 s ein Versuch, höchstens 4 in
+    // der Nähe, 12-40 Blöcke vom Spieler entfernt, am Ufer oder in der Lava. Es merkt sich seinen See (tx, tz) und bleibt dort.
+    float crocSpawnT = 0.f;
+    void spawnCrocs(float dt) {
+        crocSpawnT += dt;
+        if (crocSpawnT < 6.f) return;
+        crocSpawnT = 0.f;
+        if (dead || mobs.size() >= 300 || pos.y > float(lavafeat::TOP) + 40.f) return;
+        int near = 0;
+        for (const Mob& m : mobs) if (m.type == MOB_CROC && std::fabs(m.x - pos.x) < 64.f && std::fabs(m.z - pos.z) < 64.f) ++near;
+        if (near >= 4) return;
+        std::vector<lavafeat::Lake> lakes;
+        lavafeat::forNear(int64_t(world.seed()), (int)pos.x - 40, (int)pos.z - 40, (int)pos.x + 40, (int)pos.z + 40, [&](const lavafeat::Lake& L) { lakes.push_back(L); });
+        if (lakes.empty()) return;
+        for (int tries = 0; tries < 12; ++tries) {
+            const lavafeat::Lake& L = lakes[size_t(mrnd() * float(lakes.size())) % lakes.size()];
+            const int lb = int(mrnd() * float(L.nl)) % L.nl;
+            const float a = mrnd() * 6.2831853f, r = L.lr[lb] * (0.4f + 0.9f * mrnd());
+            const int wx = (int)std::floor(L.lx[lb] + std::cos(a) * r), wz = (int)std::floor(L.lz[lb] + std::sin(a) * r);
+            const float d = std::hypot(wx + 0.5f - pos.x, wz + 0.5f - pos.z);
+            if (d < 12.f || d > 40.f || !world.loaded(wx, wz)) continue;
+            int y = -1;
+            for (int yy = lavafeat::TOP + 2; yy <= lavafeat::TOP + 6; ++yy)  // Boden der Halle über der Lava bzw. am Ufer
+                if (world.get(wx, yy, wz) == AIR && world.get(wx, yy + 1, wz) == AIR && (mobSolid(wx, yy - 1, wz) || isLava(world.get(wx, yy - 1, wz)))) { y = yy; break; }
+            if (y < 0) continue;
+            Mob m;
+            m.type = MOB_CROC;
+            m.hp = MOB_MAX_HP;
+            m.x = wx + 0.5f; m.y = isLava(world.get(wx, y - 1, wz)) ? float(y - 1) : float(y); m.z = wz + 0.5f;
+            m.tx = L.lx[0]; m.tz = L.lz[0];
+            m.yaw = mrnd() * 6.2831853f; m.targetYaw = m.yaw;
+            m.idleT = 1.f + 2.f * mrnd();
+            m.rng = uint32_t(mrnd() * 4e9f) | 1u;
+            mobs.push_back(m);
+            return;
+        }
+    }
     void spawnMummies(float dt) {
         mummySpawnT += dt;
         if (mummySpawnT < 15.f) return;
@@ -5018,7 +5066,7 @@ struct Game {
         if (mobSpawnT >= 20.f) {
             mobSpawnT = 0.f;
             int near = 0;
-            for (const Mob& m : mobs) if (m.type != MOB_CRYPT && m.type != MOB_GHOST && m.type != MOB_EAGLE && m.type != MOB_MUMMY && m.type != MOB_TROLL && m.type != MOB_YETI && std::fabs(m.x - pos.x) < 128.f && std::fabs(m.z - pos.z) < 128.f) ++near;
+            for (const Mob& m : mobs) if (m.type != MOB_CRYPT && m.type != MOB_CROC && m.type != MOB_GHOST && m.type != MOB_EAGLE && m.type != MOB_MUMMY && m.type != MOB_TROLL && m.type != MOB_YETI && std::fabs(m.x - pos.x) < 128.f && std::fabs(m.z - pos.z) < 128.f) ++near;
             if (near < 10 && !offsets.empty()) {
                 int pcx, pcz;
                 playerChunk(pcx, pcz);
@@ -5034,6 +5082,7 @@ struct Game {
             spawnRats(dt);
             spawnGhosts(dt);
             spawnMummies(dt);  // ab 1.72
+            spawnCrocs(dt);    // ab 1.89 Magmakrokodile an den Lavaseen in der Tiefe
             spawnTrollsYetis(dt);  // ab 1.73
             spawnEagles(dt);
             spawnJellies(dt);
@@ -5051,7 +5100,7 @@ struct Game {
             Mob& m = mobs[i];
             const float effMul = m.slowT > 0.f ? 0.35f : 1.f;  // ab 1.67: Frost verlangsamt
             const bool stunned = m.stunT > 0.f;                // ab 1.67: Blitz lähmt (keine Bewegung, kein Angriff)
-            if ((m.type == MOB_CRYPT || m.type == MOB_GHOST || m.type == MOB_MUMMY || m.type == MOB_TROLL || m.type == MOB_YETI || mobClimbs(m.type)) && (std::fabs(m.x - pos.x) > 80.f || std::fabs(m.z - pos.z) > 80.f)) {  // weit weg: verschwindet
+            if ((m.type == MOB_CRYPT || m.type == MOB_CROC || m.type == MOB_GHOST || m.type == MOB_MUMMY || m.type == MOB_TROLL || m.type == MOB_YETI || mobClimbs(m.type)) && (std::fabs(m.x - pos.x) > 80.f || std::fabs(m.z - pos.z) > 80.f)) {  // weit weg: verschwindet
                 mobs[i] = mobs.back(); mobs.pop_back(); continue;
             }
             if (skinHumanoid(m.type) && (m.vanish >= 0.f || (ghostDay && m.hp > 0.f))) {  // ab 1.72: bei Tagesanbruch versinkt die Mumie im Sand (ab 1.73 Troll und Yeti ebenso)
@@ -5256,11 +5305,29 @@ struct Game {
         const float u0 = ((TILE_SHADOW % ATLAS_N) + e) * invN, u1 = ((TILE_SHADOW % ATLAS_N) + 1 - e) * invN;
         const float v0 = ((TILE_SHADOW / ATLAS_N) + e) * invN, v1 = ((TILE_SHADOW / ATLAS_N) + 1 - e) * invN;
         const float yy = gy + 0.02f;
-        // Deckkraft je Schatten über die Helligkeit (shade) nicht möglich: Schatten sind schwarz; a steckt in torch (unbenutzt) -> u_alpha je Gruppe
-        Vertex q0{x - rr, yy, z - rr, u0, v0, a, 0.f, lt}, q1{x + rr, yy, z - rr, u1, v0, a, 0.f, lt},
-               q2{x + rr, yy, z + rr, u1, v1, a, 0.f, lt}, q3{x - rr, yy, z + rr, u0, v1, a, 0.f, lt};
-        shadowV.insert(shadowV.end(), {q0, q2, q1, q0, q3, q2});
-        ++shadowCount;
+        // ab 1.89: der Schatten liegt nur dort, wo auf seiner Höhe auch Boden ist. Je Blockspalte unter dem Schatten ein Stück; über
+        // einer Kante, einem Abgrund oder einer tieferen Stufe fällt das Stück weg (vorher ragte das ganze Viereck in die Luft).
+        const int gb = (int)std::floor(gy - 0.01f);
+        const bool whole = std::fabs(gy - std::round(gy)) < 0.01f;
+        const float X0 = x - rr, X1 = x + rr, Z0 = z - rr, Z1 = z + rr;
+        int pieces = 0;
+        for (int bx = (int)std::floor(X0); bx <= (int)std::floor(X1); ++bx)
+            for (int bz = (int)std::floor(Z0); bz <= (int)std::floor(Z1); ++bz) {
+                if (!mobSolid(bx, gb, bz)) continue;                                // darunter kein Boden auf dieser Höhe
+                if (whole && mobSolid(bx, gb + 1, bz)) continue;                    // höherer Block: der Schatten läge darin
+                if (isLiquid(world.get(bx, gb + 1, bz))) continue;
+                const float ax = std::max(X0, float(bx)), bx1 = std::min(X1, float(bx + 1));
+                const float az = std::max(Z0, float(bz)), bz1 = std::min(Z1, float(bz + 1));
+                if (bx1 - ax < 0.01f || bz1 - az < 0.01f) continue;
+                auto U = [&](float px) { return u0 + (u1 - u0) * (px - X0) / (X1 - X0); };
+                auto Vv = [&](float pz) { return v0 + (v1 - v0) * (pz - Z0) / (Z1 - Z0); };
+                // Deckkraft je Schatten über die Helligkeit (shade) nicht möglich: Schatten sind schwarz; a steckt in shade -> u_alpha je Gruppe
+                Vertex q0{ax, yy, az, U(ax), Vv(az), a, 0.f, lt}, q1{bx1, yy, az, U(bx1), Vv(az), a, 0.f, lt},
+                       q2{bx1, yy, bz1, U(bx1), Vv(bz1), a, 0.f, lt}, q3{ax, yy, bz1, U(ax), Vv(bz1), a, 0.f, lt};
+                shadowV.insert(shadowV.end(), {q0, q2, q1, q0, q3, q2});
+                ++pieces;
+            }
+        if (pieces > 0) ++shadowCount;
     }
     void drawShadows(const Frustum& fr) {
         shadowV.clear();
@@ -5352,7 +5419,7 @@ struct Game {
         else if (m.type == MOB_WARDEN) wardenDefeated(m, y);  // ab 1.85
         else if (m.type == MOB_EAGLE) { if (mrnd() < 0.5f) spawnDrop(FEATHER, m.x, y + 0.3f, m.z); }  // ab 1.61: 0 oder 1 Feder  // Gruftschreiter: ab 1.50 nur zu 25 % sein Eisenschwert
         else { const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(MEAT, m.x, y, m.z); }  // 1-3 Fleisch
-        if (m.type == MOB_BOAR || m.type == MOB_FOX || m.type == MOB_LYNX) {  // Wildschwein, Fuchs und Luchs: zusätzlich 1-3 Leder
+        if (m.type == MOB_BOAR || m.type == MOB_FOX || m.type == MOB_RFOX || m.type == MOB_LYNX) {  // Wildschwein, Fuchs und Luchs: zusätzlich 1-3 Leder
             const int n = 1 + int(mrnd() * 3.f) % 3;
             for (int k = 0; k < n; ++k) spawnDrop(LEATHER, m.x, y, m.z);
         }
@@ -5419,7 +5486,7 @@ struct Game {
             if (w >= si.maxDur) { held = Stack(); sfx.play(SM_STONE, SK_BREAK, 0.6f); }
             else held.dmg = uint16_t((held.dmg & 0xF000) | w);
         } else if (!held.empty() && toolInfo(held.type, ti)) {
-            dmg = 2.f + float(std::min(ti.tier, 3)) * 0.5f;  // ab 1.37: Obsidianit, Glasit, Frostium, Rubin wie Diamant
+            dmg = 2.f + float(std::min(ti.tier, 3)) * 0.5f;  // ab 1.37: Feueropal, Glasit, Frostium, Rubin wie Diamant
             if (held.dmg + 2 >= ti.maxDur) held = Stack(); else held.dmg = uint16_t(held.dmg + 2);
         }
         hitMob(size_t(best), dmg, d, swordHit);
@@ -5700,10 +5767,8 @@ struct Game {
     struct Bird { V3 p; float ph = 0; };
     struct Flock { std::vector<Bird> birds; V3 dir; float speed = 9.f, travelled = 0.f, length = 260.f; };
     std::vector<Butterfly> butterflies;
-    // ab 1.84 Grillen (springen im Gras herum) und Libellen (schwirren über dem Wasser, stehen kurz in der Luft)
-    struct Cricket { V3 p; float vx = 0, vy = 0, vz = 0, hopT = 1.f, yaw = 0; bool air = false; };
+    // ab 1.84 Libellen (schwirren über dem Wasser, stehen kurz in der Luft); die Grillen sind ab 1.89 entfernt
     struct Dragonfly { V3 p, anchor, target; float yaw = 0, ph = 0, wait = 0; };
-    std::vector<Cricket> crickets;
     std::vector<Dragonfly> dragonflies;
     std::vector<Firefly> fireflies;
     std::vector<Flock> flocks;
@@ -5734,19 +5799,9 @@ struct Game {
                     butterflies.push_back(b);
                 }
             }
-            // ab 1.84 Grillen im Gras (Tag und Nacht, nicht bei Regen) und Libellen über Wasser (am Tag)
-            crickets.erase(std::remove_if(crickets.begin(), crickets.end(), [&](const Cricket& c) { return far(c.p, 26.f) || wet || isLiquid(world.get((int)std::floor(c.p.x), (int)std::floor(c.p.y), (int)std::floor(c.p.z))); }), crickets.end());
+            // ab 1.84 Libellen über Wasser (am Tag); ab 1.89 keine Grillen mehr
             dragonflies.erase(std::remove_if(dragonflies.begin(), dragonflies.end(), [&](const Dragonfly& d) { return far(d.p, 32.f) || day < 0.3f || wet; }), dragonflies.end());
-            const size_t maxC = lowPerf ? 3 : 8, maxD = lowPerf ? 2 : 4;
-            if (outside && !wet && butterflyBiome(bio) && crickets.size() < maxC) {
-                const float a = frand() * 6.2831853f, d = 3.f + 12.f * frand();
-                const int x = (int)std::floor(pos.x + std::cos(a) * d), z = (int)std::floor(pos.z + std::sin(a) * d);
-                const int sh = world.surfaceHeight(x, z);
-                if (sh > 0 && isGrassB(world.get(x, sh, z)) && world.get(x, sh + 1, z) != WATER) {
-                    Cricket c; c.p = {x + frand(), float(sh) + 1.02f, z + frand()}; c.yaw = frand() * 6.2831853f; c.hopT = 0.5f + 2.f * frand();
-                    crickets.push_back(c);
-                }
-            }
+            const size_t maxD = lowPerf ? 2 : 4;
             if (outside && !wet && day > 0.4f && butterflyBiome(bio) && dragonflies.size() < maxD) {
                 const float a = frand() * 6.2831853f, d = 4.f + 14.f * frand();
                 const int x = (int)std::floor(pos.x + std::cos(a) * d), z = (int)std::floor(pos.z + std::sin(a) * d);
@@ -5822,31 +5877,6 @@ struct Game {
                 b.yaw += std::remainder(ty - b.yaw, 6.2831853f) * std::min(1.f, dt * 4.f);
             }
         }
-        for (auto& c : crickets) {  // sitzen im Gras und springen ab und zu ein Stück weiter
-            if (!c.air) {
-                c.hopT -= dt;
-                if (c.hopT <= 0.f) {
-                    c.hopT = 0.8f + 2.2f * frand();
-                    c.yaw += (frand() - 0.5f) * 2.5f;
-                    const float sp = 1.0f + 0.8f * frand();
-                    {   // nicht ins Wasser springen: dort, wo der Sprung endet, liegt Wasser -> umdrehen
-                        const int lx = (int)std::floor(c.p.x + std::sin(c.yaw) * sp * 0.55f), lz = (int)std::floor(c.p.z - std::cos(c.yaw) * sp * 0.55f);
-                        const int ly = (int)std::floor(c.p.y);
-                        if (isLiquid(world.get(lx, ly, lz)) || isLiquid(world.get(lx, ly - 1, lz)) || world.get(lx, ly - 1, lz) == AIR) c.yaw += 3.14159265f;
-                    }
-                    c.vx = std::sin(c.yaw) * sp; c.vz = -std::cos(c.yaw) * sp; c.vy = 3.0f + 1.2f * frand(); c.air = true;
-                }
-            } else {
-                c.vy -= 14.f * dt;
-                V3 np{c.p.x + c.vx * dt, c.p.y + c.vy * dt, c.p.z + c.vz * dt};
-                const uint8_t bh = world.get((int)std::floor(np.x), (int)std::floor(np.y + 0.05f), (int)std::floor(np.z));
-                if (bh != AIR && !isCrossPlant(bh)) { np.x = c.p.x; np.z = c.p.z; c.vx = c.vz = 0.f; }  // gegen Hindernis
-                const int gy = (int)std::floor(np.y - 0.02f);
-                const uint8_t below = world.get((int)std::floor(np.x), gy, (int)std::floor(np.z));
-                if (c.vy < 0.f && below != AIR && !isCrossPlant(below) && !isLiquid(below)) { np.y = float(gy + 1) + 0.02f; c.air = false; c.vx = c.vz = c.vy = 0.f; }
-                c.p = np;
-            }
-        }
         for (auto& d : dragonflies) {  // schnelle gerade Flüge, dazwischen stehen sie in der Luft
             if (d.wait > 0.f) { d.wait -= dt; d.p.y += std::sin(float(clockT) * 3.f + d.ph) * 0.05f * dt; continue; }
             const V3 dd = d.target - d.p;
@@ -5891,10 +5921,6 @@ struct Game {
             float lt, tl, bl; approxLight(b.p.x, b.p.y, b.p.z, lt, tl, bl);
             const float flap = 0.15f + 1.15f * std::fabs(std::sin(t * 11.f + b.ph));  // schnelles Flattern
             wingPair(critterV, b.p, b.yaw, flap, 0.08f, 0.2f, TILE_BUTTERFLY0 + b.col, lt, tl);
-        }
-        for (const auto& c : crickets) {  // ab 1.84: flach im Gras, beim Sprung leicht geöffnete Flügel
-            float lt, tl, bl; approxLight(c.p.x, c.p.y, c.p.z, lt, tl, bl);
-            wingPair(critterV, c.p + V3{0.f, 0.03f, 0.f}, c.yaw, c.air ? 0.55f : 0.3f, 0.09f, 0.06f, TILE_CRICKET, lt, tl);
         }
         for (const auto& d : dragonflies) {  // ab 1.84: schmaler Körper, zwei Flügelpaare, die schnell schwirren
             float lt, tl, bl; approxLight(d.p.x, d.p.y, d.p.z, lt, tl, bl);
@@ -7724,18 +7750,6 @@ struct Game {
             needsSave = true;
             return;
         }
-        if (inv.slots[selected].type == ASH_ITEM && !inv.slots[selected].empty()) {  // ab 1.58 Asche: Erde oder jedes Gras wird verbrannte Erde
-            if (!h.hit || (target != DIRT && !isGrassB(target)) || h.y + 1 >= CY) return;
-            const uint8_t above = world.get(h.x, h.y + 1, h.z);
-            if (above != AIR && !isCrossPlant(above) && !isTorch(above) && !isSaplingB(above) && !isCotton(above)) return;  // bedeckte Erde nicht
-            world.set(h.x, h.y, h.z, ASH);
-            spawnBreakParticles(h.x, h.y + 1, h.z, ASH, 6);
-            sfx.play(SM_SAND, SK_PLACE, 0.8f);
-            inv.consume(selected);
-            swingPh = 0.f;
-            needsSave = true;
-            return;
-        }
         if (inv.slots[selected].type == WILD_GRASS_SEED && !inv.slots[selected].empty()) {  // ab 1.62 Wildgras säen: auf jede Grassorte
             if (!h.hit) return;
             int gx = h.x, gy = h.y, gz = h.z;
@@ -8723,6 +8737,7 @@ struct Game {
                 L.push_back({x1 + 3 * step, top + 3 * step, s, &inv.jewel3, 7});            // ab 1.61 dritter Kettenplatz
                 L.push_back({x1 + 4 * step, top + 3 * step, s, &inv.jewel4, 7});            // ab 1.67 vierter Kettenplatz (Blitzkette)
                 L.push_back({x1 + step, top + 2 * step, s, &inv.spiderJewel, 7});           // ab 1.75 Platz der Spinnenkette (über den Ketten)
+                L.push_back({x1 + 2 * step, top + 2 * step, s, &inv.sulfurJewel, 7});       // ab 1.89 Platz der Schwefelkette (daneben)
                 L.push_back({x1 + 5 * step, top + 3 * step, s, &inv.backpack, 7});          // Rucksack-Platz
                 if (inv.hasBag()) L.push_back({x1 + 6 * step, top + 3 * step, s, nullptr, 9});  // Rucksack öffnen (ab 1.46 rechts daneben)
             }
@@ -8817,7 +8832,7 @@ struct Game {
                 rect(gx, gy, dd, dd, 0.30f, 0.95f, 0.25f, 1.f);
             }
             if (armor && armorExtra(st.dmg)) {  // per Amboss übertragene Wirkungen: farbige Punkte oben rechts
-                static const float DC[3][3] = {{0.62f, 0.30f, 0.86f}, {0.45f, 0.95f, 0.40f}, {0.85f, 0.95f, 1.f}};  // Obsidianit, Glasit, Frostium
+                static const float DC[3][3] = {{1.f, 0.52f, 0.10f}, {0.45f, 0.95f, 0.40f}, {0.85f, 0.95f, 1.f}};  // Feueropal (ab 1.89 orange), Glasit, Frostium
                 const float d = s * 0.13f;
                 float dx = x + s * 0.88f - d;
                 for (int k = 2; k >= 0; --k) {
@@ -9140,7 +9155,7 @@ struct Game {
             slotBox(u.x, u.y, u.s, hot && int(u.st - &inv.slots[0]) == selected);
             if (u.kind == 7 && u.st->empty()) {  // leerer Rüstungs-/Zweithandplatz: blasses Symbol zeigt, was hineingehört
                 texRect(u.x + u.s * 0.14f, u.y + u.s * 0.14f, u.s * 0.72f, u.s * 0.72f,
-                        u.st == &inv.offhand ? int(TILE_TORCH) : (u.st == &inv.backpack ? itemTile(BACKPACK) : (u.st == &inv.jewel ? itemTile(AMBER_NECKLACE) : u.st == &inv.jewel2 ? itemTile(CROSS_NECKLACE) : u.st == &inv.jewel3 ? itemTile(FEATHER_NECKLACE) : u.st == &inv.jewel4 ? itemTile(BOLT_NECKLACE) : u.st == &inv.spiderJewel ? itemTile(XITEM, XI_SPIDER_NECKLACE) : itemTile(uint8_t(IRON_HELMET + int(u.st - inv.armor))))));
+                        u.st == &inv.offhand ? int(TILE_TORCH) : (u.st == &inv.backpack ? itemTile(BACKPACK) : (u.st == &inv.jewel ? itemTile(AMBER_NECKLACE) : u.st == &inv.jewel2 ? itemTile(CROSS_NECKLACE) : u.st == &inv.jewel3 ? itemTile(FEATHER_NECKLACE) : u.st == &inv.jewel4 ? itemTile(BOLT_NECKLACE) : u.st == &inv.spiderJewel ? itemTile(XITEM, XI_SPIDER_NECKLACE) : u.st == &inv.sulfurJewel ? itemTile(XITEM, XI_SULFUR_NECKLACE) : itemTile(uint8_t(IRON_HELMET + int(u.st - inv.armor))))));
                 rect(u.x, u.y, u.s, u.s, 0.11f, 0.11f, 0.14f, 0.55f);  // blass, wie in der Vorlage
             }
             drawStack(*u.st, u.x, u.y, u.s);
@@ -9148,9 +9163,9 @@ struct Game {
                 invX >= u.x && invX <= u.x + u.s && invY >= u.y && invY <= u.y + u.s)
                 rect(u.x, u.y, u.s, u.s, 1.f, 0.9f, 0.2f, 0.35f);
         }
-        if (screenMode == 0 && nightVisionT > 0.f)  // ab 1.75: so lange hält die Nachtsicht noch (rechts neben dem Platz der Spinnenkette)
+        if (screenMode == 0 && nightVisionT > 0.f)  // ab 1.75: so lange hält die Nachtsicht noch (rechts neben dem Platz der Spinnenkette, ab 1.89 der Schwefelkette)
             for (const auto& u : uiSlots)
-                if (u.st == &inv.spiderJewel) {
+                if (u.st == &inv.sulfurJewel) {
                     const float is = u.s * 0.62f, ix = u.x + u.s * 1.25f, iy = u.y + (u.s - is) * 0.5f;
                     texRect(ix, iy, is, is, itemTile(XITEM, XI_MUSHROOM));
                     char t[16];
@@ -9247,7 +9262,7 @@ struct Game {
             std::string nmS = lang::tr(stackName(inv.held));
             {
                 ArmorInfo ai;
-                static const char* EX[3] = {" +OBSIDIANIT", " +GLASIT", " +FROSTIUM"};
+                static const char* EX[3] = {" +FEUEROPAL", " +GLASIT", " +FROSTIUM"};
                 if (armorInfo(inv.held.type, ai))
                     for (int k = 0; k < 3; ++k) if (armorExtra(inv.held.dmg) & (1 << k)) nmS += lang::tr(EX[k]);
                 if (isSword(inv.held.type) && swordPoison(inv.held.dmg) > 0) nmS += std::string(lang::tr(" +GIFT ")) + std::to_string(swordPoison(inv.held.dmg));
@@ -9255,7 +9270,7 @@ struct Game {
             drawItemLabel(nmS.c_str(), panel[1], armorEffectText(inv.held.type));
         }
     }
-    // ab 1.56: Sonderwirkung einer Rüstung aus Sondererz (Zeile unter dem Namen)
+    // ab 1.56: Sonderwirkung einer Rüstung aus Edelstein (Zeile unter dem Namen)
     static const char* armorEffectText(uint8_t t) {
         if (t == AMBER_NECKLACE) return "20 PROZENT SCHNELLER";            // ab 1.60 auch die Ketten
         if (t == CROSS_NECKLACE) return "ERMOEGLICHT AUF WASSER LAUFEN";
@@ -9792,7 +9807,7 @@ struct Game {
         drawTitle(H * 0.035f, std::max(2.f, std::floor(m.titlePx * 0.55f)));
         const float hp0 = std::floor(H * 0.0085f);
         drawTextShadowC("STATISTIKEN", W * 0.5f, H * 0.125f, fitPx("STATISTIKEN", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);
-        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN", "BASALTKOLOSS", "GLIMMAUGE", "BASALTKOENIG", "SALZKRABBE"};
+        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN", "BASALTKOLOSS", "GLIMMAUGE", "BASALTKOENIG", "SALZKRABBE", "FUCHS"};
         struct Row { std::string k, v; };
         std::vector<Row> L, R;
         char b[48];
@@ -10903,7 +10918,7 @@ struct Game {
         const MenuGeo m = menuGeo();
         drawTitle(H * 0.12f, std::max(2.f, std::floor(m.titlePx * 0.8f)));
         char buf[64];
-        if (travelLoad) std::snprintf(buf, sizeof buf, lang::tr("%s WIRD GELADEN"), lang::tr(travelLoad == 1 ? "SCHWEFELTIEFE" : "OBERWELT"));  // ab 1.85 Weltwechsel
+        if (travelLoad) std::snprintf(buf, sizeof buf, lang::tr("%s WIRD GELADEN"), lang::tr(travelLoad == 1 ? "SCHWEFELBRUCH" : "OBERWELT"));  // ab 1.85 Weltwechsel
         else std::snprintf(buf, sizeof buf, lang::tr(loadExisting ? "%s WIRD GELADEN" : "%s WIRD ERSTELLT"), worldName(curSlot).c_str());  // ab 1.68 mit Namen
         drawTextShadowC(buf, W * 0.5f, H * 0.42f, fitPx(buf, W * 0.9f, std::floor(H * 0.011f)), 1.f, 1.f, 1.f);
         std::snprintf(buf, sizeof buf, lang::tr("SEED: %u"), loadingSeed());
@@ -11036,7 +11051,7 @@ struct Game {
     static constexpr int CREATE_ROWS = 5, NUM_START_BIOMES = 8;  // ab 1.70 vierte Zeile: Noclip, X-Ray; ab 1.71 fünfte: Tag/Nacht (eine breite Zelle)  // Start-Biom: zufällig + 7 Biome
     static int startBiomeId(int i) {
         static const int ID[NUM_START_BIOMES] = {-1, int(wgen::FOREST), int(wgen::SAVANNA), int(wgen::DESERT), int(wgen::RUBY_FOREST),
-                                                 int(wgen::AZURE_FOREST), int(wgen::ASH_WASTE), int(wgen::TUNDRA)};
+                                                 int(wgen::AZURE_FOREST), int(wgen::RUST_WOOD), int(wgen::TUNDRA)};  // ab 1.89 Rosthain statt Ascheöde
         return ID[std::max(0, std::min(NUM_START_BIOMES - 1, i))];
     }
     static const char* startBiomeName(int id) {
@@ -11046,7 +11061,7 @@ struct Game {
             case int(wgen::DESERT): return "WUESTE";
             case int(wgen::RUBY_FOREST): return "RUBINWALD";
             case int(wgen::AZURE_FOREST): return "AZURWALD";
-            case int(wgen::ASH_WASTE): return "ASCHEOEDE";
+            case int(wgen::RUST_WOOD): return "ROSTHAIN";  // ab 1.89
             case int(wgen::TUNDRA): return "WINTERWALD";
             default: return "ZUFAELLIG";
         }
@@ -11646,7 +11661,7 @@ struct Game {
     // Rezepte, die das Buch zeigt: nur baubare (mit den Sachen im Inventar und dem Gitter dieses Bildschirms) oder alle
     // ab 1.48 neu geordnet, nach Art statt nach Material: jede Gruppe beginnt (bei "alle Rezepte") in einer neuen Zeile.
     // Grundlagen, Bauen, Gesteine, dann (ab 1.58 nach Material) Werkzeuge, Schwerter und Rüstung aus Holz, Stein, Eisen, Diamant,
-    // Obsidianit, Glasit, Frostium, Rubin, Azurit, Schatten; Besonderes; im Katalog danach Blöcke, Rohstoffe und Essen.
+    // Feueropal, Glasit, Frostium, Rubin, Azurit, Schatten; Besonderes; im Katalog danach Blöcke, Rohstoffe und Essen.
     // Ab 1.54 ohne Lücken zwischen den Gruppen (die Liste kann trotzdem -1 enthalten; die Zeichenroutinen überspringen sie).
     std::vector<int> bookList() const {
         std::vector<int> v;
@@ -11676,9 +11691,9 @@ struct Game {
         return v;  // ab 1.54: alle Gruppen dicht hintereinander (sortiert, aber ohne Lücken: weniger Seiten)
     }
     // ab 1.75: Reihenfolge nach Typen. Erst die Art (z. B. alle Spitzhacken, alle Treppen, alle Stühle), darin das Material
-    // (Holz, Stein, Eisen, Diamant, Obsidianit, Glasit, Frostium, Rubin, Azurit, Voltarit, Schatten) bzw. Holzart und Farbe.
+    // (Holz, Stein, Eisen, Diamant, Feueropal, Glasit, Frostium, Rubin, Azurit, Voltarit, Schatten) bzw. Holzart und Farbe.
     static int toolMat(uint8_t t) {
-        static const uint8_t SW[11] = {WOOD_SWORD, STONE_SWORD, IRON_SWORD, DIAMOND_SWORD, OBSIDIANITE_SWORD, GLASIT_SWORD, FROSTIUM_SWORD, RUBY_SWORD, AZURITE_SWORD, VOLTARITE_SWORD, SHADOW_SWORD};
+        static const uint8_t SW[11] = {WOOD_SWORD, STONE_SWORD, IRON_SWORD, DIAMOND_SWORD, FIRE_OPAL_SWORD, GLASIT_SWORD, FROSTIUM_SWORD, RUBY_SWORD, AZURITE_SWORD, VOLTARITE_SWORD, SHADOW_SWORD};
         for (int i = 0; i < 11; ++i) if (SW[i] == t) return i;
         if (isVoltariteTool(t)) return 9;
         if (t >= GLASIT_PICK && t <= GLASIT_SHOVEL) return 5;
@@ -11709,20 +11724,22 @@ struct Game {
         if ((k = idx(t, {STICK, TORCH, PHANTOM_TORCH, CRAFTING_TABLE, FURNACE, CHEST, PHANTOM_CHEST, RECYCLER, POLYMERIZER_ITEM, ANVIL, RESPAWN_CORE,
                          EMPTY_BUCKET, WATER_BUCKET, LAVA_BUCKET, OIL_BUCKET})) >= 0) return 100000 + k * 10;  // Grundlagen und Arbeitsplätze (ab 1.82 mit Lücken)
         // Natur (Katalog): Böden, Sand und Gestein, Erze, Stämme, Laub, Setzlinge, Pflanzen
-        if ((k = idx(t, {GRASS, RUBY_GRASS, AZURE_GRASS, YELLOW_GRASS, DIRT, SNOW, ASH, SAND, GRAVEL, SANDSTONE, STONE, COBBLE,
+        if ((k = idx(t, {GRASS, RUBY_GRASS, AZURE_GRASS, YELLOW_GRASS, DIRT, SNOW, SAND, GRAVEL, SANDSTONE, STONE, COBBLE,
                          SERPENTINITE, GNEISS, FLUORITE, RHYOLITE, LIMONITE, BLUESCHIST})) >= 0) return 200000 + k;  // ab 1.87 ohne Grundgestein (23 ist der Schwefelstab)
         if (t == MARBLE) return 200021;  // ab 1.82 Salz: hinter dem Basalt
-        if ((k = idx(t, {COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, OBSIDIANITE_ORE, GLASIT_ORE, FROSTIUM_ORE, RUBY_ORE, AZURITE_ORE})) >= 0) return 201000 + k;
-        if ((k = idx(t, {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG})) >= 0) return 202000 + k;
+        if ((k = idx(t, {COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, FIRE_OPAL_ORE, GLASIT_ORE, FROSTIUM_ORE, RUBY_ORE, AZURITE_ORE})) >= 0) return 201000 + k;
+        if ((k = idx(t, {WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG, RUST_LOG})) >= 0) return 202000 + k;
         if ((k = idx(t, {LEAVES, RUBY_LEAVES, PALM_LEAVES, SPRUCE_LEAVES, AZURE_LEAVES, GOLD_LEAVES})) >= 0) return 203000 + k;
-        if ((k = idx(t, {SAPLING, RUBY_SAPLING, PALM_SAPLING, SPRUCE_SAPLING, AZURE_SAPLING, GOLD_SAPLING, CACTUS, BURNT_BUSH})) >= 0) return 204000 + k;
+        if ((k = idx(t, {SAPLING, RUBY_SAPLING, PALM_SAPLING, SPRUCE_SAPLING, AZURE_SAPLING, GOLD_SAPLING, RUST_SAPLING, CACTUS})) >= 0) return 204000 + k;
         // Bauen: Bretter, Ziegel, Treppen, Stufen, Glas, Türen und Zäune
-        if ((k = idx(t, {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS})) >= 0) return 300000 + k;
+        if ((k = idx(t, {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, RUST_PLANKS})) >= 0) return 300000 + k;
         if ((k = idx(t, {STONE_BRICKS_ITEM, SNOW_BRICKS_ITEM, SERP_BRICKS, GNEISS_BRICKS, FLUORITE_BRICKS, RHYOLITE_BRICKS, LIMONITE_BRICKS, BLUESCHIST_BRICKS})) >= 0) return 301000 + k;
         if (t == MARBLE_BRICKS) return 301010;  // ab 1.82 Salzziegel: hinter den Basaltziegeln
         // ab 1.81 Treppen und Stufen der Schwefeltiefe am Ende: Basalt, Basaltziegel, (ab 1.82) Salz, Salzziegel, Schwefelziegel
         if ((t == PALM_STAIRS || t == SPRUCE_STAIRS || t == AZURE_STAIRS) && (d & 1)) return 302040 + (t == SPRUCE_STAIRS ? 1 : (t == AZURE_STAIRS ? 4 : 0));
         if (t == MARBLE_STAIRS) return 302042 + ((d & 1) ? 0 : 1);
+        if (t == RUBY_STAIRS && (d & 1)) return 302011;             // ab 1.89 Rostholztreppe: hinter der Goldholztreppe
+        if (t == SPRUCE_PLANK_SLAB && (d & 1)) return 303011;       // ab 1.89 Rostholzstufe: hinter der Goldholzstufe
         if ((t == RUBY_PLANK_SLAB || t == PALM_PLANK_SLAB || t == AZURE_PLANK_SLAB) && (d & 1)) return 303060 + (t == PALM_PLANK_SLAB ? 1 : (t == AZURE_PLANK_SLAB ? 4 : 0));
         if (t == PLANK_SLAB && (d & 1)) return 303013;              // ab 1.84 Schneestufe: bei der Schneeziegelstufe (das Rezept steht davor)
         if (t == MARBLE_SLAB) return 303062;
@@ -11765,6 +11782,7 @@ struct Game {
         if (t == XITEM && d == XI_SNOW_BLOCK) return 301001;      // ab 1.84 Schneeblock: bei den Schneeziegeln (das Rezept steht davor)
         if (t == XITEM && d == XI_CRYSTAL) return 201009;         // Schwefelkristall: hinter den Erzen
         if (t == XITEM && d == XI_CRUSHER) return 100085;  // ab 1.76 Zerkleinerer: bei den Arbeitsplätzen, gleich hinter dem Polymerisator
+        if (t == XITEM && d == XI_SULFUR_NECKLACE) return 800006;  // ab 1.89 Schwefelkette: hinter der Spinnenkette
         if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 800004 : (d == XI_MUSHROOM ? 950004 : 905000 + d);  // ab 1.75 Höhlenfunde
         if (!isItem(t)) return 210000 + t;  // übrige Blöcke (Katalog)
         return 910000 + int(t) * 10;  // Rohstoffe und Sonstiges (ab 1.78 mit Platz für Sorten dazwischen)
@@ -11841,8 +11859,8 @@ struct Game {
         auto av = [&](uint8_t x) { return inv.total(x) + inv.extTotal(x); };
         if (t == TORCH && rc.out == PLASTIC && plasticForm(rc.outDmg) == PF_LAMP) return av(TORCH) + av(PHANTOM_TORCH);  // ab 1.75 beide Fackeln
         const bool anyWood = !isStairItem(rc.out) && !isPlanks(rc.out) && !isSlab(rc.out) && rc.out != WOOD_DOOR && !(rc.out == BALLOON && rc.outDmg != 0);  // ab 1.74 wie beim Herstellen
-        if (anyWood && t == PLANKS) { int n = 0; for (uint8_t p : std::initializer_list<uint8_t>{PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS}) n += av(p); return n; }
-        if (anyWood && t == WOOD) { int n = 0; for (uint8_t p : std::initializer_list<uint8_t>{WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG}) n += av(p); return n; }
+        if (anyWood && t == PLANKS) { int n = 0; for (uint8_t p : std::initializer_list<uint8_t>{PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, RUST_PLANKS}) n += av(p); return n; }
+        if (anyWood && t == WOOD) { int n = 0; for (uint8_t p : std::initializer_list<uint8_t>{WOOD, RUBY_WOOD, PALM_LOG, SPRUCE_LOG, AZURE_LOG, GOLD_LOG, RUST_LOG}) n += av(p); return n; }
         return av(t);
     }
     // ab 1.74 Stern fürs Lieblingsrezept (Pixelbild 9x9): gefüllt gelb = Liebling, sonst grauer Umriss
@@ -12154,6 +12172,7 @@ struct Game {
         if (&slot == &inv.backpack) return st.type == BACKPACK;
         if (&slot == &inv.jewel || &slot == &inv.jewel2 || &slot == &inv.jewel3 || &slot == &inv.jewel4) return isNecklace(st.type);
         if (&slot == &inv.spiderJewel) return isX(st, XI_SPIDER_NECKLACE);  // ab 1.75
+        if (&slot == &inv.sulfurJewel) return isX(st, XI_SULFUR_NECKLACE);  // ab 1.89
         if (&slot < inv.armor || &slot >= inv.armor + 4) return true;
         ArmorInfo ai;
         return armorInfo(st.type, ai) && ai.slot == int(&slot - inv.armor);

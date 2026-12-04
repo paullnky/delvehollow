@@ -21,7 +21,7 @@ constexpr int ATLAS_N = 64, TILE_PX = 16, ATLAS_PX = ATLAS_N * TILE_PX;  // ab 1
 constexpr int ATLAS_MAX_MIP = TILE_PX >= 32 ? 5 : 4;  // log2(TILE_PX): Mip-Texel überspannen nie zwei Kacheln -> kein Übersprechen
 enum Tile { TILE_GRASS_TOP = 0, TILE_GRASS_SIDE, TILE_DIRT, TILE_STONE, TILE_SAND,
             TILE_WOOD_SIDE, TILE_WOOD_TOP, TILE_LEAVES, TILE_WATER,
-            TILE_COAL, TILE_IRON, TILE_GOLD, TILE_DIAMOND, TILE_OBSIDIANITE, TILE_GLASIT, TILE_FROSTIUM, TILE_SNOW,
+            TILE_COAL, TILE_IRON, TILE_GOLD, TILE_DIAMOND, TILE_FIRE_OPAL_ORE, TILE_GLASIT, TILE_FROSTIUM, TILE_SNOW,
             TILE_PLANKS, TILE_COBBLE, TILE_CRAFT_TOP, TILE_CRAFT_SIDE, TILE_FURNACE_SIDE, TILE_FURNACE_TOP,
             TILE_SANDSTONE_TOP, TILE_SANDSTONE_SIDE, TILE_PALM_SIDE, TILE_PALM_TOP /* ab 1.48 Palme (vorher Kaktus) */, TILE_GLASS,
             TILE_CHEST_SIDE, TILE_CHEST_TOP, TILE_TORCH, TILE_GRAVEL, TILE_BEDROCK, TILE_SAPLING, TILE_LAVA, TILE_LADDER, TILE_ASH, TILE_BURNT_BUSH,
@@ -73,7 +73,7 @@ enum Tile { TILE_GRASS_TOP = 0, TILE_GRASS_SIDE, TILE_DIRT, TILE_STONE, TILE_SAN
             // ab 1.62: Wildgras (4 Farben x 12 Formen), Qualle, Blut
             TILE_WG0, TILE_WG_LAST = TILE_WG0 + 47, TILE_JF_TOP, TILE_JF_SIDE, TILE_JF_BOTTOM, TILE_JF_TENT, TILE_BLOOD, TILE_JELLY /* ab 1.63 Geleeblock */,
             TILE_CRACK0 /* + 0..9: Risse beim Abbauen */, TILE_CRACKEND = TILE_CRACK0 + 9,
-            TILE_ITEM0 /* + 0..60 (41-48 Frostium, 49-56 Schwerter, 57-60 Schattenrüstung): Item-Symbole (Stock, Kohle, Barren, Diamant, Werkzeuge, Obsidianit, Obsidianit-Werkzeuge, Rüstung, Glasit, Glasit-Werkzeuge) */ };
+            TILE_ITEM0 /* + 0..60 (41-48 Frostium, 49-56 Schwerter, 57-60 Schattenrüstung): Item-Symbole (Stock, Kohle, Barren, Diamant, Werkzeuge, Feueropal, Feueropal-Werkzeuge, Rüstung, Glasit, Glasit-Werkzeuge) */ };
 
 namespace atlas_detail {
 struct Col { float r, g, b; };
@@ -101,11 +101,12 @@ inline void makeAtlas179(std::vector<uint8_t>& px);
 inline void makeAtlas180(std::vector<uint8_t>& px);
 inline void makeAtlas181(std::vector<uint8_t>& px);
 inline void makeAtlas182(std::vector<uint8_t>& px);
+inline void makeAtlas189(std::vector<uint8_t>& px);
 inline void makeAtlas181Mobs(std::vector<uint8_t>& px);
 inline void makeAtlas(std::vector<uint8_t>& px) {
     using namespace atlas_detail;
     px.assign(size_t(ATLAS_PX) * ATLAS_PX * 4, 255);
-    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
+    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); makeAtlas189(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
 
     // Paletten, jeweils dunkel -> hell
     static const Col STONE_P[5] = {{0.38f, 0.39f, 0.42f}, {0.46f, 0.47f, 0.50f}, {0.53f, 0.54f, 0.57f}, {0.60f, 0.61f, 0.64f}, {0.68f, 0.69f, 0.71f}};
@@ -116,7 +117,7 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
         {{0.72f, 0.53f, 0.41f}, {0.83f, 0.64f, 0.51f}, {0.93f, 0.77f, 0.64f}},   // Eisen
         {{0.90f, 0.72f, 0.12f}, {0.98f, 0.84f, 0.22f}, {1.00f, 0.94f, 0.55f}},   // Gold
         {{0.16f, 0.68f, 0.72f}, {0.30f, 0.86f, 0.88f}, {0.72f, 0.98f, 0.98f}},   // Diamant
-        {{0.14f, 0.04f, 0.22f}, {0.25f, 0.08f, 0.38f}, {0.38f, 0.16f, 0.54f}},   // Obsidianit (dunkelviolett)
+        {{0.62f, 0.10f, 0.04f}, {0.95f, 0.40f, 0.06f}, {1.00f, 0.80f, 0.30f}},   // ab 1.89 Feueropal: glutrot, orange, goldgelb (bis 1.88 Obsidianit, dunkelviolett)
         {{0.36f, 0.78f, 0.36f}, {0.52f, 0.92f, 0.48f}, {0.76f, 1.00f, 0.70f}},   // Glasit (hellgrün)
         {{0.80f, 0.85f, 0.90f}, {0.93f, 0.96f, 0.99f}, {1.00f, 1.00f, 1.00f}}};  // Frostium (weiß, leicht eisblau)
 
@@ -821,13 +822,13 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
                 setPx(4, x, y, c);
             }
         setPx(4, 6, 4, Col{1, 1, 1}); setPx(4, 5, 5, Col{1, 1, 1});
-        // Obsidianit: länglicher, dunkelvioletter Kristall mit hellen Facetten
+        // ab 1.89 Feueropal: länglicher, feuriger Kristall (orange, Lichtseite goldgelb, Schattenseite glutrot)
         for (int y = 1; y < 15; ++y)
             for (int x = 3; x < 13; ++x) {
                 if (std::fabs(x - 7.5f) * 1.25f + std::fabs(y - 7.5f) * 0.72f > 5.2f) continue;
-                Col c{0.30f, 0.10f, 0.46f};
-                if (x < 7 && y < 9) c = Col{0.46f, 0.22f, 0.64f};        // Lichtseite
-                else if (x > 8 || y > 10) c = Col{0.17f, 0.05f, 0.27f};  // Schattenseite
+                Col c{0.94f, 0.42f, 0.08f};
+                if (x < 7 && y < 9) c = Col{1.00f, 0.76f, 0.28f};        // Lichtseite
+                else if (x > 8 || y > 10) c = Col{0.62f, 0.12f, 0.05f};  // Schattenseite
                 setPx(17, x, y, c);
             }
         // Glasit (37): unregelmäßiger, hellgrüner Erzbrocken mit glasigen Lichtpunkten
@@ -978,7 +979,7 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
                 setPx(67, x, y, c);
             }
         setPx(67, 6, 5, Col{1.f, 0.85f, 0.86f}); setPx(67, 7, 5, Col{1.f, 0.85f, 0.86f}); setPx(67, 6, 6, Col{1.f, 0.70f, 0.72f});
-        setPx(17, 6, 3, Col{0.80f, 0.66f, 0.95f}); setPx(17, 5, 5, Col{0.80f, 0.66f, 0.95f}); setPx(17, 6, 4, Col{0.62f, 0.44f, 0.82f});
+        setPx(17, 6, 3, Col{1.f, 0.95f, 0.70f}); setPx(17, 5, 5, Col{1.f, 0.95f, 0.70f}); setPx(17, 6, 4, Col{1.f, 0.86f, 0.46f});  // Glanzpunkte (ab 1.89 goldgelb statt violett)
 
         // Werkzeuge und Schwerter nach der Vorlage (graue Pixelvorlage mit schwarzem Umriss), eingefärbt je Material:
         // Kopf/Klinge in den Farben des Materials, Stiel und Griff aus Holz. Zeichen: K Umriss, 1-4 dunkel -> hell, . leer.
@@ -999,13 +1000,13 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
                 "............KKK.", "...........K443K", "..........K4332K", ".........K43332K", ".........K3332K.", ".........K332K..",
                 "........K1KKK...", ".......K3K......", "......K3K.......", ".....K1K........", "....K3K.........", "...K3K..........",
                 "..K1K...........", ".K3K............", "K3K.............", ".K.............."};
-            // Materialfarben (dunkel, mittel, hell): Holz, Stein, Eisen, Gold, Diamant, Obsidianit, Glasit, Frostium
+            // Materialfarben (dunkel, mittel, hell): Holz, Stein, Eisen, Gold, Diamant, Feueropal, Glasit, Frostium
             static const Col MD[11] = {{0.40f, 0.28f, 0.14f}, {0.36f, 0.36f, 0.39f}, {0.55f, 0.55f, 0.60f}, {0.70f, 0.50f, 0.06f},
-                                      {0.12f, 0.58f, 0.64f}, {0.20f, 0.06f, 0.32f}, {0.20f, 0.52f, 0.18f}, {0.34f, 0.54f, 0.80f}, {0.46f, 0.04f, 0.09f}, {0.03f, 0.03f, 0.035f}, {0.04f, 0.07f, 0.34f}};
+                                      {0.12f, 0.58f, 0.64f}, {0.56f, 0.10f, 0.04f}, {0.20f, 0.52f, 0.18f}, {0.34f, 0.54f, 0.80f}, {0.46f, 0.04f, 0.09f}, {0.03f, 0.03f, 0.035f}, {0.04f, 0.07f, 0.34f}};
             static const Col MM[11] = {{0.60f, 0.44f, 0.24f}, {0.54f, 0.54f, 0.57f}, {0.80f, 0.80f, 0.84f}, {0.96f, 0.80f, 0.20f},
-                                      {0.32f, 0.88f, 0.90f}, {0.40f, 0.17f, 0.58f}, {0.46f, 0.86f, 0.40f}, {0.70f, 0.86f, 0.98f}, {0.82f, 0.12f, 0.19f}, {0.09f, 0.09f, 0.10f}, {0.10f, 0.22f, 0.70f}};
+                                      {0.32f, 0.88f, 0.90f}, {0.92f, 0.40f, 0.07f}, {0.46f, 0.86f, 0.40f}, {0.70f, 0.86f, 0.98f}, {0.82f, 0.12f, 0.19f}, {0.09f, 0.09f, 0.10f}, {0.10f, 0.22f, 0.70f}};
             static const Col ML[11] = {{0.76f, 0.58f, 0.34f}, {0.70f, 0.70f, 0.73f}, {0.96f, 0.96f, 0.98f}, {1.00f, 0.94f, 0.55f},
-                                      {0.70f, 0.99f, 0.99f}, {0.62f, 0.40f, 0.82f}, {0.74f, 1.00f, 0.68f}, {0.94f, 0.98f, 1.00f}, {1.00f, 0.55f, 0.58f}, {0.24f, 0.24f, 0.26f}, {0.36f, 0.54f, 1.00f}};  // 9 = Schatten (ab 1.53 schwarz/dunkelgrau wie die Schattenrüstung), 10 = Azurit: königsblau
+                                      {0.70f, 0.99f, 0.99f}, {1.00f, 0.78f, 0.30f}, {0.74f, 1.00f, 0.68f}, {0.94f, 0.98f, 1.00f}, {1.00f, 0.55f, 0.58f}, {0.24f, 0.24f, 0.26f}, {0.36f, 0.54f, 1.00f}};  // 9 = Schatten (ab 1.53 schwarz/dunkelgrau wie die Schattenrüstung), 10 = Azurit: königsblau
             static const Col WD{0.30f, 0.20f, 0.10f}, WM{0.50f, 0.35f, 0.18f}, WL{0.64f, 0.47f, 0.25f};  // Holzstiel
             static const Col OUT{0.07f, 0.07f, 0.08f};
             // Stiel = Diagonale von links unten (bei den Werkzeugen); beim Schwert Griff und Knauf links unten
@@ -1028,7 +1029,7 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
                         setPx(idx, x, y, c);
                     }
             };
-            // Werkzeug-Stufen: 0 Holz, 1 Stein, 2 Eisen, 3 Diamant, 4 Obsidianit, 5 Glasit, 6 Frostium -> Materialindex
+            // Werkzeug-Stufen: 0 Holz, 1 Stein, 2 Eisen, 3 Diamant, 4 Feueropal, 5 Glasit, 6 Frostium -> Materialindex
             static const int TOOLMAT[8] = {0, 1, 2, 4, 5, 6, 7, 8};  // 7 = Rubin
             for (int cls = 0; cls < 3; ++cls)
                 for (int tier = 0; tier < 8; ++tier) {
@@ -1106,9 +1107,9 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
             {"................", "................", "................", "................", "................", "................",
              "................", "..####....####..", "..####....####..", "..####....####..", "..####....####..", ".#####...#####..",
              ".#####...######.", ".#####...######.", "................", "................"}};
-        static const Col AM[8] = {{0.80f, 0.80f, 0.83f}, {0.35f, 0.92f, 0.92f}, {0.40f, 0.17f, 0.58f}, {0.50f, 0.90f, 0.44f}, {0.74f, 0.90f, 1.00f},
+        static const Col AM[8] = {{0.80f, 0.80f, 0.83f}, {0.35f, 0.92f, 0.92f}, {0.92f, 0.40f, 0.07f} /* ab 1.89 Feueropal */, {0.50f, 0.90f, 0.44f}, {0.74f, 0.90f, 1.00f},
                                   {0.07f, 0.07f, 0.08f}, {0.80f, 0.12f, 0.18f}, {0.12f, 0.26f, 0.80f}};  // Schatten: schwarz, Rubin: rot, Azurit: königsblau
-        static const Col AD[8] = {{0.50f, 0.50f, 0.55f}, {0.14f, 0.64f, 0.70f}, {0.20f, 0.06f, 0.32f}, {0.22f, 0.55f, 0.20f}, {0.36f, 0.58f, 0.86f},
+        static const Col AD[8] = {{0.50f, 0.50f, 0.55f}, {0.14f, 0.64f, 0.70f}, {0.56f, 0.10f, 0.04f}, {0.22f, 0.55f, 0.20f}, {0.36f, 0.58f, 0.86f},
                                   {0.02f, 0.02f, 0.02f}, {0.44f, 0.03f, 0.08f}, {0.04f, 0.08f, 0.38f}};
         for (int tier = 0; tier < 8; ++tier)
             for (int slot = 0; slot < 4; ++slot) {
@@ -1532,6 +1533,12 @@ static_assert(TILE_C185_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // ab 1.87 Metallgitter (Eisenstäbe mit Lücken, auch das Symbol)
 constexpr int TILE_BARS = TILE_C185_END, TILE_SULFUR_CORE = TILE_BARS + 1, TILE_SULFUR_WAND = TILE_BARS + 2, TILE_BARS_SIDE = TILE_BARS + 3, TILE_C187_END = TILE_BARS + 4;  // ab 1.88 Seiten der Gitterstäbe  // ab 1.87 auch Schwefelkern und Schwefelstab
 static_assert(TILE_C187_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.89 Rosthain: Rostholz (Stamm Seite/oben, Laub, Bretter, Setzling), Gras (oben, Seite), Wildgras (12 Formen), Fuchs (9 Teile)
+constexpr int TILE_RUST_LOG_SIDE = TILE_C187_END, TILE_RUST_LOG_TOP = TILE_C187_END + 1, TILE_RUST_LEAVES = TILE_C187_END + 2,
+              TILE_RUST_PLANKS = TILE_C187_END + 3, TILE_RUST_SAPLING = TILE_C187_END + 4, TILE_RUST_GRASS_TOP = TILE_C187_END + 5,
+              TILE_RUST_GRASS_SIDE = TILE_C187_END + 6, TILE_RUST_WG0 = TILE_C187_END + 7, TILE_RFX0 = TILE_RUST_WG0 + 12,
+              TILE_SULFUR_NECKLACE = TILE_RFX0 + 9 /* Schwefelkette */, TILE_C189_END = TILE_SULFUR_NECKLACE + 1;
+static_assert(TILE_C189_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // Farben des Kunststoffs (0 Naturweiß, 1 Schwarz, 2 Rot, 3 Zitronengelb, 4 Grün, 5 Blau, 6 Türkis, 7 Pink, 8 Hellblau, 9 Hellgrün,
 // 10 Mint, 11 Orange, 12 Violett, 13 Magenta)
 inline const uint8_t* plasticRGB(int c) {
@@ -1987,4 +1994,5 @@ inline void makeAtlasExtras169(std::vector<uint8_t>& px) {
 #include "Textures180.h"
 #include "Textures181.h"
 #include "Textures182.h"
+#include "Textures189.h"
 #include "CaveTextures.h"

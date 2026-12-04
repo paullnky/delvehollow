@@ -130,7 +130,7 @@ inline int tileFor(uint8_t b, int face, int meta = 0) {
         case IRON_ORE: return TILE_IRON;
         case GOLD_ORE: return TILE_GOLD;
         case DIAMOND_ORE: return TILE_DIAMOND;
-        case OBSIDIANITE_ORE: return TILE_OBSIDIANITE;
+        case FIRE_OPAL_ORE: return TILE_FIRE_OPAL_ORE;
         case SNOW:  return face == 2 ? TILE_SNOW : face == 3 ? TILE_DIRT : TILE_SNOW_SIDE;  // ab 1.72 Schnee-Erde (wie ein Grasblock)
         case PLANKS: return TILE_PLANKS;
         case COBBLE: return TILE_COBBLE;
@@ -185,8 +185,10 @@ inline int tileFor(uint8_t b, int face, int meta = 0) {
         case GRAVEL: return TILE_GRAVEL;
         case BEDROCK: return TILE_BEDROCK;
         case SAPLING: return TILE_SAPLING;
-        case BURNT_BUSH: return TILE_BURNT_BUSH;
-        case ASH: return face == 2 ? TILE_ASH : (face == 3 ? TILE_DIRT : TILE_BURNT_SIDE);  // unten wie Erde  // ab 1.58 verbrannte Erde
+        case RUST_LOG: return (face == 2 || face == 3) ? TILE_RUST_LOG_TOP : TILE_RUST_LOG_SIDE;  // ab 1.89 Rosthain
+        case RUST_LEAVES: return TILE_RUST_LEAVES;
+        case RUST_PLANKS: return TILE_RUST_PLANKS;
+        case RUST_SAPLING: return TILE_RUST_SAPLING;
         case GLASIT_ORE: return TILE_GLASIT;
         case FROSTIUM_ORE: return TILE_FROSTIUM;
         case LAVA: case LAVA_FLOW1: case LAVA_FLOW2: case LAVA_FLOW3: return TILE_LAVA;
@@ -222,7 +224,7 @@ using SkyField = LightFieldT<8>;     // Himmelslicht: seitlich 2 Stufen pro Bloc
 inline std::atomic<bool> g_simpleLeaves{false};
 inline std::atomic<bool> g_xray{false};  // ab 1.70 Welt-Einstellung X-Ray: nur Erze werden gezeichnet (alles andere gilt beim Bauen der Meshes als Luft)
 inline bool isOreB(uint8_t b) {
-    return b == COAL_ORE || b == IRON_ORE || b == GOLD_ORE || b == DIAMOND_ORE || b == OBSIDIANITE_ORE || b == GLASIT_ORE || b == FROSTIUM_ORE ||
+    return b == COAL_ORE || b == IRON_ORE || b == GOLD_ORE || b == DIAMOND_ORE || b == FIRE_OPAL_ORE || b == GLASIT_ORE || b == FROSTIUM_ORE ||
            b == RUBY_ORE || b == AZURITE_ORE || b == VOLTARITE_ORE;
 }
 // ab 1.71: im X-Ray sichtbar: Erze und alles, was zu den unterirdischen Räumen gehört (Ziegel, Bretter, Möbel, Werkbank, Ofen,
@@ -479,14 +481,15 @@ inline float torchBrightness(float lvl) {  // auch für gemittelte Stufen: linea
 // Kacheln ohne erkennbare Richtung: dürfen je Block zufällig gedreht/gespiegelt werden
 inline bool rotatableTile(int t) {
     switch (t) {
-        case TILE_GRASS_TOP: case TILE_DIRT: case TILE_WET_DIRT: case TILE_STONE: case TILE_SAND: case TILE_GRAVEL: case TILE_ASH: case TILE_SNOW:
+        case TILE_GRASS_TOP: case TILE_DIRT: case TILE_WET_DIRT: case TILE_STONE: case TILE_SAND: case TILE_GRAVEL: case TILE_SNOW:
         case TILE_COBBLE: case TILE_BEDROCK: case TILE_LEAVES: case TILE_WOOD_TOP: case TILE_SANDSTONE_TOP:
-        case TILE_COAL: case TILE_IRON: case TILE_GOLD: case TILE_DIAMOND: case TILE_OBSIDIANITE: case TILE_GLASIT: case TILE_FROSTIUM:
+        case TILE_COAL: case TILE_IRON: case TILE_GOLD: case TILE_DIAMOND: case TILE_FIRE_OPAL_ORE: case TILE_GLASIT: case TILE_FROSTIUM:
         case TILE_RUBY_GRASS_TOP: case TILE_RUBY_LEAVES: case TILE_RUBY_LOG_TOP: case TILE_RUBY_ORE: case TILE_PALM_LEAVES: case TILE_SPRUCE_LEAVES: case TILE_SPRUCE_TOP: case TILE_SERPENTINITE: case TILE_GNEISS:
         case TILE_AZURE_GRASS_TOP: case TILE_AZURE_LEAVES: case TILE_AZURE_LOG_TOP: case TILE_AZURITE_ORE:
         case TILE_YELLOW_GRASS_TOP: case TILE_GOLD_LEAVES: case TILE_GOLD_LOG_TOP:
         case TILE_FLUORITE: case TILE_RHYOLITE: case TILE_LIMONITE: case TILE_MARBLE: case TILE_BLUESCHIST:
         case TILE_BASALT: case TILE_SULFUR_BLOCK:  // ab 1.82
+        case TILE_RUST_GRASS_TOP: case TILE_RUST_LEAVES: case TILE_RUST_LOG_TOP:  // ab 1.89
             return true;
         default: return false;
     }
@@ -685,6 +688,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
             const uint8_t bio = c.biome[(wz - c.cz * CZ) * CX + (wx - c.cx * CX)];
             if (bio == wgen::RUBY_FOREST) t = t == TILE_GRASS_TOP ? TILE_RUBY_GRASS_TOP : (t == TILE_GRASS_SIDE ? TILE_RUBY_GRASS_SIDE : t);
             else if (bio == wgen::AZURE_FOREST) t = t == TILE_GRASS_TOP ? TILE_AZURE_GRASS_TOP : (t == TILE_GRASS_SIDE ? TILE_AZURE_GRASS_SIDE : t);
+            else if (bio == wgen::RUST_WOOD) t = t == TILE_GRASS_TOP ? TILE_RUST_GRASS_TOP : (t == TILE_GRASS_SIDE ? TILE_RUST_GRASS_SIDE : t);  // ab 1.89
         }
         if (b == DIRT && (c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) & DIRT_WET)) t = TILE_WET_DIRT;  // ab 1.80 gegossen oder beregnet
         if (tileOverride >= 0) t = tileOverride;
@@ -844,15 +848,15 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         else if (g == VIOLET_GRASS_B) col = 4;  // ab 1.75 hohes violettes Gras
                         else if (g == GRASS && !(c.getMeta(x, y - 1, z) & GRASS_GREEN)) {  // ab 1.85 gesetztes grünes Gras bleibt grün
                             const uint8_t bio = c.biome[z * CX + x];
-                            col = bio == wgen::RUBY_FOREST ? 1 : (bio == wgen::AZURE_FOREST ? 2 : 0);
+                            col = bio == wgen::RUBY_FOREST ? 1 : (bio == wgen::AZURE_FOREST ? 2 : (bio == wgen::RUST_WOOD ? 5 : 0));
                         }
-                        ptile = (col == 4 ? TILE_VWG0 : TILE_WG0 + col * 12) + int(texHash(wx, y, wz, 7) % 12u);
+                        ptile = (col == 4 ? TILE_VWG0 : col == 5 ? TILE_RUST_WG0 /* ab 1.89 Rosthain */ : TILE_WG0 + col * 12) + int(texHash(wx, y, wz, 7) % 12u);
                     }
                     if (b == VEG_B) ptile = tileFor(b, 0, c.getMeta(x, y, z));  // ab 1.78 Sorte und Wachstum
                     const float tx = float(ptile % ATLAS_N), ty = float(ptile / ATLAS_N);
                     const float u0 = (tx + 0.02f) * inv, u1 = (tx + 0.98f) * inv, v0 = (ty + 0.02f) * inv, v1 = (ty + 0.98f) * inv;
                     const float shadeS = skyAt(x, y, z);
-                    const float tvS = b == BURNT_BUSH ? std::max(0.75f, torchAt(x, y, z)) : torchAt(x, y, z);  // Glühstrauch leuchtet von selbst
+                    const float tvS = torchAt(x, y, z);
                     const bool full = b == COTTON_LOWER || b == WILD_GRASS || b == VIOLET_VINE_B || b == COBWEB_B || b == VEG_B;  // ab 1.75 Ranken und Spinnweben ganz hoch
                     const float y0 = float(y), y1 = y0 + (full ? 1.0f : 0.95f), p0 = b == COBWEB_B ? 0.02f : 0.10f, p1 = b == COBWEB_B ? 0.98f : 0.90f;  // Baumwolle: unten bündig mit der oberen Hälfte
                     auto plane = [&](float ax, float az, float bx, float bz) {

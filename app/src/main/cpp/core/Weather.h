@@ -18,12 +18,11 @@ enum Kind : int { RAIN = 0, SNOW, ASH, SAND, KINDS };
 inline int kindForBiome(int b) {
     switch (b) {
         case wgen::DESERT: return SAND;
-        case wgen::ASH_WASTE: return ASH;
         case wgen::TUNDRA: case wgen::TAIGA: return SNOW;
-        default: return RAIN;  // Wald, Sonnenheide, Rubinwald, Azurwald
+        default: return RAIN;  // Wald, Sonnenheide, Rubinwald, Azurwald, Rosthain (ab 1.89 kein Ascheregen mehr)
     }
 }
-inline const char* kindName(int k) { static const char* N[KINDS] = {"REGEN", "SCHNEEFALL", "ASCHEREGEN", "SANDSTURM"}; return N[k < 0 || k >= KINDS ? 0 : k]; }
+inline const char* kindName(int k) { static const char* N[KINDS] = {"REGEN", "SCHNEEFALL", "-", "SANDSTURM"}; return N[k < 0 || k >= KINDS ? 0 : k]; }
 
 inline uint32_t hash3(int x, int z, uint32_t k) {
     uint32_t h = uint32_t(x) * 0x8da6b343u ^ uint32_t(z) * 0xd8163841u ^ k * 0xcb1ab31fu;

@@ -7,7 +7,7 @@
 #include <vector>
 
 struct GameStats {
-    static constexpr int MOBS = 20;            // Platz für weitere Tierarten (die ersten 16 stehen an der alten Stelle der Datei)
+    static constexpr int MOBS = 24;            // Platz für weitere Tierarten (die ersten 16 stehen an der alten Stelle der Datei; ab 1.89 24)
     static constexpr int MOBS_OLD = 16;
     double playTime = 0;                       // Sekunden im Spiel (ohne Menü und Todesbildschirm)
     double walked = 0, swum = 0;               // Blöcke

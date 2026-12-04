@@ -268,9 +268,10 @@ struct SimplexOctaves {
 
 // ---------- Biome ----------
 enum Biome : uint8_t { RAINFOREST, SWAMPLAND, SEASONAL_FOREST, FOREST, SAVANNA, SHRUBLAND, TAIGA, DESERT, PLAINS, TUNDRA,
-                       ASH_WASTE,  // Aschebiom (eigene Erweiterung): verbrannte Ödnis aus Asche mit kleinen Lavaseen
+                       RUST_WOOD,  // ab 1.89 Rosthain: Wald mit orange-braunem Gras und Laub, darunter Feueropal (bis 1.88 an dieser Stelle die Ascheöde)
                        RUBY_FOREST,  // Rubinwald (ab 1.33): Wald mit Rubinbäumen und rötlichem Gras, darunter Rubinerz
                        AZURE_FOREST, // Azurwald (ab 1.52): Wald mit blauen Bäumen und blauem Gras, darunter Diamant
+                       RIFT_EDGE,    // ab 1.89 Weltrand zum Schwefelbruch und der Schwefelbruch selbst (eigene Regeln im Spiel)
                        BIOME_COUNT };
 
 // Ab 1.40 gibt es nur noch sechs Biome: Wald, Savanne (beide aus dem Klima), Wüste, Rubinwald, Aschebiom, Schneebiom (je aus
@@ -278,7 +279,7 @@ enum Biome : uint8_t { RAINFOREST, SWAMPLAND, SEASONAL_FOREST, FOREST, SAVANNA, 
 // damit ältere Spielstände lesbar bleiben). Das Klima entscheidet nur noch zwischen feucht (Wald) und trocken (Savanne).
 struct BiomeTuning {  // Schwellen, abgestimmt über 8 Welten (ab 1.52 Ziel: Wald 20, Savanne 20, die anderen fünf je 12 %)
     double savannaClimate = 0.3686;  // Feuchtigkeit x Temperatur darunter: Savanne
-    double ash = 1.3798, desert = 1.2923, ruby = 1.1900, azure = 1.0601, snow = 0.8147;  // je Rauschen: darüber liegt das Biom (in dieser Reihenfolge)
+    double ash = 0.95, desert = 1.2923, ruby = 1.1900, azure = 1.0601, snow = 0.8147;  // je Rauschen: darüber liegt das Biom (in dieser Reihenfolge); ash: ab 1.89 Rosthain, etwa so viel Fläche wie Rubin- und Azurwald
 };
 inline BiomeTuning& biomeTuning() { static BiomeTuning t; return t; }
 inline Biome biomeFor(float t, float h) { return double(h) * double(t) < biomeTuning().savannaClimate ? SAVANNA : FOREST; }
@@ -356,6 +357,14 @@ struct AzureTreeBuf {
     B& w;
     uint8_t get(int x, int y, int z) const { const uint8_t b = w.get(x, y, z); return b == AZURE_LEAVES ? uint8_t(LEAVES) : (b == AZURE_LOG ? uint8_t(WOOD) : b); }
     void set(int x, int y, int z, uint8_t b) { w.set(x, y, z, b == LEAVES ? uint8_t(AZURE_LEAVES) : (b == WOOD ? uint8_t(AZURE_LOG) : b)); }
+};
+
+// ab 1.89: Rostbaum (Rosthain): gleiche Kronenformen wie im Wald, Rostholz und orange-braunes Laub
+template <class B>
+struct RustTreeBuf {
+    B& w;
+    uint8_t get(int x, int y, int z) const { const uint8_t b = w.get(x, y, z); return b == RUST_LEAVES ? uint8_t(LEAVES) : (b == RUST_LOG ? uint8_t(WOOD) : b); }
+    void set(int x, int y, int z, uint8_t b) { w.set(x, y, z, b == LEAVES ? uint8_t(RUST_LEAVES) : (b == WOOD ? uint8_t(RUST_LOG) : b)); }
 };
 
 // ab 1.60: Goldbaum (fliegende Inseln): gleiche Kronenformen, Goldholz und gelbes Laub
@@ -650,23 +659,12 @@ public:
         undergroundRoom(w, W, wm, clean, cx, cz);    // ab 1.70: unterirdische Räume mit Möbeln
         basaltCave(w, W, wm, clean, cx, cz);         // ab 1.81: Basalthöhle mit dem Schwefelloch
         decorateFeatureCaves(w, W, cx, cz);          // ab 1.75: Spinnweben, Nest, violettes Gras, Pilze (ab 1.76 ohne Bach)
-        // ab 1.59: unter Wasser gibt es kein Gras und keine verbrannte Erde, dort liegt Erde
+        // ab 1.59: unter Wasser gibt es kein Gras, dort liegt Erde (die Ascheöde ist ab 1.89 entfernt)
         for (int z = 0; z < 16; ++z)
             for (int x = 0; x < 16; ++x) {
                 uint8_t* col = &w[(size_t(16 + x) * W + (16 + z)) * H];
                 for (int y = 0; y + 1 < H; ++y)
-                    if ((isGrassB(col[y]) || col[y] == ASH) && col[y + 1] == WATER) col[y] = DIRT;
-            }
-        // ab 1.58: verbrannte Erde nur an der Oberfläche. Ist sie zugedeckt (Aschesäulen, aufgefüllte Seeufer, Stämme), wird sie
-        // zu normaler Erde. Unter Wasser, Lava und Pflanzen bleibt sie.
-        for (int z = 0; z < 16; ++z)
-            for (int x = 0; x < 16; ++x) {
-                uint8_t* col = &w[(size_t(16 + x) * W + (16 + z)) * H];
-                for (int y = 0; y + 1 < H; ++y) {
-                    if (col[y] != ASH) continue;
-                    const uint8_t a = col[y + 1];
-                    if (a != AIR && a != WATER && !isLava(a) && !isCrossPlant(a) && !isTorch(a)) col[y] = DIRT;
-                }
+                    if (isGrassB(col[y]) && col[y + 1] == WATER) col[y] = DIRT;
             }
         // ab 1.62: Wildgras auf etwa jedem neunten Grasblock (jede Grassorte, auch auf den Inseln); fest aus der Lage, damit die
         // Zufallszahlen der übrigen Welt unverändert bleiben
@@ -836,7 +834,7 @@ public:
     // Ein Chunk der Schwefeltiefe (oder Grundgestein an der Grenze, Basalt hinter dem Ostrand)
     void generateSulfur(int cx, int cz, uint8_t* out, uint8_t* biomeCols, uint8_t* metaOut, int sdVer) const {
         std::memset(out, AIR, size_t(16) * 16 * H);
-        if (biomeCols) std::memset(biomeCols, ASH_WASTE, 256);
+        if (biomeCols) std::memset(biomeCols, RIFT_EDGE, 256);
         auto put = [&](int lx, int y, int lz, uint8_t b, uint8_t m = 0) {
             if (lx < 0 || lx > 15 || lz < 0 || lz > 15 || y < 0 || y >= H) return;
             out[(y * 16 + lz) * 16 + lx] = b;
@@ -1162,11 +1160,24 @@ public:
             portalRoom([&](int x, int y, int z, uint8_t b, uint8_t m) { put(sulfur::SD_PORTAL_X + x - ox, y, sulfur::SD_PORTAL_Z + z - oz, b, m); }, sulfur::SD_PLATEAU, 2, true, sdVer >= 185);
         // ab 1.86 Basaltfestung (sehr selten), zuletzt: sie ersetzt Gelände, Becken und Brücken an ihrer Stelle (unabhängig vom
         // Stand des Chunks, damit eine Festung nie an der Grenze schon erkundeter Gebiete abbricht)
-        fortress::apply(g, ox, oz, H, get, [&](int lx, int y, int lz, uint8_t b, uint8_t m) { put(lx, y, lz, b, m); });
+        fortress::apply(g, ox, oz, H, get, [&](int lx, int y, int lz, uint8_t b, uint8_t m) { put(lx, y, lz, b, m); },
+                        [&](int lx, int y, int lz) -> uint8_t { return metaOut ? metaOut[(y * 16 + lz) * 16 + lx] : uint8_t(0); });
         // Ostrand und Westrand: hohe Wand (durchgehend)
         for (int x = 0; x < 16; ++x)
             if (ox + x < sulfur::SD_X0 + sulfur::SD_WALL || ox + x >= sulfur::SD_X1 - sulfur::SD_WALL)
                 for (int z = 0; z < 16; ++z) for (int y = 1; y < H; ++y) put(x, y, z, BASALT_B);
+        // ab 1.89 zuletzt: Schwefelkristalle ohne Halt (Boden, Decke oder Wand im selben Chunk wurde später ausgehöhlt) verschwinden
+        for (int y = 1; y < H - 1; ++y)
+            for (int z = 0; z < 16; ++z)
+                for (int x = 0; x < 16; ++x) {
+                    if (get(x, y, z) != SULFUR_CRYSTAL_B) continue;
+                    const int f = metaOut ? crystalFace(metaOut[(y * 16 + z) * 16 + x]) : 0;
+                    int sx = x, sy = y, sz = z;
+                    if (f == 0) --sy; else if (f == 1) ++sy; else { int dx, dz; wallDirOffset(f - 2, dx, dz); sx += dx; sz += dz; }
+                    if (sx < 0 || sx > 15 || sz < 0 || sz > 15) continue;  // Halt im Nachbarchunk: unbekannt
+                    const uint8_t s = get(sx, sy, sz);
+                    if (s == AIR || s == SUD || s == SULFUR_MIST_B || s == SULFUR_CRYSTAL_B || isCrossPlant(s)) put(x, y, z, AIR);
+                }
     }
 
     // ---------- ab 1.70: unterirdische Räume ----------
@@ -1478,8 +1489,8 @@ public:
     void climate(int x0, int z0, int xs, int zs, double* temp, double* humid, uint8_t* biome, double* ashOut = nullptr, double* desOut = nullptr) const {
         std::vector<double> t, h, n, a, ds, sn, rb, az;
         if (biome) {
-            const double S = ASH_SCALE * BIOME_ZOOM, SA = ASH_NOISE_SCALE * BIOME_ZOOM;
-            ash_.gen(a, double(x0), double(z0), xs, zs, SA, SA, 0.5);
+            const double S = ASH_SCALE * BIOME_ZOOM;
+            ash_.gen(a, double(x0), double(z0), xs, zs, S, S, 0.5);  // ab 1.89 Rosthain (Rauschen der früheren Ascheöde, so groß wie die Wälder)
             if (ashOut) for (size_t i = 0; i < a.size(); ++i) ashOut[i] = a[i];
             des_.gen(ds, double(x0), double(z0), xs, zs, S, S, 0.5);
             if (desOut) for (size_t i = 0; i < ds.size(); ++i) desOut[i] = ds[i];
@@ -1511,8 +1522,6 @@ public:
     // Wüste, Schneebiom und Aschebiom kommen je aus einem eigenen, großräumigen Rauschen (Gebiete von ein paar hundert Blöcken).
     // Schwellen abgestimmt über 8 Welten zu je 4x4 km: Wüste, Schnee und Asche je etwa 10 % der Fläche (die kalten Gegenden des
     // Klimas bleiben zusätzlich Tundra und sind eingerechnet). Die Wüste des Klimas wird zur Savanne.
-    static constexpr double ASH_FADE_OUT = 0.22, ASH_FADE_IN = 0.18;  // Breite des weichen Übergangs (in Rausch-Einheiten, etwa 6-10 Blöcke)
-    static constexpr double ASH_NOISE_SCALE = 0.0080;  // Aschegebiete kleiner als Wüste/Schnee (ab 1.31 etwa 110-200 Blöcke, vorher 80-150)
     static constexpr double ASH_SCALE = 0.0045;
     static double ashT() { return biomeTuning().ash; }
     // Wüste und Schnee berühren sich nie (ab 1.31): rund um jede Wüste liegt ein Gürtel ohne Schnee (Grasland/Savanne),
@@ -1522,10 +1531,10 @@ public:
     // Rubinwald: eigenes Rauschen mit derselben Größe und Schwelle wie die Wüste (also ebenso selten und groß)
     static Biome overlayBiome(double ash, double des, double snow, double ruby, double azure, Biome climateBiome) {
         const BiomeTuning& bt = biomeTuning();
-        if (ash > bt.ash) return ASH_WASTE;
         if (des > bt.desert) return DESERT;
         if (ruby > bt.ruby) return RUBY_FOREST;
         if (azure > bt.azure) return AZURE_FOREST;
+        if (ash > bt.ash) return RUST_WOOD;  // ab 1.89 Rosthain (eigenes Rauschen, Größe wie Rubin- und Azurwald)
         if (nearDesert(des)) return climateBiome;  // nie Schnee direkt an der Wüste: dort Wald oder Savanne
         if (snow > bt.snow) return TUNDRA;
         return climateBiome;                      // Wald oder Savanne
@@ -1534,8 +1543,8 @@ public:
     // Rohwerte für das Abstimmen der Biomanteile (Werkzeug außerhalb des Spiels): Asche, Wüste, Schnee, Rubin, Azur, Klima-Biom
     void biomeRaw(int x, int z, double out[5], Biome& climateBiome) const {
         std::vector<double> a, ds, sn, rb, az;
-        const double S = ASH_SCALE * BIOME_ZOOM, SA = ASH_NOISE_SCALE * BIOME_ZOOM;
-        ash_.gen(a, double(x), double(z), 1, 1, SA, SA, 0.5);
+        const double S = ASH_SCALE * BIOME_ZOOM;
+        ash_.gen(a, double(x), double(z), 1, 1, S, S, 0.5);
         des_.gen(ds, double(x), double(z), 1, 1, S, S, 0.5);
         snow_.gen(sn, double(x), double(z), 1, 1, S, S, 0.5);
         ruby_.gen(rb, double(x), double(z), 1, 1, S, S, 0.5);
@@ -1548,7 +1557,7 @@ public:
     static Biome overlayFor(const double v[5], Biome climateBiome) { return overlayBiome(v[0], v[1], v[2], v[3], v[4], climateBiome); }
 
     Biome biomeAt(int x, int z) const {
-        if (x >= sulfur::OW_EDGE) return ASH_WASTE;  // ab 1.81 Grenze und Schwefeltiefe (eigene Regeln im Spiel)
+        if (x >= sulfur::OW_EDGE) return RIFT_EDGE;  // ab 1.81 Grenze und Schwefelbruch (eigene Regeln im Spiel)
         // schnell: Biom aus dem schon berechneten Grundgelände des Chunks (ab 1.36), sonst einzeln berechnen
         const int bcx = x >= 0 ? x / 16 : -((-x + 15) / 16), bcz = z >= 0 ? z / 16 : -((-z + 15) / 16);
         auto it = cache_.find(key(bcx, bcz));
@@ -1789,12 +1798,6 @@ private:
     }
 
     // ---------- Oberfläche (Gras/Sand/Kies/Sandstein, Grundgestein) ----------
-    // Weicher Rand des Aschebioms: Anteil der Asche an der Oberfläche je nach Abstand des Asche-Rauschens zur Schwelle
-    // (0 = keine Asche, 1 = nur Asche). Der Streifen reicht etwas nach außen (über das Biom hinaus) und etwas nach innen.
-    static float ashBlend(double ashNoise) {
-        const double t = (ashNoise - (ashT() - ASH_FADE_OUT)) / (ASH_FADE_OUT + ASH_FADE_IN);
-        return float(std::min(1.0, std::max(0.0, t)));
-    }
     // Glattes Wertrauschen (0..1) für eine wellige statt fleckige Biomgrenze: Wellenlänge etwa 9 Blöcke plus feinere 4-Block-Welle
     static float edgeNoise(int wx, int wz) {
         auto h = [](int x, int z, uint32_t s) {
@@ -1840,7 +1843,6 @@ private:
                 int j1 = -1;
                 uint8_t top = bg == DESERT ? uint8_t(SAND) : uint8_t(GRASS);
                 uint8_t filler = bg == DESERT ? uint8_t(SAND) : uint8_t(DIRT);
-                if (bg == ASH_WASTE) { top = ASH; filler = DIRT; flag = false; flag1 = false; }  // verbrannte Erde statt Gras, darunter Erde (ab 1.58), keine Strände
                 uint8_t b1 = top, b2 = filler;
                 for (int k1 = 127; k1 >= 0; --k1) {
                     int l1 = (l * 16 + k) * H + k1;
@@ -1859,7 +1861,7 @@ private:
                             b2 = filler;
                             // Statt Kiesstränden (oben Luft, darunter Kies) gibt es Sandstrände;
                             // Kies nur noch als kleine Flecken darin (etwa ein Fünftel der Kiesstellen, fleckig verteilt)
-                            if (flag1 && bg != ASH_WASTE) {
+                            if (flag1) {
                                 const bool gravelPatch = ashDither(cx * 16 + l + 7919, cz * 16 + k - 104729) < 0.30f;
                                 b1 = gravelPatch ? uint8_t(GRAVEL) : uint8_t(SAND);
                                 b2 = gravelPatch ? uint8_t(GRAVEL) : uint8_t(SAND);
@@ -1881,119 +1883,19 @@ private:
                     }
                 }
             }
-        // Aschebiom: kein Wasser. Meere und Seen werden mit Asche aufgefüllt (bis zum Meeresspiegel eine flache Ascheebene,
-        // auf der dann die Lavaseen entstehen können).
-        // Weicher Übergang am Rand (eigener Durchgang, damit Strände usw. ihn nicht wieder überschreiben):
-        //  * die Asche reicht mit welligem, aber zusammenhängendem Rand etwas über das Biom hinaus (auch ins Wasser: glatte Küste)
-        //  * davor ein schmaler Saum verbrannter Erde, dann der normale Boden
-        for (int k = 0; k < 16; ++k)
-            for (int l = 0; l < 16; ++l) {
-                const bool ashBiome = Biome(biomes[l * 16 + k]) == ASH_WASTE;
-                // Glatte Grenze: Anteil p aus dem Abstand zur Biomschwelle, leicht gewellt durch glattes Rauschen (keine Einzelflecken)
-                const float score = ashBlend(ashV[l * 16 + k]) + 0.30f * (edgeNoise(cx * 16 + l, cz * 16 + k) - 0.5f);
-                uint8_t* col = &a[(l * 16 + k) * H];
-                int top = H - 1;
-                while (top > 0 && col[top] == AIR) --top;  // oberste belegte Zelle (fest oder Wasser)
-                const bool wet = col[top] == WATER;
-                if (wet) {
-                    // Wasser am und im Aschebiom wird aufgefüllt, aber nicht mehr als senkrechte Wand bis zum Grund (ab 1.32):
-                    // die Füllhöhe steigt mit dem Abstand zur Grenze vom Grund bis zum Meeresspiegel an. So entsteht ein
-                    // gestufter Hang aus Asche, der unter Wasser beginnt und stufenweise zur Ascheebene hochgeht.
-                    const float t = std::min(1.f, std::max(0.f, (score - 0.22f) / 0.38f));
-                    if (t > 0.f || ashBiome) {
-                        int floorY = top;
-                        while (floorY > 0 && col[floorY] == WATER) --floorY;  // Grund unter dem Wasser
-                        const float tt = ashBiome ? std::max(t, 0.25f) : t;
-                        const int fillTo = floorY + int(std::lround(float(top - floorY) * tt * tt * (3.f - 2.f * tt)));  // weicher Verlauf
-                        for (int y = floorY + 1; y <= fillTo && y <= top; ++y)
-                            if (col[y] == WATER) col[y] = ASH;
-                        if (fillTo >= top) continue;
-                    }
-                    continue;
-                }
-                uint8_t& t = col[top];
-                if (t != GRASS && t != DIRT && t != SAND && t != GRAVEL && t != ASH) continue;
-                // Drei zusammenhängende Streifen: Asche -> verbrannte Erde (schmaler Saum) -> normaler Boden
-                if (score > 0.5f) t = ASH;
-                else if (score > 0.40f) t = (t == SAND || t == GRAVEL) ? t : uint8_t(DIRT);
-                else if (ashBiome) t = DIRT;
-            }
+        // ab 1.89 ohne Ascheöde: kein Auffüllen mit Asche und kein Aschesaum mehr
     }
 
-    // ---------- Felsspitzen im Aschebiom (ab 1.43) ----------
-    // Zerklüftete, schmale Felsnadeln und gestufte Tafeln aus Asche (nach dem Konzeptbild). Grundlage ist ein Raster aus
-    // 12x12-Zellen: in 40 % der Zellen steht eine Spitze (Lage, Breite und Höhe je Zelle fest aus der Weltposition,
-    // also nahtlos über Chunk-Grenzen). Dazu kommen niedrige, gestufte Tafeln. Am Rand des Bioms steigt alles weich an:
-    // die Höhe wird mit einem Anteil multipliziert, der von der Biomgrenze nach innen über etwa 20-30 Blöcke von 0 auf 1 wächst.
-    static uint32_t spireHash(int x, int z, uint32_t s) {
-        uint32_t v = uint32_t(x) * 374761393u + uint32_t(z) * 668265263u + s * 2246822519u;
-        v = (v ^ (v >> 13)) * 1274126177u;
-        return v ^ (v >> 16);
-    }
-    static float spireRnd(int x, int z, uint32_t s) { return float(spireHash(x, z, s) & 0xFFFFFF) / float(0x1000000); }
 public:
-    // Himmel (ab 1.43): Anteil des grauen Aschehimmels an einer Stelle, 0 außerhalb, 1 im Biom. Beginnt schon etwas vor der Grenze
-    // und erreicht innen nach einigen Dutzend Blöcken den vollen Wert (das Spiel glättet zusätzlich über die Zeit).
+    // bis 1.88 grauer Aschehimmel über der Ascheöde; ab 1.89 ohne Ascheöde immer 0 (die Abfragen im Spiel bleiben bestehen)
     double ashNoiseAt(int x, int z) const {
         double a = 0.0;
         uint8_t b;
         climate(x, z, 1, 1, nullptr, nullptr, &b, &a);
         return a;
     }
-    float ashSkyAt(int x, int z) const {
-        const double t = (ashNoiseAt(x, z) - (ashT() - 0.35)) / 0.8;
-        const double c = std::min(1.0, std::max(0.0, t));
-        return float(c * c * (3.0 - 2.0 * c));
-    }
+    float ashSkyAt(int, int) const { return 0.f; }
 private:
-    // Anteil 0..1: 0 an der Biomgrenze (und außerhalb), 1 tief im Biom; weich (smoothstep)
-    float spireBlend(double ashNoise) const {
-        const double t = (ashNoise - ashT()) / 0.9;
-        const double c = std::min(1.0, std::max(0.0, t));
-        return float(c * c * (3.0 - 2.0 * c));
-    }
-    int spireHeight(int wx, int wz, double ashNoise) const {
-        const float g = spireBlend(ashNoise);
-        if (g <= 0.f) return 0;
-        constexpr int CELL = 12;
-        const int gx = wx >= 0 ? wx / CELL : -((-wx + CELL - 1) / CELL), gz = wz >= 0 ? wz / CELL : -((-wz + CELL - 1) / CELL);
-        float best = 0.f;
-        for (int i = gx - 1; i <= gx + 1; ++i)
-            for (int j = gz - 1; j <= gz + 1; ++j) {
-                if (spireRnd(i, j, 11u) > 0.40f) continue;                      // nicht jede Zelle hat eine Spitze
-                const float cxp = (i + 0.15f + 0.7f * spireRnd(i, j, 12u)) * CELL, czp = (j + 0.15f + 0.7f * spireRnd(i, j, 13u)) * CELL;
-                const float r = 2.5f + 4.5f * spireRnd(i, j, 14u);                // Breite am Fuß
-                const float tall = spireRnd(i, j, 15u);
-                const float peak = 7.f + 38.f * tall * tall;                       // meist mittelhoch, einzelne sehr hoch
-                const float dx = wx + 0.5f - cxp, dz = wz + 0.5f - czp;
-                const float d = std::sqrt(dx * dx + dz * dz);
-                if (d >= r) continue;
-                const float k = 1.f - d / r;
-                float h = peak * std::pow(k, 0.9f + 0.8f * spireRnd(i, j, 16u));  // steile, spitze Nadeln
-                h += 3.f * (spireRnd(wx, wz, 17u) - 0.5f) * k;                      // zerklüftet: Säulen unterschiedlich hoch
-                best = std::max(best, h);
-            }
-        // niedrige, gestufte Tafeln (in Stufen zu 3 Blöcken)
-        const float plate = edgeNoise(wx / 3, wz / 3) - 0.55f;
-        if (plate > 0.f) best = std::max(best, float(int(plate * 30.f) / 3 * 3));
-        // weicher Rand: Höhe wächst mit dem Anteil (quadratisch, damit es am Rand nur flache Hügel gibt)
-        return int(best * g * g);
-    }
-    void ashSpires(int cx, int cz, uint8_t* a, const double* ashV) {
-        for (int k = 0; k < 16; ++k)
-            for (int l = 0; l < 16; ++l) {
-                const double av = ashV[l * 16 + k];
-                const int h = spireHeight(cx * 16 + l, cz * 16 + k, av);
-                if (h <= 0) continue;
-                uint8_t* col = &a[(l * 16 + k) * H];
-                int top = H - 1;
-                while (top > 0 && col[top] == AIR) --top;
-                if (col[top] == WATER || isLava(col[top])) continue;
-                const int to = std::min(H - 3, top + h);
-                for (int y = top + 1; y <= to; ++y) col[y] = ASH;
-                if (col[top] == GRASS) col[top] = DIRT;  // unter der Asche kein Gras
-            }
-    }
 
     // ---------- Höhlen ----------
     void caveWorm(int64_t lseed, int cxT, int czT, uint8_t* a, double d, double d1, double d2, float f, float f1, float f2, int k, int i1, double d3) {
@@ -2069,15 +1971,13 @@ private:
                             if (d14 > -0.7 && d12 * d12 + d14 * d14 + d13 * d13 < 1.0) {
                                 uint8_t b0 = a[k4];
                                 if (b0 == GRASS) flag3 = true;
-                                if (b0 == ASH) flag4 = true;  // ab 1.58: freigelegte Erde wird wieder verbrannte Erde
                                 // Auch durch Sand, Sandstein, Asche und Schnee: sonst hätten Wüste und Aschebiom
                                 // kaum Höhleneingänge (Sand fällt hier nicht herunter)
-                                if (b0 == STONE || b0 == DIRT || b0 == GRASS || b0 == SAND || b0 == SANDSTONE || b0 == ASH || b0 == SNOW) {
+                                if (b0 == STONE || b0 == DIRT || b0 == GRASS || b0 == SAND || b0 == SANDSTONE || b0 == SNOW) {
                                     // ab 1.78 wieder ohne Lava in den Höhlen (1.77 füllte ihren Grund bis Höhe 6 und ergab lange, gefüllte
                                     // Gänge): Lava gibt es nur in den Lavaseen (lavafeat)
                                     a[k4] = AIR;
                                     if (flag3 && a[k4 - 1] == DIRT) a[k4 - 1] = GRASS;
-                                    else if (flag4 && a[k4 - 1] == DIRT) a[k4 - 1] = ASH;
                                 }
                             }
                             --k4;
@@ -2133,7 +2033,7 @@ private:
     // gibt es ebene Stücke. Nur noch in 14 % der Chunks. Jeder Eingang hängt nur von Weltposition und Seed ab und wird von jedem
     // Chunk, den er berührt, gleich ausgehöhlt; waagerecht reicht er höchstens etwa 56 Blöcke weit.
     static bool carvable(uint8_t b) {
-        return b == STONE || b == DIRT || b == GRASS || b == SAND || b == SANDSTONE || b == ASH || b == SNOW || b == GRAVEL ||
+        return b == STONE || b == DIRT || b == GRASS || b == SAND || b == SANDSTONE || b == SNOW || b == GRAVEL ||
                b == COAL_ORE || b == IRON_ORE;
     }
     void carveBlob(int cx, int cz, uint8_t* a, double px, double py, double pz, double r, double ys = 1.15) {  // ys: Streckung nach oben und unten
@@ -2190,12 +2090,12 @@ public:  // (für die Prüfungen erreichbar)
                     if (it != entranceBiome_.end()) { bio = it->second.first; surf = it->second.second; }
                     else {
                         climate(ex, ez, 1, 1, nullptr, nullptr, &bio);
-                        surf = (bio == DESERT || bio == TUNDRA || bio == ASH_WASTE) ? entranceSurface(ex, ez) : -1;
+                        surf = (bio == DESERT || bio == TUNDRA) ? entranceSurface(ex, ez) : -1;
                         if (entranceBiome_.size() > 20000) entranceBiome_.clear();
                         entranceBiome_[ek] = {bio, int16_t(surf)};
                     }
                 }
-                if (bio != DESERT && bio != TUNDRA && bio != ASH_WASTE) continue;
+                if (bio != DESERT && bio != TUNDRA) continue;
                 if (surf < SEA_Y - 2 || surf > H - 8) continue;
                 carveEntrance(cx, cz, a, r, ex + 0.5, double(surf) + 1.0, ez + 0.5);
             }
@@ -2326,7 +2226,7 @@ public:
                         uint8_t b = y == top ? uint8_t(YELLOW_GRASS) : (y >= dirtBot ? uint8_t(DIRT) : uint8_t(STONE));
                         if (b == STONE && (islHash(uint32_t(wx) * 73u ^ uint32_t(y) * 19349663u ^ uint32_t(wz) * 83492791u ^ is.seed) % 40) == 0) b = COAL_ORE;
                         // ab 1.67 Voltariterz: nur hier, in kleinen Nestern (2x2x2, etwa halb gefüllt); etwa dreimal so dicht wie die
-                        // Sondererze im Untergrund (gemessen: dort 0,13 % des Steins unter y 16, hier etwa 0,4 % des Inselsteins)
+                        // Edelsteine im Untergrund (gemessen: dort 0,13 % des Steins unter y 16, hier etwa 0,4 % des Inselsteins)
                         if (b == STONE && y < dirtBot - 1 &&
                             islHash(uint32_t(wx >> 1) * 2654435761u ^ uint32_t(y >> 1) * 40503u ^ uint32_t(wz >> 1) * 2246822519u ^ is.seed ^ 0x5A17u) % 30 == 0 &&
                             (islHash(uint32_t(wx) * 97u ^ uint32_t(y) * 7919u ^ uint32_t(wz) * 104729u ^ is.seed) & 1))
@@ -2374,7 +2274,6 @@ private:
         deepenWater(bc.b.data(), terrain_);
         carveRivers(cx, cz, bc.b.data(), ashV);
         replaceBlocks(cx, cz, bc.b.data(), bc.biome.data(), rand, ashV);
-        ashSpires(cx, cz, bc.b.data(), ashV);
         carveCaves(cx, cz, bc.b.data());
         carveEntrances(cx, cz, bc.b.data());
         carveLavaLakes(cx, cz, bc.b.data());     // ab 1.76 Lavaseen (Oberfläche auf Höhe 6)
@@ -2553,13 +2452,12 @@ public:
     static constexpr double RIVER_WARP3 = 16.0, RIVER_WARP_SCALE3 = 0.035;
     double rivBed() const { return terrain_ >= 2 ? RIVER_BED_B : RIVER_BED; }
     double rivBank() const { return terrain_ >= 2 ? RIVER_BANK_B : RIVER_BANK; }
-    float riverStrength(double v, double ashNoise) const {
+    float riverStrength(double v, double /*früher Asche-Rauschen*/) const {
         const double r = std::fabs(v);
         const double BED = rivBed(), BANK = rivBank();
         if (r >= BANK) return 0.f;
         double s = r <= BED ? 1.0 : 1.0 - (r - BED) / (BANK - BED);
-        const double ab = ashBlend(ashNoise);  // 0 außerhalb des Aschebioms, bis 1 darin
-        s *= std::max(0.0, 1.0 - ab * 2.5);
+        // ab 1.89 ohne Ascheöde: Flüsse überall (vorher versiegten sie in der Asche)
         return float(s);
     }
     // Das Fluss-Rauschen ist sehr glatt: es wird nur auf einem 4er-Raster (an Weltkoordinaten ausgerichtet, also nahtlos über
@@ -2756,6 +2654,11 @@ private:
             case AZURE_FOREST: {  // Azurwald (ab 1.52): wie Wald und Rubinwald, aus Azurholz und Azurblättern
                 AzureTreeBuf<Buf> ab{w};
                 treeCrownT(ab, r, x, y, z);
+                return;
+            }
+            case RUST_WOOD: {  // ab 1.89 Rosthain: wie der Wald, aus Rostholz und Rostlaub
+                RustTreeBuf<Buf> rb{w};
+                treeCrownT(rb, r, x, y, z);
                 return;
             }
             case TAIGA:
@@ -2992,104 +2895,18 @@ private:
     }
 
     // Aschebiom: kleine, flache Lavaseen und verbrannte Büsche (eigener Zufallsgenerator je Gebiet)
-    void ashFeatures(Buf& w, int X, int Z) {
-        const int k = X * 16, l = Z * 16;
-        JRandom r(int64_t((uint64_t(int64_t(X)) * 0x2545F4914F6CDD1DULL + uint64_t(int64_t(Z)) * 0x9E3779B97F4A7C15ULL) ^ uint64_t(seed_) ^ 0xA5A5ULL));
-        auto surface = [&](int x, int z) {  // oberster fester Block (Luft und Büsche zählen nicht)
-            for (int y = H - 1; y > 0; --y) { const uint8_t b = w.get(x, y, z); if (b != AIR && b != BURNT_BUSH) return y; }
-            return 0;
-        };
-        // Lavaseen: 3 Versuche je Gebiet (je 1/2). Ab 1.43 hat etwa jeder 4. See die 2-3-fache Fläche, und alle Ufer sind unregelmäßig
-        // (Radius schwankt mit dem Winkel). Nur auf ebenem Grund: im See höchstens ein paar Blöcke abtragen, ein etwas tieferer
-        // Rand (bis 2 Blöcke) wird mit Asche zu einem Wall aufgefüllt, damit die Lava gehalten wird.
-        for (int attempt = 0; attempt < 3; ++attempt) {
-            if (r.nextInt(2) == 0) continue;
-            const int cx = k + 8 + r.nextInt(16), cz = l + 8 + r.nextInt(16);
-            const bool big = r.nextInt(4) == 0;
-            const float scaleR = big ? std::sqrt(2.0f + 1.0f * r.nextFloat()) : 1.f;  // 2-3-fache Fläche
-            int rx = int((2 + r.nextInt(3)) * scaleR + 0.5f), rz = int((2 + r.nextInt(3)) * scaleR + 0.5f);
-            const int depth = 1 + r.nextInt(2) + (big ? 1 : 0);
-            const float p1 = r.nextFloat() * 6.2831853f, p2 = r.nextFloat() * 6.2831853f, a1 = 0.12f + 0.12f * r.nextFloat(), a2 = 0.06f + 0.10f * r.nextFloat();
-            // Verteilungen dürfen höchstens 9 Blöcke über ihr Gebiet hinausreichen (sonst würde der See an Chunk-Grenzen abgeschnitten)
-            while (std::max(rx, rz) > 2 && (std::max(rx, rz) + 0.5f) * (1.f + a1 + a2) > 8.f) { if (rx >= rz) --rx; else --rz; }
-            const int s = surface(cx, cz);
-            bool ok = s >= SEA_Y && w.get(cx, s, cz) == ASH;  // auch auf der aufgefüllten Ebene in Höhe des Meeresspiegels
-            auto inside = [&](int dx, int dz) {
-                const double ex = double(dx) / (rx + 0.5), ez = double(dz) / (rz + 0.5);
-                const float th = std::atan2(float(dz), float(dx));
-                const double m = 1.0 + a1 * std::sin(2.f * th + p1) + a2 * std::sin(3.f * th + p2);  // unregelmäßiges Ufer
-                return ex * ex + ez * ez < m * m;
-            };
-            const int ext = int(std::ceil((std::max(rx, rz) + 0.5f) * (1.f + a1 + a2)));
-            // Wasser und Lava dürfen sich nicht berühren: kein Wasser im Umkreis von 3 Blöcken um den See (auch etwas darunter/darüber)
-            for (int dx = -ext - 3; ok && dx <= ext + 3; ++dx)
-                for (int dz = -ext - 3; ok && dz <= ext + 3; ++dz)
-                    for (int y = s - 4; ok && y <= s + 2; ++y)
-                        if (w.get(cx + dx, y, cz + dz) == WATER) ok = false;
-            const int dig = big ? 4 : 2;
-            for (int dx = -ext - 1; ok && dx <= ext + 1; ++dx)
-                for (int dz = -ext - 1; ok && dz <= ext + 1; ++dz) {
-                    const int h = surface(cx + dx, cz + dz);
-                    if (isLava(w.get(cx + dx, h, cz + dz)) || isLava(w.get(cx + dx, s, cz + dz))) ok = false;  // Seen fließen nicht ineinander
-                    if (inside(dx, dz)) { if (h < s - 1 || h > s + dig) ok = false; }   // im See: höchstens ein paar Blöcke abtragen
-                    else if (h < s - 2) ok = false;                                      // Rand: höchstens 2 Blöcke tiefer (wird aufgefüllt)
-                }
-            if (!ok) continue;
-            for (int dx = -ext - 1; dx <= ext + 1; ++dx)
-                for (int dz = -ext - 1; dz <= ext + 1; ++dz) {
-                    const int x = cx + dx, z = cz + dz;
-                    if (!inside(dx, dz)) {  // Wall: tiefer liegenden Rand mit Asche auffüllen, wenn er an den See grenzt
-                        bool nearLake = inside(dx + 1, dz) || inside(dx - 1, dz) || inside(dx, dz + 1) || inside(dx, dz - 1);
-                        if (!nearLake) continue;
-                        for (int y = surface(x, z) + 1; y <= s; ++y) w.set(x, y, z, ASH);
-                        continue;
-                    }
-                    for (int y = s + 1; y <= s + dig + 1; ++y) w.set(x, y, z, AIR);    // Boden auf Seehöhe abtragen
-                    const bool edge = !inside(dx + 1, dz) || !inside(dx - 1, dz) || !inside(dx, dz + 1) || !inside(dx, dz - 1);
-                    const int d = edge ? 1 : depth;                                     // am Rand flacher
-                    for (int y = s - d + 1; y <= s; ++y) w.set(x, y, z, LAVA);
-                    if (w.get(x, s - d, z) == AIR) w.set(x, s - d, z, STONE);           // nicht in eine Höhle durchbrechen
-                }
-        }
-        // Karge, abgestorbene Bäume ohne Krone: nackter Stamm (3-6 hoch) mit 0-2 kurzen Aststummeln
-        for (int n = 0; n < 2; ++n) {  // im Schnitt etwa ein Baum auf 1,5 Chunks
-            if (r.nextInt(3) != 0) continue;
-            const int x = k + 8 + r.nextInt(16), z = l + 8 + r.nextInt(16);
-            const int s = surface(x, z);
-            const int h = 3 + r.nextInt(4);
-            if (s <= 0 || w.get(x, s, z) != ASH) continue;
-            bool free = true;
-            for (int y = s + 1; y <= s + h + 1 && free; ++y)
-                for (int dx = -1; dx <= 1 && free; ++dx)
-                    for (int dz = -1; dz <= 1 && free; ++dz)
-                        if (w.get(x + dx, y, z + dz) != AIR) free = false;
-            if (!free) continue;
-            for (int y = s + 1; y <= s + h; ++y) w.set(x, y, z, WOOD);
-            static const int D4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-            const int stubs = r.nextInt(3);
-            for (int i = 0; i < stubs; ++i) {
-                const int d = r.nextInt(4), y = s + h - 1 - r.nextInt(2);
-                if (y > s + 1) w.set(x + D4[d][0], y, z + D4[d][1], WOOD);
-            }
-        }
-        // Verbrannte Büsche auf der Asche
-        for (int n = 0; n < 4; ++n) {
-            const int x = k + 8 + r.nextInt(16), z = l + 8 + r.nextInt(16);
-            const int s = surface(x, z);
-            if (s > 0 && w.get(x, s, z) == ASH && w.get(x, s + 1, z) == AIR) w.set(x, s + 1, z, BURNT_BUSH);
-        }
-    }
+    // ab 1.89 ohne Ascheöde: keine Lavaseen, kahlen Stämme und verbrannten Büsche mehr an der Oberfläche
 
     // Tiefes Erz (y 0..16) je Biom, ab 1.41 überall gleich häufig: Diamant unter Wald und Savanne, Frostium unter Schnee,
-    // Glasit unter der Wüste, Obsidianit unter der Asche, ab 1.42 Rubin unter dem Rubinwald.
+    // Glasit unter der Wüste, Feueropal unter der Asche, ab 1.42 Rubin unter dem Rubinwald.
     static uint8_t deepOre(Biome b) {
         switch (b) {
             case FOREST: case SAVANNA: return DIAMOND_ORE;
             case TUNDRA: return FROSTIUM_ORE;
             case DESERT: return GLASIT_ORE;
-            case ASH_WASTE: return OBSIDIANITE_ORE;
+            case RUST_WOOD: return FIRE_OPAL_ORE;  // ab 1.89 Feueropal unter dem Rosthain (bis 1.88 Obsidianit unter der Ascheöde)
             case RUBY_FOREST: return RUBY_ORE;  // ab 1.42 so häufig wie die anderen
-            case AZURE_FOREST: return AZURITE_ORE;  // ab 1.52 Azurit, so häufig wie die anderen Sondererze
+            case AZURE_FOREST: return AZURITE_ORE;  // ab 1.52 Azurit, so häufig wie die anderen Edelsteine
             default: return AIR;
         }
     }
@@ -3133,13 +2950,13 @@ private:
 #define ORE_DEEP_P 0.27f
 #endif
         constexpr float HIDDEN_KEEP = ORE_HK, EXPOSED_KEEP = ORE_EK;
-        constexpr float RARE_EXPOSED_KEEP = 0.25f;  // ab 1.39: Diamant und Sondererze an Höhlenwänden nur noch zu einem Viertel
+        constexpr float RARE_EXPOSED_KEEP = 0.25f;  // ab 1.39: Diamant und Edelsteine an Höhlenwänden nur noch zu einem Viertel
         auto vein = [&](int count, int size, int ymax, uint8_t ore) {
             for (int n = 0; n < count; ++n) {
                 int x = k + rand.nextInt(16);
                 int y = rand.nextInt(ymax);
                 int z = l + rand.nextInt(16);
-                if (ore == DIAMOND_ORE) {  // ab 1.41: Diamant unter Wald/Savanne, ebenso häufig Frostium/Glasit/Obsidianit in ihren Biomen
+                if (ore == DIAMOND_ORE) {  // ab 1.41: Diamant unter Wald/Savanne, ebenso häufig Frostium/Glasit/Feueropal in ihren Biomen
                     const uint8_t deep = deepOre(biomeAt(x + 8, z + 8));
                     if (deep == AIR) { mineVein(w, rand, x, y, z, size, ore, 0.f, 0.f); continue; }  // setzt nichts, gleiche Zufallszahlen
                     mineVein(w, rand, x, y, z, size, deep, HIDDEN_KEEP, RARE_EXPOSED_KEEP);
@@ -3173,11 +2990,11 @@ private:
             const uint8_t deep = deepOre(ob);
             if (deep != AIR) wallVein(1, 5, 0, 17, deep, deep == DIAMOND_ORE ? -1 : int(ob));
         }
-        {   // Obsidianit und Glasit: eigener Zufallsgenerator, damit die übrige Zufallsfolge unverändert bleibt.
+        {   // Feueropal und Glasit: eigener Zufallsgenerator, damit die übrige Zufallsfolge unverändert bleibt.
             // Je Chunk mit 1/2 Wahrscheinlichkeit eine kleine Ader (bis 4 Blöcke) auf y = 0..16, aber nur unter dem passenden Biom:
-            // Obsidianit nur unter dem Aschebiom, Glasit nur unter der Wüste.
+            // Feueropal nur unter dem Aschebiom, Glasit nur unter der Wüste.
             JRandom orand(int64_t((uint64_t(int64_t(X)) * 341873128712ULL + uint64_t(int64_t(Z)) * 132897987541ULL) ^ uint64_t(seed_) ^ 0x0B5D1A41ULL));
-            if (orand.nextFloat() < ORE_DEEP_P) {  // tiefes Erz: eine weitere Ader (Diamant bzw. Frostium/Glasit/Obsidianit/Rubin)
+            if (orand.nextFloat() < ORE_DEEP_P) {  // tiefes Erz: eine weitere Ader (Diamant bzw. Frostium/Glasit/Feueropal/Rubin)
                 int x = k + orand.nextInt(16), y = orand.nextInt(17), z = l + orand.nextInt(16);
                 const uint8_t deep = deepOre(biomeAt(x + 8, z + 8));
                 if (deep != AIR) mineVein(w, orand, x, y, z, 7, deep, 1.f, RARE_EXPOSED_KEEP);
@@ -3189,14 +3006,13 @@ private:
         int i4 = int((n8_.point(double(k) * dn, double(l) * dn) / 8.0 + rand.nextDouble() * 4.0 + 4.0) / 3.0);
         int j4 = 0;
         if (rand.nextInt(10) == 0) ++j4;
-        if (bg == FOREST || bg == RUBY_FOREST || bg == AZURE_FOREST) j4 += i4 + 5;  // Rubin- und Azurwald: so dicht wie der Wald
+        if (bg == FOREST || bg == RUBY_FOREST || bg == AZURE_FOREST || bg == RUST_WOOD) j4 += i4 + 5;  // Rubin-, Azurwald und Rosthain: so dicht wie der Wald
         if (bg == RAINFOREST) j4 += i4 + 5;
         if (bg == SEASONAL_FOREST) j4 += i4 + 2;
         if (bg == TAIGA) j4 += i4 + 5;
         if (bg == DESERT) j4 -= 20;
         if (bg == TUNDRA) j4 -= 20;
         if (bg == PLAINS) j4 -= 20;
-        if (bg == ASH_WASTE) j4 = 0;  // keine Bäume in der Asche
         if (bg == TUNDRA) {  // Schneebiom (ab 1.32 mehr Tannen): überall lockere Tannengruppen, über Wald-Gegenden des Klimas dichter Tannenwald
             double tc, hc;
             climate(k + 16, l + 16, 1, 1, &tc, &hc, nullptr);
@@ -3218,7 +3034,6 @@ private:
                 int z = l + rand.nextInt(16) + 8;
                 cactus(w, rand, x, y, z);
             }
-        if (bg == ASH_WASTE) ashFeatures(w, X, Z);
         if (bg == DESERT) oasis(w, X, Z);  // ab 1.48 (eigener Zufallsgenerator)
         if (bg == SAVANNA) stoneCircle(w, X, Z);  // ab 1.49 (eigener Zufallsgenerator)
         if (bg == FOREST || bg == SAVANNA) {  // Baumwolle (ab 1.35): im Wald, ab 1.42 ebenso oft in der Savanne (etwa jedes 4. Gebiet)
@@ -3250,9 +3065,9 @@ private:
                 }
                 if (y <= 0) continue;
                 uint8_t bl = w.get(x, y, z);
-                if (bl == WATER || bl == SNOW || bl == BEDROCK || bl == ASH || isLava(bl) || bl == BURNT_BUSH || bl == YELLOW_GRASS || y >= ISLAND_LOW) continue;
+                if (bl == WATER || bl == SNOW || bl == BEDROCK || isLava(bl) || bl == YELLOW_GRASS || y >= ISLAND_LOW) continue;
                 if (bl == SAND || bl == SANDSTONE || nearDesert(colDes[idx])) continue;  // nie Schnee auf Sand, in der Wüste oder an ihrem Rand
-                if (colBiome[idx] == RUBY_FOREST || colBiome[idx] == AZURE_FOREST) continue;                                // das rötliche Gras des Rubinwalds bleibt frei
+                if (colBiome[idx] == RUBY_FOREST || colBiome[idx] == AZURE_FOREST || colBiome[idx] == RUST_WOOD) continue;                                // das rötliche Gras des Rubinwalds bleibt frei
                 if (isCotton(w.get(x, y + 1, z))) continue;                                // unter Baumwolle kein Schnee
                 // ab 1.40 Schnee nur noch im Schneebiom (dort immer), nicht mehr in kalten Gegenden oder auf hohen Bergen anderer Biome
                 const bool tundra = colBiome[idx] == TUNDRA;
