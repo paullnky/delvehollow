@@ -47,7 +47,7 @@ inline bool getStack(const uint8_t*& p, const uint8_t* e, Stack& s) {
     // ab 1.82: das Bleichsalz aus 1.81 ist jetzt Salz (früher weißer Marmor); seine Treppe und Stufe die Salztreppe bzw. -stufe
     if (t.type == XITEM && t.dmg == XI_SALT) t = Stack{MARBLE, t.count, 0};
     // (bis 1.88 wurden hier auch Bleichsalztreppe und -stufe umgewandelt; ab 1.89 tragen diese Formen das Rostholz)
-    if (t.type == 232) t = Stack();  // ab 1.89 gibt es keine Asche mehr
+    if (t.type == ACCESSORY && (t.dmg == 0 || t.dmg >= ACC_END)) t = Stack();  // ab 1.89 gibt es keine Asche mehr (ID 232, Zusatzwert 0); ab 1.95 tragen gültige Werte die Accessoires
     // bis 1.68 verschwanden hier Kakteen (ID 18); ab 1.69 trägt die 18 die Möbel
     // ab 1.59 tragen 116 (früher Goldschwert) und 128/129 (Pinguinfleisch aus 1.29) Glasscheibe, Zaun und Zauntor
     if (!validStack(t)) return false;
@@ -66,19 +66,21 @@ struct Inventory {
     static constexpr int BAG_SLOTS = 32;
     Stack backpack;
     Stack bag[BAG_SLOTS];
-    Stack jewel;             // Schmuckplatz (ab 1.36): Bernsteinkette
-    Stack jewel2;            // zweiter Kettenplatz (ab 1.44): Bernstein- oder Kreuzkette
-    Stack jewel3;            // dritter Kettenplatz (ab 1.61, für die Federkette)
-    Stack jewel4;            // vierter Kettenplatz (ab 1.67, für die Blitzkette)
-    Stack spiderJewel;       // ab 1.75 eigener Platz für die Spinnenkette (Wände hochklettern); gespeichert im Zusatzblock Q
-    Stack sulfurJewel;       // ab 1.89 eigener Platz für die Schwefelkette (immun gegen Schwefelsud); ebenfalls im Zusatzblock Q
+    // ab 1.95 acht Accessoire-Plätze neben der Rüstung (zwei Spalten zu je vier, von oben nach unten). Sie ersetzen die früheren
+    // Kettenplätze: acc[0..3] stehen im Spielstand dort, wo bis 1.94 die vier Ketten lagen (Zusatzblöcke A, C, G, J), acc[4] und
+    // acc[5] dort, wo Spinnen- und Schwefelkette lagen (Block Q), acc[6] und acc[7] im neuen Block T.
+    static constexpr int ACC_SLOTS = 8;
+    Stack acc[ACC_SLOTS];
     bool hasBag() const { return !backpack.empty() && backpack.type == BACKPACK; }
     bool bagEmpty() const { for (auto& s : bag) if (!s.empty()) return false; return true; }
     // Alles aus dem Inventar (ohne Hotbar) in den Rucksack bzw. zurück; was nicht passt, bleibt liegen
-    static void moveAll(Stack* from, int nf, Stack* to, int nt) {
+    // ab 1.95 Favoriten: je Inventarplatz ein Stern; favorisierte Stapel bleiben beim Einlagern, Schnellstapeln und Sortieren liegen
+    bool fav[INV_SLOTS] = {};
+    void clearEmptyFav() { for (int i = 0; i < INV_SLOTS; ++i) if (slots[i].empty()) fav[i] = false; }
+    static void moveAll(Stack* from, int nf, Stack* to, int nt, const bool* skip = nullptr) {  // skip: ab 1.95 Favoriten bleiben
         for (int i = 0; i < nf; ++i) {
             Stack& s = from[i];
-            if (s.empty()) continue;
+            if (s.empty() || (skip && skip[i])) continue;
             const int mx = stackMax(s.type, s.dmg);
             if (mx > 1)  // erst auffüllen
                 for (int j = 0; j < nt && s.count > 0; ++j)
@@ -92,7 +94,7 @@ struct Inventory {
                 if (to[j].empty()) { to[j] = s; s = Stack(); break; }
         }
     }
-    void allToBag() { moveAll(slots + HOTBAR_N, INV_SLOTS - HOTBAR_N, bag, BAG_SLOTS); }
+    void allToBag() { moveAll(slots + HOTBAR_N, INV_SLOTS - HOTBAR_N, bag, BAG_SLOTS, fav + HOTBAR_N); }
     void allFromBag() { moveAll(bag, BAG_SLOTS, slots + HOTBAR_N, INV_SLOTS - HOTBAR_N); }
     // Zweithand: Fackel (warmes Licht) oder ab 1.55 Phantomfackel (hellblaues Licht)
     static bool offhandOk(const Stack& st) { return st.type == TORCH || st.type == PHANTOM_TORCH || (st.type == XITEM && st.dmg == XI_SULFUR_TORCH); }  // ab 1.82 auch die Schwefelfackel

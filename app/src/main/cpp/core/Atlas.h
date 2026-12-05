@@ -105,11 +105,12 @@ inline void makeAtlas189(std::vector<uint8_t>& px);
 inline void makeAtlas190(std::vector<uint8_t>& px);
 inline void makeAtlas193(std::vector<uint8_t>& px);
 inline void makeAtlas194(std::vector<uint8_t>& px);
+inline void makeAtlas195(std::vector<uint8_t>& px);
 inline void makeAtlas181Mobs(std::vector<uint8_t>& px);
 inline void makeAtlas(std::vector<uint8_t>& px) {
     using namespace atlas_detail;
     px.assign(size_t(ATLAS_PX) * ATLAS_PX * 4, 255);
-    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); makeAtlas189(p); makeAtlas190(p); makeAtlas193(p); makeAtlas194(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
+    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); makeAtlas189(p); makeAtlas190(p); makeAtlas193(p); makeAtlas194(p); makeAtlas195(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
 
     // Paletten, jeweils dunkel -> hell
     static const Col STONE_P[5] = {{0.38f, 0.39f, 0.42f}, {0.46f, 0.47f, 0.50f}, {0.53f, 0.54f, 0.57f}, {0.60f, 0.61f, 0.64f}, {0.68f, 0.69f, 0.71f}};
@@ -1566,6 +1567,10 @@ inline bool doorMatPlastic(int m) { return m >= DOOR_MAT_PLASTIC0 && m < DOOR_MA
 constexpr int TILE_FISH0 = TILE_C193_END, TILE_DOOR_M0 = TILE_FISH0 + 3, TILE_DOOR_MICON0 = TILE_DOOR_M0 + DOOR_MATS_NEW * 10,
               TILE_C194_END = TILE_DOOR_MICON0 + DOOR_MATS_NEW;
 static_assert(TILE_C194_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.95 Accessoires: je ein Symbol (Reihenfolge wie AccKind ab 1); Platz für spätere bis 32
+// ab 1.95 dazu Flieger aus Flächen wie Schmetterling und Libelle: Fledermaus des Schwefelbruchs und Möwe, je Flügel und Körper
+constexpr int TILE_ACC0 = TILE_C194_END, TILE_BAT0 = TILE_ACC0 + 32, TILE_GULL0 = TILE_BAT0 + 2, TILE_C195_END = TILE_GULL0 + 2;
+static_assert(TILE_C195_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 static_assert(TILE_C190_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 inline int rwDoorTile0() { return TILE_RW_DOOR0; }
 inline int newDoorTile0() { return TILE_DOOR_M0; }
@@ -2033,4 +2038,5 @@ inline void makeAtlasExtras169(std::vector<uint8_t>& px) {
 #include "Textures190.h"
 #include "Textures193.h"  // ab 1.93
 #include "Textures194.h"  // ab 1.94
+#include "Textures195.h"  // ab 1.95
 #include "CaveTextures.h"

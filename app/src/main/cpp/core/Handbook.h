@@ -52,6 +52,7 @@ inline const std::vector<Entry>& basics() {
          "Rechts stehen nur die Zutaten mit Menge, darunter wie viel man davon hat. Erneutes Antippen erhoeht die Anzahl, der Haken stellt her.\n"
          "Die Werkbank nimmt Zutaten auch aus Truhen im Umkreis von 16 Bloecken. Oben teilen Rubriken die Liste ein: alles, Ausruestung, Bloecke, Moebel, Sonstiges.\n"
          "Rezepte schalten sich frei: Hat man eine Zutat zum ersten Mal im Inventar, erscheinen alle Rezepte mit ihr im Rezeptbuch, und ein kurzer Hinweis nennt das neue Rezept oder wie viele es sind. So entdeckt man nach und nach, was sich herstellen laesst. In Welten aus Versionen vor 1.93 sind alle Rezepte frei.\n"
+         "Das Suchfeld oben rechts im Rezeptbuch findet Rezepte nach dem Namen: Antippen oeffnet die Tastatur, die Liste zeigt schon beim Tippen nur noch Passendes. Das X leert die Suche.\n"
          "Welten mit ALLE ROHSTOFFE: das Rezeptbuch ist ein Katalog aller Bloecke und Gegenstaende, alles gratis. Das echte Rezept steht trotzdem daneben, bei Barren und Glas der Ofen.",
          "There is no crafting grid: things are made from a list. In the inventory the button with the book opens the simple recipes, "
          "tapping the crafting table shows all of them. Tools, swords and armor from diamond up are only made at the anvil.\n"
@@ -59,6 +60,7 @@ inline const std::vector<Entry>& basics() {
          "On the right you only see the ingredients with their amount and below how many you have. Tapping again raises the amount, the tick makes it.\n"
          "The crafting table also takes ingredients from chests within 16 blocks. Tabs at the top split the list: all, equipment, blocks, furniture, other.\n"
          "Recipes unlock: the first time an ingredient is in your inventory, all recipes using it appear in the recipe book, and a short hint names the new recipe or how many there are. So you discover step by step what can be made. In worlds from versions before 1.93 all recipes are unlocked.\n"
+         "The search field at the top right of the recipe book finds recipes by name: tap it to open the keyboard, the list already shows only matches while you type. The X clears the search.\n"
          "Worlds with ALL RESOURCES: the recipe book is a catalogue of all blocks and items, everything free. The real recipe is still shown next to it, for ingots and glass the furnace."},
         {FURNACE, 0, -1, "OFEN UND BRENNSTOFF", "FURNACE AND FUEL",
          "Der Ofen schmilzt Eisen- und Golderz zu Barren, Sand zu Glas, Bruchstein zu Stein und braet Fleisch und Fisch.\n"
@@ -132,15 +134,8 @@ inline const std::vector<Entry>& basics() {
          "Tools and swords need six, without voltarite.\n"
          "As at the crafting table the ingredients are shown with their amount on the right, and the anvil also takes them from chests within 16 blocks.\n"
          "Shadow gear lasts a quarter longer than gem gear, shadow armor has all effects."},
-        {AMBER_NECKLACE, 0, -1, "KETTEN", "NECKLACES",
-         "Im Inventar gibt es vier Kettenplaetze. Jede Kette wirkt, solange sie dort liegt:\n"
-         "Bernsteinkette: 20 Prozent schneller. Kreuzkette: auf Wasser laufen. Federkette: kein Fallschaden. Blitzkette: Doppelsprung.\n"
-         "Darueber haben zwei Ketten je einen eigenen Platz: die Spinnenkette, mit der man Waende hochklettert, und die Schwefelkette aus dem Schwefelkern des Basaltkoenigs und 1 Garn, die immun gegen den Schwefelsud macht.\n"
-         "Doppeltippen auf eine Kette zieht sie an.",
-         "The inventory has four necklace slots. Each necklace works while it is there:\n"
-         "Amber necklace: 20 percent faster. Cross necklace: walk on water. Feather necklace: no fall damage. Lightning necklace: double jump.\n"
-         "Above them two necklaces have a slot of their own: the spider necklace, which lets you climb walls, and the sulfur necklace from the sulfur core of the basalt king and 1 yarn, which makes you immune to sulfur brew.\n"
-         "Double-tap a necklace to put it on."},
+        // ab 1.95 eine Seite für alle Ketten und Accessoires; der Text entsteht im Spiel aus accessoryDefs() (Items.h)
+        {ACCESSORY, ACC_THORNS, -1, "ACCESSOIRES", "ACCESSORIES", "", ""},
         {FIRE_WAND, 0, -1, "MANA UND ZAUBERSTAEBE", "MANA AND WANDS",
          "Die blaue Leiste ueber der Schnellleiste ist dein Mana: 200 Punkte, 10 Punkte je Sekunde kommen zurueck.\n"
          "Jeder Zauber kostet 50 Mana. Danach braucht der Stab 1 Sekunde Pause, ein gelber Balken unter dem Platz zeigt sie.\n"
@@ -159,12 +154,14 @@ inline const std::vector<Entry>& basics() {
          "Die Phantomtruhe hat ueberall denselben Inhalt.\n"
          "Der Rucksack verdoppelt das Inventar. Er liegt auf einem eigenen Platz, der Knopf daneben oeffnet ihn.\n"
          "Inventar und Rucksack haben ebenfalls einen Sortierknopf. Gegenstaende in der Naehe fliegen von selbst zu dir, wenn Platz ist.\n"
-         "In der Truhe legt der Knopf mit dem Pfeil auf den zwei Feldern, rechts neben dem Inventar, alles hinein, was in der Truhe schon liegt: aus dem Inventar und aus dem Rucksack, die Schnellleiste bleibt, wie sie ist.",
+         "In der Truhe legt der Knopf mit dem Pfeil auf den zwei Feldern, rechts neben dem Inventar, alles hinein, was in der Truhe schon liegt: aus dem Inventar und aus dem Rucksack, die Schnellleiste bleibt, wie sie ist.\n"
+         "Favoriten: Der Knopf mit dem Stern schaltet den Favoritenmodus ein, dann setzt oder entfernt Antippen eines Inventarplatzes einen Stern. Favorisierte Gegenstaende bleiben beim Einlagern in Truhe oder Rucksack, beim Schnellstapeln und beim Sortieren an ihrem Platz, so behaelt man etwa Spitzhacke und Baubloecke. Der Stern wandert beim Verschieben mit. Beim Tod landen auch Favoriten im Grabstein.",
          "A chest has 32 slots. The arrows move everything in or out, the button with three bars sorts.\n"
          "The phantom chest has the same contents everywhere.\n"
          "The backpack doubles the inventory. It has its own slot, the button next to it opens it.\n"
          "Inventory and backpack have a sort button too. Items nearby fly to you by themselves when there is room.\n"
-         "In a chest, the button with the arrow on two squares, to the right of the inventory, moves in everything that the chest already holds: from the inventory and from the backpack, the hotbar stays as it is."},
+         "In a chest, the button with the arrow on two squares, to the right of the inventory, moves in everything that the chest already holds: from the inventory and from the backpack, the hotbar stays as it is.\n"
+         "Favourites: the button with the star turns on favourite mode, then tapping an inventory slot sets or removes a star. Favourite items stay in place when storing into a chest or the backpack, when quick stacking and when sorting, so you keep your pickaxe and building blocks, for example. The star moves along with the item. When you die, favourites go into the gravestone too."},
         {RECYCLER, 0, -1, "RECYCLER", "RECYCLER",
          "Der Recycler zerlegt Werkzeuge, Schwerter und Ruestung wieder in Rohstoffe. Er braucht Kohle als Brennstoff.\n"
          "Ein Stueck dauert 10 Sekunden.",
@@ -327,10 +324,10 @@ inline const std::vector<Entry>& basics() {
          "RENDER QUALITY in the options under GRAPHICS: 100 draws the world at full resolution, lower values down to 50 draw it at that percentage of the resolution and then enlarge it to the whole screen. This saves a lot of power on high-resolution phones while the controls stay sharp.\n"
          "PERFORMANCE MODE saves even more: fewer particles and less wildlife, no clouds and no shadows, simpler tree tops."},
         {GRASS, 0, -1, "TIERE DER UMGEBUNG", "WILDLIFE",
-         "Tagsueber flattern Schmetterlinge ueber dem Gras in Wald, Sonnenheide, Rubinwald und Azurwald, bei Regen nicht. Nachts leuchten in den Waeldern Gluehwuermchen dicht ueber dem Boden. Ueber Seen und Fluessen schwirren am Tag Libellen, die immer wieder kurz in der Luft stehen. Im Ozean ziehen kleine Fischschwaerme umher, in drei Arten: silberblau, gelb gestreift und orange.\n"
+         "Tagsueber flattern Schmetterlinge ueber dem Gras in Wald, Sonnenheide, Rubinwald und Azurwald, bei Regen nicht. Nachts leuchten in den Waeldern Gluehwuermchen dicht ueber dem Boden. Ueber Seen und Fluessen schwirren am Tag Libellen, die immer wieder kurz in der Luft stehen. Im Ozean ziehen kleine Fischschwaerme umher, in drei Arten: silberblau, gelb gestreift und orange. Ueber dem Ozean kreisen am Tag Moewen, im Schwefelbruch flattern Fledermaeuse mit grellgruenen Augen.\n"
          "Ab und zu zieht am Tag ein Vogelschwarm knapp unter den Wolken quer ueber den Himmel. In der Pilzhoehle schweben leuchtende Sporen.\n"
          "Sie sind nur Teil der Umgebung: Man kann sie nicht fangen, und sie tun niemandem etwas.",
-         "During the day butterflies flutter above the grass in forest, sunheath, ruby forest and azure forest, but not in the rain. At night fireflies glow close to the ground in the forests. During the day dragonflies dart over lakes and rivers, stopping in mid-air again and again. In the ocean small schools of fish swim around, in three kinds: silver-blue, yellow-striped and orange.\n"
+         "During the day butterflies flutter above the grass in forest, sunheath, ruby forest and azure forest, but not in the rain. At night fireflies glow close to the ground in the forests. During the day dragonflies dart over lakes and rivers, stopping in mid-air again and again. In the ocean small schools of fish swim around, in three kinds: silver-blue, yellow-striped and orange. Gulls circle over the ocean by day, and bats with bright green eyes flutter through the sulfur rift.\n"
          "Now and then during the day a flock of birds crosses the sky just below the clouds. In the mushroom cave glowing spores float through the air.\n"
          "They are only part of the scenery: they cannot be caught and do no harm."},
         {0, 0, TILE_SULFUR_MIST, "DER SCHWEFELBRUCH", "THE SULFUR RIFT",
@@ -665,8 +662,8 @@ inline void xitemDesc(int k, const char*& de, const char*& en) {
                             en = "Orange-brown grass like in the rustwood. Grows from rust grass seeds on dirt. Breaking it gives dirt and sometimes rust grass seeds."; break;
         case XI_WHALE_FAT: de = "Vom Orca, 8 bis 16 Stueck. Brennt im Ofen so lange wie Kohle, 80 Sekunden.";
                            en = "From the orca, 8 to 16 pieces. Burns in the furnace as long as coal, 80 seconds."; break;
-        case XI_SULFUR_NECKLACE: de = "Aus dem Schwefelkern und 1 Garn. Liegt sie in ihrem eigenen Platz im Inventar, neben dem Platz der Spinnenkette, schadet dir der Schwefelsud nicht mehr. Unter der Oberflaeche geht trotzdem die Luft aus.";
-                                 en = "Made from the sulfur core and 1 yarn. In its own slot in the inventory, next to the spider necklace slot, sulfur brew no longer harms you. Below the surface you still run out of air."; break;
+        case XI_SULFUR_NECKLACE: de = "Aus dem Schwefelkern und 1 Garn. Als Accessoire getragen schadet dir der Schwefelsud nicht mehr. Unter der Oberflaeche geht trotzdem die Luft aus.";
+                                 en = "Made from the sulfur core and 1 yarn. Worn as an accessory, sulfur brew no longer harms you. Below the surface you still run out of air."; break;
         case XI_IRON_BARS: de = "Aus 4 Eisenbarren werden 8 Metallgitter. Gesetzt wie Glasscheiben, man sieht hindurch, kommt aber nicht hindurch.";
                            en = "4 iron ingots make 8 iron bars. Placed like glass panes, you can see through them but not pass."; break;
         case XI_SNOW_BLOCK: de = "Reiner weisser Schnee, aus 4 Schneebaellen. 3 Schneebloecke ergeben an der Werkbank 6 Schneestufen.";
@@ -679,12 +676,12 @@ inline void xitemDesc(int k, const char*& de, const char*& en) {
                          en = "A workstation made from 6 iron ingots and 8 cobblestone. Stone, cobblestone or gravel goes in at the top, fuel at the bottom as in the furnace: stone and cobblestone become gravel, gravel becomes sand. 10 seconds each, one coal is enough for 8, a stack of 128 needs 16 coal."; break;
         case XI_HEART: de = "Laesst nur die Spinnenkoenigin fallen, einmal je Nest. Mit 1 Garn wird daraus die Spinnenkette.";
                        en = "Only the spider queen drops it, once per nest. With 1 yarn it becomes the spider necklace."; break;
-        case XI_SPIDER_NECKLACE: de = "Aus dem Spinnenherz und 1 Garn. Liegt sie in ihrem eigenen Platz im Inventar, ueber den anderen Ketten, kletterst du jede Wand hoch wie an einer Leiter, und die Haende bleiben frei. Ersetzt die frueheren Kletterkrallen.";
-                                 en = "Made from the spider heart and 1 yarn. In its own slot in the inventory, above the other necklaces, it lets you climb any wall like a ladder, with your hands free. Replaces the former climbing claws."; break;
+        case XI_SPIDER_NECKLACE: de = "Aus dem Spinnenherz und 1 Garn. Als Accessoire getragen kletterst du jede Wand hoch wie an einer Leiter, und die Haende bleiben frei. Ersetzt die frueheren Kletterkrallen.";
+                                 en = "Made from the spider heart and 1 yarn. Worn as an accessory, it lets you climb any wall like a ladder, with your hands free. Replaces the former climbing claws."; break;
         case XI_VIOLET_SEEDS: de = "Fallen beim Abbauen von violettem Gras aus der Pilzhoehle. Auf Erde gesetzt wird daraus violettes Gras, das sich wie Gras auf Erde ausbreitet. Wildgrassamen darauf lassen hohes violettes Gras wachsen.";
                               en = "Drop when mining violet grass from the mushroom cave. Placed on dirt they turn it into violet grass, which spreads over dirt like grass. Wild grass seeds on it grow tall violet grass."; break;
-        default: de = "Waechst in der Pilzhoehle und leuchtet dort violett, Grosspilze lassen beim Faellen ein paar fallen. In der Hand erscheint der Knopf ESSEN: gegessen gibt er 4 Minuten Nachtsicht und 10 HP. Wie lange die Nachtsicht noch haelt, steht im Inventar neben dem Platz der Spinnenkette.";
-                 en = "Grows in the mushroom cave and glows violet there, giant mushrooms drop a few when felled. Holding it shows the EAT button: eaten, it gives 4 minutes of night vision and 10 HP. The inventory shows how long the night vision lasts, next to the spider necklace slot."; break;
+        default: de = "Waechst in der Pilzhoehle und leuchtet dort violett, Grosspilze lassen beim Faellen ein paar fallen. In der Hand erscheint der Knopf ESSEN: gegessen gibt er 4 Minuten Nachtsicht und 10 HP. Wie lange die Nachtsicht noch haelt, steht im Inventar rechts neben den Accessoire-Plaetzen.";
+                 en = "Grows in the mushroom cave and glows violet there, giant mushrooms drop a few when felled. Holding it shows the EAT button: eaten, it gives 4 minutes of night vision and 10 HP. The inventory shows how long the night vision lasts, to the right of the accessory slots."; break;
     }
 }
 inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
@@ -715,11 +712,11 @@ inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
         case AMBER: de = "Selten beim Angeln. Mit Garn wird daraus die Bernsteinkette."; en = "Rarely caught when fishing. With yarn it becomes the amber necklace."; break;
         case FISH: de = "Beim Angeln. Roh heilt er 20 HP, gebraten 80 HP."; en = "Caught when fishing. Raw it heals 20 HP, cooked 80 HP."; break;
         case COOKED_FISH: de = "Gebratener Fisch heilt 80 HP."; en = "Cooked fish heals 80 HP."; break;
-        case AMBER_NECKLACE: de = "Im Kettenplatz: 20 Prozent schneller laufen."; en = "In a necklace slot: walk 20 percent faster."; break;
+        case AMBER_NECKLACE: de = "Als Accessoire getragen: 20 Prozent schneller laufen."; en = "Worn as an accessory: walk 20 percent faster."; break;
         case GOLD_CROSS: de = "Selten beim Angeln. Mit Garn wird daraus die Kreuzkette."; en = "Rarely caught when fishing. With yarn it becomes the cross necklace."; break;
-        case CROSS_NECKLACE: de = "Im Kettenplatz: auf Wasser laufen."; en = "In a necklace slot: walk on water."; break;
-        case FEATHER_NECKLACE: de = "Im Kettenplatz: kein Fallschaden."; en = "In a necklace slot: no fall damage."; break;
-        case BOLT_NECKLACE: de = "Im Kettenplatz: Doppelsprung, in der Luft noch einmal springen."; en = "In a necklace slot: double jump, jump once more in the air."; break;
+        case CROSS_NECKLACE: de = "Als Accessoire getragen: auf Wasser laufen."; en = "Worn as an accessory: walk on water."; break;
+        case FEATHER_NECKLACE: de = "Als Accessoire getragen: kein Fallschaden."; en = "Worn as an accessory: no fall damage."; break;
+        case BOLT_NECKLACE: de = "Als Accessoire getragen: Doppelsprung, in der Luft noch einmal springen."; en = "Worn as an accessory: double jump, jump once more in the air."; break;
         case GRASS_SEED: de = "Auf Erde saeen: wird zu Gras."; en = "Sow on dirt: becomes grass."; break;
         case RUBY_GRASS_SEED: de = "Auf Erde saeen: wird zu Rubingras."; en = "Sow on dirt: becomes ruby grass."; break;
         case AZURE_GRASS_SEED: de = "Auf Erde saeen: wird zu Azurgras."; en = "Sow on dirt: becomes azure grass."; break;

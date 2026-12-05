@@ -68,6 +68,12 @@ constexpr uint8_t ECTOPLASM = 231, YELLOW_GRASS_SEED = 233;  // 233 ab 1.60; 232
 // ab 1.61: Feder (Goldadler), Federkette, Steinschleuder, kleiner Stein (Munition), Stoff, Heißluftballon
 constexpr uint8_t FEATHER = 234, FEATHER_NECKLACE = 235, SLINGSHOT = 236, PEBBLE = 237, CLOTH = 238, BALLOON = 239;
 constexpr uint8_t JELLY_GOO = 241;  // ab 1.63: Quallengelee (lässt die Qualle fallen)
+// ab 1.95 Accessoires: ein Gegenstandstyp (ID 232, bis 1.88 die Asche; in der Welt ein Türzustand), die Sorte im Zusatzwert.
+// Neue Accessoires: Sorte vor ACC_END anhängen, Name, Symbol (Textures195.h) und Eintrag in accessoryDefs() ergänzen; sie sind
+// dann automatisch tragbar, stehen im Handbuch und können in den Truhen der unterirdischen Räume liegen.
+constexpr uint8_t ACCESSORY = 232;
+enum AccKind : uint16_t { ACC_THORNS = 1, ACC_FIST, ACC_MANA, ACC_SHADOW, ACC_LIGHT, ACC_HEART, ACC_GILLS, ACC_FEATHERFALL,
+                          ACC_ROOT, ACC_GUST, ACC_RAGE, ACC_TIDE, ACC_SPARK, ACC_VENOM, ACC_END };
 constexpr uint8_t WILD_GRASS_SEED = 240;  // ab 1.62: Wildgrassamen (auf jedem Grasblock säen)
 // ab 1.75 Höhlenfunde auf der früheren ID der Kletterkrallen (1.66-1.74): die Sorte steht im dmg (wie beim Kunststoff).
 // dmg 0 sind die alten Kletterkrallen; sie gibt es nicht mehr und sie verschwinden beim Laden (siehe getStack).
@@ -205,7 +211,7 @@ inline int vegSeedKind(const Stack& s) { return !s.empty() && s.type == XITEM &&
 inline int vegKind(const Stack& s) { return !s.empty() && s.type == XITEM && s.dmg >= XI_VEG0 && s.dmg < XI_VEG0 + VEG_KINDS ? int(s.dmg - XI_VEG0) : -1; }
 
 inline bool isItem(uint8_t t) {
-    if (t == 232) return false;  // bis 1.88 die Asche (ab 1.89 entfernt, die ID ist frei)
+    if (t == ACCESSORY) return true;  // ab 1.95 Accessoires (bis 1.88 die Asche)
     return (t >= ITEM_BASE && t < ITEM_END && t != GOLD_SWORD_REMOVED && t != OLD_PENGUIN_MEAT && t != OLD_COOKED_PENGUIN) || (t >= ITEM2_FIRST && t <= ITEM2_LAST) || (t >= ITEM3_FIRST && t <= ITEM3_LAST) || isExtraItem(t);
 }
 inline bool isBlockType(uint8_t t) {
@@ -213,6 +219,7 @@ inline bool isBlockType(uint8_t t) {
 }
 inline bool validType(uint8_t t) { return isBlockType(t) || isItem(t); }
 inline int itemTile(uint8_t t, uint16_t dmg = 0) {
+    if (t == ACCESSORY) return TILE_ACC0 + (dmg >= 1 && dmg < ACC_END ? dmg - 1 : 0);  // ab 1.95
     if (t == POLYMERIZER_ITEM) return TILE_POLY_FRONT;  // ab 1.73
     if (t == PLASTIC) {
         const int f = plasticForm(dmg), c = plasticColor(dmg);
@@ -438,7 +445,14 @@ inline const char* raftName(int wood) {
     return N[wood < 0 || wood >= WOOD_TYPES ? 0 : wood];
 }
 static_assert(WOOD_DOOR - ITEM_BASE == 61, "Türsymbol (TILE_DOOR_ICON_OAK)");
+inline const char* accName(uint16_t k) {  // ab 1.95
+    static const char* N[ACC_END] = {"ACCESSOIRE", "DORNENREIF", "KRAFTFAUST", "MANAQUARZ-RING", "SCHATTENMANTEL", "GRUBENLICHT",
+                                     "HERZSCHLAG-ANHAENGER", "KIEMENMUSCHEL", "STURZFEDER", "WURZELSCHILD", "BOEENKRISTALL", "ZORNSTEIN",
+                                     "GEZEITENPERLE", "FUNKENFEUERSTEIN", "GIFTZAHN-AMULETT"};
+    return N[k < ACC_END ? k : 0];
+}
 inline const char* stackName(const Stack& s) {
+    if (s.type == ACCESSORY) return accName(s.dmg);  // ab 1.95
     if (isVoltOreStack(s)) return "VOLTARITERZ";
     if (s.type == PLASTIC) return plasticnames::NAME[plasticNameRow(plasticForm(s.dmg))][plasticColor(s.dmg)];  // ab 1.73
     if (s.type == XITEM) {  // ab 1.75
@@ -575,10 +589,45 @@ inline int maxDurability(uint8_t t) {
     return 0;
 }
 inline bool isNecklace(uint8_t t) { return t == AMBER_NECKLACE || t == CROSS_NECKLACE || t == FEATHER_NECKLACE || t == BOLT_NECKLACE; }
+// ab 1.95: alles, was in die Accessoire-Plätze passt, mit Wirkung (deutsch und englisch). Diese Liste ist die einzige Quelle:
+// Platzprüfung, Wirkungszeile unter dem Namen und die Handbuchseite ACCESSOIRES lesen alle hier.
+struct AccDef { Stack st; const char* de; const char* en; };
+inline const std::vector<AccDef>& accessoryDefs() {
+    static const std::vector<AccDef> D = {
+        {Stack{AMBER_NECKLACE, 1, 0}, "Du laeufst 20 Prozent schneller.", "You walk 20 percent faster."},
+        {Stack{CROSS_NECKLACE, 1, 0}, "Du kannst auf Wasser laufen.", "You can walk on water."},
+        {Stack{FEATHER_NECKLACE, 1, 0}, "Du nimmst keinen Fallschaden.", "You take no fall damage."},
+        {Stack{BOLT_NECKLACE, 1, 0}, "Doppelsprung: In der Luft noch einmal springen.", "Double jump: jump once more in the air."},
+        {Stack{XITEM, 1, XI_SPIDER_NECKLACE}, "Du kletterst jede Wand hoch wie an einer Leiter.", "You climb any wall like a ladder."},
+        {Stack{XITEM, 1, XI_SULFUR_NECKLACE}, "Der Schwefelsud schadet dir nicht.", "Sulfur brew does not harm you."},
+        {Stack{ACCESSORY, 1, ACC_THORNS}, "Wer dich im Nahkampf trifft, bekommt 25 Prozent des Schadens zurueck.", "Whoever hits you in melee takes 25 percent of the damage back."},
+        {Stack{ACCESSORY, 1, ACC_FIST}, "Deine Schlaege stossen Gegner weiter weg, und du schlaegst 10 Prozent schneller zu.", "Your hits knock enemies further back, and you strike 10 percent faster."},
+        {Stack{ACCESSORY, 1, ACC_MANA}, "Dein Mana laedt sich 50 Prozent schneller auf.", "Your mana recharges 50 percent faster."},
+        {Stack{ACCESSORY, 1, ACC_SHADOW}, "Gegner bemerken dich erst, wenn du viel naeher bist.", "Enemies only notice you when you are much closer."},
+        {Stack{ACCESSORY, 1, ACC_LIGHT}, "Um dich herum ist immer ein kleiner Lichtkreis.", "There is always a small circle of light around you."},
+        {Stack{ACCESSORY, 1, ACC_HEART}, "Nach einem Treffer bist du doppelt so lange unverwundbar.", "After a hit you stay invulnerable twice as long."},
+        {Stack{ACCESSORY, 1, ACC_GILLS}, "Du kannst viermal so lange unter Wasser atmen.", "You can breathe underwater four times as long."},
+        {Stack{ACCESSORY, 1, ACC_FEATHERFALL}, "Du nimmst nur halb so viel Fallschaden.", "You take only half as much fall damage."},
+        {Stack{ACCESSORY, 1, ACC_ROOT}, "Wurzeln halten dich am Boden: Kein Treffer stoesst dich zurueck.", "Roots hold you to the ground: no hit knocks you back."},
+        {Stack{ACCESSORY, 1, ACC_GUST}, "Doppelsprung: In der Luft noch einmal springen.", "Double jump: jump once more in the air."},
+        {Stack{ACCESSORY, 1, ACC_RAGE}, "Je weniger Leben du hast, desto mehr Schaden machst du, bis zu 30 Prozent mehr.", "The less health you have, the more damage you deal, up to 30 percent more."},
+        {Stack{ACCESSORY, 1, ACC_TIDE}, "Du schwimmst doppelt so schnell.", "You swim twice as fast."},
+        {Stack{ACCESSORY, 1, ACC_SPARK}, "Nahkampftreffer setzen Gegner mit 10 Prozent Chance in Brand.", "Melee hits set enemies on fire with a 10 percent chance."},
+        {Stack{ACCESSORY, 1, ACC_VENOM}, "Nahkampftreffer vergiften Gegner 4 Sekunden lang.", "Melee hits poison enemies for 4 seconds."},
+    };
+    return D;
+}
+inline const AccDef* accDef(const Stack& s) {
+    if (s.empty()) return nullptr;
+    for (const AccDef& d : accessoryDefs())
+        if (d.st.type == s.type && (s.type != XITEM && s.type != ACCESSORY ? true : d.st.dmg == s.dmg)) return &d;
+    return nullptr;
+}
+inline bool isAccessory(const Stack& s) { return accDef(s) != nullptr; }
 constexpr int STACK_MAX = 128;  // ab 1.61 (vorher 64)
 inline int stackMax(uint8_t t, uint16_t d = 0) {  // ab 1.75 mit dmg: die Spinnenkette einzeln
     if (t == XITEM) return d == XI_SPIDER_NECKLACE || d == XI_SULFUR_NECKLACE || d == XI_CAN || d == XI_SUD_BUCKET ? 1 : STACK_MAX;  // ab 1.80 auch die Gießkanne einzeln  // (der Zerkleinerer stapelt wie Öfen)
-    return t == EMPTY_BUCKET ? 16 : (maxDurability(t) > 0 || t == BACKPACK || isNecklace(t) || t == SLINGSHOT || t == BALLOON || isWand(t) || isFullBucket(t)) ? 1 : STACK_MAX;
+    return t == EMPTY_BUCKET ? 16 : (maxDurability(t) > 0 || t == BACKPACK || isNecklace(t) || t == ACCESSORY || t == SLINGSHOT || t == BALLOON || isWand(t) || isFullBucket(t)) ? 1 : STACK_MAX;
 }  // ab 1.69 Eimer: leer 16, voll einzeln
 
 // Eigenschaften eines Blocks: Härte, bestes Werkzeug, ob zum Einsammeln ein Werkzeug nötig ist (+ Mindeststufe)

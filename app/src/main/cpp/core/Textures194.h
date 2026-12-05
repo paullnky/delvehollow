@@ -81,14 +81,12 @@ inline void makeDoors(std::vector<uint8_t>& px) {
         const int base = TILE_DOOR_M0 + (m - DOOR_MAT_GLASS) * 10, icon = TILE_DOOR_MICON0 + (m - DOOR_MAT_GLASS);
         const bool glass = doorMatGlass(m);
         const int gsrc = m == DOOR_MAT_GLASS ? int(TILE_GLASS) : TILE_DGLASS0 + (m - DOOR_MAT_DGLASS0) * 16 + 15;
-        uint8_t frame[4] = {0, 0, 0, 255}, inner[4] = {0, 0, 0, 0};
+        uint8_t frame[4] = {0, 0, 0, 255};
         float pc[3] = {0, 0, 0};
         if (glass) {
             const uint8_t* q = pxAt(px, gsrc, 0, TILE_PX * 3 / 4);
             for (int k = 0; k < 4; ++k) frame[k] = q[k];
             frame[3] = 255;
-            const uint8_t* r = pxAt(px, gsrc, TILE_PX / 2, TILE_PX / 2);
-            for (int k = 0; k < 4; ++k) inner[k] = r[k];
         } else {
             const int pt = TILE_PLASTIC0 + (m - DOOR_MAT_PLASTIC0);
             double a[3] = {0, 0, 0};
@@ -133,17 +131,27 @@ inline void makeDoors(std::vector<uint8_t>& px) {
                 }
             continue;
         }
-        // Symbol: aus dem Symbol der Eichentür; Glas als Rahmen mit Scheibe
+        // Symbol der Glastür (ab 1.95): die gesetzte Tür verkleinert (obere und untere Hälfte, je 2 x 2 Pixel zu einem), 8 x 16 in
+        // der Mitte; durchsichtige Glasstellen bekommen einen leichten Glasschimmer, damit man die Scheibe im Inventar sieht
         for (int y = 0; y < TILE_PX; ++y)
             for (int x = 0; x < TILE_PX; ++x) {
-                const uint8_t* q = pxAt(px, TILE_DOOR_ICON_OAK, x, y);
                 uint8_t* d = pxAt(px, icon, x, y);
-                if (!woodPx(q)) { for (int k = 0; k < 4; ++k) d[k] = q[k]; continue; }
-                auto isW = [&](int xx, int yy) { return xx >= 0 && yy >= 0 && xx < TILE_PX && yy < TILE_PX && woodPx(pxAt(px, TILE_DOOR_ICON_OAK, xx, yy)); };
-                const bool edge = !isW(x - 1, y) || !isW(x + 1, y) || !isW(x, y - 1) || !isW(x, y + 1) || y == TILE_PX / 2;
-                const uint8_t* s = edge ? frame : inner;
-                for (int k = 0; k < 4; ++k) d[k] = s[k];
-                if (!edge) d[3] = uint8_t(std::max<int>(d[3], 110));  // im Symbol sichtbar, auch beim klaren Glas
+                if (x < 4 || x > 11) { d[0] = d[1] = d[2] = d[3] = 0; continue; }
+                const int fx = (x - 4) * 2, fy = y * 2;
+                float rs = 0, gs = 0, bs = 0, as = 0, ro = 0, go = 0, bo = 0; int nOpaque = 0;
+                for (int dy = 0; dy < 2; ++dy)
+                    for (int dx = 0; dx < 2; ++dx) {
+                        const int yy = fy + dy, tile = yy < TILE_PX ? base + 1 : base;  // oben die obere Hälfte
+                        const uint8_t* q = pxAt(px, tile, fx + dx, yy % TILE_PX);
+                        rs += q[0] * q[3]; gs += q[1] * q[3]; bs += q[2] * q[3]; as += q[3];
+                        if (q[3] > 200) { ro += q[0]; go += q[1]; bo += q[2]; ++nOpaque; }
+                    }
+                if (nOpaque >= 2) { d[0] = uint8_t(ro / nOpaque); d[1] = uint8_t(go / nOpaque); d[2] = uint8_t(bo / nOpaque); d[3] = 255; continue; }
+                const float a = as / 4.f;
+                if (as > 1.f) { d[0] = uint8_t(rs / as); d[1] = uint8_t(gs / as); d[2] = uint8_t(bs / as); }
+                else { d[0] = 205; d[1] = 228; d[2] = 238; }
+                if (m == DOOR_MAT_GLASS && as <= 1.f) { d[0] = 205; d[1] = 228; d[2] = 238; }
+                d[3] = uint8_t(std::max(a, m == DOOR_MAT_GLASS ? 95.f : 165.f));
             }
     }
 }

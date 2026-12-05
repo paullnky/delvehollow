@@ -194,11 +194,12 @@ void main() {
     float glow = (u_water < 0.5 && (u_emitAll > 0.5 || flag > 0.5)) ? 2.0 : 1.0;
     v_ext = vec4(max(smoothstep(0.18, 0.62, a_sky), u_camOpen), wet > 0.5 ? mix(0.82, 1.18, d) : glow, p.xz * 1.7 + vec2(p.y * 0.6));
     // Handfackel: nimmt wie eine gesetzte Fackel je Block Abstand eine Stufe ab (Stufe 13 an der Quelle), ohne Schatten
-    float hl = clamp((13.0 - distance(p, u_hand.xyz)) / 14.0, 0.0, 1.0);
+    float hr = u_hand.w > 3.5 ? 7.0 : 13.0;  // ab 1.95 Grubenlicht (Art 4): kleiner Kreis, sonst Fackelreichweite
+    float hl = clamp((hr - distance(p, u_hand.xyz)) / (hr + 1.0), 0.0, 1.0);
     float handL = u_hand.w > 0.5 ? pow(hl, 1.8) : 0.0;
-    float torch = max(a_torch, u_hand.w < 1.5 ? handL : 0.0);
+    float torch = max(a_torch, (u_hand.w < 1.5 || u_hand.w > 3.5) ? handL * (u_hand.w > 3.5 ? 0.8 : 1.0) : 0.0);
     float gb = (u_hand.w > 1.5 && u_hand.w < 2.5) ? handL : 0.0;  // Phantomfackel: hellblau
-    float gh = u_hand.w > 2.5 ? handL : 0.0;  // ab 1.82 Schwefelfackel: hellgrün
+    float gh = (u_hand.w > 2.5 && u_hand.w < 3.5) ? handL : 0.0;  // ab 1.82 Schwefelfackel: hellgrün
     for (int i = 0; i < 8; ++i) gb += u_ghost[i].w * pow(clamp((6.0 - distance(p, u_ghost[i].xyz)) / 6.0, 0.0, 1.0), 1.6);
     float blue = max(a_blue, min(gb, 1.0));
     // ab 1.56: Licht = Grundlicht (wie ganz ohne Himmel, 0,17) + Himmelsanteil darüber; nur der Himmelsanteil folgt Tag und
@@ -264,9 +265,15 @@ void main() {
     float a = u_alpha * ta * min(v_ext.y, 1.18);  // ab 1.79 tiefes Wasser dichter
     vec3 fogC = mix(u_caveFog, u_sky, v_ext.x);
     float fg = v_fog * v_fog;
-    if (u_under > 0.5) {  // tanzende Lichtflecken, naher blauer Nebel
-        float k = sin(v_ext.z + u_time * 1.3) * sin(v_ext.w * 1.13 - u_time * 1.1) + 0.6 * sin((v_ext.z + v_ext.w) * 0.71 + u_time * 1.9);
-        c += t.rgb * lit * max(0.0, k - 0.45) * 0.85 * (1.0 - v_fog);
+    if (u_under > 0.5) {  // tanzende Lichtnetze wie durch Wellen gebrochenes Sonnenlicht, naher blauer Nebel
+        // ab 1.95: vier schräg laufende Wellen mit unrunden Frequenzen, leicht verwirbelt; helle Linien, wo ihre Summe nahe null
+        // ist. Vorher das Produkt zweier achsparalleler Wellen, das ein sichtbares Gitter aus Ovalen ergab.
+        vec2 q = v_ext.zw * 0.8;
+        q += 0.55 * vec2(sin(q.y * 0.53 + u_time * 0.7), sin(q.x * 0.47 - u_time * 0.6));
+        float w = sin(dot(q, vec2(0.83, 0.56)) + u_time * 1.2) + sin(dot(q, vec2(-0.47, 0.88)) * 1.37 - u_time * 1.0)
+                + sin(dot(q, vec2(0.21, -0.98)) * 0.79 + u_time * 1.55) + sin(dot(q, vec2(-0.95, -0.31)) * 1.71 + u_time * 0.85);
+        float ridge = pow(max(0.0, 1.0 - abs(w) * 0.5), 6.0);
+        c += t.rgb * lit * ridge * 0.75 * (1.0 - v_fog);
         fogC = u_waterFog; fg = v_fog;
     }
     o_color = vec4(mix(c, fogC, max(fg, 1.0 - u_fade)), a);
@@ -611,6 +618,7 @@ struct Game {
             for (int i = 0; i < n; ++i) {
                 Stack& st = sl[i];
                 if (st.empty() || std::find(kinds.begin(), kinds.end(), std::make_pair(st.type, st.dmg)) == kinds.end()) continue;
+                if (sl >= inv.slots && sl < inv.slots + INV_SLOTS && inv.fav[(sl - inv.slots) + i]) continue;  // ab 1.95 Favoriten bleiben
                 const int before = st.count;
                 Inventory::moveAll(&st, 1, cs, CHEST_SLOTS);
                 moved += before - (st.empty() ? 0 : int(st.count));
@@ -622,11 +630,11 @@ struct Game {
         return moved;
     }
     // ab 1.67 ebenso das Inventar (ohne Schnellleiste) und den Rucksack
-    void sortInventory() { sortRange(inv.slots + HOTBAR_N, INV_SLOTS - HOTBAR_N); }
+    void sortInventory() { sortRange(inv.slots + HOTBAR_N, INV_SLOTS - HOTBAR_N, inv.fav + HOTBAR_N); }  // ab 1.95 Favoriten bleiben an ihrem Platz
     void sortBag() { sortRange(inv.bag, Inventory::BAG_SLOTS); }
-    void sortRange(Stack* sl, int n) {
+    void sortRange(Stack* sl, int n, const bool* keep = nullptr) {
         std::vector<Stack> items;
-        for (int i = 0; i < n; ++i) if (!sl[i].empty()) items.push_back(sl[i]);
+        for (int i = 0; i < n; ++i) if (!sl[i].empty() && !(keep && keep[i])) items.push_back(sl[i]);
         std::vector<Stack> merged;
         for (const Stack& st : items) {
             int left = st.count;
@@ -647,10 +655,37 @@ struct Game {
             if (a.type != b.type) return a.type < b.type;
             return a.count > b.count;
         });
-        for (int i = 0; i < n; ++i) sl[i] = i < int(merged.size()) ? merged[size_t(i)] : Stack();
+        size_t k = 0;
+        for (int i = 0; i < n; ++i) { if (keep && keep[i] && !sl[i].empty()) continue; sl[i] = k < merged.size() ? merged[k++] : Stack(); }
         needsSave = true;
     }
-    void allIn() { if (screenMode == 3) Inventory::moveAll(inv.slots + HOTBAR_N, INV_SLOTS - HOTBAR_N, openChest().slots, CHEST_SLOTS); else inv.allToBag(); }
+    void allIn() { if (screenMode == 3) Inventory::moveAll(inv.slots + HOTBAR_N, INV_SLOTS - HOTBAR_N, openChest().slots, CHEST_SLOTS, inv.fav + HOTBAR_N); else inv.allToBag(); }  // ab 1.95 ohne Favoriten
+    // ab 1.95 Favoriten: Sternknopf schaltet den Favoritenmodus; dann setzt bzw. entfernt Antippen eines Inventarplatzes den Stern.
+    // Der Stern wandert beim Ziehen mit dem Stapel mit (heldFav) und verschwindet, wenn der Platz leer wird.
+    bool favMode = false, heldFav = false;
+    int invIndex(const Stack* p) const { return p >= inv.slots && p < inv.slots + INV_SLOTS ? int(p - inv.slots) : -1; }
+    bool takeFav(const Stack* p) { const int i = invIndex(p); if (i < 0) return false; const bool f = inv.fav[i]; inv.fav[i] = false; return f; }
+    bool toggleFav(Stack* p) {
+        const int i = invIndex(p);
+        if (i < 0 || p->empty()) return false;
+        inv.fav[i] = !inv.fav[i];
+        needsSave = true;
+        return true;
+    }
+    // Stapel aus der Hand auf einen Platz legen (wie inv.tapStack) und den Stern mitnehmen bzw. tauschen
+    void placeHeld(Stack& target) {
+        const int ti = invIndex(&target);
+        const bool tf = ti >= 0 && inv.fav[ti];
+        const Stack before = target, held0 = inv.held;
+        inv.tapStack(target);
+        const bool swapped = !before.empty() && !inv.held.empty() && inv.held.type == before.type && inv.held.dmg == before.dmg && inv.held.count == before.count &&
+                             target.type == held0.type && target.dmg == held0.dmg;
+        if (ti >= 0) {
+            if (swapped) { inv.fav[ti] = heldFav; heldFav = tf; }
+            else inv.fav[ti] = !target.empty() && (tf || heldFav);
+        } else if (swapped) heldFav = false;
+        if (inv.held.empty()) heldFav = false;
+    }
     void allOut() { if (screenMode == 3) Inventory::moveAll(openChest().slots, CHEST_SLOTS, inv.slots + HOTBAR_N, INV_SLOTS - HOTBAR_N); else inv.allFromBag(); }
     int bookReturn = 0, bookPage = 0, bookSel = -1;  // Rezeptbuch: Rücksprung-Bildschirm, Seite, gewähltes Rezept
     int bookQty = 1;                                  // so oft soll das gewählte Rezept hergestellt werden (jedes weitere Antippen +1)
@@ -1130,14 +1165,9 @@ struct Game {
         ArmorInfo ai;
         if (armorInfo(st.type, ai)) return &inv.armor[ai.slot];
         if (st.type == BACKPACK) return &inv.backpack;
-        if (isX(st, XI_SPIDER_NECKLACE)) return &inv.spiderJewel;  // ab 1.75
-        if (isX(st, XI_SULFUR_NECKLACE)) return &inv.sulfurJewel;  // ab 1.89
-        if (isNecklace(st.type)) {  // freier Kettenplatz zuerst, sonst der erste
-            if (inv.jewel.empty()) return &inv.jewel;
-            if (inv.jewel2.empty()) return &inv.jewel2;
-            if (inv.jewel3.empty()) return &inv.jewel3;
-            if (inv.jewel4.empty()) return &inv.jewel4;  // ab 1.67
-            return &inv.jewel;
+        if (isAccessory(st)) {  // ab 1.95 alle Ketten und Accessoires: freier Accessoire-Platz zuerst, sonst der erste
+            for (auto& a : inv.acc) if (a.empty()) return &a;
+            return &inv.acc[0];
         }
         return nullptr;
     }
@@ -1212,7 +1242,7 @@ struct Game {
         if (!u.st || u.st->empty() || (u.kind != 0 && u.kind != 7)) return false;
         Stack& st = *u.st;
         const bool inInv = u.st >= &inv.slots[0] && u.st < &inv.slots[INV_SLOTS];
-        const bool worn = (u.st >= inv.armor && u.st < inv.armor + 4) || u.st == &inv.backpack || u.st == &inv.jewel || u.st == &inv.jewel2 || u.st == &inv.jewel3 || u.st == &inv.jewel4 || u.st == &inv.spiderJewel || u.st == &inv.sulfurJewel || u.st == &inv.offhand;
+        const bool worn = (u.st >= inv.armor && u.st < inv.armor + 4) || u.st == &inv.backpack || isAccSlot(u.st) || u.st == &inv.offhand;
         bool done = false;
         if (containerScreen() && inInv) {  // ab 1.39: aus Inventar oder Hotbar in den Behälter (Ofen/Recycler nur, was passt)
             done = transferTo(st, containerTargets(st)) > 0;
@@ -1246,7 +1276,8 @@ struct Game {
                 if (inv.held.empty()) {
                     if (st.empty()) return;
                     if (alt) { if (!inv.splitHalf(st)) { inv.held = st; st = Stack(); } }  // X: halber Stapel
-                    else { inv.held = st; st = Stack(); }                                  // A: ganzer Stapel
+                    else if (favMode && invIndex(&st) >= 0) { toggleFav(&st); return; }      // ab 1.95 Favoritenmodus
+                    else { heldFav = takeFav(&st); inv.held = st; st = Stack(); }          // A: ganzer Stapel
                     pad.origin = &st;
                 } else if (u.kind == 7 && !fitsArmorSlot(inv.held, st)) {
                     sfx.playFx(FX_CLICK, 0.2f);  // passt nicht in diesen Rüstungsplatz
@@ -1283,6 +1314,7 @@ struct Game {
             case 14: sortBag(); break;
             case 15: sortInventory(); break;
             case 16: quickStack(); break;  // ab 1.80
+            case 17: favMode = !favMode; break;  // ab 1.95 Favoriten
             default: return;
         }
         sfx.playFx(FX_CLICK, 0.5f);
@@ -1356,7 +1388,8 @@ struct Game {
         if (!h.empty() && h.type == PHANTOM_TORCH) return 2.f;
         if (!h.empty() && h.type == XITEM && h.dmg == XI_SULFUR_TORCH) return 3.f;  // ab 1.82 Schwefelfackel: hellgrün
         if (!h.empty() && h.type == TORCH) return std::max(1.f, inv.handLightKind());
-        return inv.handLightKind();
+        const float k = inv.handLightKind();
+        return k > 0.f ? k : (wearsAcc(ACC_LIGHT) ? 4.f : 0.f);  // ab 1.95 Grubenlicht: kleiner warmer Lichtkreis (Art 4)
     }  // ab 1.76: auch wer unsterblich ist, wird nicht angegriffen
     bool noclip = false, xray = false;  // ab 1.70: durch Blöcke fliegen (Höhensteuerung wie im Ballon) / nur Erze sehen
     int dayMode = 0;  // ab 1.71: 0 Tag-Nacht-Wechsel, 1 immer Tag, 2 immer Nacht
@@ -1856,14 +1889,15 @@ struct Game {
         buf.insert(buf.end(), {'F', 'C', 'X', '9'});  // Zusatzblock ab 1.35: Rucksack und sein Inhalt
         putStack(buf, snap.backpack);
         for (const Stack& st : snap.bag) putStack(buf, st);
+        // ab 1.95 Accessoire-Plätze 0..3 in den Blöcken der früheren vier Kettenplätze (4..5 im Block Q, 6..7 im Block T)
         buf.insert(buf.end(), {'F', 'C', 'X', 'A'});  // Zusatzblock ab 1.36: Schmuckplatz
-        putStack(buf, snap.jewel);
+        putStack(buf, snap.acc[0]);
         buf.insert(buf.end(), {'F', 'C', 'X', 'C'});  // Zusatzblock ab 1.44: zweiter Kettenplatz
-        putStack(buf, snap.jewel2);
+        putStack(buf, snap.acc[1]);
         buf.insert(buf.end(), {'F', 'C', 'X', 'G'});  // Zusatzblock ab 1.61: dritter Kettenplatz
-        putStack(buf, snap.jewel3);
+        putStack(buf, snap.acc[2]);
         buf.insert(buf.end(), {'F', 'C', 'X', 'J'});  // Zusatzblock ab 1.67: vierter Kettenplatz
-        putStack(buf, snap.jewel4);
+        putStack(buf, snap.acc[3]);
         buf.insert(buf.end(), {'F', 'C', 'X', 'B'});  // Zusatzblock ab 1.38: Recycler
         serializeRecyclers(buf, recyclers);
         buf.insert(buf.end(), {'F', 'C', 'X', 'D'});  // Zusatzblock ab 1.52: die vierte Truhenreihe (Plätze 25-32)
@@ -1926,7 +1960,7 @@ struct Game {
     int wpEdit = -1;
     bool kbOpen = false;
     std::string kbText;
-    int kbFor = 0;  // ab 1.68: wofür die Tastatur schreibt: 0 Wegpunkt, 1 Name einer Welt
+    int kbFor = 0;  // ab 1.68: wofür die Tastatur schreibt: 0 Wegpunkt, 1 Name einer Welt, ab 1.95 2 Suche im Rezeptbuch
     static constexpr int WP_NAME_MAX = 16;
     static void wpColor(int c, float& r, float& g, float& b) {
         static const float C[8][3] = {{0.95f, 0.30f, 0.30f}, {0.30f, 0.85f, 0.35f}, {0.35f, 0.60f, 1.f}, {1.f, 0.85f, 0.25f},
@@ -2084,11 +2118,13 @@ struct Game {
             else if (k.ch == 0) {
                 while (!kbText.empty() && kbText.back() == ' ') kbText.pop_back();
                 if (kbFor == 1) newCfg.name = kbText;  // ab 1.68: Name einer Welt (leer = "WELT n")
+                else if (kbFor == 2) setBookSearch(kbText);  // ab 1.95 Rezeptsuche
                 else if (wpEdit >= 0 && wpEdit < int(waypoints.size()) && !kbText.empty()) waypoints[size_t(wpEdit)].name = kbText;
                 kbOpen = false;
                 if (kbFor == 0) needsSave = true;
                 kbFor = 0;
             } else if (int(kbText.size()) < (kbFor == 1 ? WORLD_NAME_MAX : WP_NAME_MAX) && !(k.ch == ' ' && kbText.empty())) kbText.push_back(k.ch);
+            if (kbFor == 2 && kbOpen) setBookSearch(kbText);  // ab 1.95: die Liste filtert schon beim Tippen
             return;
         }
     }
@@ -2146,6 +2182,10 @@ struct Game {
         d.clear(); putU32(d, uint32_t(wardenHpLeft.size()));
         for (const auto& [k, v] : wardenHpLeft) { putU32(d, uint32_t(uint64_t(k) >> 32)); putU32(d, uint32_t(uint64_t(k) & 0xFFFFFFFFu)); putF32(d, v); }
         block('O', d);  // ab 1.94 Leben angeschlagener Basaltkönige
+        d.clear(); putStack(d, inv.acc[6]); putStack(d, inv.acc[7]);
+        block('T', d);  // ab 1.95 Accessoire-Plätze 6 und 7
+        d.clear(); { uint64_t m = 0; for (int i = 0; i < INV_SLOTS && i < 64; ++i) if (inv.fav[i] && !inv.slots[i].empty()) m |= uint64_t(1) << i; putU32(d, uint32_t(m)); putU32(d, uint32_t(m >> 32)); }
+        block('a', d);  // ab 1.95 Favoriten (Kleinbuchstaben: alle Großbuchstaben sind vergeben; ältere Stände hören hier auf zu lesen, es ist der letzte Block)
     }
     bool loadExtraBlock(char tag, const uint8_t*& q, const uint8_t* e) {
         uint32_t n;
@@ -2166,6 +2206,13 @@ struct Game {
         else if (tag == 'U') {  // ab 1.86
             uint32_t n2, a, b;
             if (getU32(p, pe, n2) && n2 < 100000) for (uint32_t i = 0; i < n2 && getU32(p, pe, a) && getU32(p, pe, b); ++i) wardensDone.insert(int64_t((uint64_t(a) << 32) | b));
+        }
+        else if (tag == 'a') {  // ab 1.95 Favoriten
+            uint32_t lo, hi;
+            if (getU32(p, pe, lo) && getU32(p, pe, hi)) { const uint64_t m = uint64_t(lo) | uint64_t(hi) << 32; for (int i = 0; i < INV_SLOTS && i < 64; ++i) loadedFav[i] = (m >> i) & 1; }
+        }
+        else if (tag == 'T') {  // ab 1.95 Accessoire-Plätze 6 und 7
+            for (int k = 6; k < 8; ++k) { Stack s; if (getStack(p, pe, s) && (s.empty() || isAccessory(s))) loadedAcc[k] = s; }
         }
         else if (tag == 'O') {  // ab 1.94
             uint32_t n2, a, b; float v;
@@ -2191,7 +2238,9 @@ struct Game {
         wardensDone.clear(); wardenHpLeft.clear(); rewardMsgUntil = -1.0;
         resetRecipeKnowledge(true);  // ab 1.93: Spielstände ohne Block N (ältere Versionen) zeigen alle Rezepte
         loadedRafts.clear(); loadedRaftRide = -1;  // ab 1.74
-        loadedSpiderJewel = Stack(); loadedSulfurJewel = Stack(); nightVisionT = 0.f; queensDone.clear();  // ab 1.75
+        for (auto& a : loadedAcc) a = Stack();  // ab 1.95 (vorher Spinnen- und Schwefelkette)
+        for (bool& f : loadedFav) f = false;
+        nightVisionT = 0.f; queensDone.clear();  // ab 1.75
         soupT = 0.f;  // ab 1.78
         saver.wait();  // ab 1.66: ein noch laufender Hintergrund-Speichervorgang muss fertig sein
         FILE* f = fopen(slotPath(curSlot).c_str(), "rb");
@@ -2322,12 +2371,12 @@ struct Game {
                                                         q += 4;
                                                         Stack jw;
                                                         if (!getStack(q, e, jw)) break;
-                                                        if (jw.empty() || isNecklace(jw.type)) (tag == 'A' ? loaded.jewel : loaded.jewel2) = jw;
+                                                        if (jw.empty() || isAccessory(jw)) (tag == 'A' ? loaded.acc[0] : loaded.acc[1]) = jw;
                                                     } else if (tag == 'G') {  // ab 1.61: dritter Kettenplatz
                                                         q += 4;
                                                         Stack jw;
                                                         if (!getStack(q, e, jw)) break;
-                                                        if (jw.empty() || isNecklace(jw.type)) loaded.jewel3 = jw;
+                                                        if (jw.empty() || isAccessory(jw)) loaded.acc[2] = jw;
                                                     } else if (tag == 'H') {  // ab 1.61: Heißluftballons
                                                         q += 4;
                                                         if (!deserializeBalloons(q, e, loadedBalloons, loadedRide)) break;
@@ -2358,8 +2407,8 @@ struct Game {
                                                         q += 4;
                                                         Stack jw;
                                                         if (!getStack(q, e, jw)) break;
-                                                        if (jw.empty() || isNecklace(jw.type)) loaded.jewel4 = jw;
-                                                    } else if (tag >= 'K' && tag <= 'Z') {  // ab 1.67: weitere Zusatzblöcke (Mana, Leuchtstäbe, Wegpunkte)
+                                                        if (jw.empty() || isAccessory(jw)) loaded.acc[3] = jw;
+                                                    } else if ((tag >= 'K' && tag <= 'Z') || (tag >= 'a' && tag <= 'z')) {  // ab 1.67: weitere Zusatzblöcke (Mana, Leuchtstäbe, Wegpunkte); ab 1.95 auch Kleinbuchstaben
                                                         q += 4;
                                                         if (!loadExtraBlock(tag, q, e)) break;
                                                     } else break;
@@ -2388,8 +2437,8 @@ struct Game {
         spawnX = lsx; spawnY = lsy; spawnZ = lsz;
 
         inv = loaded;
-        inv.spiderJewel = loadedSpiderJewel; loadedSpiderJewel = Stack();  // ab 1.75
-        inv.sulfurJewel = loadedSulfurJewel; loadedSulfurJewel = Stack();  // ab 1.89
+        for (int k = 4; k < Inventory::ACC_SLOTS; ++k) { inv.acc[k] = loadedAcc[k]; loadedAcc[k] = Stack(); }
+        for (int i = 0; i < INV_SLOTS; ++i) { inv.fav[i] = loadedFav[i] && !inv.slots[i].empty(); loadedFav[i] = false; }  // ab 1.95  // ab 1.95 (4, 5 vorher Spinnen- und Schwefelkette)
         (void)lgod;
         respawnCores = lcores;
         graves = lgraves;
@@ -2418,7 +2467,7 @@ struct Game {
         balloons.insert(balloons.end(), loadedRafts.begin(), loadedRafts.end());
         loadedRafts.clear(); loadedRaftRide = -1;
         recyclers = loadedR;
-        ashSkyInit = false; butterflies.clear(); dragonflies.clear(); fishSchools.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
+        ashSkyInit = false; butterflies.clear(); dragonflies.clear(); fishSchools.clear(); flyers.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
         pos = {x, y, z};
         yaw = yw;
         pitch = std::max(-1.5f, std::min(1.5f, pt));
@@ -2470,7 +2519,7 @@ struct Game {
         std::swap(mobs, otherMobs); std::swap(drops, otherDrops); std::swap(balloons, otherBalloons);
         riding = -1;
         particles.clear(); mistOrbs.clear(); corpses.clear(); dmgNums.clear(); spells.clear(); bolts.clear(); glowProj.clear();
-        butterflies.clear(); dragonflies.clear(); fishSchools.clear(); fireflies.clear(); flocks.clear();
+        butterflies.clear(); dragonflies.clear(); fishSchools.clear(); flyers.clear(); fireflies.clear(); flocks.clear();
         leafQ = decltype(leafQ)(); leafQueued.clear();
         ashSkyInit = false;
         loadOrderYaw = 1e9f;
@@ -2506,8 +2555,8 @@ struct Game {
     std::vector<Balloon> loadedRafts;
     int loadedRaftRide = -1;
     // ----- ab 1.75: Zusatzblock Q (Spinnenkette, Nachtsicht in Sekunden, besiegte Spinnenköniginnen je Nest) -----
-    Stack loadedSpiderJewel;
-    Stack loadedSulfurJewel;  // ab 1.89
+    Stack loadedAcc[Inventory::ACC_SLOTS];
+    bool loadedFav[INV_SLOTS] = {};  // ab 1.95  // ab 1.95 Accessoire-Plätze 4..7 aus den Blöcken Q und T (0..3 bleiben ungenutzt)
     // ab 1.76 Essen über den Knopf ESSEN: die Figur isst EAT_TIME Sekunden lang (Kauen, Krümel), erst dann wirkt es.
     // Wer den Platz wechselt, das Inventar öffnet oder den Stapel verliert, bricht ab und behält das Stück.
     static constexpr float EAT_TIME = 1.25f;
@@ -2757,17 +2806,17 @@ struct Game {
     float soupBoost() const { return soupT > 0.f ? SOUP_BOOST : 1.f; }
     std::set<int64_t> queensDone;
     void serializeCave175(std::vector<uint8_t>& d) const {
-        putStack(d, inv.spiderJewel);
+        putStack(d, inv.acc[4]);  // bis 1.94 der Platz der Spinnenkette
         putF32(d, nightVisionT);
         putU32(d, uint32_t(queensDone.size()));
         for (int64_t k : queensDone) { putU32(d, uint32_t(uint64_t(k) & 0xFFFFFFFFu)); putU32(d, uint32_t(uint64_t(k) >> 32)); }
         putF32(d, soupT);  // ab 1.78
-        putStack(d, inv.sulfurJewel);  // ab 1.89 Schwefelkette (ältere Stände enden vorher)
+        putStack(d, inv.acc[5]);  // ab 1.89 Schwefelkette, ab 1.95 Accessoire-Platz 5 (ältere Stände enden vorher)
     }
     void deserializeCave175(const uint8_t* p, const uint8_t* e) {
         Stack s;
         if (!getStack(p, e, s)) return;
-        if (s.empty() || isX(s, XI_SPIDER_NECKLACE)) loadedSpiderJewel = s;
+        if (s.empty() || isAccessory(s)) loadedAcc[4] = s;
         float nv;
         if (getF32(p, e, nv) && std::isfinite(nv)) nightVisionT = std::max(0.f, std::min(NIGHT_VISION_S, nv));
         uint32_t n;
@@ -2777,7 +2826,7 @@ struct Game {
         if (getF32(p, e, st) && std::isfinite(st)) soupT = std::max(0.f, std::min(SOUP_TIME, st));  // ab 1.78
         else return;
         Stack sj;
-        if (getStack(p, e, sj) && (sj.empty() || isX(sj, XI_SULFUR_NECKLACE))) loadedSulfurJewel = sj;  // ab 1.89
+        if (getStack(p, e, sj) && (sj.empty() || isAccessory(sj))) loadedAcc[5] = sj;  // ab 1.89
     }
     bool deserializeRafts(const uint8_t*& p, const uint8_t* e) {
         uint32_t n = 0, r = 0;
@@ -2914,7 +2963,7 @@ struct Game {
         phantomChest = Chest();
         phantomOpen = false;
         recyclers.clear();
-        ashSkyInit = false; butterflies.clear(); dragonflies.clear(); fishSchools.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
+        ashSkyInit = false; butterflies.clear(); dragonflies.clear(); fishSchools.clear(); flyers.clear(); fireflies.clear(); flocks.clear(); corpses.clear();
         particles.clear();
         drops.clear(); saplings.clear(); respawnCores.clear(); lastPortal = {0, -1, 0}; mistOrbs.clear(); portalFade = portalCd = 0.f; kbX = kbZ = 0.f; graves.clear(); lastDeath = {0, -1, 0}; waypoints.clear(); glowLife.clear(); glowProj.clear(); spells.clear(); bolts.clear(); dmgNums.clear(); mana = MANA_MAX; wandCd[0] = wandCd[1] = wandCd[2] = wandCd[3] = 0.f; wpEdit = -1; kbOpen = false; mobs.clear(); balloons.clear(); riding = -1; seated = false; balVert = 0.f; balBreak = -1; balProg = 0.f; pebbles.clear(); lastShotT = -10.0; eagleSpawnT = 0.f; jellySpawnT = 0.f; orcaSpawnT = 0.f; spawnedChunks.clear(); mobSpawnT = 0.f; leafQ = decltype(leafQ)(); leafQueued.clear(); leafScanned.clear();
         thumbNextT = 0.0; menuAfterThumb = false; thumbUnsaved = false;  // ab 1.70
@@ -2923,6 +2972,7 @@ struct Game {
         // Schlag gegen Tiere gesperrt, bis die Uhr wieder die alte Zeit erreicht hatte); ab 1.68 auch der Leuchtstab-Wurf
         lastAttackT = -10.0; lastGlowT = -10.0; lastCallT = -10.0; fishCastT = -10.0; ashSkyNext = 0.0; bagHintUntil = 0.0; fishing = false; fishSlot = -1;
         auroraInit = false; hp = MAX_HP; dead = false; burnT = lavaDmgT = regenT = hurtFlash = 0.f; lastHurtT = -100.0; spawnKnown = false; air = AIR_MAX; drownT = 0.f;
+        mobInvulnUntil = -100.0; favMode = false; heldFav = false;  // ab 1.95
         selected = 0; invOpen = false; inv.ext.clear(); screenMode = 0; mbValid = false; mbProg = 0.f; handOrigin = nullptr;
         releaseAll();
         curSlot = slot;
@@ -3459,7 +3509,11 @@ struct Game {
     }
 
     // Schmuck (ab 1.44 zwei Plätze): trägt der Spieler diese Kette?
-    bool wearsJewel(uint8_t t) const { return (!inv.jewel.empty() && inv.jewel.type == t) || (!inv.jewel2.empty() && inv.jewel2.type == t) || (!inv.jewel3.empty() && inv.jewel3.type == t) || (!inv.jewel4.empty() && inv.jewel4.type == t); }
+    // ab 1.95: alle Ketten und Accessoires in den acht Accessoire-Plätzen; dieselbe Sorte zweimal wirkt nicht doppelt
+    bool wearsJewel(uint8_t t) const { for (const Stack& a : inv.acc) if (!a.empty() && a.type == t) return true; return false; }
+    bool wearsX(uint16_t xi) const { for (const Stack& a : inv.acc) if (isX(a, xi)) return true; return false; }
+    bool wearsAcc(uint16_t k) const { for (const Stack& a : inv.acc) if (!a.empty() && a.type == ACCESSORY && a.dmg == k) return true; return false; }
+    bool isAccSlot(const Stack* p) const { return p >= inv.acc && p < inv.acc + Inventory::ACC_SLOTS; }
     // Fällt der Spieler (von oben kommend) auf eine Wasseroberfläche? Dann steht er auf ihr (pos.y = Oberkante der Wasserzelle).
     bool landOnWater(float ny) {
         const int fy = (int)std::floor(ny);
@@ -3725,7 +3779,7 @@ struct Game {
     float kbX = 0.f, kbZ = 0.f;              // ab 1.81 Rückstoß (Basaltkoloss), Blöcke/s, klingt ab
     // ab 1.91: jeder Gegnertreffer stößt den Spieler zurück, weg von (fx, fz); kräftiger bei mehr Schaden, dazu ein kleiner Hüpfer
     void knockFrom(float fx, float fz, float strength, float lift) {
-        if (dead || godImmortal) return;
+        if (dead || godImmortal || wearsAcc(ACC_ROOT)) return;  // ab 1.95 Wurzelschild: kein Rückstoß
         float ex = pos.x - fx, ez = pos.z - fz;
         float ed = std::sqrt(ex * ex + ez * ez);
         if (ed < 0.01f) { ex = std::sin(yaw + 3.14159265f); ez = -std::cos(yaw + 3.14159265f); ed = 1.f; }  // genau darauf: nach hinten
@@ -3742,7 +3796,8 @@ struct Game {
         const bool amber = wearsJewel(AMBER_NECKLACE);
         const float landSpeed = 4.5f * (fullArmorSet(inv.armor, 3) ? 1.3f : 1.f) * (amber ? 1.2f : 1.f)  /* ab 1.61: 20 % (vorher 10 %) */ * soupBoost() /* ab 1.78 */;
         const bool webbed = bodyB == COBWEB_B || world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 1.4f), (int)std::floor(pos.z)) == COBWEB_B;  // ab 1.75 Spinnwebe bremst
-        const float speed = (inLava ? 1.3f : (inOil ? 1.8f : (inWater ? 2.7f : landSpeed))) * (webbed ? 0.3f : 1.f);  // Lava ist zäh, Erdöl etwas
+        const bool tide = inWater && !inOil && wearsAcc(ACC_TIDE);  // ab 1.95 Gezeitenperle: doppelt so schnell schwimmen
+        const float speed = (inLava ? 1.3f : (inOil ? 1.8f : (inWater ? 2.7f * (tide ? ACC_TIDE_MUL : 1.f) : landSpeed))) * (webbed ? 0.3f : 1.f);  // Lava ist zäh, Erdöl etwas
         float fwd = -moveY, str = moveX;
         float vx = (std::sin(yaw) * fwd + std::cos(yaw) * str) * speed;
         float vz = (-std::cos(yaw) * fwd + std::sin(yaw) * str) * speed;
@@ -3764,7 +3819,7 @@ struct Game {
             vy -= 8.f * dt;                 // Wasser bremst den Fall
             if (vy < -3.f) vy = -3.f;
             if (jumpHeld) {
-                vy = 3.5f;                  // nach oben schwimmen
+                vy = tide ? 5.f : 3.5f;     // nach oben schwimmen (ab 1.95 mit der Gezeitenperle schneller)
                 vy = std::max(vy, waterLeapSpeed(vx, vz));  // am Ufer: Satz hinaus auf die Kante
             }
         } else {
@@ -3784,7 +3839,7 @@ struct Game {
         const bool jumpEdge = jumpHeld && !jumpPrev;
         jumpPrev = jumpHeld;
         if (startGround || onGround || inWater || inLava || ladder) airJumpUsed = false;
-        if (!startGround && !onGround && !inWater && !inLava && !ladder && jumpEdge && !airJumpUsed && wearsJewel(BOLT_NECKLACE) && riding < 0) {
+        if (!startGround && !onGround && !inWater && !inLava && !ladder && jumpEdge && !airJumpUsed && (wearsJewel(BOLT_NECKLACE) || wearsAcc(ACC_GUST)) && riding < 0) {  // ab 1.95 auch der Böenkristall
             airJumpUsed = true;
             vy = 9.f;
             ++stats.jumps;
@@ -3830,7 +3885,7 @@ struct Game {
                     if (onJellyBlock()) {  // ab 1.63 Geleeblock: kein Fallschaden, federt wie Gummi zurück (jeder Hüpfer niedriger)
                         const float up = -vyLand * JELLY_BOUNCE;
                         if (up > JELLY_MIN_BOUNCE) { jellyBounceV = up; sfx.play(SM_SNOW, SK_STEP, std::min(0.8f, 0.25f + up / 30.f)); }
-                    } else if (fall > 3.5f && !fullArmorSet(inv.armor, 4) && !wearsJewel(FEATHER_NECKLACE)) hurt(std::ceil(fall - 3.5f), false, CAUSE_FALL);  // volle Frostium-Rüstung oder Federkette (ab 1.61): kein Fallschaden
+                    } else if (fall > 3.5f && !fullArmorSet(inv.armor, 4) && !wearsJewel(FEATHER_NECKLACE)) hurt(std::ceil(fall - 3.5f) * (wearsAcc(ACC_FEATHERFALL) ? ACC_FALL_MUL : 1.f), false, CAUSE_FALL);  /* ab 1.95 Sturzfeder: halb so viel */  // volle Frostium-Rüstung oder Federkette (ab 1.61): kein Fallschaden
                     fallPeak = pos.y;
                 }
                 if (!wasGround && vyLand < -8.f) {  // harter Aufprall
@@ -3909,14 +3964,14 @@ struct Game {
         // ab 1.81 Schwefelsud ist giftig: solange man darin steht oder schwimmt, jede Sekunde ein halbes Herz (durch jede Rüstung);
         // ab 1.89 macht die Schwefelkette in ihrem Platz immun dagegen
         const uint8_t headB = world.get((int)std::floor(pos.x), (int)std::floor(pos.y + EYE_H), (int)std::floor(pos.z));
-        if (!isX(inv.sulfurJewel, XI_SULFUR_NECKLACE) && (bodyB == SUD || headB == SUD || world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.05f), (int)std::floor(pos.z)) == SUD) && !dead) {
+        if (!wearsX(XI_SULFUR_NECKLACE) && (bodyB == SUD || headB == SUD || world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.05f), (int)std::floor(pos.z)) == SUD) && !dead) {
             sudDmgT -= dt;
             if (sudDmgT <= 0.f) { hurt(SUD_DMG, true, CAUSE_SUD); sudDmgT = 1.f; }
         } else sudDmgT = 0.f;
         // Luft: Kopf unter Wasser zehrt 10 s lang, danach Ertrinken
         const bool gills = fullArmorSet(inv.armor, ARMOR_AZURITE);  // ab 1.52: volle Azurit- (oder Schatten-)Rüstung atmet unter Wasser
         if (((headB == WATER && !gills) || headB == OIL || headB == SUD) && !dead) {  // ab 1.69: in Erdöl hilft auch die Azuritrüstung nicht (ab 1.81 ebenso im Sud)
-            air = std::max(0.f, air - dt);
+            air = std::max(0.f, air - dt / (headB == WATER && wearsAcc(ACC_GILLS) ? ACC_GILLS_MUL : 1.f));  // ab 1.95 Kiemenmuschel: viermal so lange
             if (air <= 0.f) {
                 drownT -= dt;
                 if (drownT <= 0.f) { hurt(2.f, true, headB == OIL ? CAUSE_OIL : CAUSE_DROWN); drownT = 1.f; }
@@ -4699,8 +4754,26 @@ struct Game {
         if (c >= CAUSE_MOB && c < CAUSE_MOB + MOB_COUNT) return MOBT[c - CAUSE_MOB];
         return nullptr;
     }
-    void hurt(float amount, bool ignoreArmor = false, int cause = CAUSE_NONE) {  // ignoreArmor: Ertrinken geht durch jede Rüstung; amount in alten Einheiten (ab 1.69 x10)
+    // ab 1.95: nach einem Treffer durch ein Tier kurz unverwundbar gegen weitere Tiertreffer (Herzschlag-Anhänger: doppelt so lange)
+    static constexpr float HIT_INVULN = 0.5f;
+    double mobInvulnUntil = -100.0;
+    // ab 1.95 Dornenreif: wer im Nahkampf trifft, bekommt 25 % des Schadens (nach der Rüstung) zurück
+    void thornsBack(Mob& m, float hpBefore) {
+        if (!wearsAcc(ACC_THORNS)) return;
+        const float back = std::max(0.f, hpBefore - std::max(0.f, hp)) * ACC_THORNS_PART;
+        if (back <= 0.f) return;
+        const MobInfo& mi = mobInfo(m.type);
+        stats.dmgDealt += std::min(back, std::max(0.f, m.hp));
+        m.hp -= back; m.hurt = std::max(m.hurt, 0.2f);
+        addDmgNum(m.x, m.y + mi.height * mi.scale + 0.2f, m.z, back);
+    }
+    void hurt(float amount, bool ignoreArmor = false, int cause = CAUSE_NONE, bool projectile = false) {  // ignoreArmor: Ertrinken geht durch jede Rüstung; amount in alten Einheiten (ab 1.69 x10)
         if (dead || amount <= 0.f || godImmortal) return;  // Welt-Einstellung "unsterblich"
+        if (cause >= CAUSE_MOB && !projectile) {  // nur Nahkampf (Nebelkugeln einer Salve treffen weiter alle)
+            if (mobInvulnUntil - clockT > 2.0) mobInvulnUntil = -100.0;  // Uhr zurückgesetzt (neue Welt): Sperre aufheben
+            if (clockT < mobInvulnUntil) return;
+            mobInvulnUntil = clockT + HIT_INVULN * (wearsAcc(ACC_HEART) ? 2.f : 1.f);
+        }
         const int pts = ignoreArmor ? 0 : inv.armorPoints();
         const float d = amount * HP_SCALE * (1.f - armorReduction(pts));
         stats.dmgTaken += std::min(d, std::max(0.f, hp));
@@ -4740,12 +4813,9 @@ struct Game {
         take(inv.offhand);
         take(inv.backpack);
         for (auto& st : inv.bag) take(st);
-        take(inv.jewel);
-        take(inv.jewel2);
-        take(inv.jewel3);
-        take(inv.jewel4);
-        take(inv.spiderJewel);  // ab 1.75
-        take(inv.sulfurJewel);  // ab 1.89
+        for (auto& a : inv.acc) take(a);  // ab 1.95 alle Accessoire-Plätze
+        for (bool& f : inv.fav) f = false;  // ab 1.95 auch Favoriten landen im Grabstein (der Stern ist danach weg)
+        heldFav = false;
         take(inv.held);
         const int gx = (int)std::floor(pos.x), gz = (int)std::floor(pos.z);
         int gy = -1;
@@ -4835,7 +4905,7 @@ struct Game {
     // ab 1.66: eine feste Wand direkt neben dem Körper (Füße oder Körperhöhe) und man kann klettern? Bis 1.74 mit den Kletterkrallen
     // in der Hand, ab 1.75 mit der Spinnenkette im eigenen Platz (die Hände bleiben frei)
     bool clawsOnWall() const {
-        if (!isX(inv.spiderJewel, XI_SPIDER_NECKLACE) || riding >= 0) return false;
+        if (!wearsX(XI_SPIDER_NECKLACE) || riding >= 0) return false;
         const float r = BODY_R + 0.12f;
         const int x0 = (int)std::floor(pos.x - r), x1 = (int)std::floor(pos.x + r);
         const int z0 = (int)std::floor(pos.z - r), z1 = (int)std::floor(pos.z + r);
@@ -5301,7 +5371,8 @@ struct Game {
                     m.attackCD = std::max(0.f, m.attackCD - dtS);
                     const float dx = pos.x - m.x, dz = pos.z - m.z, dy = pos.y - m.y, hd = std::sqrt(dx * dx + dz * dz);
                     m.rage = nightHunter(m.type) ? nightK : 0.f;  // ab 1.73: nachts schneller und aufmerksamer
-                    const float range = mobClimbs(m.type) ? 20.f : (mobHunts(m.type) || m.type == MOB_GHOST) ? 14.f + 8.f * m.rage : 24.f;  // ab 1.75 Spinnen: 20 Blöcke
+                    float range = mobClimbs(m.type) ? 20.f : (mobHunts(m.type) || m.type == MOB_GHOST) ? 14.f + 8.f * m.rage : 24.f;  // ab 1.75 Spinnen: 20 Blöcke
+                    if (m.aggroT <= 0.f && m.chaseT <= 0.f && wearsAcc(ACC_SHADOW)) range *= ACC_SHADOW_MUL;  // ab 1.95 Schattenmantel: erst viel näher bemerkt
                     if (dead || hd > 32.f) m.aggroT = 0.f;  // Spieler weg: der Ärger ist vorbei
                     if (!dead && hd < range && std::fabs(dy) < (mobClimbs(m.type) ? 14.f : 5.f)) {  // Spinnen klettern hinterher
                         m.burrowT = 0.f;  // eine eingegrabene Krabbe kommt heraus
@@ -5315,7 +5386,7 @@ struct Game {
                                 // ab 1.73 auch Yeti und Geist (der Geist nachts), Troll 3,5 Herzen
                                 const float dmg = m.type == MOB_SPIDER ? 2.f : m.type == MOB_QUEEN ? 8.f :  /* ab 1.75 Spinne 1 Herz, Königin 4 Herzen */
                                                   nightHunter(m.type) ? NIGHT_HUNTER_DMG :  /* ab 1.94 alle gleich: 50 HP ohne Rüstung */ ((mobHunts(m.type) || m.type == MOB_GHOST) ? 6.f : 4.f);
-                                if (!ratProof) { hurt(dmg, false, causeMob(m.type)); knockFrom(m.x, m.z, knockFor(dmg), 4.f); }  // ab 1.91 mit Rückstoß
+                                if (!ratProof) { const float hp0 = hp; hurt(dmg, false, causeMob(m.type)); thornsBack(m, hp0); if (hp < hp0) knockFrom(m.x, m.z, knockFor(dmg), 4.f); }  // ab 1.91 mit Rückstoß, ab 1.95 Dornenreif
                                 else sfx.play(SM_STONE, SK_HIT, 0.4f);
                             }
                         }
@@ -5549,8 +5620,18 @@ struct Game {
         needsSave = true;
     }
     // Treffer auf ein Tier (Schlag oder ab 1.61 Stein der Steinschleuder): Schaden, Rückstoß, Flucht bzw. Gegenwehr
-    void hitMob(size_t best, float dmg, V3 d, bool swordHit) {  // dmg in alten Einheiten (Schwerttabelle usw.), ab 1.69 x10
+    // ab 1.95 Zornstein: bis zu 30 % mehr Nahkampfschaden, je weniger Leben (linear: volles Leben +0 %, fast tot +30 %)
+    float rageMul() const { return wearsAcc(ACC_RAGE) ? 1.f + ACC_RAGE_MAX * std::max(0.f, std::min(1.f, 1.f - hp / MAX_HP)) : 1.f; }
+    static constexpr float ACC_RAGE_MAX = 0.30f, ACC_THORNS_PART = 0.25f, ACC_FIST_KB = 1.6f, ACC_FIST_CD = 0.45f, ACC_SPARK_P = 0.10f,
+                           ACC_VENOM_S = 4.f, ACC_MANA_MUL = 1.5f, ACC_SHADOW_MUL = 0.5f, ACC_GILLS_MUL = 4.f, ACC_FALL_MUL = 0.5f, ACC_TIDE_MUL = 2.f;
+    void hitMob(size_t best, float dmg, V3 d, bool swordHit, bool melee = false) {  // dmg in alten Einheiten (Schwerttabelle usw.), ab 1.69 x10; melee ab 1.95 (Accessoires)
         dmg *= HP_SCALE * soupBoost();  // ab 1.78 Gemüsesuppe: 15 % mehr Schaden
+        if (melee) {  // ab 1.95 Accessoires im Nahkampf
+            dmg *= rageMul();
+            Mob& t = mobs[best];
+            if (wearsAcc(ACC_VENOM)) t.poisonLeft = std::max(t.poisonLeft, ACC_VENOM_S * 2.f * HP_SCALE);  // Gift: 20 HP je Sekunde
+            if (wearsAcc(ACC_SPARK) && frand() < ACC_SPARK_P) { t.fireT = 3.f; t.dotT = 3.f; t.dotTick = 0.f; }  // wie der Feuerstab
+        }
         if (sulfurMob(mobs[best].type) && mobs[best].type != MOB_WARDEN) dmg *= SULFUR_HIT_MUL;  // ab 1.82: Basaltkoloss und Glimmauge nehmen nur halben Schaden
         Mob& m = mobs[best];
         {   const MobInfo& ni = mobInfo(m.type); addDmgNum(m.x, m.y + ni.height * ni.scale + 0.2f, m.z, dmg); }  // ab 1.67 Schadenszahl
@@ -5566,7 +5647,7 @@ struct Game {
         if (mobDefends(m.type)) { m.aggroT = 30.f; m.burrowT = 0.f; }
         m.vy = 4.f;  // kleiner Rückstoß
         // ab 1.53: ein Schwert stößt doppelt so weit zurück (1,2 statt 0,6 Blöcke); in kleinen Schritten, damit nichts durch Wände rutscht
-        const float kb = swordHit ? 1.2f : 0.6f;
+        const float kb = (swordHit ? 1.2f : 0.6f) * (melee && wearsAcc(ACC_FIST) ? ACC_FIST_KB : 1.f);  // ab 1.95 Kraftfaust
         auto solidF = [&](int x, int y, int z) { return mobSolid(x, y, z); };
         const MobInfo& mi = mobInfo(m.type);
         const int ksteps = int(std::lround(kb / 0.2f));
@@ -5593,7 +5674,7 @@ struct Game {
             if (t >= 0.f && t < bt && t < blockD) { bt = t; best = int(i); }
         }
         if (best < 0) return false;
-        if (clockT - lastAttackT < 0.5) return true;  // höchstens ein Schlag alle 0,5 s (das Antippen gilt trotzdem dem Tier)
+        if (clockT - lastAttackT < (wearsAcc(ACC_FIST) ? ACC_FIST_CD : 0.5f)) return true;  // höchstens ein Schlag alle 0,5 s (ab 1.95 mit Kraftfaust 0,45 s)
         lastAttackT = clockT;
         Mob& m = mobs[size_t(best)];
         Stack& held = inv.slots[selected];
@@ -5611,7 +5692,7 @@ struct Game {
             dmg = 2.f + float(std::min(ti.tier, 3)) * 0.5f;  // ab 1.37: Feueropal, Glasit, Frostium, Rubin wie Diamant
             if (held.dmg + 2 >= ti.maxDur) held = Stack(); else held.dmg = uint16_t(held.dmg + 2);
         }
-        hitMob(size_t(best), dmg, d, swordHit);
+        hitMob(size_t(best), dmg, d, swordHit, true);
         swingPh = 0.f;
         needsSave = true;
         return true;
@@ -5725,7 +5806,7 @@ struct Game {
             const float pdx = pos.x - m.x, pdz = pos.z - m.z, pdy = pos.y + 1.0f - m.y;
             if (pdx * pdx + pdz * pdz < 1.6f * 1.6f && std::fabs(pdy) < 1.6f && m.attackCD <= 0.f) {
                 m.attackCD = 1.5f;
-                if (!ratProof) { hurt(4.f, false, causeMob(m.type)); knockFrom(m.x, m.z, knockFor(4.f), 3.5f); }  // 2 HP, ab 1.91 mit Rückstoß
+                if (!ratProof) { const float hp0 = hp; hurt(4.f, false, causeMob(m.type)); thornsBack(m, hp0); if (hp < hp0) knockFrom(m.x, m.z, knockFor(4.f), 3.5f); }  // 2 HP, ab 1.91 mit Rückstoß
                 else sfx.play(SM_STONE, SK_HIT, 0.4f);
             }
             return;
@@ -5815,9 +5896,13 @@ struct Game {
                 !orcaWater((int)std::floor(bx), (int)std::floor(yy), (int)std::floor(bz))) return false;
         return true;
     }
+    // ab 1.94 ruft der Orca ab und zu leise; ab 1.95 öfter (alle 10 bis 24 s, vorher 25 bis 55 s)
+    void updateOrcaCall(Mob& m, float dt) {
+        m.callT -= dt;
+        if (m.callT <= 0.f) { m.callT = 10.f + 14.f * mrnd(); mobSound(m, 0); }
+    }
     void updateOrca(Mob& m, float dt) {
-        m.callT -= dt;  // ab 1.94: ruft ab und zu (alle 25 bis 55 s), leise
-        if (m.callT <= 0.f) { m.callT = 25.f + 30.f * mrnd(); mobSound(m, 0); }
+        updateOrcaCall(m, dt);
         m.hurt = std::max(0.f, m.hurt - dt);
         m.attackCD = std::max(0.f, m.attackCD - dt);
         m.aggroT = std::max(0.f, m.aggroT - dt);
@@ -5848,7 +5933,7 @@ struct Game {
             const float bdx = pos.x - hx, bdz = pos.z - hz;
             if (bdx * bdx + bdz * bdz < 1.5f * 1.5f && std::fabs(pdy) < 1.6f && m.attackCD <= 0.f) {
                 m.attackCD = 1.4f;
-                hurt(ORCA_BITE, false, causeMob(MOB_ORCA));
+                { const float hp0 = hp; hurt(ORCA_BITE, false, causeMob(MOB_ORCA)); thornsBack(m, hp0); }
                 knockFrom(m.x, m.z, 9.f, 2.f);  // stößt den Spieler weg
             }
         } else {
@@ -6083,6 +6168,119 @@ struct Game {
             }
         }
     }
+    // ab 1.95 Flieger aus Flächen (wie Schmetterlinge): Fledermäuse im Schwefelbruch (flattern unruhig umher, grellgrüne Augen) und Möwen über dem
+    // Ozean (kreisen gleitend, schlagen ab und zu mit den Flügeln). Nur Deko, wie Fische und Libellen.
+    struct Flyer { V3 p, c, target, v; float ph = 0.f, retarget = 0.f, r = 8.f, ang = 0.f, angV = 0.4f, flapT = 0.f, alt = 0.f; int kind = 0; };
+    std::vector<Flyer> flyers;
+    static constexpr int FLY_BAT = 0, FLY_GULL = 1;
+    bool flyFree(const V3& p) const {
+        const uint8_t b = world.get((int)std::floor(p.x), (int)std::floor(p.y), (int)std::floor(p.z));
+        return b == AIR || isCrossPlant(b);
+    }
+    // Wasseroberfläche (oberster Wasserblock) über dem Grund an x/z, -1 wenn dort kein Wasser ist
+    int seaTop(int x, int z) const {
+        const int g = world.surfaceHeight(x, z);
+        int y = g + 1;
+        if (world.get(x, y, z) != WATER) return -1;
+        while (y < CY - 2 && world.get(x, y + 1, z) == WATER) ++y;
+        return y;
+    }
+    void updateFlyers(float dt, bool spawnTick) {
+        const bool sulfurHere = inSulfurNow();
+        const float day = daynight::daylightAt(worldTime);
+        const bool oceanHere = !sulfurHere && world.biomeAt((int)std::floor(pos.x), (int)std::floor(pos.z)) == wgen::OCEAN;
+        auto far = [&](const V3& p, float d) { const float dx = p.x - pos.x, dz = p.z - pos.z; return dx * dx + dz * dz > d * d; };
+        if (spawnTick) {
+            flyers.erase(std::remove_if(flyers.begin(), flyers.end(), [&](const Flyer& f) {
+                if (f.kind == FLY_BAT) return !sulfurHere || far(f.p, 36.f);
+                return sulfurHere || far(f.p, 70.f) || day < 0.2f;
+            }), flyers.end());
+            int bats = 0, gulls = 0;
+            for (const Flyer& f : flyers) (f.kind == FLY_BAT ? bats : gulls)++;
+            if (!dead && sulfurHere && bats < (lowPerf ? 3 : 7)) {  // Fledermaus: irgendwo in der Luft in der Nähe
+                const float a = frand() * 6.2831853f, d = 6.f + 18.f * frand();
+                const V3 p{pos.x + std::cos(a) * d, pos.y + 1.f + (frand() - 0.3f) * 10.f, pos.z + std::sin(a) * d};
+                if (world.loaded((int)std::floor(p.x), (int)std::floor(p.z)) && flyFree(p) && flyFree(p + V3{0.f, 1.f, 0.f}) && flyFree(p + V3{0.f, -1.f, 0.f})) {
+                    Flyer f; f.kind = FLY_BAT; f.p = p; f.c = p; f.target = p; f.ph = frand() * 6.28f;
+                    flyers.push_back(f);
+                }
+            }
+            if (!dead && oceanHere && day >= 0.2f && gulls < (lowPerf ? 2 : 5)) {  // Möwe: kreist über offenem Wasser
+                const float a = frand() * 6.2831853f, d = 12.f + 34.f * frand();
+                const int x = (int)std::floor(pos.x + std::cos(a) * d), z = (int)std::floor(pos.z + std::sin(a) * d);
+                const int top = world.loaded(x, z) && world.biomeAt(x, z) == wgen::OCEAN ? seaTop(x, z) : -1;
+                if (top > 0) {
+                    Flyer f; f.kind = FLY_GULL;
+                    f.alt = float(top) + 7.f + 9.f * frand();
+                    f.c = {x + 0.5f, f.alt, z + 0.5f}; f.r = 6.f + 9.f * frand(); f.ang = frand() * 6.28f;
+                    f.angV = (frand() < 0.5f ? -1.f : 1.f) * (5.5f / f.r);  // etwa 5,5 Blöcke je Sekunde
+                    f.p = f.c + V3{std::cos(f.ang) * f.r, 0.f, std::sin(f.ang) * f.r};
+                    f.retarget = 8.f + 10.f * frand(); f.flapT = 2.f * frand(); f.ph = frand() * 6.28f;
+                    if (flyFree(f.p)) flyers.push_back(f);
+                }
+            }
+        }
+        for (Flyer& f : flyers) {
+            f.ph += dt;
+            if (f.kind == FLY_BAT) {  // unruhig: kurze Strecken zu neuen Zielen nahe dem Spieler, mit Zittern
+                f.retarget -= dt;
+                V3 dd = f.target - f.p;
+                const float len = std::sqrt(dd.x * dd.x + dd.y * dd.y + dd.z * dd.z);
+                if (f.retarget <= 0.f || len < 0.4f) {
+                    f.retarget = 0.6f + 0.9f * frand();
+                    for (int k = 0; k < 5; ++k) {
+                        const V3 t = V3{pos.x, pos.y + 2.5f, pos.z} + V3{(frand() - 0.5f) * 22.f, (frand() - 0.4f) * 7.f, (frand() - 0.5f) * 22.f};
+                        if (flyFree(t)) { f.target = t; break; }
+                    }
+                    continue;
+                }
+                const V3 want = dd * (4.2f / len) + V3{(frand() - 0.5f) * 3.f, (frand() - 0.5f) * 3.f, (frand() - 0.5f) * 3.f};
+                f.v = f.v + (want - f.v) * std::min(1.f, dt * 5.f);
+                const V3 np = f.p + f.v * dt;
+                if (flyFree(np)) f.p = np; else { f.v = f.v * -0.5f; f.retarget = 0.f; }
+            } else {  // Möwe: gleitet im Kreis, der Kreis wandert ab und zu weiter
+                f.retarget -= dt;
+                if (f.retarget <= 0.f) {
+                    f.retarget = 8.f + 10.f * frand();
+                    const float a = frand() * 6.28f;
+                    const V3 nc = f.c + V3{std::cos(a) * 10.f, 0.f, std::sin(a) * 10.f};
+                    const int top = seaTop((int)std::floor(nc.x), (int)std::floor(nc.z));
+                    if (top > 0) f.c = {nc.x, f.alt, nc.z};
+                }
+                f.ang += f.angV * dt;
+                const V3 want{f.c.x + std::cos(f.ang) * f.r, f.alt + std::sin(f.ph * 0.7f) * 0.8f, f.c.z + std::sin(f.ang) * f.r};
+                const V3 np = f.p + (want - f.p) * std::min(1.f, dt * 1.5f);
+                f.v = (np - f.p) * (1.f / std::max(dt, 1e-3f));
+                if (flyFree(np)) f.p = np; else f.alt += 2.f * dt;
+                f.flapT -= dt;
+                if (f.flapT < -1.2f) f.flapT = 3.f + 4.f * frand();  // ab und zu gut eine Sekunde Flügelschlag
+            }
+        }
+    }
+    // wie Schmetterling und Libelle: zwei angelenkte Flügel, ein flacher Körperstreifen und eine senkrechte Körperfläche, alles
+    // nach der Flugrichtung gedreht (6 kleine Flächen je Tier). Fledermaus: schneller, flattriger Schlag. Möwe: gleitet mit leicht
+    // angehobenen Flügeln und schlägt ab und zu kräftig.
+    void buildFlyers(const V3& sR, const V3& uU) {
+        (void)sR; (void)uU;
+        const float t = float(clockT);
+        for (const Flyer& f : flyers) {
+            const bool bat = f.kind == FLY_BAT;
+            float lt, tl, bl; approxLight(f.p.x, f.p.y, f.p.z, lt, tl, bl);
+            const float sp = std::sqrt(f.v.x * f.v.x + f.v.z * f.v.z);
+            const float yaw = sp > 0.05f ? std::atan2(f.v.x, -f.v.z) : f.ph;
+            float flap;
+            if (bat) flap = 0.10f + 0.85f * std::sin(t * 15.f + f.ph);
+            else flap = f.flapT < 0.f ? 0.12f + 0.55f * std::sin(t * 7.5f + f.ph) : 0.16f + 0.04f * std::sin(t * 1.3f + f.ph);
+            const int wing = bat ? TILE_BAT0 : TILE_GULL0, body = wing + 1;
+            const float wl = bat ? 0.26f : 0.58f, wc = bat ? 0.10f : 0.13f;   // Spannweite je Flügel, halbe Flügeltiefe
+            const float bl2 = bat ? 0.11f : 0.24f, bw = bat ? 0.06f : 0.08f;  // halbe Körperlänge, halbe Körperbreite
+            const float bob = bat ? 0.f : -0.03f * std::sin(flap);           // Körper hebt sich beim Abschlag leicht
+            const V3 p = f.p + V3{0.f, bob, 0.f};
+            wingPair(critterV, p, yaw, 0.f, bl2, bw, body, lt, tl);             // Körper von oben
+            wingPair(critterV, p, yaw, 1.5707963f, bl2, bw * 1.1f, body, lt, tl);  // Körper von der Seite
+            wingPair(critterV, p, yaw, flap, wc, wl, wing, lt, tl);             // Flügel
+        }
+    }
     std::vector<Firefly> fireflies;
     std::vector<Flock> flocks;
     float critterT = 0.f, flockT = 40.f;
@@ -6095,6 +6293,7 @@ struct Game {
         critterT -= dt;
         const bool critterTick = critterT <= 0.f;
         updateFish(dt, critterTick);  // ab 1.94
+        updateFlyers(dt, critterTick);  // ab 1.95
         if (critterT <= 0.f) {  // zweimal je Sekunde: neue erscheinen, ferne verschwinden
             critterT = 0.5f;
             auto far = [&](const V3& p, float d) { const float dx = p.x - pos.x, dz = p.z - pos.z; return dx * dx + dz * dz > d * d; };
@@ -6280,6 +6479,7 @@ struct Game {
             for (const auto& b : fl.birds) wingPair(critterV, b.p, yaw, 0.55f * std::sin(t * 7.5f + b.ph), 0.22f, 0.95f, TILE_BIRD, 1.f, 0.f);
         }
         buildFish(sR, uU);  // ab 1.94
+        buildFlyers(sR, uU);  // ab 1.95
         critterQuads = int(critterV.size() / 6);
     }
     void updateFeatureCaves(float dt) {
@@ -6468,7 +6668,7 @@ struct Game {
     template <class S, class L, class Wt, class A>
     void updateWalker(Mob& m, float dt, const S& solidF, const L& liquidF, const Wt& waterF, const A& lavaF) {
         const float dx = pos.x - m.x, dz = pos.z - m.z, dy = pos.y - m.y, hd = std::sqrt(dx * dx + dz * dz);
-        const bool sees = !dead && !calmMobs() && hd < 20.f && std::fabs(dy) < 8.f;
+        const bool sees = !dead && !calmMobs() && hd < 20.f * (m.chaseT <= 0.f && wearsAcc(ACC_SHADOW) ? ACC_SHADOW_MUL : 1.f) && std::fabs(dy) < 8.f;  // ab 1.95 Schattenmantel
         m.modeT += dt;
         m.attackCD = std::max(0.f, m.attackCD - dt);
         if (m.mode == 0) {
@@ -6499,7 +6699,7 @@ struct Game {
                 const float ex = pos.x - m.x, ez = pos.z - m.z, ed = std::sqrt(ex * ex + ez * ez);
                 const float fwx = std::sin(m.yaw), fwz = -std::cos(m.yaw);
                 if (!dead && ed < 3.4f && (ed < 0.8f || (ex * fwx + ez * fwz) / ed > 0.1f) && std::fabs(pos.y - m.y) < 2.8f) {
-                    hurt(WALKER_DMG, false, causeMob(MOB_WALKER));
+                    { const float hp0 = hp; hurt(WALKER_DMG, false, causeMob(MOB_WALKER)); thornsBack(m, hp0); }
                     // ab 1.82 Rückstoß nach vorn (vom Basaltkoloss weg) und etwas nach oben
                     const float kx = ed > 0.01f ? ex / ed : fwx, kz = ed > 0.01f ? ez / ed : fwz;
                     kbX = kx * 11.f; kbZ = kz * 11.f;
@@ -6531,7 +6731,7 @@ struct Game {
         m.phase += dt * 0.4f;
         const float dx = pos.x - m.x, dz = pos.z - m.z, hd = std::sqrt(dx * dx + dz * dz);
         const V3 core{m.x, m.y + 0.62f, m.z}, chest{pos.x, pos.y + 1.1f, pos.z};
-        const bool sees = !dead && !calmMobs() && hd < 26.f && std::fabs(pos.y - m.y) < 18.f && lineOfSight(core, chest);
+        const bool sees = !dead && !calmMobs() && hd < 26.f * (wearsAcc(ACC_SHADOW) ? ACC_SHADOW_MUL : 1.f) && std::fabs(pos.y - m.y) < 18.f && lineOfSight(core, chest);  // ab 1.95 Schattenmantel
         // Ziel: über dem Boden schweben, beim Spieler auf etwa 9 Blöcke Abstand kreisen, sonst langsam treiben
         int gy = (int)std::floor(m.y);
         while (gy > 1 && !mobSolid((int)std::floor(m.x), gy - 1, (int)std::floor(m.z)) && !isLiquid(world.get((int)std::floor(m.x), gy - 1, (int)std::floor(m.z))) && (int)std::floor(m.y) - gy < 24) --gy;
@@ -6579,7 +6779,7 @@ struct Game {
                 const float cy = std::max(pos.y + 0.2f, std::min(pos.y + 1.6f, o.p.y));
                 const float ddx = o.p.x - pos.x, ddy = o.p.y - cy, ddz = o.p.z - pos.z;
                 if (!dead && ddx * ddx + ddy * ddy + ddz * ddz < 0.55f * 0.55f * o.size * o.size) {
-                    hurt(o.dmg, false, causeMob(o.size > 1.2f ? MOB_WARDEN : MOB_EYE));  // große Kugeln schießt nur der Basaltkönig
+                    hurt(o.dmg, false, causeMob(o.size > 1.2f ? MOB_WARDEN : MOB_EYE), true);  // große Kugeln schießt nur der Basaltkönig
                     knockFrom(o.p.x - o.v.x, o.p.z - o.v.z, knockFor(o.dmg) * 0.8f, 3.f);  // ab 1.91 Rückstoß in Flugrichtung
                     spawnTileParticles(o.p.x, o.p.y, o.p.z, TILE_EYE0 + 1, 12, 0.4f, 1.2f, 0.6f, -0.5f, 0.07f);
                     gone = true;
@@ -6748,7 +6948,7 @@ struct Game {
                 const float ex = pos.x - m.x, ez = pos.z - m.z, ed = std::sqrt(ex * ex + ez * ez);
                 const float fwx = std::sin(m.yaw), fwz = -std::cos(m.yaw);
                 if (!dead && ed < 5.2f && (ed < 1.5f || (ex * fwx + ez * fwz) / ed > 0.1f) && std::fabs(pos.y - m.y) < 5.f) {
-                    hurt(WARDEN_DMG, false, causeMob(MOB_WARDEN));
+                    { const float hp0 = hp; hurt(WARDEN_DMG, false, causeMob(MOB_WARDEN)); thornsBack(m, hp0); }
                     const float kx = ed > 0.01f ? ex / ed : fwx, kz = ed > 0.01f ? ez / ed : fwz;
                     kbX = kx * 14.f; kbZ = kz * 14.f;
                     vy = std::max(vy, 7.5f); onGround = false;
@@ -6972,7 +7172,7 @@ struct Game {
     }
     // Mana, Abklingzeiten, Geschosse, Blitzbilder, Schadenszahlen, Leuchtstäbe (jedes Bild)
     void updateMagic(float dt) {
-        mana = godImmortal ? MANA_MAX : std::min(MANA_MAX, mana + MANA_REGEN * dt);  // ab 1.87 unendliches Mana
+        mana = godImmortal ? MANA_MAX : std::min(MANA_MAX, mana + MANA_REGEN * (wearsAcc(ACC_MANA) ? ACC_MANA_MUL : 1.f) * dt);  // ab 1.95 Manaquarz-Ring  // ab 1.87 unendliches Mana
         for (float& c : wandCd) c = std::max(0.f, c - dt);
         for (size_t i = 0; i < spells.size();) {
             Spell& sp = spells[i];
@@ -7013,6 +7213,7 @@ struct Game {
     // Wirkungen der Stäbe auf ein Tier (im Welttakt): Nachschaden, Partikel; true = Tier ist dadurch gestorben
     bool tickMobEffects(size_t i, float dt) {
         Mob& m = mobs[i];
+        if (m.hp <= 0.f && m.type != MOB_GHOST) { killMob(i); return true; }  // ab 1.95 z. B. durch den Dornenreif gestorben
         m.slowT = std::max(0.f, m.slowT - dt);
         m.stunT = std::max(0.f, m.stunT - dt);
         const MobInfo& mi = mobInfo(m.type);
@@ -7748,6 +7949,7 @@ struct Game {
     // ----- ab 1.70: Beute der Truhen in unterirdischen Räumen -----
     // Die Welterzeugung markiert solche Truhen mit Zustand 1. Beim ersten Öffnen (oder Abbauen) wird der Inhalt gewürfelt und
     // die Markierung gelöscht; danach ist es eine gewöhnliche Truhe.
+    static constexpr float ROOM_ACC_P = 0.5f;
     void fillRoomLoot(Chest& ch) {
         std::vector<Stack> items;
         auto ri = [&](int a, int b) { return a + int(frand() * float(b - a + 1)) % (b - a + 1); };
@@ -7758,7 +7960,9 @@ struct Game {
         add(GOLD_INGOT, ri(3, 5));
         add(COAL, ri(5, 15));
         add(CHITIN_BANDAGE, ri(1, 3));
-        if (frand() < 0.10f) { static const uint8_t N[4] = {AMBER_NECKLACE, CROSS_NECKLACE, FEATHER_NECKLACE, BOLT_NECKLACE}; add(N[ri(0, 3)], 1); }
+        // ab 1.95: in jeder zweiten Truhe ein Accessoire, jede Sorte gleich wahrscheinlich (auch später hinzugefügte); die Ketten
+        // gibt es nicht mehr hier (vorher 10 %), sie werden hergestellt
+        if (frand() < ROOM_ACC_P) add(ACCESSORY, 1, uint16_t(ri(ACC_THORNS, ACC_END - 1)));
         if (frand() < 0.10f) { static const uint8_t K[3] = {FIRE_CORE, FROST_CORE, BOLT_CORE}; add(K[ri(0, 2)], 1); }
         {   // ab 1.78 Gemüsesamen: eine oder zwei Sorten, zusammen 8 bis 16 Samen
             const int total = ri(8, 16), a = ri(0, VEG_KINDS - 1);
@@ -8002,7 +8206,7 @@ struct Game {
                 const uint8_t d = world.get(h.x, yy, h.z);
                 if (isDoor(d)) world.set(h.x, yy, h.z, makeDoor(doorFacing(d), !doorOpen(d), doorUpper(d), doorHingeB(d)), world.getMeta(h.x, yy, h.z));  // Holzart bleibt
             }
-            sfx.play(SM_WOOD, SK_PLACE, 0.7f);
+            sfx.playRec(doorOpen(target) ? REC_DOOR_CLOSE : REC_DOOR_OPEN, 0.75f);  // ab 1.95 eigenes Türgeräusch (vorher der Holz-Setzklang)
             needsSave = true;
             return;
         }
@@ -9082,6 +9286,7 @@ struct Game {
         }
         if (screenMode == 3 || bagScr) L.push_back({x0 + invW + 3 * g, yBack, s, nullptr, 15});  // ab 1.67: auch hier das eigene Inventar sortieren
         if (screenMode == 3) L.push_back({x0 + invW + 3 * g, yBack + step, s, nullptr, 16});  // ab 1.80: Schnellstapeln in die Truhe
+        if (screenMode == 3 || bagScr) L.push_back({x0 + invW + 3 * g, yBack + (bagScr ? step : 2 * step), s, nullptr, 17});  // ab 1.95: Favoriten
         L.push_back({x0 - step - g * 2.f, yHot, s, &inv.offhand, 7});  // Zweithand links der Hotbar
         L.push_back({x0 + invW + 3 * g, yHot, s, nullptr, 4});  // Mülleimer
         if (panel) {
@@ -9123,12 +9328,9 @@ struct Game {
             // ab 1.71 kein Crafting-Gitter mehr: hergestellt wird über die Liste (Knopf mit dem Buch)
             if (screenMode == 0) {  // Rüstungsplätze: Helm, Brustpanzer, Hose, Stiefel (von oben nach unten)
                 for (int r = 0; r < 4; ++r) L.push_back({x1, top + r * step, s, &inv.armor[r], 7});
-                L.push_back({x1 + step, top + 3 * step, s, &inv.jewel, 7});                 // Kettenplätze neben den Stiefeln (ab 1.44 zwei)
-                L.push_back({x1 + 2 * step, top + 3 * step, s, &inv.jewel2, 7});
-                L.push_back({x1 + 3 * step, top + 3 * step, s, &inv.jewel3, 7});            // ab 1.61 dritter Kettenplatz
-                L.push_back({x1 + 4 * step, top + 3 * step, s, &inv.jewel4, 7});            // ab 1.67 vierter Kettenplatz (Blitzkette)
-                L.push_back({x1 + step, top + 2 * step, s, &inv.spiderJewel, 7});           // ab 1.75 Platz der Spinnenkette (über den Ketten)
-                L.push_back({x1 + 2 * step, top + 2 * step, s, &inv.sulfurJewel, 7});       // ab 1.89 Platz der Schwefelkette (daneben)
+                // ab 1.95 Accessoire-Plätze direkt neben der Rüstung: zwei Spalten zu je vier, von oben nach unten (0..3, dann 4..7);
+                // sie ersetzen die früheren sechs Kettenplätze
+                for (int k = 0; k < Inventory::ACC_SLOTS; ++k) L.push_back({x1 + float(1 + k / 4) * step, top + float(k % 4) * step, s, &inv.acc[k], 7});
                 L.push_back({x1 + 5 * step, top + 3 * step, s, &inv.backpack, 7});          // Rucksack-Platz
                 if (inv.hasBag()) L.push_back({x1 + 6 * step, top + 3 * step, s, nullptr, 9});  // Rucksack öffnen (ab 1.46 rechts daneben)
             }
@@ -9138,6 +9340,7 @@ struct Game {
         L.push_back({xr, top + (INV_ROWS - 1) * step + rowGap, s, nullptr, 4});  // Mülleimer
         if (screenMode == 0 || screenMode == 1) L.push_back({xr, top + step, s, nullptr, 6});  // Herstellen (Liste), ab 1.71 an der Stelle des früheren Ergebnis-Felds
         if (screenMode == 0 || screenMode == 1) L.push_back({x1 + step, top + (INV_ROWS - 1) * step + rowGap, s, nullptr, 15});  // ab 1.67: Inventar sortieren
+        if (screenMode == 0 || screenMode == 1) L.push_back({x1 + 2 * step, top + (INV_ROWS - 1) * step + rowGap, s, nullptr, 17});  // ab 1.95: Favoriten
         // Mengen-Regler unter dem Bildschirm: [-] ======o====== [+] [1/2] [Zahl]
         if (panel) {
             float p = H * 0.02f;
@@ -9512,6 +9715,12 @@ struct Game {
                     rect(u.x + u.s * 0.22f, u.y + u.s * (0.28f + 0.20f * k), u.s * (0.56f - 0.15f * k), th, 0.95f, 0.95f, 0.97f, 1.f);
                 continue;
             }
+            if (u.kind == 17) {  // ab 1.95 Favoritenmodus: Stern (gelb hinterlegt, solange der Modus an ist)
+                slotBox(u.x, u.y, u.s, false, true);
+                if (favMode) rect(u.x + u.s * 0.08f, u.y + u.s * 0.08f, u.s * 0.84f, u.s * 0.84f, 0.55f, 0.45f, 0.10f, 0.85f);
+                drawStar(u.x + u.s * 0.5f, u.y + u.s * 0.52f, u.s * 0.32f, 1.f, 0.85f, 0.25f);
+                continue;
+            }
             if (u.kind == 16) {  // ab 1.80 Schnellstapeln: Pfeil nach oben auf einen Stapel aus zwei Feldern (Gleiches zu Gleichem)
                 slotBox(u.x, u.y, u.s, false, true);
                 const float th = u.s * 0.08f, ax = u.x + u.s * 0.33f, a = u.s * 0.15f;
@@ -9547,17 +9756,20 @@ struct Game {
             slotBox(u.x, u.y, u.s, hot && int(u.st - &inv.slots[0]) == selected);
             if (u.kind == 7 && u.st->empty()) {  // leerer Rüstungs-/Zweithandplatz: blasses Symbol zeigt, was hineingehört
                 texRect(u.x + u.s * 0.14f, u.y + u.s * 0.14f, u.s * 0.72f, u.s * 0.72f,
-                        u.st == &inv.offhand ? int(TILE_TORCH) : (u.st == &inv.backpack ? itemTile(BACKPACK) : (u.st == &inv.jewel ? itemTile(AMBER_NECKLACE) : u.st == &inv.jewel2 ? itemTile(CROSS_NECKLACE) : u.st == &inv.jewel3 ? itemTile(FEATHER_NECKLACE) : u.st == &inv.jewel4 ? itemTile(BOLT_NECKLACE) : u.st == &inv.spiderJewel ? itemTile(XITEM, XI_SPIDER_NECKLACE) : u.st == &inv.sulfurJewel ? itemTile(XITEM, XI_SULFUR_NECKLACE) : itemTile(uint8_t(IRON_HELMET + int(u.st - inv.armor))))));
+                        u.st == &inv.offhand ? int(TILE_TORCH) : (u.st == &inv.backpack ? itemTile(BACKPACK) : (isAccSlot(u.st) ? itemTile(ACCESSORY, ACC_MANA) /* ab 1.95 Accessoire-Platz: blasser Ring */ : itemTile(uint8_t(IRON_HELMET + int(u.st - inv.armor))))));
                 rect(u.x, u.y, u.s, u.s, 0.11f, 0.11f, 0.14f, 0.55f);  // blass, wie in der Vorlage
             }
             drawStack(*u.st, u.x, u.y, u.s);
+            if (const int fi = invIndex(u.st); fi >= 0 && inv.fav[fi] && !u.st->empty())  // ab 1.95 Favorit: kleiner Stern oben links
+                drawStar(u.x + u.s * 0.17f, u.y + u.s * 0.17f, u.s * 0.13f, 1.f, 0.85f, 0.25f);
+            if (favMode && invIndex(u.st) >= 0 && !u.st->empty()) rect(u.x, u.y, u.s, u.s, 1.f, 0.85f, 0.25f, 0.10f);  // Modus an: Plätze leicht gelb
             if (!inv.held.empty() && (u.kind <= 1 || (u.kind == 7 && fitsArmorSlot(inv.held, *u.st))) && invTouchActive() &&  // Platz unter dem Finger leuchtet als Ablageziel auf
                 invX >= u.x && invX <= u.x + u.s && invY >= u.y && invY <= u.y + u.s)
                 rect(u.x, u.y, u.s, u.s, 1.f, 0.9f, 0.2f, 0.35f);
         }
         if (screenMode == 0 && nightVisionT > 0.f)  // ab 1.75: so lange hält die Nachtsicht noch (rechts neben dem Platz der Spinnenkette, ab 1.89 der Schwefelkette)
             for (const auto& u : uiSlots)
-                if (u.st == &inv.sulfurJewel) {
+                if (u.st == &inv.acc[6]) {  // ab 1.95 rechts neben dem dritten Platz der zweiten Accessoire-Spalte
                     const float is = u.s * 0.62f, ix = u.x + u.s * 1.25f, iy = u.y + (u.s - is) * 0.5f;
                     texRect(ix, iy, is, is, itemTile(XITEM, XI_MUSHROOM));
                     char t[16];
@@ -9571,7 +9783,7 @@ struct Game {
             float helmY = -1.f;
             for (const auto& u : uiSlots) if (u.st == &inv.armor[0]) helmY = u.y;
             for (const auto& u : uiSlots)
-                if (u.st == &inv.spiderJewel) {
+                if (u.st == &inv.acc[4]) {  // ab 1.95 rechts neben dem obersten Platz der zweiten Accessoire-Spalte
                     const float is = u.s * 0.62f, ix = u.x + u.s * 1.25f, iy = (helmY >= 0.f ? helmY : u.y) + (u.s - is) * 0.5f;
                     texRect(ix, iy, is, is, TILE_SOUP);
                     char t[16];
@@ -9659,15 +9871,29 @@ struct Game {
                     for (int k = 0; k < 3; ++k) if (armorExtra(inv.held.dmg) & (1 << k)) nmS += lang::tr(EX[k]);
                 if (isSword(inv.held.type) && swordPoison(inv.held.dmg) > 0) nmS += std::string(lang::tr(" +GIFT ")) + std::to_string(swordPoison(inv.held.dmg));
             }
-            drawItemLabel(nmS.c_str(), panel[1], armorEffectText(inv.held.type));
+            drawItemLabel(nmS.c_str(), panel[1], effectText(inv.held));
         }
+    }
+    // ab 1.95 fünfzackiger Stern (Favoriten), mit dunklem Rand
+    void drawStar(float cx, float cy, float r, float cr, float cg, float cb) {
+        for (int pass = 0; pass < 2; ++pass) {
+            const float rr = pass == 0 ? r * 1.28f : r, ri = rr * 0.45f;
+            const float R = pass == 0 ? 0.08f : cr, G = pass == 0 ? 0.07f : cg, B = pass == 0 ? 0.05f : cb;
+            for (int k = 0; k < 5; ++k) {
+                const float a0 = -1.5707963f + k * 1.2566371f, a1 = a0 + 0.6283185f, am = a0 - 0.6283185f;
+                const float ox = cx + std::cos(a0) * rr, oy = cy + std::sin(a0) * rr;
+                triangle(cx, cy, cx + std::cos(am) * ri, cy + std::sin(am) * ri, ox, oy, R, G, B, 1.f);
+                triangle(cx, cy, ox, oy, cx + std::cos(a1) * ri, cy + std::sin(a1) * ri, R, G, B, 1.f);
+            }
+        }
+    }
+    // Zeile unter dem Namen: ab 1.95 bei Ketten und Accessoires die Wirkung aus accessoryDefs() in der eingestellten Sprache
+    static const char* effectText(const Stack& s) {
+        if (const AccDef* a = accDef(s)) return lang::current() == lang::EN ? a->en : a->de;
+        return armorEffectText(s.type);
     }
     // ab 1.56: Sonderwirkung einer Rüstung aus Edelstein (Zeile unter dem Namen)
     static const char* armorEffectText(uint8_t t) {
-        if (t == AMBER_NECKLACE) return "20 PROZENT SCHNELLER";            // ab 1.60 auch die Ketten
-        if (t == CROSS_NECKLACE) return "ERMOEGLICHT AUF WASSER LAUFEN";
-        if (t == FEATHER_NECKLACE) return "KEIN FALLSCHADEN";
-        if (t == BOLT_NECKLACE) return "DOPPELSPRUNG";                     // ab 1.67
         if (t == FIRE_WAND) return "70 SCHADEN, SETZT 3 SEKUNDEN IN BRAND";
         if (t == FROST_WAND) return "70 SCHADEN, VERLANGSAMT 3 SEKUNDEN";
         if (t == BOLT_WAND) return "70 SCHADEN, LAEHMT 3 SEKUNDEN";
@@ -10782,6 +11008,23 @@ struct Game {
         for (const Recipe& r : recipes()) if (r.out == t && r.outDmg == dmg) return &r;
         return nullptr;
     }
+    // ab 1.95 Handbuchseite ACCESSOIRES: Plätze, Fundorte und je Accessoire eine Zeile mit Wirkung (aus accessoryDefs())
+    static std::string accessoryPage(bool en) {
+        std::string s = en ?
+            "Accessories are worn in the eight accessory slots next to the armour, two columns of four. Each one works while it is there, "
+            "the same kind twice does not work twice. Double-tap one to put it on. The necklaces are crafted, the other accessories are only "
+            "found in the chests of the underground rooms: every second chest holds one. Selected in the inventory, an accessory shows its "
+            "effect below its name. After a melee hit by a creature you are invulnerable for half a second.\n" :
+            "Accessoires traegt man in den acht Accessoire-Plaetzen neben der Ruestung, zwei Spalten zu je vier. Jedes wirkt, solange es dort "
+            "liegt, dieselbe Sorte zweimal wirkt nicht doppelt. Doppeltippen zieht eines an. Die Ketten werden hergestellt, die anderen "
+            "Accessoires findet man nur in den Truhen der unterirdischen Raeume: In jeder zweiten liegt eines. Waehlt man eines im Inventar "
+            "aus, steht seine Wirkung unter dem Namen. Nach einem Nahkampftreffer durch ein Tier bist du eine halbe Sekunde unverwundbar.\n";
+        for (const AccDef& a : accessoryDefs()) {
+            const char* n = stackName(a.st);
+            s += std::string("\n") + (en ? lang::trTo(n, lang::EN) : n) + ": " + (en ? a.en : a.de);
+        }
+        return s;
+    }
     std::vector<HbItem> hbList(int cat) const {
         const bool en = hbEn();
         std::vector<HbItem> L;
@@ -10796,6 +11039,7 @@ struct Game {
                 h.item = e.item; h.dmg = e.dmg; h.tile = e.tile;
                 h.title = title(e.item, e.dmg, e.titleDe, e.titleEn);
                 h.body = en ? e.en : e.de;
+                if (e.item == ACCESSORY) h.body = accessoryPage(en);  // ab 1.95 aus der Liste aller Accessoires
                 h.recipe = cat == 2 && hbRecipe(e.item, e.dmg) != nullptr;
                 L.push_back(h);
             }
@@ -10804,6 +11048,7 @@ struct Game {
             for (int t = 1; t < 256; ++t) if (isItem(uint8_t(t))) T.push_back(uint8_t(t));
             std::stable_sort(T.begin(), T.end(), [](uint8_t a, uint8_t b) { return bookSortKey(a) < bookSortKey(b); });
             for (uint8_t t : T) {
+                if (t == ACCESSORY) continue;  // ab 1.95 alle zusammen auf der Seite ACCESSOIRES (Grundlagen)
                 if (t == XITEM) {  // ab 1.75 Höhlenfunde: je Sorte ein Eintrag
                     for (int k = XI_HEART; k < XI_END; ++k) {  // ab 1.76 ohne Spinnenseide
                         if (k == XI_SALT) continue;  // ab 1.82: wird beim Laden zu Salz
@@ -12068,7 +12313,7 @@ struct Game {
         for (const Stack& s : inv.bag) see(s);
         for (const Stack& s : inv.armor) see(s);
         see(inv.offhand); see(inv.held); see(inv.backpack);
-        see(inv.jewel); see(inv.jewel2); see(inv.jewel3); see(inv.jewel4); see(inv.spiderJewel); see(inv.sulfurJewel);
+        for (const auto& a : inv.acc) see(a);  // ab 1.95
         if (fresh.empty()) return 0;
         needsSave = true;
         std::vector<std::pair<uint8_t, uint16_t>> outs;
@@ -12136,16 +12381,31 @@ struct Game {
     // Grundlagen, Bauen, Gesteine, dann (ab 1.58 nach Material) Werkzeuge, Schwerter und Rüstung aus Holz, Stein, Eisen, Diamant,
     // Feueropal, Glasit, Frostium, Rubin, Azurit, Schatten; Besonderes; im Katalog danach Blöcke, Rohstoffe und Essen.
     // Ab 1.54 ohne Lücken zwischen den Gruppen (die Liste kann trotzdem -1 enthalten; die Zeichenroutinen überspringen sie).
+    // ab 1.95 Suche im Rezeptbuch: zeigt nur Rezepte, deren Ergebnis den Suchtext im Namen trägt (deutsch oder englisch)
+    std::string bookSearch;
+    void setBookSearch(const std::string& s) {
+        std::string t = s;
+        while (!t.empty() && t.back() == ' ') t.pop_back();
+        if (t != bookSearch) { bookSearch = t; bookPage = 0; bookSel = -1; }
+    }
+    static std::string upperAscii(std::string s) { for (char& c : s) c = char(std::toupper((unsigned char)c)); return s; }
+    bool bookSearchHit(const Recipe& r) const {
+        if (bookSearch.empty()) return true;
+        const char* de = stackName(Stack{r.out, 1, r.outDmg});
+        const std::string q = upperAscii(bookSearch);
+        return upperAscii(de).find(q) != std::string::npos || upperAscii(lang::trTo(de, lang::EN)).find(q) != std::string::npos;
+    }
     std::vector<int> bookList() const {
         std::vector<int> v;
         const auto& R = bookRecipes();
         for (int i = 0; i < int(R.size()); ++i) {
+            if (!bookSearchHit(R[i])) continue;  // ab 1.95 Suche
             if (!godCraft && inv.anvilStation != anvilItem(R[i].out)) continue;  // ab 1.71: am Amboss nur seine Rezepte; ab 1.72 an Werkbank und im Inventar keine Amboss-Rezepte mehr
             if (bookCat != 0 && recipeCat(R[i]) != bookCat) continue;  // ab 1.73 Rubrik
             if (!recipeKnown(R[i])) continue;  // ab 1.93: noch nicht freigeschaltet
             if (!godCraft && !bookOnlyCraftable && R[i].pcolor > 0 && !ownsPlasticColor(R[i].pcolor) &&  // ab 1.73 Kunststoff fremder Farben
                 !(R[i].out == PLASTIC && plasticForm(R[i].outDmg) == PF_GRANULATE && ownsGranulate())) continue;  // Färben zeigt jede Farbe, sobald Granulat da ist
-            if (!bookOnlyCraftable || bookCan(R[i])) v.push_back(i);
+            if (!bookOnlyCraftable || !bookSearch.empty() || bookCan(R[i])) v.push_back(i);  // ab 1.95: die Suche zeigt auch, was noch nicht baubar ist
         }
         {   // ab 1.48: jedes Ergebnis nur einmal (z.B. Bretter aus Holz oder Palmenstamm): bevorzugt das Rezept, das gerade baubar ist
             std::vector<int> u;
@@ -12489,6 +12749,43 @@ struct Game {
             if (needsTable || needsAnvil)  // Symbol des Arbeitsplatzes, an dem es geht
                 texRect(b.fillX + b.fillW - b.ns * 0.88f, b.navY + b.ns * 0.14f, b.ns * 0.72f, b.ns * 0.72f, needsAnvil ? int(TILE_ANVIL_ICON) : int(TILE_CRAFT_TOP));
         }
+        drawBookSearch(b);  // ab 1.95
+        if (kbOpen && kbFor == 2) drawKeyboard();
+    }
+    // ab 1.95 Suchfeld rechts neben den Rubriken (über der Detailspalte): Lupe, Suchtext oder Hinweis, X zum Leeren
+    void bookSearchRect(const BookGeo& b, float& x, float& y, float& w, float& h) const { x = b.fillX; y = b.tabY; w = b.fillW; h = b.tabH; }
+    void drawBookSearch(const BookGeo& b) {
+        float x, y, w, h; bookSearchRect(b, x, y, w, h);
+        const bool active = kbOpen && kbFor == 2;
+        rect(x, y, w, h, 0.07f, 0.07f, 0.09f, 1.f);
+        rect(x, y, w, uiPx(), 0.55f, 0.55f, 0.62f, 1.f); rect(x, y + h - uiPx(), w, uiPx(), 0.55f, 0.55f, 0.62f, 1.f);
+        rect(x, y, uiPx(), h, 0.55f, 0.55f, 0.62f, 1.f); rect(x + w - uiPx(), y, uiPx(), h, 0.55f, 0.55f, 0.62f, 1.f);
+        {   // Lupe
+            const float cx = x + h * 0.45f, cy = y + h * 0.44f, r = h * 0.20f, t = std::max(1.f, h * 0.07f);
+            for (int i = 0; i < 20; ++i) {
+                const float a = float(i) / 20.f * 6.2831853f;
+                rect(cx + std::cos(a) * r - t * 0.5f, cy + std::sin(a) * r - t * 0.5f, t, t, 0.85f, 0.85f, 0.9f, 1.f);
+            }
+            for (int i = 0; i < 6; ++i) rect(cx + r * 0.7f + i * t * 0.6f - t * 0.5f, cy + r * 0.7f + i * t * 0.6f - t * 0.5f, t, t, 0.85f, 0.85f, 0.9f, 1.f);
+        }
+        const float tp = std::max(1.f, std::floor(h * 0.12f));
+        const std::string shown = active ? kbText + ((int(now() * 2.0) & 1) ? "_" : " ") : bookSearch;
+        const bool hint = shown.empty() || (active && kbText.empty());
+        const char* txt = hint ? lang::tr("SUCHEN") : shown.c_str();
+        drawText(txt, x + h * 0.95f, y + (h - 7.f * tp) * 0.5f, tp, hint ? 0.55f : 1.f, hint ? 0.55f : 1.f, hint ? 0.6f : 1.f, 1.f);
+        if (!bookSearch.empty() || (active && !kbText.empty())) {  // X: Suche leeren
+            const float bx = x + w - h, t = std::max(1.f, h * 0.08f);
+            for (int i = 0; i < 9; ++i) {
+                const float f = 0.28f + 0.44f * float(i) / 8.f;
+                rect(bx + h * f - t * 0.5f, y + h * f - t * 0.5f, t, t, 1.f, 0.55f, 0.5f, 1.f);
+                rect(bx + h * (1.f - f) - t * 0.5f, y + h * f - t * 0.5f, t, t, 1.f, 0.55f, 0.5f, 1.f);
+            }
+        }
+        if (!bookSearch.empty() && bookList().empty()) {  // nichts gefunden
+            const char* nf = lang::tr("NICHTS GEFUNDEN");
+            const float np = std::max(1.f, std::floor(b.s * 0.08f));
+            drawTextShadowC(nf, b.x0 + b.gridW * 0.5f, b.top + b.step * 2.4f, np, 0.85f, 0.85f, 0.9f);
+        }
     }
 
     // ----- ab 1.69 Sägetisch: links alle Möbel (Zeilen: Stuhl, Hocker, Tisch, Kommode, Bank, Couch; Spalten: Holzarten),
@@ -12574,8 +12871,18 @@ struct Game {
     }
 
     void bookTap(float x, float y) {
+        if (kbOpen && kbFor == 2) { keyboardTap(x, y); return; }  // ab 1.95 Tastatur der Rezeptsuche
         const BookGeo b = bookGeo();
         auto in = [&](float rx, float ry, float rw, float rh) { return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh; };
+        {   // ab 1.95 Suchfeld: X leert, sonst Tastatur
+            float sx, sy, sw, sh; bookSearchRect(b, sx, sy, sw, sh);
+            if (in(sx, sy, sw, sh)) {
+                sfx.playFx(FX_CLICK, 0.5f);
+                if (!bookSearch.empty() && x >= sx + sw - sh) { setBookSearch(""); return; }
+                kbText = bookSearch; kbFor = 2; kbOpen = true;
+                return;
+            }
+        }
         const auto& R = bookRecipes();
         const std::vector<int> list = bookList();
         if (in(b.backX, b.navY, b.ns, b.ns)) { sfx.playFx(FX_CLICK, 0.5f); bookBack(); return; }
@@ -12647,9 +12954,7 @@ struct Game {
         if (st.empty()) return true;
         if (&slot == &inv.offhand) return Inventory::offhandOk(st);
         if (&slot == &inv.backpack) return st.type == BACKPACK;
-        if (&slot == &inv.jewel || &slot == &inv.jewel2 || &slot == &inv.jewel3 || &slot == &inv.jewel4) return isNecklace(st.type);
-        if (&slot == &inv.spiderJewel) return isX(st, XI_SPIDER_NECKLACE);  // ab 1.75
-        if (&slot == &inv.sulfurJewel) return isX(st, XI_SULFUR_NECKLACE);  // ab 1.89
+        if (isAccSlot(&slot)) return isAccessory(st);  // ab 1.95 jede Kette und jedes Accessoire in jedem Accessoire-Platz
         if (&slot < inv.armor || &slot >= inv.armor + 4) return true;
         ArmorInfo ai;
         return armorInfo(st.type, ai) && ai.slot == int(&slot - inv.armor);
@@ -12682,15 +12987,15 @@ struct Game {
             target = -1;  // Tausch würde etwas Unpassendes in den Rüstungsplatz legen
         if (target >= 0) {
             const bool poison = inv.held.type == POISON_BOTTLE && isSword(uiSlots[target].st->type);
-            inv.tapStack(*uiSlots[target].st);  // ablegen / zusammenführen / tauschen (ab 1.71: Giftflasche auf Schwert = vergiften)
+            placeHeld(*uiSlots[target].st);  // ablegen / zusammenführen / tauschen (ab 1.71: Giftflasche auf Schwert = vergiften; ab 1.95 mit Stern)
             if (poison && !inv.held.empty() && inv.held.type == POISON_BOTTLE && handOrigin && handOrigin->empty()) { *handOrigin = inv.held; inv.held = Stack(); }  // übrige Flaschen zurück
         } else if (overTrash(tc.x, tc.y)) {
             inv.trashHeld();
         } else if (handOrigin) {
-            if (fitsArmorSlot(inv.held, *handOrigin)) inv.tapStack(*handOrigin);  // ins Leere losgelassen: zurück zum Ursprungsplatz
+            if (fitsArmorSlot(inv.held, *handOrigin)) placeHeld(*handOrigin);  // ins Leere losgelassen: zurück zum Ursprungsplatz
             else inv.closeHeld();
         }
-        if (inv.held.empty()) handOrigin = nullptr;
+        if (inv.held.empty()) { handOrigin = nullptr; heldFav = false; inv.clearEmptyFav(); }
         if (!tc.moved && tc.pressSlot >= 0) {  // einfacher Tipp (Stapel wurde zurückgelegt): für den Doppeltipp merken
             lastTapSlot = tc.pressSlot;
             lastTapT = now();
@@ -12747,13 +13052,15 @@ struct Game {
     // sonst würde das Buch ihn bei den Zutaten nicht mitzählen.
     // ab 1.71: von der Werkbank aus führt Zurück aus der Liste ganz hinaus (es gibt keinen Werkbank-Bildschirm mehr), vom Inventar
     // aus zurück ins Inventar
-    void bookBack() { if (bookReturn == 1) closeInventory(); else screenMode = bookReturn; }
+    void bookBack() { if (kbOpen && kbFor == 2) { kbOpen = false; kbFor = 0; } if (bookReturn == 1) closeInventory(); else screenMode = bookReturn; }
     void openBook() {
         inv.closeHeld();
         handOrigin = nullptr;
         bookReturn = screenMode; screenMode = 4; bookPage = 0; bookSel = -1;
     }
     void closeInventory() {
+        favMode = false;  // ab 1.95
+        if (kbOpen && kbFor == 2) { kbOpen = false; kbFor = 0; }  // ab 1.95 Tastatur der Rezeptsuche
         crushOpen = false;  // ab 1.76
         if (screenMode == 6) {  // leerer Grabstein verschwindet
             auto it = graves.find(graveKey);
@@ -13861,6 +14168,10 @@ struct Game {
                             return;
                         }
                     }
+                    if (favMode && invIndex(st) >= 0) {  // ab 1.95 Favoritenmodus: Stern setzen bzw. entfernen
+                        toggleFav(st); sfx.playFx(FX_CLICK, 0.5f); t->pressSlot = -1; return;
+                    }
+                    heldFav = takeFav(st);  // ab 1.95 der Stern geht mit
                     inv.held = *st;  // Stapel greifen: er folgt dem Finger
                     *st = Stack();
                     handOrigin = st;
@@ -13879,6 +14190,7 @@ struct Game {
                 case 14: sortBag(); break;        // ab 1.67 Rucksack sortieren
                 case 15: sortInventory(); break;  // ab 1.67 Inventar sortieren
                 case 16: quickStack(); break;     // ab 1.80 Schnellstapeln
+                case 17: favMode = !favMode; break;  // ab 1.95 Favoritenmodus
                 case 6: openBook(); break;  // Rezeptbuch öffnen
                 case 8: graveTakeAll(); break;  // Grabstein: alles nehmen
                 case 3: if (!inv.takeFrom(*u.st)) inv.takeToInventory(*u.st); break;            // Ofen-Ausgabe ebenso

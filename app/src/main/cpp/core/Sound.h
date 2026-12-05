@@ -398,6 +398,54 @@ inline std::vector<int16_t> softenStep(const std::vector<int16_t>& in, float gai
     return o;
 }
 // ab 1.76 Essen: ein kurzer, weicher Biss (gedämpftes Knuspern, zwei, drei Krümel) mit leichtem Schmatzen danach
+// ab 1.95 Tür: Öffnen = Klinke klackt, dann ein kurzes Holzknarren (Haft-Gleit-Impulse durch eine Holzresonanz);
+// Schließen = dumpfer Schlag des Türblatts gegen den Rahmen, gleich danach rastet die Klinke ein
+inline std::vector<int16_t> synthDoor(bool open, uint32_t seed) {
+    const int n = int((open ? 0.42f : 0.30f) * SND_RATE);
+    std::vector<float> f(size_t(n), 0.f);
+    uint32_t r = seed * 2654435761u + 91u;
+    auto rnd = [&r]() { r ^= r << 13; r ^= r >> 17; r ^= r << 5; return float(r & 0xFFFF) / 65535.f * 2.f - 1.f; };
+    // einfacher Resonator (Bandpass zweiter Ordnung)
+    struct Res { float a1 = 0, a2 = 0, g = 0, y1 = 0, y2 = 0; void set(float f, float q) { const float w = 6.2831853f * f / SND_RATE, rr = std::exp(-w / (2.f * q)); a1 = 2.f * rr * std::cos(w); a2 = -rr * rr; g = 1.f - rr; } float run(float x) { const float y = g * x + a1 * y1 + a2 * y2; y2 = y1; y1 = y; return y; } };
+    Res clickR, woodR, woodR2, bodyR;
+    clickR.set(3400.f, 6.f); woodR.set(open ? 720.f : 520.f, open ? 9.f : 4.f); woodR2.set(1350.f, 7.f); bodyR.set(190.f, 4.f);  // Schlag ohne tiefes Brummen (Handylautsprecher)
+    auto click = [&](float d, float amp) { return (d >= 0.f && d < 0.012f) ? amp * rnd() * std::exp(-d * 420.f) : 0.f; };
+    float creakPh = 0.f, lpN = 0.f;
+    for (int i = 0; i < n; ++i) {
+        const float t = float(i) / SND_RATE;
+        float v = 0.f;
+        if (open) {
+            v += clickR.run(click(t, 2.2f) + click(t - 0.018f, 1.2f)) * 2.4f;
+            const float d = t - 0.05f;  // Knarren 0,05 .. 0,40 s, die Impulsrate steigt und fällt
+            if (d > 0.f && d < 0.35f) {
+                const float rate = 55.f + 70.f * std::sin(3.14159265f * d / 0.35f) + 8.f * rnd();
+                creakPh += rate / SND_RATE;
+                float imp = 0.f;
+                if (creakPh >= 1.f) { creakPh -= 1.f; imp = 1.f + 0.3f * rnd(); }
+                const float env = std::sin(3.14159265f * d / 0.35f);
+                v += (woodR.run(imp) * 3.0f + woodR2.run(imp) * 1.4f) * env * 0.55f;
+            }
+        } else {
+            const float d = t - 0.004f;  // Schlag: tiefer Körper und kurzes dumpfes Rauschen
+            if (d >= 0.f) {
+                lpN += 0.08f * (rnd() - lpN);
+                const float env = d < 0.003f ? d / 0.003f : std::exp(-(d - 0.003f) * 38.f);
+                v += bodyR.run(lpN * env * 6.f) * 0.45f + woodR.run(lpN * env * 6.f) * 2.2f + lpN * env * 0.35f;
+            }
+            v += clickR.run(click(t - 0.075f, 1.8f) + click(t - 0.088f, 0.9f)) * 9.f;
+        }
+        f[size_t(i)] = v;
+    }
+    // leise beginnen und enden, dann auf eine feste Spitze bringen (Öffnen etwas leiser als Schließen)
+    const int fade = int(0.004f * SND_RATE);
+    for (int i = 0; i < fade && i < n; ++i) { f[size_t(i)] *= float(i) / fade; f[size_t(n - 1 - i)] *= float(i) / fade; }
+    float pk = 1e-6f;
+    for (float v : f) pk = std::max(pk, std::fabs(v));
+    const float k = (open ? 0.30f : 0.38f) / pk;
+    std::vector<int16_t> o(f.size());
+    for (int i = 0; i < n; ++i) o[size_t(i)] = int16_t(std::max(-1.f, std::min(1.f, f[size_t(i)] * k)) * 32767.f);
+    return o;
+}
 inline std::vector<int16_t> synthChew(uint32_t seed) {
     const int n = int(0.30f * SND_RATE);
     std::vector<int16_t> o(size_t(n), 0);
@@ -423,7 +471,8 @@ inline std::vector<int16_t> synthChew(uint32_t seed) {
 }
 }  // namespace snd_detail
 
-enum Rec { REC_PICK, REC_SHOVEL, REC_MOBHIT, REC_BREAK, REC_BREAK_STONE /* ab 1.76 weicher für Gestein */, REC_EAT /* ab 1.76 Kauen */, REC_COUNT };
+enum Rec { REC_PICK, REC_SHOVEL, REC_MOBHIT, REC_BREAK, REC_BREAK_STONE /* ab 1.76 weicher für Gestein */, REC_EAT /* ab 1.76 Kauen */,
+           REC_DOOR_OPEN, REC_DOOR_CLOSE /* ab 1.95 Türen */, REC_COUNT };
 // ab 1.62: Tierstimmen aus den Aufnahmen (assets/sounds/*.raw, mono, 44100 Hz, 16 Bit): je 3 Rufe und ein Todesgeräusch
 enum AnimalVoice { AV_EAGLE, AV_FOX, AV_BOAR, AV_CRYPT, AV_ORCA /* ab 1.94 */, AV_COUNT };
 inline const char* animalVoiceName(int v) { static const char* N[AV_COUNT] = {"eagle", "fox", "boar", "crypt", "orca"}; return N[v]; }  // Aufnahmen ohne Material (ab 1.46, Blockbruch ab 1.47)
@@ -484,6 +533,8 @@ struct SoundBank {
         rec[REC_BREAK] = up(BREAK);  // ab 1.47: aufgenommenes Block-bricht-Geräusch
         rec[REC_BREAK_STONE] = snd_detail::softenStep(rec[REC_BREAK], 0.60f, 1600.f);  // ab 1.76 für Stein, Erze und Ziegel
         rec[REC_EAT] = snd_detail::synthChew(7u);  // ab 1.76 Essen
+        rec[REC_DOOR_OPEN] = snd_detail::synthDoor(true, 3u);    // ab 1.95
+        rec[REC_DOOR_CLOSE] = snd_detail::synthDoor(false, 5u);
         rain = snd_detail::synthRain();
         wind = snd_detail::synthWind();
     }

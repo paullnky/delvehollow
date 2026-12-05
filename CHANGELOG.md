@@ -2,6 +2,34 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.95 – 05.12.2026
+
+### Neu
+- **Accessoires:** Neben der Rüstung gibt es jetzt acht Accessoire-Plätze in zwei Spalten zu je vier. Sie ersetzen die
+  früheren Kettenplätze, und alle Ketten lassen sich dort tragen. Dazu kommen 14 neue Accessoires: Dornenreif, Kraftfaust,
+  Manaquarz-Ring, Schattenmantel, Grubenlicht, Herzschlag-Anhänger, Kiemenmuschel, Sturzfeder, Wurzelschild, Böenkristall,
+  Zornstein, Gezeitenperle, Funkenfeuerstein und Giftzahn-Amulett. Jede zweite Truhe in den unterirdischen Räumen enthält
+  eines davon, jede Sorte gleich wahrscheinlich. Wählt man ein Accessoire im Inventar aus, steht seine Wirkung unter dem
+  Namen. Das Handbuch listet alle Accessoires mit Wirkung auf einer Seite. Bestehende Ketten bleiben beim Laden in den
+  Plätzen erhalten.
+- **Favoriten:** Mit dem Sternknopf lassen sich Inventarplätze als Favoriten markieren. Favorisierte Gegenstände bleiben beim
+  Einlagern in Truhe oder Rucksack, beim Schnellstapeln und beim Sortieren an ihrem Platz. Der Stern wandert beim
+  Verschieben mit. Beim Tod landen auch Favoriten im Grabstein.
+- **Suche im Rezeptbuch:** Ein Suchfeld oben rechts filtert die Rezepte nach Namen (deutsch und englisch), schon beim Tippen.
+  Die Suche zeigt auch Rezepte, die gerade nicht herstellbar sind.
+- **Fledermäuse und Möwen:** Im Schwefelbruch flattern kleine Fledermäuse mit grellgrünen Augen, über dem Ozean kreisen
+  am Tag Möwen. Wie Schmetterlinge und Libellen bestehen sie aus Körper und zwei schlagenden Flügeln im Raum: Die Fledermaus
+  flattert schnell, die Möwe gleitet und schlägt ab und zu kräftig. Je Tier sind es nur sechs kleine Flächen.
+- **Türgeräusche:** Türen haben eigene Geräusche beim Öffnen und Schließen.
+
+### Geändert
+- Nach einem Nahkampftreffer durch ein Tier ist man eine halbe Sekunde unverwundbar (mit dem Herzschlag-Anhänger eine
+  Sekunde). Geschosse wie die Nebelkugeln sind davon ausgenommen.
+- Die Lichtmuster unter Wasser bilden kein regelmäßiges Gitter mehr, sondern ein natürlich wirkendes, wanderndes Netz.
+- Der Orca ruft öfter, etwa alle 10 bis 24 Sekunden.
+- Das Symbol der Glastür zeigt die Tür mit Scheibe, so wie sie gesetzt aussieht.
+- Die Truhen der unterirdischen Räume enthalten keine Ketten mehr, die Ketten werden hergestellt.
+
 ## 1.94 – 05.12.2026
 
 ### Neu
