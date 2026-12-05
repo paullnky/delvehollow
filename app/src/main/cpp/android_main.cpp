@@ -22,6 +22,8 @@
 #include <ctime>
 #include <unistd.h>
 #include <dlfcn.h>
+#include <sys/resource.h>  // ab 2.00 Priorität der LOD-Threads
+#include <sys/syscall.h>
 #include <functional>
 #include <atomic>
 #include <mutex>
@@ -436,6 +438,7 @@ struct GpuChunk {
     uint64_t seq = 0;             // höchste hochgeladene Nummer
     double born = -1;             // ab 1.55: Zeit des ersten Hochladens (sanftes Einblenden)
     float realA = 0.f;            // ab 1.99 mit LOD: wie weit der echte Chunk das LOD ersetzt (0..1, Überblendung)
+    bool skyFade = false;         // ab 2.00 mit LOD: ohne LOD dahinter wie früher aus der Himmelsfarbe einblenden
 };
 
 // Sichtkegel (Frustum) aus der Kameramatrix: 6 Ebenen; ein Quader ist sichtbar, wenn er vor allen Ebenen liegt
@@ -555,7 +558,7 @@ struct Game {
     GLuint progWorld = 0, progUi = 0, progLine = 0, progSky = 0;
     // ab 1.96: Welt-Programm ohne discard für ganz deckende Flächen; bekommt vor dem Zeichnen die Uniform-Werte von progWorld
     GLuint progSolid = 0;
-    GLint uSolidPosOff = -1, uSolidFade = -1;
+    GLint uSolidPosOff = -1, uSolidFade = -1, uSolidPosScale = -1;
     struct USync { GLint a, b; GLenum type; };
     std::vector<USync> uSync;
     void initSolidProgram() {
@@ -570,6 +573,7 @@ struct Game {
         if (!ok) { glDeleteProgram(progSolid); progSolid = 0; return; }
         uSolidPosOff = glGetUniformLocation(progSolid, "u_posOff");
         uSolidFade = glGetUniformLocation(progSolid, "u_fade");
+        uSolidPosScale = glGetUniformLocation(progSolid, "u_posScale");
         GLint cnt = 0;
         glGetProgramiv(progWorld, GL_ACTIVE_UNIFORMS, &cnt);
         for (GLint i = 0; i < cnt; ++i) {
@@ -8671,10 +8675,14 @@ struct Game {
     // mit Blue Noise ineinander über (die Bereiche ergänzen sich, es gibt nie Löcher). Echte Chunks und LOD ebenso: jeder
     // echte Chunk hat einen Anteil realA, der in die Chunk-Maske geht; das LOD zeigt dort nur den Rest.
     struct LodJob { int lvl = 1, tx = 0, tz = 0; uint32_t epoch = 0, seed = 0; int terrain = 0, worldMode = 0;
-                    std::shared_ptr<lod::SumStore> store; std::shared_ptr<const lod::TileColors> colors; };
+                    std::shared_ptr<lod::SumStore> store; std::shared_ptr<const lod::TileColors> colors;
+                    std::shared_ptr<lod::RawCache> raw; int pcx = 0, pcz = 0, keepR = 0; };  // ab 2.00: erzeugte Chunks bis keepR aufheben
     struct LodResult { int lvl = 1, tx = 0, tz = 0; uint32_t epoch = 0; lod::TileMesh mesh; int generated = 0; };
     struct LodGenState { std::unique_ptr<wgen::Gen> gen; uint32_t seed = 0; int terrain = -1; };
     static bool lodWork(LodGenState& g, LodJob& j, LodResult& r) {
+        // ab 2.00: niedrigere Priorität als Spiel, Erzeugen und Meshen der echten Chunks (das LOD füllt nur auf)
+        static thread_local bool niced = false;
+        if (!niced) { niced = true; setpriority(PRIO_PROCESS, pid_t(syscall(SYS_gettid)), 10); }
         if (!g.gen || g.seed != j.seed || g.terrain != j.terrain) {
             g.gen = std::make_unique<wgen::Gen>(int64_t(j.seed)); g.seed = j.seed; g.terrain = j.terrain;
             g.gen->setTerrain(j.terrain);
@@ -8686,6 +8694,16 @@ struct Game {
         auto sumFn = [&](int cx, int cz) -> std::shared_ptr<const lod::ChunkSum> {
             if (auto p = j.store->get(cx, cz)) return p;
             g.gen->generate(cx, cz, b.data(), bio, m.data());
+            if (j.raw) {  // ab 2.00 aufheben, wenn der Chunk in Reichweite liegt (er wird bald echt gebraucht)
+                const int64_t dx = cx - j.pcx, dz = cz - j.pcz;
+                if (dx * dx + dz * dz <= int64_t(j.keepR) * j.keepR) {
+                    auto rec = std::make_shared<std::vector<uint8_t>>();
+                    lod::encodeRaw(cx, cz, b.data(), m.data(), *rec);
+                    auto bi = std::make_shared<std::array<uint8_t, 256>>();
+                    std::copy(bio, bio + 256, bi->begin());
+                    j.raw->putIf(j.epoch, cx, cz, lod::RawEntry{rec, bi});
+                }
+            }
             auto s = std::make_shared<lod::ChunkSum>();
             uint8_t il[256];
             lod::islandLow(cx, cz, [&](double a, double b2, double c, double d, std::vector<wgen::Gen::Island>& o) { g.gen->islandsNear(a, b2, c, d, o); }, il);
@@ -8701,6 +8719,8 @@ struct Game {
     LodGenState lodGs_[2];
     std::unique_ptr<BgWorker<LodJob, LodResult>> lodW[2];
     std::shared_ptr<lod::SumStore> lodStore = std::make_shared<lod::SumStore>();
+    std::shared_ptr<lod::RawCache> lodRaw = std::make_shared<lod::RawCache>();  // ab 2.00
+    int lodRawHits = 0;  // (Tests: ausgepackt statt erzeugt)
     std::shared_ptr<lod::TileColors> lodColors;
     uint32_t lodEpoch = 1;
     struct LodNode {
@@ -8714,13 +8734,15 @@ struct Game {
     std::unordered_map<uint64_t, LodNode> lodNodes;
     std::vector<uint64_t> lodDesired;
     std::unordered_set<uint64_t> lodDesiredSet;
-    GLuint lodPalTex = 0, lodNoiseTex = 0, lodMaskTex = 0;
-    std::vector<uint8_t> lodMaskPx;
+    GLuint lodPalTex = 0, lodNoiseTex = 0, lodMaskTex = 0, lodMaskTex2 = 0;
+    std::vector<uint8_t> lodMaskPx, lodMaskPrev;
+    int lodMaskUploads = 0;  // (Tests)
     bool lodWasActive = false;
     uint32_t lodGenEpochSeen = 0;
     double lodLastT = 0.0, lodPinT = 0.0, lodTrimT = 0.0;
     std::unordered_map<int64_t, uint32_t> lodPinSeq;  // veränderter Chunk -> modSeq der letzten Zusammenfassung
     int lodTris = 0, lodDraws = 0, lodGenerated = 0;  // (Anzeige, Tests)
+    int lodPopTurn = 0, lodSolidDraws = 0;
     static int floorDivI(int a, int b) { return World::floorDiv(a, b); }
     static void lodRect(int lvl, int tx, int tz, float& x0, float& z0, float& x1, float& z1) {
         const float T = float(lod::tileBlocks(lvl));
@@ -8754,12 +8776,14 @@ struct Game {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
             glActiveTexture(GL_TEXTURE0 + LOD_MASK_UNIT);
-            glGenTextures(1, &lodMaskTex);
-            glBindTexture(GL_TEXTURE_2D, lodMaskTex);
-            lodMaskPx.assign(128 * 128, 0);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 128, 128, 0, GL_RED, GL_UNSIGNED_BYTE, lodMaskPx.data());
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            lodMaskPx.assign(128 * 128, 0); lodMaskPrev.assign(128 * 128, 0);
+            for (GLuint* t : {&lodMaskTex2, &lodMaskTex}) {  // ab 2.00 zwei Masken abwechselnd (nie in die gerade benutzte schreiben)
+                glGenTextures(1, t);
+                glBindTexture(GL_TEXTURE_2D, *t);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 128, 128, 0, GL_RED, GL_UNSIGNED_BYTE, lodMaskPx.data());
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            }
             glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
             glActiveTexture(GL_TEXTURE0);
         }
@@ -8768,7 +8792,7 @@ struct Game {
     void lodLoseGL() {
         for (auto& kv : lodNodes) { kv.second.vao = kv.second.vbo = kv.second.ibo = 0; kv.second.n = 0; }
         lodNodes.clear();
-        lodPalTex = lodNoiseTex = lodMaskTex = 0;
+        lodPalTex = lodNoiseTex = lodMaskTex = lodMaskTex2 = 0;
         lodWasActive = false;  // beim nächsten Bild sauber neu beginnen
     }
     void lodFreeNode(LodNode& n) {
@@ -8784,6 +8808,8 @@ struct Game {
         ++lodEpoch;
         lodStore->clear();
         lodStore->epoch = lodEpoch;
+        lodRaw->clear();
+        lodRaw->epoch = lodEpoch;
         for (auto& kv : gpu) kv.second.realA = 1.f;
     }
     void lodIslands(int cx, int cz, uint8_t il[256]) const {
@@ -8832,10 +8858,13 @@ struct Game {
             });
         }
     }
-    // frisch erzeugter (unveränderter) echter Chunk: seine Zusammenfassung spart dem LOD das zweite Erzeugen
-    void lodNoteGenerated(const Chunk& c) {
-        if (!lodActive() || !lodColors || !lodColors->ready || c.edited) return;
-        lodStore->put(c.cx, c.cz, lodSummarize(c));
+    bool lodShownAt(int cx, int cz) const {  // irgendeine gezeigte Kachel (auch beim Überblenden) über diesem Chunk?
+        for (int l = 1; l <= lod::LEVELS; ++l) {
+            const int tc = lod::tileChunks(l);
+            auto it = lodNodes.find(lod::tkey(l, floorDivI(cx, tc), floorDivI(cz, tc)));
+            if (it != lodNodes.end() && it->second.mode != 0) return true;
+        }
+        return false;
     }
     bool lodCovered(int cx, int cz) const {  // zeigt das LOD diesen Chunk vollständig (fertig, nicht veraltet)?
         for (int l = 1; l <= lod::LEVELS; ++l) {
@@ -8905,18 +8934,23 @@ struct Game {
         if (!lodColors->ready) { if (atlasPx.empty()) return; lodColors->build(atlasPx); }
         int pcx, pcz; playerChunk(pcx, pcz);
         if (t - lodPinT > 0.5) { lodPinT = t; lodPinEdited(false, pcx, pcz); }
-        // 1. fertige Kacheln übernehmen
-        for (auto& w : lodW) {
+        // 1. fertige Kacheln übernehmen: ab 2.00 höchstens eine je Bild (eine Kachel sind bis einige hundert KB für die Grafikeinheit;
+        // vorher kamen beim Nachladen mehrere in einem Bild an)
+        int lodUploads = 0;
+        for (int wi = 0; wi < 2 && lodUploads < 1; ++wi) {
+            auto& w = lodW[size_t((wi + lodPopTurn) & 1)];
             LodResult r;
-            while (w->pop(r)) {
+            while (lodUploads < 1 && w->pop(r)) {
                 if (r.epoch != lodEpoch) continue;
                 lodGenerated += r.generated;
                 auto it = lodNodes.find(lod::tkey(r.lvl, r.tx, r.tz));
                 if (it == lodNodes.end()) continue;
                 if (it->second.stale && it->second.requested) continue;  // inzwischen schon wieder veraltet
                 lodUpload(it->second, r.mesh);
+                ++lodUploads;
             }
         }
+        ++lodPopTurn;
         // 2. gewünschte Kacheln
         lodDesired.clear();
         const float R = viewR * 16.f + 8.f, D1 = fullR() * 16.f;
@@ -8929,14 +8963,21 @@ struct Game {
             std::vector<std::pair<float, LodNode*>> want;
             for (uint64_t k : lodDesired) { LodNode& n = lodNodes[k]; if ((!n.ready || n.stale) && !n.requested) want.push_back({lodDist(n.lvl, n.tx, n.tz) * (n.stale ? 0.5f : 1.f), &n}); }
             std::sort(want.begin(), want.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            // ab 2.00: warten echte Chunks aufs Erzeugen oder Meshen, bekommt das LOD höchstens einen Auftrag zugleich
+            const bool realBusy = pendingGen.size() + pendingMesh.size() > 2;
+            const size_t perThread = realBusy ? 1 : 2;
+            size_t total = 0; for (auto& wk : lodW) total += wk->inFlight();
             for (auto& w : want) {
+                if (realBusy && total >= 1) break;
                 BgWorker<LodJob, LodResult>* best = nullptr;
-                for (auto& wk : lodW) if (wk->inFlight() < 3 && (!best || wk->inFlight() < best->inFlight())) best = wk.get();
+                for (auto& wk : lodW) if (wk->inFlight() < perThread && (!best || wk->inFlight() < best->inFlight())) best = wk.get();
                 if (!best) break;
                 LodJob j; j.lvl = w.second->lvl; j.tx = w.second->tx; j.tz = w.second->tz; j.epoch = lodEpoch;
                 j.seed = world.seed(); j.terrain = world.terrain(); j.worldMode = world.worldMode(); j.store = lodStore; j.colors = lodColors;
+                j.raw = lodRaw; j.pcx = pcx; j.pcz = pcz; j.keepR = viewR + 1;
                 best->push(std::move(j));
                 w.second->requested = true;
+                ++total;
             }
         }
         // 4. Zeigen und Überblenden
@@ -8982,54 +9023,90 @@ struct Game {
             const int cx = int(kv.first >> 32), cz = int(int32_t(uint32_t(kv.first & 0xffffffffu)));
             const int dx = cx - pcx, dz = cz - pcz;
             GpuChunk& g = kv.second;
-            if (dx * dx + dz * dz <= r * r + r) g.realA = std::min(1.f, g.realA + dt / lod::FADE_S);
+            if (dx * dx + dz * dz <= r * r + r) {
+                // ab 2.00: liegt dort (noch) kein LOD, blendet der Chunk wie früher billig aus der Himmelsfarbe ein (ohne Dithering)
+                if (g.realA <= 0.f && !lodShownAt(cx, cz)) { g.realA = 1.f; g.skyFade = true; }
+                else g.realA = std::min(1.f, g.realA + dt / lod::FADE_S);
+            }
             else if (g.realA > 0.f && (lodCovered(cx, cz) || dx * dx + dz * dz > viewR * viewR)) g.realA = std::max(0.f, g.realA - dt / lod::FADE_S);
             if (g.realA > 0.f) lodMaskPx[size_t(((cz % 128) + 128) % 128 * 128 + ((cx % 128) + 128) % 128)] = uint8_t(std::lround(g.realA * 255.f));
         }
-        glActiveTexture(GL_TEXTURE0 + LOD_MASK_UNIT);
-        glBindTexture(GL_TEXTURE_2D, lodMaskTex);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 128, 128, GL_RED, GL_UNSIGNED_BYTE, lodMaskPx.data());
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glActiveTexture(GL_TEXTURE0);
+        // ab 2.00 nur bei Änderung hochladen, und in die gerade nicht benutzte der beiden Masken (manche Grafikchips warten sonst,
+        // bis das vorige Bild fertig ist)
+        if (lodMaskPx != lodMaskPrev) {
+            std::swap(lodMaskTex, lodMaskTex2);
+            glActiveTexture(GL_TEXTURE0 + LOD_MASK_UNIT);
+            glBindTexture(GL_TEXTURE_2D, lodMaskTex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 128, 128, GL_RED, GL_UNSIGNED_BYTE, lodMaskPx.data());
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glActiveTexture(GL_TEXTURE0);
+            lodMaskPrev = lodMaskPx;
+            ++lodMaskUploads;
+        }
         // 6. Aufräumen: Kacheln, die 5 s lang nicht gebraucht wurden
         for (auto it = lodNodes.begin(); it != lodNodes.end();) {
             LodNode& n = it->second;
             if (n.mode == 0 && !lodDesiredSet.count(it->first) && t - n.seen > 5.0 && !n.requested) { lodFreeNode(n); it = lodNodes.erase(it); }
             else ++it;
         }
-        if (t - lodTrimT > 10.0) { lodTrimT = t; lodStore->trim(pcx, pcz, viewR + 6); }
+        if (t - lodTrimT > 10.0) { lodTrimT = t; lodStore->trim(pcx, pcz, viewR + 6); lodRaw->trim(pcx, pcz, viewR + 3); }
     }
     // Kacheln zeichnen (nach den undurchsichtigen echten Chunks, mit dem normalen Welt-Programm)
     void lodDraw(const Frustum& fr) {
-        lodTris = 0; lodDraws = 0;
+        lodTris = 0; lodDraws = 0; lodSolidDraws = 0;
         if (!lodWasActive || lodNodes.empty()) return;
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, lodPalTex);
-        glUniform1f(uPosScale, 1.f);
-        glUniform1f(uFade, 1.f);
-        glUniform1f(uDith, 1.f);
-        glUniform1f(uLodMaskOn, 1.f);
+        // ab 2.00 zwei Gruppen: ruhige Kacheln (voll gezeigt, nicht neben überblendenden echten Chunks) mit dem schnellen Programm
+        // ohne discard; überblendende und an echte Chunks grenzende mit Blue Noise und Maske
+        static std::vector<const LodNode*> calm, dith;
+        calm.clear(); dith.clear();
         for (auto& kv : lodNodes) {
             const LodNode& n = kv.second;
             if (n.mode == 0 || !n.vao || n.n == 0) continue;
             float x0, z0, x1, z1; lodRect(n.lvl, n.tx, n.tz, x0, z0, x1, z1);
             if (!fr.box(x0, n.minY - 1.f, z0, x1, n.maxY + 1.f, z1)) continue;
-            if (n.lvl == 1) {  // ganz von echten Chunks bedeckt: nichts zu sehen
+            bool nearReal = false;
+            if (n.lvl == 1) {  // ganz von echten Chunks bedeckt: nichts zu sehen; teilweise: mit Maske
                 bool all = true;
                 const int c0x = n.tx * 4, c0z = n.tz * 4;
-                for (int a = 0; a < 4 && all; ++a) for (int b = 0; b < 4 && all; ++b) { auto g = gpu.find(ckey(c0x + a, c0z + b)); all = g != gpu.end() && g->second.realA >= 1.f; }
+                for (int a = 0; a < 4; ++a) for (int b = 0; b < 4; ++b) {
+                    auto g = gpu.find(ckey(c0x + a, c0z + b));
+                    const float ra = g != gpu.end() ? g->second.realA : 0.f;
+                    all = all && ra >= 1.f; nearReal = nearReal || ra > 0.f;
+                }
                 if (all) continue;
             }
-            glUniform3f(uPosOff, x0 - rOrg[0], 0.f, z0 - rOrg[2]);
-            glUniform1f(uDLo, n.mode == 3 ? n.f : 0.f);
-            glUniform1f(uDHi, n.mode == 1 ? n.f : 1.f);
-            glBindVertexArray(n.vao);
-            glDrawElements(GL_TRIANGLES, n.n, GL_UNSIGNED_INT, (void*)0);
-            lodTris += n.n / 3; ++lodDraws; ++statDraws;
+            ((n.mode == 2 && !nearReal && progSolid) ? calm : dith).push_back(&n);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, lodPalTex);
+        auto drawSet = [&](const std::vector<const LodNode*>& set, GLint locOff, bool dither) {
+            for (const LodNode* np : set) {
+                const LodNode& n = *np;
+                float x0, z0, x1, z1; lodRect(n.lvl, n.tx, n.tz, x0, z0, x1, z1);
+                glUniform3f(locOff, x0 - rOrg[0], 0.f, z0 - rOrg[2]);
+                if (dither) { glUniform1f(uDLo, n.mode == 3 ? n.f : 0.f); glUniform1f(uDHi, n.mode == 1 ? n.f : 1.f); }
+                glBindVertexArray(n.vao);
+                glDrawElements(GL_TRIANGLES, n.n, GL_UNSIGNED_INT, (void*)0);
+                lodTris += n.n / 3; ++lodDraws; ++statDraws;
+            }
+        };
+        if (!calm.empty()) {
+            glUseProgram(progSolid);  // (seine Uniform-Werte stammen vom festen Durchgang dieses Bildes)
+            glUniform1f(uSolidPosScale, 1.f); glUniform1f(uSolidFade, 1.f);
+            drawSet(calm, uSolidPosOff, false);
+            lodSolidDraws = int(calm.size());
+            glUseProgram(progWorld);
+        }
+        if (!dith.empty()) {
+            glUniform1f(uPosScale, 1.f);
+            glUniform1f(uFade, 1.f);
+            glUniform1f(uDith, 1.f);
+            glUniform1f(uLodMaskOn, 1.f);
+            drawSet(dith, uPosOff, true);
+            glUniform1f(uDith, 0.f); glUniform1f(uLodMaskOn, 0.f); glUniform1f(uDLo, 0.f); glUniform1f(uDHi, 1.f);
         }
         glBindVertexArray(0);
-        glUniform1f(uDith, 0.f); glUniform1f(uLodMaskOn, 0.f); glUniform1f(uDLo, 0.f); glUniform1f(uDHi, 1.f);
         glBindTexture(GL_TEXTURE_2D, tex);
         statTris += lodTris;
     }
@@ -9050,7 +9127,11 @@ struct Game {
                 if (gr.epoch != genEpoch || !gr.chunk) continue;
                 const int gcx = gr.chunk->cx, gcz = gr.chunk->cz;
                 pendingGen.erase(ckey(gcx, gcz));
-                if (world.insertGenerated(std::move(gr.chunk)) && lodWasActive) if (const Chunk* c = world.find(gcx, gcz)) lodNoteGenerated(*c);  // ab 1.99
+                if (gr.fromCache) ++lodRawHits;
+                if (world.insertGenerated(std::move(gr.chunk)) && lodWasActive && gr.sum) {  // ab 2.00 Zusammenfassung aus dem Erzeuger-Thread
+                    const Chunk* c = world.find(gcx, gcz);
+                    if (c && !c->edited) lodStore->put(gcx, gcz, gr.sum);
+                }
             }
         }
         {   // 2. fertige Meshes hochladen: Änderungen durch den Spieler immer sofort, sonst höchstens etwa 4 ms pro Bild
@@ -9111,7 +9192,12 @@ struct Game {
             if (!cp) {
                 if (!pendingGen.count(k) && genFlight < GEN_MAX) {
                     const int sv = world.sdVerFor(cx, cz);  // ab 1.85: Stand der Schwefeltiefe für diesen Chunk
-                    workers.pushGen(GenJob{cx, cz, world.seed(), genEpoch, world.terrain(), sv, world.worldMode()});
+                    GenJob gj{cx, cz, world.seed(), genEpoch, world.terrain(), sv, world.worldMode()};
+                    if (lodWasActive) {  // ab 2.00: vom LOD schon erzeugte Chunks nur auspacken; Zusammenfassung im Erzeuger-Thread
+                        lodRaw->take(cx, cz, gj.cached);
+                        if (lodColors && lodColors->ready) gj.lodColors = lodColors;
+                    }
+                    workers.pushGen(std::move(gj));
                     world.noteSdVer(cx, cz, sv);
                     pendingGen.insert(k);
                     ++genFlight;
@@ -9182,7 +9268,9 @@ struct Game {
                 ++it;
             }
         }
+        const double tl0 = now();
         lodUpdate();  // ab 1.99 Detailstufen
+        perfLodAcc += now() - tl0;  // ab 2.00 Messanzeige
     }
 
     // ----- Zeichnen -----
@@ -10455,9 +10543,10 @@ struct Game {
     int statDraws = 0, statTris = 0, statChunksDrawn = 0;
     double perfLastFrameT = 0.0;
     struct Perf {
-        double t0 = 0.0, sumDt = 0.0, maxDt = 0.0, sumUpd = 0.0, sumStr = 0.0, sumRen = 0.0; int n = 0;
-        float fps = 0.f, avgMs = 0.f, maxMs = 0.f, updMs = 0.f, strMs = 0.f, renMs = 0.f; long rssMb = 0;
+        double t0 = 0.0, sumDt = 0.0, maxDt = 0.0, sumUpd = 0.0, sumStr = 0.0, sumRen = 0.0, sumLod = 0.0; int n = 0;
+        float fps = 0.f, avgMs = 0.f, maxMs = 0.f, updMs = 0.f, strMs = 0.f, renMs = 0.f, lodMs = 0.f; long rssMb = 0;
     } perf;
+    double perfLodAcc = 0.0;  // ab 2.00: Zeit der LOD-Verwaltung in diesem Bild (steckt im Nachladen)
     static long readRssMb() {
         long pages = 0, rss = 0;
         if (FILE* f = std::fopen("/proc/self/statm", "r")) { if (std::fscanf(f, "%ld %ld", &pages, &rss) != 2) rss = 0; std::fclose(f); }
@@ -10465,16 +10554,16 @@ struct Game {
     }
     void perfAdd(double frameDt, double upd, double str, double ren) {
         if (frameDt > 0.0 && frameDt < 2.0) { perf.sumDt += frameDt; perf.maxDt = std::max(perf.maxDt, frameDt); }
-        perf.sumUpd += upd; perf.sumStr += str; perf.sumRen += ren; ++perf.n;
+        perf.sumUpd += upd; perf.sumStr += str; perf.sumRen += ren; perf.sumLod += perfLodAcc; perfLodAcc = 0.0; ++perf.n;
         const double t = now();
         if (perf.t0 <= 0.0) perf.t0 = t;
         if (t - perf.t0 >= 0.5 && perf.n > 0) {
             const double k = 1000.0 / perf.n;
             perf.fps = float(perf.n / (t - perf.t0));
             perf.avgMs = float(perf.sumDt * k); perf.maxMs = float(perf.maxDt * 1000.0);
-            perf.updMs = float(perf.sumUpd * k); perf.strMs = float(perf.sumStr * k); perf.renMs = float(perf.sumRen * k);
+            perf.updMs = float(perf.sumUpd * k); perf.strMs = float(perf.sumStr * k); perf.renMs = float(perf.sumRen * k); perf.lodMs = float(perf.sumLod * k);
             if (showPerf) perf.rssMb = readRssMb();
-            perf.t0 = t; perf.sumDt = perf.maxDt = perf.sumUpd = perf.sumStr = perf.sumRen = 0.0; perf.n = 0;
+            perf.t0 = t; perf.sumDt = perf.maxDt = perf.sumUpd = perf.sumStr = perf.sumRen = perf.sumLod = 0.0; perf.n = 0;
         }
     }
     // Für alle verständlich (ab 1.96 überarbeitet): eine kleine Zeile oben links mit drei Ampelwerten, Bilder pro Sekunde,
@@ -10559,16 +10648,27 @@ struct Game {
         if (th >= 2) std::snprintf(l3, sizeof l3, "%s", en ? "PHONE IS GETTING WARM" : "HANDY WIRD WARM");
         else if ((ll == 2 || lf == 2) && viewR > VIEW_MIN) std::snprintf(l3, sizeof l3, "%s", en ? "TIP: LOWER THE VIEW DISTANCE" : "TIPP: SICHTWEITE SENKEN");
         else if (lr == 2) std::snprintf(l3, sizeof l3, "%s", en ? "TIP: LOWER THE VIEW DISTANCE" : "TIPP: SICHTWEITE SENKEN");
-        const char* T[4] = {l0, l1, l2, l3}; const int L[3] = {lf, ll, lr};
-        const int n = l3[0] ? 4 : 3;
+        // ab 2.00 Aufteilung der Rechenzeit je Bild (Mittel) und das längste Bild: zeigt, woher eine Spitze kommt
+        char l4[96];
+        auto ms = [&](float v) { char b[16]; std::snprintf(b, sizeof b, "%.1f", double(v)); if (!en) for (char* c = b; *c; ++c) if (*c == '.') *c = ','; return std::string(b); };
+        const float loadMs = std::max(0.f, perf.strMs - perf.lodMs);
+        std::snprintf(l4, sizeof l4, en ? "MS: GAME %s  LOADING %s  LOD %s  DRAWING %s  PEAK %d" : "MS: SPIEL %s  LADEN %s  LOD %s  ZEICHNEN %s  SPITZE %d",
+                      ms(perf.updMs).c_str(), ms(loadMs).c_str(), ms(perf.lodMs).c_str(), ms(perf.renMs).c_str(), int(perf.maxMs + 0.5f));
+        const int L[3] = {lf, ll, lr};
+        std::vector<const char*> lines = {l0, l1, l2};
+        if (l3[0]) lines.push_back(l3);
+        lines.push_back(l4);
+
+        const int n = int(lines.size());
         const float lh = 10.f * px;
-        float w = 0.f; for (int i = 0; i < n; ++i) w = std::max(w, 7.f * px + textW(T[i], px));
+        float w = 0.f; for (const char* t : lines) w = std::max(w, 7.f * px + textW(t, px));
         perfBox[0] = x - pad; perfBox[1] = y - pad; perfBox[2] = w + 2.f * pad; perfBox[3] = lh * float(n) - 3.f * px + 2.f * pad;
         rect(perfBox[0], perfBox[1], perfBox[2], perfBox[3], 0, 0, 0, 0.45f);
         for (int i = 0; i < n; ++i) {
             const float yy = y + float(i) * lh;
-            if (i < 3) { dot(x, yy, L[i]); drawText(T[i], x + 7.f * px, yy, px, 1.f, 1.f, 1.f, 1.f); }
-            else drawText(T[i], x + 7.f * px, yy, px, AMP[1][0], AMP[1][1], AMP[1][2], 1.f);
+            if (i < 3) { dot(x, yy, L[i]); drawText(lines[size_t(i)], x + 7.f * px, yy, px, 1.f, 1.f, 1.f, 1.f); }
+            else if (lines[size_t(i)] == l3) drawText(l3, x + 7.f * px, yy, px, AMP[1][0], AMP[1][1], AMP[1][2], 1.f);
+            else drawText(lines[size_t(i)], x + 7.f * px, yy, px, 0.72f, 0.74f, 0.78f, 1.f);
         }
     }
     bool perfHit(float tx, float ty) const { return tx >= perfBox[0] && tx <= perfBox[0] + perfBox[2] && ty >= perfBox[1] - H * 0.01f && ty <= perfBox[1] + perfBox[3] + H * 0.01f; }
@@ -13864,7 +13964,7 @@ struct Game {
                 glUniform3f(dcPosOff, x0 - rOrg[0] - PV_OFF, -PV_OFF, z0 - rOrg[2] - PV_OFF);
                 // ab 1.55: neuer Chunk blendet in 0,7 s aus der Himmelsfarbe ein, statt hart aufzuploppen (ab 1.99 mit LOD
                 // stattdessen die Überblendung mit dem LOD)
-                const float fade = (g.born < 0 || lodWasActive) ? 1.f : float(std::min(1.0, (now() - g.born) / 0.7));
+                const float fade = (g.born < 0 || (lodWasActive && !g.skyFade)) ? 1.f : float(std::min(1.0, (now() - g.born) / 0.7));
                 glUniform1f(dcFade, fade * fade * (3.f - 2.f * fade));
             }
             glBindVertexArray(q.vao);

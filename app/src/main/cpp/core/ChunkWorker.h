@@ -7,6 +7,7 @@
 // Ergebnisse tragen eine Epoche (neue Welt = neue Epoche, alte Ergebnisse werden verworfen) und beim Meshen eine
 // laufende Nummer (ein älteres Mesh überschreibt nie ein neueres).
 #include "Mesher.h"
+#include "Lod.h"  // ab 2.00: Zusammenfassung fürs LOD im Erzeuger-Thread, ausgepackte LOD-Chunks
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -129,8 +130,11 @@ private:
     std::thread th_;
 };
 
-struct GenJob { int cx = 0, cz = 0; uint32_t seed = 0, epoch = 0; int terrain = wgen::Gen::TERRAIN_LATEST; int sdVer = sulfur::SD_VER_LATEST; int worldMode = 0; };  // sdVer ab 1.85, worldMode ab 1.86 (Oberwelt oder Schwefeltiefe)  // Geländestand ab 1.64 (vorher erzeugte der Thread immer mit Bergen)
-struct GenResult { uint32_t epoch = 0; std::unique_ptr<Chunk> chunk; };
+struct GenJob { int cx = 0, cz = 0; uint32_t seed = 0, epoch = 0; int terrain = wgen::Gen::TERRAIN_LATEST; int sdVer = sulfur::SD_VER_LATEST; int worldMode = 0;
+                lod::RawEntry cached;                             // ab 2.00: schon vom LOD erzeugt -> nur auspacken
+                std::shared_ptr<const lod::TileColors> lodColors; // ab 2.00: LOD an -> Zusammenfassung gleich hier berechnen
+};  // sdVer ab 1.85, worldMode ab 1.86 (Oberwelt oder Schwefeltiefe)  // Geländestand ab 1.64 (vorher erzeugte der Thread immer mit Bergen)
+struct GenResult { uint32_t epoch = 0; std::unique_ptr<Chunk> chunk; std::shared_ptr<lod::ChunkSum> sum; bool fromCache = false; };
 struct MeshJob { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; std::unique_ptr<MeshSource> src; uint8_t mask = 0xFF; };  // mask ab 1.65: nur diese Abschnitte
 struct MeshResult { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; Mesh mesh; };
 
@@ -172,8 +176,21 @@ private:
         }
         g.gen->setWorldMode(j.worldMode);
         auto c = std::make_unique<Chunk>(j.cx, j.cz);
-        g.gen->generate(j.cx, j.cz, c->raw(), c->biome.data(), c->rawMeta(), j.sdVer);
+        r.fromCache = false;
+        if (j.cached.rec && j.cached.biome && World::decodeRecord(*j.cached.rec, c->raw(), c->rawMeta())) {
+            c->biome = *j.cached.biome;  // ab 2.00: vom LOD schon erzeugt (spart das zweite Erzeugen)
+            r.fromCache = true;
+        } else {
+            g.gen->generate(j.cx, j.cz, c->raw(), c->biome.data(), c->rawMeta(), j.sdVer);
+        }
         c->compactMeta();  // ab 1.96
+        if (j.lodColors && j.lodColors->ready && !r.fromCache) {  // ab 2.00 (vorher im Haupt-Thread)
+            r.sum = std::make_shared<lod::ChunkSum>();
+            uint8_t il[256];
+            lod::islandLow(j.cx, j.cz, [&](double a, double b, double cc, double d, std::vector<wgen::Gen::Island>& o) { g.gen->islandsNear(a, b, cc, d, o); }, il);
+            const Chunk& cc = *c;
+            lod::summarize(cc.raw(), cc.rawMeta(), cc.biome.data(), *j.lodColors, *r.sum, il);
+        }
         c->scanLights();  // ab 1.71 mit Fackeln (Räume)
         c->markAll();
         r.epoch = j.epoch;

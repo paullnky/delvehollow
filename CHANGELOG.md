@@ -2,6 +2,30 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.00 – 05.12.2026
+
+### Leistung
+- **Nachladen mit LOD deutlich entlastet.** Beim Laufen mit eingeschaltetem LOD und großer Sichtweite kam es zu kurzen
+  Lastspitzen, sobald neue Chunks nachgeladen wurden. Die Arbeit dafür ist jetzt anders verteilt:
+  - **Kein doppeltes Erzeugen:** Chunks, die das LOD für die ferne Landschaft bereits erzeugt hat, werden kompakt
+    aufgehoben. Kommt der Spieler näher, werden sie nur noch ausgepackt statt ein zweites Mal vom Weltgenerator berechnet.
+    In einer Messung (20 Sekunden Laufen, Sichtweite 16) sank die Rechenzeit über alle Threads um rund 20 Prozent.
+  - **Zusammenfassung im Hintergrund:** Die Höhen- und Farbzusammenfassung eines neuen Chunks für das LOD wird direkt im
+    Erzeuger-Thread berechnet statt im Haupt-Thread.
+  - **Eine Kachel je Bild:** Pro Bild wird höchstens eine fertige LOD-Kachel an die Grafikkarte übergeben.
+  - **Abdeckungsmaske nur bei Änderung:** Die Maske, welche Chunks echt gezeichnet werden, wird nur noch hochgeladen, wenn
+    sie sich ändert, und abwechselnd in zwei Texturen geschrieben, damit die Grafikkarte nicht warten muss.
+  - **Echte Chunks haben Vorrang:** Die LOD-Threads laufen mit niedrigerer Priorität. Solange echte Chunks auf Erzeugung
+    oder Aufbau warten, wird höchstens eine LOD-Kachel gleichzeitig berechnet.
+  - **Schneller Shader für ruhige Kacheln:** LOD-Kacheln, die gerade nicht überblendet werden, laufen über einen Shader ohne
+    Dithering und Maskenabfrage.
+  - Echte Chunks, hinter denen noch kein LOD liegt, blenden aus der Himmelsfarbe ein statt per Dithering.
+
+### Geändert
+- **Leistungsanzeige:** Die aufgeklappte Anzeige hat eine zusätzliche Zeile, die die Rechenzeit je Bild in Millisekunden
+  aufteilt: Spiel, Laden, LOD und Zeichnen, dazu das längste Bild der letzten Sekunde als Spitze. So lässt sich erkennen,
+  woher ein Ruckler kommt.
+
 ## 1.99 – 05.12.2026
 
 ### Neu

@@ -11,6 +11,7 @@
 //  * Die Farbe kommt als Texel einer 256 x 256 großen Palette (RGB 5-6-5): gezeichnet wird mit dem normalen Welt-Shader, also
 //    mit demselben Licht, Nebel und derselben Tageszeit wie die echten Chunks.
 #include "WorldMap.h"
+#include "World.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -232,6 +233,55 @@ struct SumStore {
         }
     }
 };
+
+// ab 2.00: Chunks, die ein LOD-Thread erzeugt hat, werden (wie im Spielstand lauflängenkodiert, meist wenige KB) aufgehoben.
+// Braucht das Spiel den Chunk später echt, packt der Erzeuger-Thread ihn nur aus, statt ihn ein zweites Mal zu erzeugen
+// (vorher wurde jeder Chunk beim Näherkommen zweimal erzeugt: einmal fürs LOD, einmal echt).
+struct RawEntry { std::shared_ptr<const std::vector<uint8_t>> rec; std::shared_ptr<const std::array<uint8_t, 256>> biome; };
+struct RawCache {
+    std::mutex m;
+    std::unordered_map<int64_t, RawEntry> map;
+    uint32_t epoch = 0;
+    static constexpr size_t CAP = 4000;
+    void putIf(uint32_t ep, int cx, int cz, RawEntry e) { std::lock_guard<std::mutex> l(m); if (ep == epoch && map.size() < CAP) map[ckey(cx, cz)] = std::move(e); }
+    bool take(int cx, int cz, RawEntry& out) {
+        std::lock_guard<std::mutex> l(m);
+        auto it = map.find(ckey(cx, cz));
+        if (it == map.end()) return false;
+        out = std::move(it->second); map.erase(it); return true;
+    }
+    void clear() { std::lock_guard<std::mutex> l(m); map.clear(); ++epoch; }
+    size_t size() { std::lock_guard<std::mutex> l(m); return map.size(); }
+    size_t bytes() { std::lock_guard<std::mutex> l(m); size_t b = 0; for (auto& kv : map) b += kv.second.rec ? kv.second.rec->size() : 0; return b; }
+    void trim(int pcx, int pcz, int r) {
+        std::lock_guard<std::mutex> l(m);
+        for (auto it = map.begin(); it != map.end();) {
+            const int cx = int(it->first >> 32), cz = int(int32_t(uint32_t(it->first & 0xffffffffu)));
+            const int64_t dx = cx - pcx, dz = cz - pcz;
+            it = (dx * dx + dz * dz > int64_t(r) * r) ? map.erase(it) : std::next(it);
+        }
+    }
+};
+// Datensatz wie World::encodeChunk (lesbar mit World::decodeRecord)
+inline void encodeRaw(int cx, int cz, const uint8_t* d, const uint8_t* md, std::vector<uint8_t>& out) {
+    out.clear();
+    putU32(out, uint32_t(cx)); putU32(out, uint32_t(cz));
+    const size_t rcPos = out.size();
+    putU32(out, 0);
+    uint32_t rc = 0;
+    for (int i = 0; i < Chunk::SIZE;) {
+        int j = i + 1;
+        while (j < Chunk::SIZE && d[j] == d[i] && j - i < 65535) ++j;
+        out.push_back(d[i]); out.push_back(uint8_t(j - i)); out.push_back(uint8_t((j - i) >> 8));
+        ++rc; i = j;
+    }
+    for (int k = 0; k < 4; ++k) out[rcPos + size_t(k)] = uint8_t(rc >> (8 * k));
+    uint32_t nm = 0;
+    for (int i = 0; i < Chunk::META_BYTES; ++i) if (md[i]) ++nm;
+    putU32(out, nm);
+    for (int i = 0; i < Chunk::META_BYTES; ++i) if (md[i]) { out.push_back(uint8_t(i)); out.push_back(uint8_t(i >> 8)); out.push_back(md[i]); }
+    out.shrink_to_fit();
+}
 
 // Ecke eines LOD-Meshs: Lage relativ zur Kachel (Gleitkomma, eine Kachel ist bis 512 Blöcke breit), sonst wie PackedVertex
 struct LodVertex { float x, y, z; uint16_t u, v; uint8_t shade, torch, sky, blue; uint8_t lamp, lampC, pad0, pad1; };
