@@ -2,6 +2,23 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.97 – 05.12.2026
+
+### Geändert
+- **Leistungsanzeige vereinfacht:** Statt vieler technischer Werte zeigt sie oben links eine kleine Zeile in der Schrift
+  des Spiels mit drei Werten und je einem Ampelpunkt: Bilder pro Sekunde, Handy-Auslastung und Anteil am Arbeitsspeicher
+  des Handys. Grün heißt alles gut, gelb am Limit, rot zu viel. Antippen klappt sie mit Erklärung auf, dazu ein Tipp, wenn
+  es eng wird, und ein Hinweis, wenn das Handy warm wird (ab Android 11). Sind die Koordinaten eingeschaltet, steht die
+  Anzeige direkt darunter.
+- Die Schalter in den Einstellungen und die Knöpfe in den Welteinstellungen sind immer grau, unabhängig von der gewählten
+  Einstellung. Der Zustand steht weiter im Text. Auch ERSTELLEN bzw. SPEICHERN in den Welteinstellungen und WELTEN im
+  Hauptmenü sind jetzt grau.
+- Die Welteinstellungen zeigen keine Beschreibungen mehr unter den Knöpfen und sind dadurch kompakter.
+
+### Leistung
+- Chunks werden kreisförmig entladen, so wie sie auch geladen werden. Bisher blieben in den Ecken eines Quadrats
+  zusätzliche Chunks im Speicher. Das gilt ebenso für die fertigen Meshes auf der Grafikeinheit.
+
 ## 1.96 – 05.12.2026
 
 ### Neu

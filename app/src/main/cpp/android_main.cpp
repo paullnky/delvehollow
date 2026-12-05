@@ -21,6 +21,7 @@
 #include <cstring>
 #include <ctime>
 #include <unistd.h>
+#include <dlfcn.h>
 #include <functional>
 #include <atomic>
 #include <mutex>
@@ -508,6 +509,7 @@ const GlyphDef FONT[] = {
     {',', "00000000000000000000001100010001000"},
     {'/', "00001000010001000100010001000010000"},
     {'<', "00010001000100010000010000010000010"},
+    {'%', "11001110100001000100010000101110011"},  // ab 1.96 (Leistungsanzeige)
 };
 
 const char* glyphBits(char c) {
@@ -8619,6 +8621,8 @@ struct Game {
         g.seq = std::max(g.seq, seq);
     }
 
+    // ab 1.97: Meshes bleiben im Kreis mit Radius Sichtweite + 1 (wie das Laden kreisförmig; vorher ein Quadrat)
+    bool inMeshRange(int dx, int dz) const { const int r = fullR() + 1; return dx * dx + dz * dz <= r * r + r; }
     void playerChunk(int& pcx, int& pcz) const {
         pcx = World::floorDiv((int)std::floor(pos.x), CX);
         pcz = World::floorDiv((int)std::floor(pos.z), CZ);
@@ -8648,7 +8652,7 @@ struct Game {
                 if (r.epoch != genEpoch) return;
                 const int64_t k = ckey(r.cx, r.cz);
                 if (editJob) pendingEdit.erase(k); else pendingMesh.erase(k);
-                if (!world.find(r.cx, r.cz) || std::abs(r.cx - pcx) > fullR() + 1 || std::abs(r.cz - pcz) > fullR() + 1) return;
+                if (!world.find(r.cx, r.cz) || !inMeshRange(r.cx - pcx, r.cz - pcz)) return;
                 auto it = gpu.find(k);
                 if (it == gpu.end() && r.mesh.mask != 0xFF) return;  // Teil-Mesh ohne vorhandenes Mesh: nichts zu ersetzen
                 GpuChunk& g = gpu[k];
@@ -8764,7 +8768,7 @@ struct Game {
         if (remeshWait.size() > 512) remeshWait.clear();  // (Reste entladener Chunks)
         for (auto it = gpu.begin(); it != gpu.end();) {  // weit entfernte Meshes freigeben
             int cx = (int)(it->first >> 32), cz = (int)(uint32_t)(it->first & 0xffffffffu);
-            if (std::abs(cx - pcx) > fullR() + 1 || std::abs(cz - pcz) > fullR() + 1) {
+            if (!inMeshRange(cx - pcx, cz - pcz)) {  // ab 1.97 kreisförmig
                 freeChunk(it->second);
                 it = gpu.erase(it);
             } else {
@@ -10065,27 +10069,101 @@ struct Game {
             perf.t0 = t; perf.sumDt = perf.maxDt = perf.sumUpd = perf.sumStr = perf.sumRen = 0.0; perf.n = 0;
         }
     }
+    // Für alle verständlich (ab 1.96 überarbeitet): eine kleine Zeile oben links mit drei Ampelwerten, Bilder pro Sekunde,
+    // Handy-Auslastung und Arbeitsspeicher. Antippen klappt sie mit Erklärung und Tipp auf. Steht unter den Koordinaten,
+    // wenn diese an sind. Die Handy-Auslastung ist der Anteil der Zeit je Bild, den das Spiel braucht (Hauptfaden); schafft das
+    // Handy die Ziel-Bildrate nicht, zählt die tatsächliche Bildzeit (dann auch die Grafik). 100 % = am Limit.
+    bool perfOpen = false;
+    float perfBox[4] = {0, 0, 0, 0};  // zuletzt gezeichneter Bereich (zum Antippen)
+    static long memTotalMb() {
+        static long mb = -1;
+        if (mb >= 0) return mb;
+        mb = 0;
+        if (FILE* f = std::fopen("/proc/meminfo", "r")) {
+            char line[128];
+            while (std::fgets(line, sizeof line, f)) { long kb = 0; if (std::sscanf(line, "MemTotal: %ld kB", &kb) == 1) { mb = kb / 1024; break; } }
+            std::fclose(f);
+        }
+        return mb;
+    }
+    // Wärme (Android 11+): 0 normal, 1 leicht, 2 mittel, 3 stark gedrosselt ... ; -1 unbekannt. Über dlsym, damit ältere Geräte starten.
+    static int thermalStatus() {
+        using Acq = void* (*)(); using Get = int (*)(void*);
+        static Get get = nullptr; static void* mgr = nullptr; static bool tried = false;
+        if (!tried) {
+            tried = true;
+            if (void* lib = dlopen("libandroid.so", RTLD_NOW)) {
+                Acq acq = reinterpret_cast<Acq>(dlsym(lib, "AThermal_acquireManager"));
+                get = reinterpret_cast<Get>(dlsym(lib, "AThermal_getCurrentThermalStatus"));
+                if (acq && get) mgr = acq(); else get = nullptr;
+            }
+        }
+        return get && mgr ? get(mgr) : -1;
+    }
+    float targetFps() const { return fpsLimit < FPS_MAX ? float(fpsLimit) : 60.f; }
+    int perfLoadPct() const {
+        const float budget = 1000.f / targetFps();
+        float l = (perf.updMs + perf.strMs + perf.renMs) / budget;
+        if (perf.fps > 0.f && perf.fps < targetFps() * 0.9f) l = std::max(l, perf.avgMs / budget);
+        return int(std::lround(std::min(1.f, std::max(0.f, l)) * 100.f));
+    }
+    int perfRamPct() const { const long t = memTotalMb(); return t > 0 ? int(std::lround(100.0 * double(perf.rssMb) / double(t))) : 0; }
+    // Ampel: 0 grün, 1 gelb, 2 rot
+    int fpsLevel() const { const float f = perf.fps; return f >= std::min(45.f, targetFps() * 0.9f) ? 0 : (f >= 25.f ? 1 : 2); }
+    static int pctLevel(int p, int y, int r) { return p >= r ? 2 : (p >= y ? 1 : 0); }
+    float perfTop() const {  // unter den Koordinaten, wenn sie angezeigt werden
+        const float cpx = std::max(1.f, std::floor(H * 0.0060f));
+        const float cy = bagY() - 3.5f * cpx;
+        return showCoords ? cy + 11.f * cpx + std::max(2.f, std::floor(H * 0.008f)) : cy;
+    }
     void drawPerf() {
-        char L[7][96];
+        static const float AMP[3][3] = {{0.45f, 0.86f, 0.35f}, {1.f, 0.76f, 0.20f}, {1.f, 0.36f, 0.30f}};
         const bool en = lang::current() == lang::EN;
-        std::snprintf(L[0], sizeof L[0], en ? "FPS %.0f   FRAME %.1f MS   MAX %.1f MS" : "FPS %.0f   BILD %.1f MS   MAX %.1f MS", perf.fps, perf.avgMs, perf.maxMs);
-        std::snprintf(L[1], sizeof L[1], en ? "CPU  LOGIC %.1f  LOADING %.1f  DRAWING %.1f MS" : "CPU  LOGIK %.1f  LADEN %.1f  ZEICHNEN %.1f MS", perf.updMs, perf.strMs, perf.renMs);
-        std::snprintf(L[2], sizeof L[2], en ? "CHUNKS DRAWN %d   CALLS %d" : "CHUNKS GEZEICHNET %d   AUFRUFE %d", statChunksDrawn, statDraws);
-        std::snprintf(L[3], sizeof L[3], en ? "TRIANGLES %d K" : "DREIECKE %d K", (statTris + 500) / 1000);
-        std::snprintf(L[4], sizeof L[4], en ? "CHUNKS LOADED %d   WITH STATES %d   MESHES %d" : "CHUNKS GELADEN %d   MIT ZUSTAENDEN %d   MESHES %d",
-                      int(world.loadedCount()), int(world.metaChunkCount()), int(gpu.size()));
-        std::snprintf(L[5], sizeof L[5], en ? "MOBS %d   PARTICLES %d" : "TIERE %d   TEILCHEN %d", int(mobs.size()), int(particles.size()));
-        std::snprintf(L[6], sizeof L[6], en ? "MEMORY %ld MB   VIEW %d" : "SPEICHER %ld MB   SICHTWEITE %d", perf.rssMb, viewR);
-        const float px = std::max(1.f, std::floor(H * 0.0048f));
-        float w = 0.f;
-        for (auto& s : L) w = std::max(w, textW(s, px));
-        const float x = H * 0.03f, y0 = H * 0.13f, lh = 10.f * px;
-        rect(x - px * 3, y0 - px * 3, w + px * 6, lh * 7 - 3.f * px + px * 6, 0, 0, 0, 0.45f);
-        for (int i = 0; i < 7; ++i) {
-            const float ok = i == 0 ? std::min(1.f, perf.fps / 50.f) : 1.f;
-            drawText(L[i], x, y0 + i * lh, px, i == 0 ? 1.f - 0.4f * ok : 0.92f, i == 0 ? 0.6f + 0.4f * ok : 0.92f, i == 0 ? 0.6f : 0.92f, 1.f);
+        const float px = std::max(1.f, std::floor(H * 0.0050f));
+        const float x = H * 0.03f, y = perfTop(), pad = 2.f * px;
+        const int load = perfLoadPct(), ram = perfRamPct(), lf = fpsLevel(), ll = pctLevel(load, 70, 90), lr = pctLevel(ram, 25, 40);
+        auto dot = [&](float dx, float dy, int lv) { rect(dx, dy + px, 5.f * px, 5.f * px, AMP[lv][0], AMP[lv][1], AMP[lv][2], 1.f); };
+        if (!perfOpen) {  // eine Zeile: Punkt + Wert, dreimal
+            char a[24], b[32], c[24];
+            std::snprintf(a, sizeof a, "%d FPS", int(perf.fps + 0.5f));
+            std::snprintf(b, sizeof b, en ? "PHONE %d %%" : "HANDY %d %%", load);
+            std::snprintf(c, sizeof c, "RAM %d %%", ram);
+            const char* T[3] = {a, b, c}; const int L[3] = {lf, ll, lr};
+            float w = 0.f; for (const char* t : T) w += 7.f * px + textW(t, px); w += 2.f * 9.f * px;
+            perfBox[0] = x - pad; perfBox[1] = y - pad; perfBox[2] = w + 2.f * pad; perfBox[3] = 7.f * px + 2.f * pad;
+            rect(perfBox[0], perfBox[1], perfBox[2], perfBox[3], 0, 0, 0, 0.35f);
+            float cx = x;
+            for (int i = 0; i < 3; ++i) {
+                dot(cx, y, L[i]); cx += 7.f * px;
+                drawText(T[i], cx, y, px, 1.f, 1.f, 1.f, 1.f); cx += textW(T[i], px) + 9.f * px;
+            }
+            return;
+        }
+        // aufgeklappt: drei Zeilen mit Erklärung, darunter ein Tipp (gelb), wenn es eng wird
+        char l0[48], l1[48], l2[64], l3[48] = "";
+        std::snprintf(l0, sizeof l0, en ? "FRAMES PER SECOND: %d" : "BILDER PRO SEKUNDE: %d", int(perf.fps + 0.5f));
+        std::snprintf(l1, sizeof l1, en ? "PHONE LOAD: %d %%" : "HANDY-AUSLASTUNG: %d %%", load);
+        const long tot = memTotalMb();
+        const int gb10 = int(std::lround(double(tot) / 102.4));
+        if (tot > 0) std::snprintf(l2, sizeof l2, en ? "MEMORY: %ld MB OF %d.%d GB" : "SPEICHER: %ld MB VON %d,%d GB", perf.rssMb, gb10 / 10, gb10 % 10);
+        else std::snprintf(l2, sizeof l2, en ? "MEMORY: %ld MB" : "SPEICHER: %ld MB", perf.rssMb);
+        const int th = thermalStatus();
+        if (th >= 2) std::snprintf(l3, sizeof l3, "%s", en ? "PHONE IS GETTING WARM" : "HANDY WIRD WARM");
+        else if ((ll == 2 || lf == 2) && viewR > VIEW_MIN) std::snprintf(l3, sizeof l3, "%s", en ? "TIP: LOWER THE VIEW DISTANCE" : "TIPP: SICHTWEITE SENKEN");
+        else if (lr == 2) std::snprintf(l3, sizeof l3, "%s", en ? "TIP: LOWER THE VIEW DISTANCE" : "TIPP: SICHTWEITE SENKEN");
+        const char* T[4] = {l0, l1, l2, l3}; const int L[3] = {lf, ll, lr};
+        const int n = l3[0] ? 4 : 3;
+        const float lh = 10.f * px;
+        float w = 0.f; for (int i = 0; i < n; ++i) w = std::max(w, 7.f * px + textW(T[i], px));
+        perfBox[0] = x - pad; perfBox[1] = y - pad; perfBox[2] = w + 2.f * pad; perfBox[3] = lh * float(n) - 3.f * px + 2.f * pad;
+        rect(perfBox[0], perfBox[1], perfBox[2], perfBox[3], 0, 0, 0, 0.45f);
+        for (int i = 0; i < n; ++i) {
+            const float yy = y + float(i) * lh;
+            if (i < 3) { dot(x, yy, L[i]); drawText(T[i], x + 7.f * px, yy, px, 1.f, 1.f, 1.f, 1.f); }
+            else drawText(T[i], x + 7.f * px, yy, px, AMP[1][0], AMP[1][1], AMP[1][2], 1.f);
         }
     }
+    bool perfHit(float tx, float ty) const { return tx >= perfBox[0] && tx <= perfBox[0] + perfBox[2] && ty >= perfBox[1] - H * 0.01f && ty <= perfBox[1] + perfBox[3] + H * 0.01f; }
     // ab 1.67: Weltpunkt -> Bildschirm (false = hinter der Kamera)
     bool worldToScreen(float x, float y, float z, float& sx, float& sy) const {
         const float* m = frameMvp;
@@ -10411,9 +10489,8 @@ struct Game {
         for (int i = 0; i < MAIN_BTNS; ++i) {
             float x, y, w, h;
             mainBtnRect(i, x, y, w, h);
-            if (i == 0) bevel(x, y, w, h, 0.20f, 0.50f, 0.24f, 1.f);                 // Welten: grün wie "Spielen"
-            else if (i == MAIN_BTNS - 1) bevel(x, y, w, h, 0.55f, 0.24f, 0.22f, 1.f);  // Verlassen: rot
-            else bevel(x, y, w, h, 0.42f, 0.42f, 0.45f, 1.f);
+            if (i == MAIN_BTNS - 1) bevel(x, y, w, h, 0.55f, 0.24f, 0.22f, 1.f);  // Verlassen: rot
+            else bevel(x, y, w, h, 0.42f, 0.42f, 0.45f, 1.f);  // ab 1.97 auch WELTEN grau (vorher grün)
             drawTextShadowC(mainBtnLabel(i), W * 0.5f, y + (h - 7 * p) * 0.5f, p, 1.f, 1.f, 1.f);
         }
         const char* ver = "VERSION " DELVEHOLLOW_VERSION;
@@ -11616,13 +11693,12 @@ struct Game {
             for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE",
                                   "AN", "AUS", "DEUTSCH", "ENGLISCH", "MUSIK", "NORMAL", "IMMER"}) o.push_back(lang::tr(s));
         }, g.togW * 0.88f, std::floor(H * 0.0072f));
-        for (int i = 0; i < OPT_TOGGLES; ++i) {  // Schalter (grün = an; Sprache ist immer "an" mit der gewählten Sprache)
+        for (int i = 0; i < OPT_TOGGLES; ++i) {  // Schalter (ab 1.97 alle grau)
             if (!g.tVis[i]) continue;
             const bool on = optToggleOn(i);
             const float togY = g.togYs[i];
-            if (on && i != 1) bevel(g.togX[i], togY, g.togW, g.togH, 0.20f, 0.55f, 0.25f, 1.f);
-            else if (i == 1) bevel(g.togX[i], togY, g.togW, g.togH, 0.25f, 0.38f, 0.60f, 1.f);
-            else bevel(g.togX[i], togY, g.togW, g.togH, 0.42f, 0.42f, 0.45f, 1.f);
+            (void)on;  // ab 1.97 alle Schalter grau (vorher grün = an, Sprache blau); der Zustand steht in der unteren Zeile
+            bevel(g.togX[i], togY, g.togW, g.togH, 0.42f, 0.42f, 0.45f, 1.f);
             const char *nm, *val;
             optToggleText(i, nm, val);
             const float tp = togPx, lineGap = tp * 3.f, top = togY + (g.togH - (14.f * tp + lineGap)) * 0.5f;
@@ -11845,63 +11921,53 @@ struct Game {
     struct CreateGeo { float x, w, colW, colX[2], h, rowY[CREATE_ROWS], btnY, btnW, createX, nameY; };
     CreateGeo createGeo() const {  // ab 1.68 mit Namensfeld oben; ZURÜCK ist der Pfeil oben links
         CreateGeo g;
-        g.w = std::min(W * 0.92f, H * 1.75f); g.x = (W - g.w) * 0.5f; g.h = H * 0.060f;  // ab 1.70 etwas flacher (vier, ab 1.71 fünf Zeilen)
+        g.w = std::min(W * 0.92f, H * 1.75f); g.x = (W - g.w) * 0.5f; g.h = H * 0.072f;  // ab 1.97 ohne Hinweise darunter: etwas höher, enger gesetzt
         const float gap = H * 0.04f;
         g.colW = (g.w - gap) * 0.5f; g.colX[0] = g.x; g.colX[1] = g.x + g.colW + gap;
         g.nameY = H * 0.228f;
-        g.rowY[0] = H * 0.305f; g.rowY[1] = H * 0.41f; g.rowY[2] = H * 0.515f; g.rowY[3] = H * 0.62f; g.rowY[4] = H * 0.725f;
+        for (int r = 0; r < CREATE_ROWS; ++r) g.rowY[r] = H * (0.33f + 0.095f * float(r));
         g.btnW = H * 0.50f; g.btnY = H * 0.885f;
         g.createX = (W - g.btnW) * 0.5f;
         return g;
     }
-    // Feld (Spalte c, Zeile r): Text auf dem Knopf, Hinweis darunter, an/aus (grün) und ob es antippbar ist
-    void createCell(int c, int r, char* buf, size_t n, const char*& hint, bool& on, bool& enabled) const {
+    // Feld (Spalte c, Zeile r): Text auf dem Knopf, an/aus und ob es antippbar ist (ab 1.97 ohne Hinweis darunter)
+    void createCell(int c, int r, char* buf, size_t n, bool& on, bool& enabled) const {
         using lang::tr;
         enabled = true;
         if (r == 4 && c == 1) {  // ab 1.72 Wetter
             static const char* M[3] = {"NORMAL", "IMMER AN", "IMMER AUS"};
-            static const char* HN[3] = {"AB UND ZU REGEN, SCHNEE ODER STURM", "IMMER WETTER", "NIE WETTER"};
             on = newCfg.weather != 0;
             std::snprintf(buf, n, "%s: %s", tr("WETTER"), tr(M[newCfg.weather]));
-            hint = HN[newCfg.weather];
             return;
         }
         if (r == 4) {  // ab 1.71 Tag/Nacht (ab 1.72 links, rechts daneben das Wetter)
             static const char* M[3] = {"NORMAL", "IMMER TAG", "IMMER NACHT"};
-            static const char* HN[3] = {"TAG UND NACHT WECHSELN SICH AB", "DIE ZEIT STEHT AM MITTAG", "DIE ZEIT STEHT UM MITTERNACHT"};
             on = newCfg.dayMode != 0;
             std::snprintf(buf, n, "%s: %s", tr("TAG/NACHT"), tr(M[newCfg.dayMode]));
-            hint = HN[newCfg.dayMode];
             return;
         }
         if (r == 3) {  // ab 1.70 Testmodi
             on = c == 0 ? newCfg.noclip : newCfg.xray;
             std::snprintf(buf, n, "%s: %s", tr(c == 0 ? "NOCLIP" : "X-RAY"), tr(on ? "AN" : "AUS"));
-            hint = c == 0 ? "DURCH BLOECKE FLIEGEN" : "NUR ERZE SICHTBAR";
             return;
         }
         if (c == 0) {
             static const char* NAME[3] = {"ALLE ROHSTOFFE", "UNENDLICH LEBEN UND MANA", "INVENTAR BEHALTEN"};  // ab 1.87 mit Mana
-            static const char* HINT[3] = {"REZEPTBUCH: ALLES GRATIS", "KEIN SCHADEN", "BEIM TOD BLEIBT ALLES DA"};
             on = r == 0 ? newCfg.craft : (r == 1 ? newCfg.immortal : newCfg.keep);
             std::snprintf(buf, n, "%s: %s", tr(NAME[r]), tr(on ? "AN" : "AUS"));
-            hint = HINT[r];
             return;
         }
         on = false;
         if (r == 0) {
             on = newCfg.peaceful;
             std::snprintf(buf, n, "%s: %s", tr("SCHWIERIGKEIT"), tr(newCfg.peaceful ? "FRIEDLICH" : "NORMAL"));
-            hint = newCfg.peaceful ? "MOBS GREIFEN NICHT AN" : "MOBS GREIFEN AN";
         } else if (r == 1) {
             std::snprintf(buf, n, "%s: %s", tr("START-BIOM"), tr(startBiomeName(newCfg.biome)));
-            hint = createExisting ? "NICHT AENDERBAR" : "HIER BEGINNST DU";
             enabled = !createExisting;
         } else {
             if (createExisting) std::snprintf(buf, n, "SEED: %u", createSeedShown);
             else if (seedText.empty()) std::snprintf(buf, n, "SEED: %s", tr("ZUFAELLIG"));
             else std::snprintf(buf, n, "SEED: %s", seedText.c_str());
-            hint = createExisting ? "NICHT AENDERBAR" : "LEER = ZUFAELLIG";
             enabled = !createExisting;
         }
     }
@@ -11921,11 +11987,6 @@ struct Game {
             for (int i = 0; i < NUM_START_BIOMES; ++i) two("START-BIOM", startBiomeName(startBiomeId(i)));
             two("SEED", "ZUFAELLIG"); o.push_back("SEED: 4294967295");
         }, g.colW * 0.88f, std::floor(H * 0.0072f));
-        const float hintPx = stablePx([&](std::vector<std::string>& o) {
-            for (const char* s : {"REZEPTBUCH: ALLES GRATIS", "KEIN SCHADEN", "BEIM TOD BLEIBT ALLES DA", "MOBS GREIFEN NICHT AN", "MOBS GREIFEN AN",
-                                  "HIER BEGINNST DU", "NICHT AENDERBAR", "LEER = ZUFAELLIG", "DURCH BLOECKE FLIEGEN", "NUR ERZE SICHTBAR", "TAG UND NACHT WECHSELN SICH AB", "DIE ZEIT STEHT AM MITTAG", "DIE ZEIT STEHT UM MITTERNACHT",
-                                  "AB UND ZU REGEN, SCHNEE ODER STURM", "IMMER WETTER", "NIE WETTER"}) o.push_back(lang::tr(s));
-        }, g.colW, std::floor(H * 0.0048f));
         if (createExisting) std::snprintf(buf, sizeof buf, lang::tr("WELT %d: EINSTELLUNGEN"), createSlot + 1);
         else std::snprintf(buf, sizeof buf, lang::tr("NEUE WELT %d"), createSlot + 1);
         drawTextShadowC(buf, W * 0.5f, H * 0.165f, fitPx(buf, g.w * 0.7f, std::floor(H * 0.0075f)), 1.f, 1.f, 1.f);
@@ -11942,22 +12003,20 @@ struct Game {
         }
         for (int c = 0; c < 2; ++c)
             for (int r = 0; r < CREATE_ROWS; ++r) {
-                const char* hint = "";
                 bool on = false, en = true;
-                createCell(c, r, buf, sizeof buf, hint, on, en);  // ab 1.72: Zeile 5 = Tag/Nacht und Wetter nebeneinander
+                createCell(c, r, buf, sizeof buf, on, en);  // ab 1.72: Zeile 5 = Tag/Nacht und Wetter nebeneinander
                 const float x = g.colX[c], y = g.rowY[r], cw = g.colW;
+                // ab 1.97 alle Knöpfe grau, egal was gewählt ist (vorher grün für an und blau für Auswahlknöpfe), und ohne Hinweis
+                // darunter; nicht änderbare (Start-Biom und Seed einer bestehenden Welt) dunkler mit blasserer Schrift
+                (void)on;
                 if (!en) bevel(x, y, cw, g.h, 0.28f, 0.28f, 0.30f, 1.f);
-                else if (r == 4) bevel(x, y, cw, g.h, 0.25f, 0.38f, 0.60f, 1.f);  // Auswahl (drei Möglichkeiten): blau
-                else if (on) bevel(x, y, cw, g.h, 0.20f, 0.55f, 0.25f, 1.f);
-                else if (c == 1) bevel(x, y, cw, g.h, 0.25f, 0.38f, 0.60f, 1.f);  // Auswahlknöpfe blau
                 else bevel(x, y, cw, g.h, 0.42f, 0.42f, 0.45f, 1.f);
                 const float lp = cellPx;
                 const float col = en ? 1.f : 0.72f;
                 drawTextShadowC(buf, x + cw * 0.5f, y + (g.h - 7 * lp) * 0.5f, lp, col, col, col);
-                drawTextShadowC(hint, x + cw * 0.5f, y + g.h + H * 0.012f, hintPx, 0.78f, 0.78f, 0.80f);
             }
         const char* ok = createExisting ? "SPEICHERN" : "ERSTELLEN";
-        bevel(g.createX, g.btnY, g.btnW, H * 0.085f, 0.20f, 0.50f, 0.24f, 1.f);
+        bevel(g.createX, g.btnY, g.btnW, H * 0.085f, 0.42f, 0.42f, 0.45f, 1.f);  // ab 1.97 grau wie alle Knöpfe (vorher grün)
         const float bp = std::min(fitPx("SPEICHERN", g.btnW * 0.8f, std::floor(H * 0.0080f)), fitPx("ERSTELLEN", g.btnW * 0.8f, std::floor(H * 0.0080f)));
         drawTextShadowC(ok, g.createX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
         if (seedPad) drawSeedPad();
@@ -14138,7 +14197,7 @@ struct Game {
         if (!invOpen) { drawDmgNums(); drawWaypointsWorld(); }  // ab 1.67
         if (showClock && !dead) drawClock();
         if (showFps) drawFps();
-        if (showPerf && !dead) drawPerf();  // ab 1.96
+        if (showPerf && !dead && !invOpen) drawPerf(); else perfBox[2] = 0.f;  // ab 1.96 (nicht bei offenem Inventar: dort liegen Knöpfe)
         if (invOpen) { drawMenuButton(); if (!mapOpen) drawMapButton(); }
         drawPadFocus();
         uiFlush();
@@ -14265,6 +14324,12 @@ struct Game {
         if (invOpen && !mapOpen && mode == Mode::PLAY && dist(x, y, camBtnX(), bagY()) < bagR() * 1.2f) {  // ab 1.61: Ich-Sicht / Außenperspektive (nur im Inventar)
             t->role = Touch::BAGBTN;
             camMode = (camMode + 1) % 3;  // ab 1.62: Ich-Sicht -> von hinten -> von vorn -> Ich-Sicht
+            sfx.playFx(FX_CLICK, 0.5f);
+            return;
+        }
+        if (showPerf && !invOpen && !dead && mode == Mode::PLAY && perfBox[2] > 0.f && perfHit(x, y)) {  // ab 1.96 Leistungsanzeige auf-/zuklappen
+            t->role = Touch::BAGBTN;
+            perfOpen = !perfOpen;
             sfx.playFx(FX_CLICK, 0.5f);
             return;
         }

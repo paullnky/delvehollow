@@ -545,7 +545,9 @@ public:
         int n = 0;
         for (auto it = chunks_.begin(); it != chunks_.end();) {
             const Chunk& c = *it->second;
-            if (!c.edited && (std::abs(c.cx - pcx) > keepR || std::abs(c.cz - pcz) > keepR)) {
+            // ab 1.97 kreisförmig wie das Laden (vorher ein Quadrat: in den Ecken blieben Chunks liegen); veränderte bleiben
+            const int64_t dx = int64_t(c.cx) - pcx, dz = int64_t(c.cz) - pcz;
+            if (!c.edited && dx * dx + dz * dz > int64_t(keepR) * keepR + keepR) {
                 const int cx = c.cx, cz = c.cz;
                 it = chunks_.erase(it);
                 markDirty(cx - 1, cz); markDirty(cx + 1, cz); markDirty(cx, cz - 1); markDirty(cx, cz + 1);
