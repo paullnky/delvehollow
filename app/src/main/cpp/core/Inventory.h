@@ -47,7 +47,7 @@ inline bool getStack(const uint8_t*& p, const uint8_t* e, Stack& s) {
     // ab 1.82: das Bleichsalz aus 1.81 ist jetzt Salz (früher weißer Marmor); seine Treppe und Stufe die Salztreppe bzw. -stufe
     if (t.type == XITEM && t.dmg == XI_SALT) t = Stack{MARBLE, t.count, 0};
     // (bis 1.88 wurden hier auch Bleichsalztreppe und -stufe umgewandelt; ab 1.89 tragen diese Formen das Rostholz)
-    if (t.type == ACCESSORY && !accKindValid(t.dmg)) t = Stack();  // ab 1.96 auch das entfernte Grubenlicht  // ab 1.89 gibt es keine Asche mehr (ID 232, Zusatzwert 0); ab 1.95 tragen gültige Werte die Accessoires
+    if (t.type == ACCESSORY && !accKindValid(t.dmg)) t = Stack();  // ab 1.96 auch das entfernte Grubenlicht, ab 1.99 der Böenkristall  // ab 1.89 gibt es keine Asche mehr (ID 232, Zusatzwert 0); ab 1.95 tragen gültige Werte die Accessoires
     // bis 1.68 verschwanden hier Kakteen (ID 18); ab 1.69 trägt die 18 die Möbel
     // ab 1.59 tragen 116 (früher Goldschwert) und 128/129 (Pinguinfleisch aus 1.29) Glasscheibe, Zaun und Zauntor
     if (!validStack(t)) return false;

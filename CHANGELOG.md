@@ -2,6 +2,35 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.99 – 05.12.2026
+
+### Neu
+- **LOD (Detailstufen ferner Landschaft):** Neuer Schalter unter Einstellungen, GRAFIK. Ist er an, bleiben bis 8 Chunks um
+  den Spieler alle Chunks echt; dahinter zeigen Detailstufen die Landschaft vereinfacht: Stufe 1 fasst 2 x 2 Blöcke zu einem
+  Voxel zusammen, jede weitere Stufe beginnt doppelt so weit weg und halbiert die Auflösung (bis 16 x 16).
+  - Höhe und Farbe eines Voxels sind das Mittel aller Blöcke, die er ersetzt, aus dem echten Gelände: mit Bäumen, Wasser,
+    Ufern, schwebenden Inseln und eigenen Bauten. Am Übergang gibt es keinen Farbsprung.
+  - Gleiche Flächen werden zu großen Rechtecken zusammengefasst; die ganze ferne Landschaft braucht nur wenige Dutzend
+    Zeichenaufrufe. Schürzen an den Kachelrändern verhindern Spalten zwischen den Stufen.
+  - Jeder Wechsel (echter Chunk zu LOD, Stufe zu Stufe, in beide Richtungen) wird in 0,4 Sekunden mit Blue Noise
+    überblendet. Eine neue Stufe übernimmt erst, wenn sie vollständig fertig ist, dadurch entstehen keine Löcher. Hysterese
+    verhindert Hin- und Herspringen.
+  - Licht, Nebel und Tageszeit kommen aus demselben Shader wie bei den echten Chunks.
+  - Bei Sichtweite 16 sinken in einer Testszene die gezeichneten Dreiecke von rund 1,95 auf 0,54 Millionen und die
+    Zeichenaufrufe von 1687 auf 440.
+
+### Geändert
+- **Funkenfeuerstein:** Jeder Nahkampftreffer setzt Gegner in Brand (vorher mit 10 Prozent Chance).
+- **Kraftfaust:** Stößt Gegner deutlich weiter zurück.
+
+### Entfernt
+- Der Böenkristall. Gespeicherte Böenkristalle verschwinden beim Laden; den Doppelsprung gibt weiterhin die Blitzkette.
+
+### Leistung
+- Vom Spieler veränderte Chunks bleiben nicht mehr dauerhaft im Arbeitsspeicher. Sind sie weit genug entfernt, wird ihr
+  Inhalt im Format des Spielstands aufbewahrt (meist wenige KB statt mehr als 32 KB) und beim Zurückkehren wieder
+  eingesetzt. Der Spielstand schreibt ausgelagerte Chunks unverändert mit.
+
 ## 1.98 – 05.12.2026
 
 ### Geändert

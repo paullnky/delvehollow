@@ -98,6 +98,7 @@ public:
             gen_.generate(cx, cz, c->raw(), c->biome.data(), c->rawMeta(), sv);  // Gelände, Höhlen, Erze, Bäume
             c->compactMeta();  // ab 1.96
             noteSdVer(cx, cz, sv);
+            unpark(k, *c);  // ab 1.99: ausgelagerter veränderter Chunk kommt zurück (Biom aus dem Generator, Blöcke aus dem Speicher)
             c->scanLights();  // ab 1.71 mit Fackeln
             c->markAll();
             it = chunks_.emplace(k, std::move(c)).first;
@@ -144,6 +145,7 @@ public:
         const int cx = c->cx, cz = c->cz;
         const int64_t k = key(cx, cz);
         if (chunks_.count(k)) return false;
+        if (unpark(k, *c)) c->scanLights();  // ab 1.99
         c->markAll();
         chunks_.emplace(k, std::move(c));
         markAround(cx, cz);
@@ -297,6 +299,7 @@ public:
             if (b.seq != c.modSeq || b.uid != c.uid || b.data.empty()) { encodeChunk(c, b.data); b.seq = c.modSeq; b.uid = c.uid; ++saveEncoded; }
             bytes += b.data.size();
         }
+        for (const auto& kv : parked_) { ++n; bytes += kv.second.size(); }  // ab 1.99 ausgelagerte (schon kodiert)
         out.reserve(out.size() + bytes + 4);
         putU32(out, n | META_FLAG | ORIENT_FLAG | META8_FLAG | SD182_FLAG | SD183_FLAG | SD184_FLAG | RW189_FLAG);
         for (auto& kv : chunks_) {
@@ -304,7 +307,57 @@ public:
             const auto& d = saveCache_[kv.first].data;
             out.insert(out.end(), d.begin(), d.end());
         }
+        for (const auto& kv : parked_) out.insert(out.end(), kv.second.begin(), kv.second.end());
     }
+    // ab 1.99: ausgelagerte veränderte Chunks (Schlüssel -> Datensatz wie im Spielstand)
+    std::unordered_map<int64_t, std::vector<uint8_t>> parked_;
+    void park(int64_t k, const Chunk& c) {
+        auto sc = saveCache_.find(k);
+        if (sc != saveCache_.end() && sc->second.uid == c.uid && sc->second.seq == c.modSeq && !sc->second.data.empty()) parked_[k] = std::move(sc->second.data);
+        else encodeChunk(c, parked_[k]);
+        if (sc != saveCache_.end()) saveCache_.erase(sc);
+        parked_[k].shrink_to_fit();
+    }
+    // Datensatz (aktuelles Format) in Blöcke und Zustände auspacken
+    static bool decodeRecord(const std::vector<uint8_t>& b, uint8_t* blocks, uint8_t* meta) {
+        if (b.size() < 12) return false;
+        const uint8_t* p = b.data() + 8; const uint8_t* e = b.data() + b.size();
+        uint32_t rc = 0;
+        if (!getU32(p, e, rc)) return false;
+        size_t n = 0;
+        for (uint32_t r = 0; r < rc; ++r) {
+            if (e - p < 3) return false;
+            const uint32_t len = uint32_t(p[1]) | (uint32_t(p[2]) << 8);
+            if (len == 0 || n + len > size_t(Chunk::SIZE)) return false;
+            std::memset(blocks + n, p[0], len);
+            n += len;
+            p += 3;
+        }
+        if (n != size_t(Chunk::SIZE)) return false;
+        uint32_t nm = 0;
+        if (!getU32(p, e, nm) || e - p < std::ptrdiff_t(nm) * 3) return false;
+        std::memset(meta, 0, Chunk::META_BYTES);
+        for (uint32_t i = 0; i < nm; ++i, p += 3) { const uint32_t j = uint32_t(p[0]) | (uint32_t(p[1]) << 8); if (j < uint32_t(Chunk::META_BYTES)) meta[j] = p[2]; }
+        return true;
+    }
+    // Datensatz in den Chunk schreiben; false = nichts ausgelagert oder Daten unbrauchbar
+    bool unpark(int64_t k, Chunk& c) {
+        auto it = parked_.find(k);
+        if (it == parked_.end()) return false;
+        std::vector<uint8_t> d(static_cast<size_t>(Chunk::SIZE)), m(static_cast<size_t>(Chunk::META_BYTES));
+        const bool ok = decodeRecord(it->second, d.data(), m.data());
+        if (ok) {
+            std::memcpy(c.raw(), d.data(), Chunk::SIZE);
+            std::memcpy(c.rawMeta(), m.data(), Chunk::META_BYTES);
+            c.compactMeta();
+            c.edited = true;
+        }
+        parked_.erase(it);
+        return ok;
+    }
+    // ab 1.99 (LOD): ausgelagerte Chunks lesen, ohne sie zu laden
+    template <class F> void forEachParked(F f) const { for (const auto& kv : parked_) f(int(kv.first >> 32), int(int32_t(uint32_t(kv.first & 0xffffffffu))), kv.second); }
+    template <class F> void forEachChunk(F f) const { for (const auto& kv : chunks_) f(*kv.second); }
 
     // Liest erst alles und prüft es; verändert die Welt nur, wenn die Daten gültig sind.
     bool deserialize(const uint8_t*& p, const uint8_t* e) {
@@ -539,16 +592,21 @@ public:
     int fluidLevel(uint8_t f, int x, int y, int z) const { return get(x, y, z) == f ? int(getMeta(x, y, z)) : -1; }  // ab 1.69 (Wasser, Erdöl)
     size_t waterPending() const { return waterNext_.size(); }
 
-    // Unveränderte Chunks weit weg vom Spieler freigeben (sie werden bei Bedarf identisch neu erzeugt).
-    // Vom Spieler veränderte Chunks bleiben im Speicher, weil der Spielstand sie von hier speichert.
+    // Chunks weit weg vom Spieler freigeben. Unveränderte werden bei Bedarf identisch neu erzeugt. ab 1.99 werden auch vom Spieler
+    // veränderte freigegeben (zwei Chunks weiter draußen, damit es am Rand nicht hin und her geht): ihr Inhalt wird so kodiert wie
+    // im Spielstand (lauflängenkodiert, meist wenige KB statt 32 KB und mehr) und ausgelagert; kommt man zurück, wird der Chunk
+    // erzeugt und mit dem gespeicherten Inhalt überschrieben. Der Spielstand schreibt ausgelagerte Chunks unverändert mit.
+    static constexpr int PARK_MARGIN = 2;
     int unloadFar(int pcx, int pcz, int keepR) {
         int n = 0;
         for (auto it = chunks_.begin(); it != chunks_.end();) {
             const Chunk& c = *it->second;
-            // ab 1.97 kreisförmig wie das Laden (vorher ein Quadrat: in den Ecken blieben Chunks liegen); veränderte bleiben
+            // ab 1.97 kreisförmig wie das Laden (vorher ein Quadrat: in den Ecken blieben Chunks liegen)
             const int64_t dx = int64_t(c.cx) - pcx, dz = int64_t(c.cz) - pcz;
-            if (!c.edited && dx * dx + dz * dz > int64_t(keepR) * keepR + keepR) {
+            const int64_t r = c.edited ? int64_t(keepR) + PARK_MARGIN : int64_t(keepR);
+            if (dx * dx + dz * dz > r * r + r) {
                 const int cx = c.cx, cz = c.cz;
+                if (c.edited) park(it->first, c);
                 it = chunks_.erase(it);
                 markDirty(cx - 1, cz); markDirty(cx + 1, cz); markDirty(cx, cz - 1); markDirty(cx, cz + 1);
                 ++n;
@@ -559,6 +617,9 @@ public:
         return n;
     }
     size_t loadedCount() const { return chunks_.size(); }
+    size_t parkedCount() const { return parked_.size(); }  // ab 1.99
+    size_t parkedBytes() const { size_t b = 0; for (const auto& kv : parked_) b += kv.second.size(); return b; }
+    bool isParked(int cx, int cz) const { return parked_.count(key(cx, cz)) != 0; }
     size_t metaChunkCount() const { size_t n = 0; for (const auto& kv : chunks_) if (kv.second->hasMeta()) ++n; return n; }  // ab 1.96
     void markAllChunks() { for (auto& kv : chunks_) kv.second->markAll(); }  // ab 1.67: alles neu bauen (z. B. Leistungsmodus)
 

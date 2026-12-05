@@ -74,7 +74,7 @@ constexpr uint8_t JELLY_GOO = 241;  // ab 1.63: Quallengelee (lässt die Qualle 
 constexpr uint8_t ACCESSORY = 232;
 // ACC_LIGHT_REMOVED: das Grubenlicht (bis 1.95), ab 1.96 entfernt; die Nummer bleibt frei, damit gespeicherte Sorten stimmen
 enum AccKind : uint16_t { ACC_THORNS = 1, ACC_FIST, ACC_MANA, ACC_SHADOW, ACC_LIGHT_REMOVED, ACC_HEART, ACC_GILLS, ACC_FEATHERFALL,
-                          ACC_ROOT, ACC_GUST, ACC_RAGE, ACC_TIDE, ACC_SPARK, ACC_VENOM, ACC_END };
+                          ACC_ROOT, ACC_GUST_REMOVED /* Böenkristall, ab 1.99 entfernt */, ACC_RAGE, ACC_TIDE, ACC_SPARK, ACC_VENOM, ACC_END };
 constexpr uint8_t WILD_GRASS_SEED = 240;  // ab 1.62: Wildgrassamen (auf jedem Grasblock säen)
 // ab 1.75 Höhlenfunde auf der früheren ID der Kletterkrallen (1.66-1.74): die Sorte steht im dmg (wie beim Kunststoff).
 // dmg 0 sind die alten Kletterkrallen; sie gibt es nicht mehr und sie verschwinden beim Laden (siehe getStack).
@@ -448,7 +448,7 @@ inline const char* raftName(int wood) {
 static_assert(WOOD_DOOR - ITEM_BASE == 61, "Türsymbol (TILE_DOOR_ICON_OAK)");
 inline const char* accName(uint16_t k) {  // ab 1.95
     static const char* N[ACC_END] = {"ACCESSOIRE", "DORNENREIF", "KRAFTFAUST", "MANAQUARZ-RING", "SCHATTENMANTEL", "ACCESSOIRE",
-                                     "HERZSCHLAG-ANHAENGER", "KIEMENMUSCHEL", "STURZFEDER", "WURZELSCHILD", "BOEENKRISTALL", "ZORNSTEIN",
+                                     "HERZSCHLAG-ANHAENGER", "KIEMENMUSCHEL", "STURZFEDER", "WURZELSCHILD", "ACCESSOIRE", "ZORNSTEIN",
                                      "GEZEITENPERLE", "FUNKENFEUERSTEIN", "GIFTZAHN-AMULETT"};
     return N[k < ACC_END ? k : 0];
 }
@@ -609,10 +609,9 @@ inline const std::vector<AccDef>& accessoryDefs() {
         {Stack{ACCESSORY, 1, ACC_GILLS}, "Du kannst viermal so lange unter Wasser atmen.", "You can breathe underwater four times as long."},
         {Stack{ACCESSORY, 1, ACC_FEATHERFALL}, "Du nimmst nur halb so viel Fallschaden.", "You take only half as much fall damage."},
         {Stack{ACCESSORY, 1, ACC_ROOT}, "Wurzeln halten dich am Boden: Kein Treffer stoesst dich zurueck.", "Roots hold you to the ground: no hit knocks you back."},
-        {Stack{ACCESSORY, 1, ACC_GUST}, "Doppelsprung: In der Luft noch einmal springen.", "Double jump: jump once more in the air."},
         {Stack{ACCESSORY, 1, ACC_RAGE}, "Je weniger Leben du hast, desto mehr Schaden machst du, bis zu 30 Prozent mehr.", "The less health you have, the more damage you deal, up to 30 percent more."},
         {Stack{ACCESSORY, 1, ACC_TIDE}, "Du schwimmst doppelt so schnell.", "You swim twice as fast."},
-        {Stack{ACCESSORY, 1, ACC_SPARK}, "Nahkampftreffer setzen Gegner mit 10 Prozent Chance in Brand.", "Melee hits set enemies on fire with a 10 percent chance."},
+        {Stack{ACCESSORY, 1, ACC_SPARK}, "Jeder Nahkampftreffer setzt Gegner in Brand.", "Every melee hit sets enemies on fire."},
         {Stack{ACCESSORY, 1, ACC_VENOM}, "Nahkampftreffer vergiften Gegner 4 Sekunden lang.", "Melee hits poison enemies for 4 seconds."},
     };
     return D;
@@ -624,7 +623,7 @@ inline const AccDef* accDef(const Stack& s) {
     return nullptr;
 }
 inline bool isAccessory(const Stack& s) { return accDef(s) != nullptr; }
-inline bool accKindValid(uint16_t k) { return k >= ACC_THORNS && k < ACC_END && k != ACC_LIGHT_REMOVED; }  // ab 1.96
+inline bool accKindValid(uint16_t k) { return k >= ACC_THORNS && k < ACC_END && k != ACC_LIGHT_REMOVED && k != ACC_GUST_REMOVED; }  // ab 1.96, ab 1.99 ohne Böenkristall
 constexpr int STACK_MAX = 128;  // ab 1.61 (vorher 64)
 inline int stackMax(uint8_t t, uint16_t d = 0) {  // ab 1.75 mit dmg: die Spinnenkette einzeln
     if (t == XITEM) return d == XI_SPIDER_NECKLACE || d == XI_SULFUR_NECKLACE || d == XI_CAN || d == XI_SUD_BUCKET ? 1 : STACK_MAX;  // ab 1.80 auch die Gießkanne einzeln  // (der Zerkleinerer stapelt wie Öfen)

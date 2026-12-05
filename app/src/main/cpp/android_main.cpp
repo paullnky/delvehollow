@@ -47,6 +47,7 @@
 #include "Skins.h"  // ab 1.74 Skin-Editor
 #include "Player.h"
 #include "WorldMap.h"
+#include "Lod.h"  // ab 1.99 Detailstufen ferner Landschaft
 #include "Stats.h"
 #include "Clouds.h"
 #include "Handbook.h"
@@ -178,6 +179,7 @@ uniform float u_nv;     // ab 1.75 Nachtsicht (violetter Pilz): 0 = aus, 1 = all
 uniform float u_water;   // ab 1.79 1 = Wasser-Durchgang
 uniform float u_emitAll; // ab 1.79 1 = Leuchtmaske immer lesen (Tiere, Teilchen)
 uniform float u_camOpen; // ab 1.79 1 = Kamera draußen
+uniform vec3 u_org;      // ab 1.99 Ursprung der Zeichenkoordinaten in der Welt (für die Chunk-Maske der Überblendung)
 out vec2 v_uv;
 out vec3 v_light;  // ab 1.66: fertiges Licht je Ecke (die Rechnung samt pow lief bis 1.65 für jedes Pixel)
 out float v_fog;
@@ -193,7 +195,7 @@ void main() {
     float d = (u_water > 0.5 && flag > 0.5) ? clamp((flag - 1.0) / 6.0, 0.0, 1.0) : 0.0;
     float wet = (u_water > 0.5 && flag > 0.5) ? 1.0 : 0.0;
     float glow = (u_water < 0.5 && (u_emitAll > 0.5 || flag > 0.5)) ? 2.0 : 1.0;
-    v_ext = vec4(max(smoothstep(0.18, 0.62, a_sky), u_camOpen), wet > 0.5 ? mix(0.82, 1.18, d) : glow, vec2(0.0));  // zw ab 1.96 ungenutzt (Lichtflecken unter Wasser entfernt)
+    v_ext = vec4(max(smoothstep(0.18, 0.62, a_sky), u_camOpen), wet > 0.5 ? mix(0.82, 1.18, d) : glow, p.xz + u_org.xz);  // zw ab 1.99 Weltlage (Chunk-Maske)
     // Handfackel: nimmt wie eine gesetzte Fackel je Block Abstand eine Stufe ab (Stufe 13 an der Quelle), ohne Schatten
     float hl = clamp((13.0 - distance(p, u_hand.xyz)) / 14.0, 0.0, 1.0);
     float handL = u_hand.w > 0.5 ? pow(hl, 1.8) : 0.0;
@@ -241,6 +243,15 @@ uniform vec4 u_flowCells; // ab 1.80 Atlas-Zellen des fallenden (xy) und fließe
 uniform float u_water;    // (auch im Vertex-Shader) 1 = Wasser-Durchgang
 uniform vec4 u_flowCells2; // ab 1.81 dasselbe für den Schwefelsud
 uniform vec2 u_mistCell;   // ab 1.81 Schwefelnebel: wirbelt langsam (nur im festen Durchgang)
+// ab 1.99 Überblendung (LOD und echte Chunks): ein Pixel bleibt, wenn sein Blue-Noise-Wert in [u_dLo, u_dHi) liegt. Zwei
+// Flächen mit sich ergänzenden Bereichen ergeben zusammen immer genau ein volles Bild; der Wechsel dauert 0,4 s.
+// u_lodMaskOn: Chunks, die echt gezeichnet werden, aus dem LOD ausschneiden (Maske je Chunk, 128 x 128 umlaufend)
+uniform float u_dith;
+uniform float u_dLo;
+uniform float u_dHi;
+uniform float u_lodMaskOn;
+uniform sampler2D u_noise;
+uniform sampler2D u_lodMask;
 out vec4 o_color;
 void main() {
     vec4 t;
@@ -257,7 +268,13 @@ void main() {
         l.y = fract(l.y - u_time * sp);
         t = textureGrad(u_tex, (cell + clamp(l, 0.004, 0.996)) / 64.0, dFdx(v_uv), dFdy(v_uv));
     } else t = texture(u_tex, v_uv);
-    if (t.a < u_cut) discard;  // durchsichtige Stellen (Laub)
+    /*CUT*/if (t.a < u_cut) discard;  // durchsichtige Stellen (Laub)
+    if (u_dith > 0.5) {
+        float n = texture(u_noise, gl_FragCoord.xy / 64.0).r * (255.0 / 256.0) + 0.5 / 256.0;
+        float lo = u_dLo;
+        if (u_lodMaskOn > 0.5) lo = max(lo, texture(u_lodMask, (mod(floor(v_ext.zw / 16.0), 128.0) + 0.5) / 128.0).r);
+        if (n < lo || n >= u_dHi) discard;
+    }/*CUT_END*/
     vec3 lit = v_light;
     if (v_ext.y > 1.5) lit = max(lit, vec3(texture(u_emit, v_uv).r));  // leuchtet, ohne Licht auszusenden
     vec3 c = t.rgb * lit * u_tint;
@@ -418,6 +435,7 @@ struct GpuChunk {
     GLsizei count = 0, wcount = 0;      // Summe der Indizes (0 = nichts zu zeichnen)
     uint64_t seq = 0;             // höchste hochgeladene Nummer
     double born = -1;             // ab 1.55: Zeit des ersten Hochladens (sanftes Einblenden)
+    float realA = 0.f;            // ab 1.99 mit LOD: wie weit der echte Chunk das LOD ersetzt (0..1, Überblendung)
 };
 
 // Sichtkegel (Frustum) aus der Kameramatrix: 6 Ebenen; ein Quader ist sichtbar, wenn er vor allen Ebenen liegt
@@ -543,10 +561,9 @@ struct Game {
     void initSolidProgram() {
         uSync.clear();
         std::string fs = WORLD_FS;
-        const std::string cut = "if (t.a < u_cut) discard;";
-        const size_t at = fs.find(cut);
-        if (at == std::string::npos) { progSolid = 0; return; }
-        fs.replace(at, cut.size(), "");
+        const size_t at = fs.find("/*CUT*/"), end = fs.find("/*CUT_END*/");  // ab 1.99 Alpha-Test samt Überblendung
+        if (at == std::string::npos || end == std::string::npos || end < at) { progSolid = 0; return; }
+        fs.erase(at, end + 11 - at);
         progSolid = buildProgram(WORLD_VS, fs.c_str());
         GLint ok = 0;
         glGetProgramiv(progSolid, GL_LINK_STATUS, &ok);
@@ -589,6 +606,8 @@ struct Game {
     GLint uPosScale = -1, uPosOff = -1;  // ab 1.65
     GLint uMvp = -1, uCam = -1, uFog = -1, uSky = -1, uAmb = -1, uRes = -1, uColor = -1;
     GLint uTexW = -1, uTexU = -1, uUseTex = -1, uAlpha = -1, uLMvp = -1, uLColor = -1;
+    GLint uDith = -1, uDLo = -1, uDHi = -1, uLodMaskOn = -1, uOrg = -1;  // ab 1.99 Überblendung
+    static constexpr int LOD_NOISE_UNIT = 5, LOD_MASK_UNIT = 6;
     GLuint tex = 0;  // Textur-Atlas
     GLuint emitTex = 0;  // ab 1.79 Leuchtmaske zum Atlas (Einheit 1)
     GLuint progBlit = 0; GLint uBlitTex = -1;  // ab 1.79 Zwischenbild auf den Bildschirm
@@ -1402,7 +1421,10 @@ struct Game {
 
     // ----- Optionen (Hauptmenü): Sichtweite 4-16 Chunks, Lautstärke 0-100; gespeichert in options.cfg -----
     int viewR = 8;
-    int fullR() const { return viewR; }  // Radius der geladenen Chunks (= Sichtweite)
+    // Radius der geladenen Chunks (= Sichtweite); ab 1.99 mit LOD höchstens 8 Chunks, dahinter die Detailstufen
+    int fullR() const { return lodActive() ? std::min(viewR, lod::REAL_CHUNKS) : viewR; }
+    bool lodOn = false;  // ab 1.99 Option LOD (Grafik)
+    bool lodActive() const { return lodOn && !inSulfurNow(); }
     int volumePct = 80;
     bool musicAlways = false;    // ab 1.85: Musik immer an (nach jedem Stück nur ein paar Sekunden Pause)
     int musicPct = 30;           // ab 1.50: Musiklautstärke (eigener Regler); ab 1.82 Vorgabe 30 (vorher 60)
@@ -1595,6 +1617,7 @@ struct Game {
                 if (std::sscanf(line, "autojump=%d", &v) == 1) autoJump = v != 0;
                 if (std::sscanf(line, "showfps=%d", &v) == 1) showFps = v != 0;
                 if (std::sscanf(line, "showperf=%d", &v) == 1) showPerf = v != 0;  // ab 1.96
+                if (std::sscanf(line, "lod=%d", &v) == 1) lodOn = v != 0;  // ab 1.99
                 if (std::sscanf(line, "fov=%d", &v) == 1) fovDeg = std::max(FOV_MIN, std::min(FOV_MAX, v));
                 if (std::sscanf(line, "look=%d", &v) == 1) lookPct = std::max(0, std::min(100, v));
                 if (std::sscanf(line, "clock=%d", &v) == 1) showClock = v != 0;
@@ -1623,6 +1646,7 @@ struct Game {
         if (!f) return;
         std::fprintf(f, "optver=182\nshowfps=%d\nfov=%d\n", showFps ? 1 : 0, fovDeg);
         std::fprintf(f, "showperf=%d\n", showPerf ? 1 : 0);  // ab 1.96
+        std::fprintf(f, "lod=%d\n", lodOn ? 1 : 0);  // ab 1.99
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, lowPerf ? 1 : 0, texRotate ? 1 : 0, invertLook ? 1 : 0);
         for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
@@ -1772,6 +1796,10 @@ struct Game {
         uEmitAll = glGetUniformLocation(progWorld, "u_emitAll");
         uCamOpen = glGetUniformLocation(progWorld, "u_camOpen");
         uCut = glGetUniformLocation(progWorld, "u_cut");
+        uDith = glGetUniformLocation(progWorld, "u_dith"); uDLo = glGetUniformLocation(progWorld, "u_dLo"); uDHi = glGetUniformLocation(progWorld, "u_dHi");
+        uLodMaskOn = glGetUniformLocation(progWorld, "u_lodMaskOn"); uOrg = glGetUniformLocation(progWorld, "u_org");
+        glUniform1i(glGetUniformLocation(progWorld, "u_noise"), LOD_NOISE_UNIT); glUniform1i(glGetUniformLocation(progWorld, "u_lodMask"), LOD_MASK_UNIT);
+        glUniform1f(uDith, 0.f); glUniform1f(uDLo, 0.f); glUniform1f(uDHi, 1.f); glUniform1f(uLodMaskOn, 0.f);
         glUniform1i(uEmit, 1);
         glUniform1f(uCut, 0.5f); glUniform1f(uEmitAll, 1.f); glUniform1f(uCamOpen, 1.f);
         glUniform1f(uUnder, 0.f); glUniform1f(uWater, 0.f); glUniform1f(uTime, 0.f);
@@ -1853,6 +1881,7 @@ struct Game {
         }
 
         gpu.clear();  // neuer Kontext: alte Buffer sind weg
+        lodLoseGL();  // ab 1.99 ebenso die LOD-Kacheln und -Texturen
         fbo = fboColor = fboDepth = 0; fboW = fboH = 0; fboOn = false; fboFailed = false;  // ab 1.79 Zwischenbild neu anlegen
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;  // Wolken neu aufbauen
         // ab 1.67: auch der UI-Puffer gehört zum alten Kontext. Bis dahin blieb sein Name stehen und fiel nach dem Zurückkehren
@@ -1868,6 +1897,7 @@ struct Game {
     void termGL() {
         ready = false;
         gpu.clear();
+        lodLoseGL();
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;
         uiVbo = 0; uiVboCap = 0; mapTex = 0; mapTexVer = ~0u;
         for (auto& t : thumbTex) t = 0;
@@ -3897,7 +3927,7 @@ struct Game {
         const bool jumpEdge = jumpHeld && !jumpPrev;
         jumpPrev = jumpHeld;
         if (startGround || onGround || inWater || inLava || ladder) airJumpUsed = false;
-        if (!startGround && !onGround && !inWater && !inLava && !ladder && jumpEdge && !airJumpUsed && (wearsJewel(BOLT_NECKLACE) || wearsAcc(ACC_GUST)) && riding < 0) {  // ab 1.95 auch der Böenkristall
+        if (!startGround && !onGround && !inWater && !inLava && !ladder && jumpEdge && !airJumpUsed && wearsJewel(BOLT_NECKLACE) && riding < 0) {  // (der Böenkristall ab 1.99 entfernt)
             airJumpUsed = true;
             vy = 9.f;
             ++stats.jumps;
@@ -5681,7 +5711,7 @@ struct Game {
     // Treffer auf ein Tier (Schlag oder ab 1.61 Stein der Steinschleuder): Schaden, Rückstoß, Flucht bzw. Gegenwehr
     // ab 1.95 Zornstein: bis zu 30 % mehr Nahkampfschaden, je weniger Leben (linear: volles Leben +0 %, fast tot +30 %)
     float rageMul() const { return wearsAcc(ACC_RAGE) ? 1.f + ACC_RAGE_MAX * std::max(0.f, std::min(1.f, 1.f - hp / MAX_HP)) : 1.f; }
-    static constexpr float ACC_RAGE_MAX = 0.30f, ACC_THORNS_PART = 0.25f, ACC_FIST_KB = 1.6f, ACC_FIST_CD = 0.45f, ACC_SPARK_P = 0.10f,
+    static constexpr float ACC_RAGE_MAX = 0.30f, ACC_THORNS_PART = 0.25f, ACC_FIST_KB = 2.6f, ACC_FIST_CD = 0.45f, ACC_SPARK_P = 1.0f,
                            ACC_VENOM_S = 4.f, ACC_MANA_MUL = 1.5f, ACC_SHADOW_MUL = 0.5f, ACC_GILLS_MUL = 4.f, ACC_FALL_MUL = 0.5f, ACC_TIDE_MUL = 2.f;
     void hitMob(size_t best, float dmg, V3 d, bool swordHit, bool melee = false) {  // dmg in alten Einheiten (Schwerttabelle usw.), ab 1.69 x10; melee ab 1.95 (Accessoires)
         dmg *= HP_SCALE * soupBoost();  // ab 1.78 Gemüsesuppe: 15 % mehr Schaden
@@ -5689,7 +5719,7 @@ struct Game {
             dmg *= rageMul();
             Mob& t = mobs[best];
             if (wearsAcc(ACC_VENOM)) t.poisonLeft = std::max(t.poisonLeft, ACC_VENOM_S * 2.f * HP_SCALE);  // Gift: 20 HP je Sekunde
-            if (wearsAcc(ACC_SPARK) && frand() < ACC_SPARK_P) { t.fireT = 3.f; t.dotT = 3.f; t.dotTick = 0.f; }  // wie der Feuerstab
+            if (wearsAcc(ACC_SPARK) && frand() < ACC_SPARK_P) { t.fireT = 3.f; t.dotT = 3.f; t.dotTick = 0.f; }  // wie der Feuerstab; ab 1.99 immer (vorher 10 Prozent)
         }
         if (sulfurMob(mobs[best].type) && mobs[best].type != MOB_WARDEN) dmg *= SULFUR_HIT_MUL;  // ab 1.82: Basaltkoloss und Glimmauge nehmen nur halben Schaden
         Mob& m = mobs[best];
@@ -8634,6 +8664,376 @@ struct Game {
         pcz = World::floorDiv((int)std::floor(pos.z), CZ);
     }
 
+    // ===================== ab 1.99: LOD (Detailstufen ferner Landschaft, siehe core/Lod.h) =====================
+    // Kacheln bilden einen Baum: eine Kachel der Stufe k zerfällt in 4 der Stufe k-1, sobald der Spieler näher als D_k kommt
+    // (D_1 = Radius der echten Chunks, jede Stufe doppelt so weit; mit Hysterese 0,9/1,1, damit nichts hin und her springt).
+    // Gezeigt wird eine neue Kachel erst, wenn alles, was sie ersetzt, fertig ist; dann blenden alte und neue Kacheln in 0,4 s
+    // mit Blue Noise ineinander über (die Bereiche ergänzen sich, es gibt nie Löcher). Echte Chunks und LOD ebenso: jeder
+    // echte Chunk hat einen Anteil realA, der in die Chunk-Maske geht; das LOD zeigt dort nur den Rest.
+    struct LodJob { int lvl = 1, tx = 0, tz = 0; uint32_t epoch = 0, seed = 0; int terrain = 0, worldMode = 0;
+                    std::shared_ptr<lod::SumStore> store; std::shared_ptr<const lod::TileColors> colors; };
+    struct LodResult { int lvl = 1, tx = 0, tz = 0; uint32_t epoch = 0; lod::TileMesh mesh; int generated = 0; };
+    struct LodGenState { std::unique_ptr<wgen::Gen> gen; uint32_t seed = 0; int terrain = -1; };
+    static bool lodWork(LodGenState& g, LodJob& j, LodResult& r) {
+        if (!g.gen || g.seed != j.seed || g.terrain != j.terrain) {
+            g.gen = std::make_unique<wgen::Gen>(int64_t(j.seed)); g.seed = j.seed; g.terrain = j.terrain;
+            g.gen->setTerrain(j.terrain);
+        }
+        g.gen->setWorldMode(j.worldMode);
+        std::vector<uint8_t> b(static_cast<size_t>(Chunk::SIZE)), m(static_cast<size_t>(Chunk::SIZE));
+        uint8_t bio[256];
+        int made = 0;
+        auto sumFn = [&](int cx, int cz) -> std::shared_ptr<const lod::ChunkSum> {
+            if (auto p = j.store->get(cx, cz)) return p;
+            g.gen->generate(cx, cz, b.data(), bio, m.data());
+            auto s = std::make_shared<lod::ChunkSum>();
+            uint8_t il[256];
+            lod::islandLow(cx, cz, [&](double a, double b2, double c, double d, std::vector<wgen::Gen::Island>& o) { g.gen->islandsNear(a, b2, c, d, o); }, il);
+            lod::summarize(b.data(), m.data(), bio, *j.colors, *s, il);
+            j.store->putIf(j.epoch, cx, cz, s);
+            ++made;
+            return s;
+        };
+        lod::buildTile(j.lvl, j.tx, j.tz, sumFn, r.mesh);
+        r.lvl = j.lvl; r.tx = j.tx; r.tz = j.tz; r.epoch = j.epoch; r.generated = made;
+        return true;
+    }
+    LodGenState lodGs_[2];
+    std::unique_ptr<BgWorker<LodJob, LodResult>> lodW[2];
+    std::shared_ptr<lod::SumStore> lodStore = std::make_shared<lod::SumStore>();
+    std::shared_ptr<lod::TileColors> lodColors;
+    uint32_t lodEpoch = 1;
+    struct LodNode {
+        int lvl = 1, tx = 0, tz = 0;
+        GLuint vao = 0, vbo = 0, ibo = 0; GLsizei n = 0; float minY = 0.f, maxY = 0.f;
+        bool ready = false, requested = false, stale = false, split = false;
+        int mode = 0;  // 0 nicht gezeigt, 1 blendet ein, 2 voll, 3 blendet aus
+        float f = 0.f;
+        double seen = 0.0;
+    };
+    std::unordered_map<uint64_t, LodNode> lodNodes;
+    std::vector<uint64_t> lodDesired;
+    std::unordered_set<uint64_t> lodDesiredSet;
+    GLuint lodPalTex = 0, lodNoiseTex = 0, lodMaskTex = 0;
+    std::vector<uint8_t> lodMaskPx;
+    bool lodWasActive = false;
+    uint32_t lodGenEpochSeen = 0;
+    double lodLastT = 0.0, lodPinT = 0.0, lodTrimT = 0.0;
+    std::unordered_map<int64_t, uint32_t> lodPinSeq;  // veränderter Chunk -> modSeq der letzten Zusammenfassung
+    int lodTris = 0, lodDraws = 0, lodGenerated = 0;  // (Anzeige, Tests)
+    static int floorDivI(int a, int b) { return World::floorDiv(a, b); }
+    static void lodRect(int lvl, int tx, int tz, float& x0, float& z0, float& x1, float& z1) {
+        const float T = float(lod::tileBlocks(lvl));
+        x0 = tx * T; z0 = tz * T; x1 = x0 + T; z1 = z0 + T;
+    }
+    float lodDist(int lvl, int tx, int tz) const {
+        float x0, z0, x1, z1; lodRect(lvl, tx, tz, x0, z0, x1, z1);
+        const float dx = std::max({x0 - pos.x, 0.f, pos.x - x1}), dz = std::max({z0 - pos.z, 0.f, pos.z - z1});
+        return std::sqrt(dx * dx + dz * dz);
+    }
+    void lodEnsure() {
+        if (!lodColors) { lodColors = std::make_shared<lod::TileColors>(); if (!atlasPx.empty()) lodColors->build(atlasPx); }
+        for (int i = 0; i < 2; ++i)
+            if (!lodW[i]) lodW[i] = std::make_unique<BgWorker<LodJob, LodResult>>([this, i](LodJob& j, LodResult& r) { return lodWork(lodGs_[i], j, r); });
+        if (!lodPalTex) {
+            std::vector<uint8_t> px; lod::buildPalette(px);
+            glGenTextures(1, &lodPalTex);
+            glBindTexture(GL_TEXTURE_2D, lodPalTex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, lod::PAL, lod::PAL, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glBindTexture(GL_TEXTURE_2D, tex);
+        }
+        if (!lodNoiseTex) {
+            static const std::vector<uint8_t> bn = lod::blueNoise64();
+            glActiveTexture(GL_TEXTURE0 + LOD_NOISE_UNIT);
+            glGenTextures(1, &lodNoiseTex);
+            glBindTexture(GL_TEXTURE_2D, lodNoiseTex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 64, 64, 0, GL_RED, GL_UNSIGNED_BYTE, bn.data());
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            glActiveTexture(GL_TEXTURE0 + LOD_MASK_UNIT);
+            glGenTextures(1, &lodMaskTex);
+            glBindTexture(GL_TEXTURE_2D, lodMaskTex);
+            lodMaskPx.assign(128 * 128, 0);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 128, 128, 0, GL_RED, GL_UNSIGNED_BYTE, lodMaskPx.data());
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glActiveTexture(GL_TEXTURE0);
+        }
+    }
+    // Grafik-Kontext verloren: Namen vergessen (nicht löschen, sie gehören dem alten Kontext); alles wird neu gebaut
+    void lodLoseGL() {
+        for (auto& kv : lodNodes) { kv.second.vao = kv.second.vbo = kv.second.ibo = 0; kv.second.n = 0; }
+        lodNodes.clear();
+        lodPalTex = lodNoiseTex = lodMaskTex = 0;
+        lodWasActive = false;  // beim nächsten Bild sauber neu beginnen
+    }
+    void lodFreeNode(LodNode& n) {
+        if (n.vao) glDeleteVertexArrays(1, &n.vao);
+        if (n.vbo) glDeleteBuffers(1, &n.vbo);
+        if (n.ibo) glDeleteBuffers(1, &n.ibo);
+        n.vao = n.vbo = n.ibo = 0; n.n = 0; n.ready = false;
+    }
+    // alles verwerfen (Welt gewechselt, LOD aus): neue Epoche, Ergebnisse alter Aufträge werden verworfen
+    void lodClear() {
+        for (auto& kv : lodNodes) lodFreeNode(kv.second);
+        lodNodes.clear(); lodDesired.clear(); lodDesiredSet.clear(); lodPinSeq.clear();
+        ++lodEpoch;
+        lodStore->clear();
+        lodStore->epoch = lodEpoch;
+        for (auto& kv : gpu) kv.second.realA = 1.f;
+    }
+    void lodIslands(int cx, int cz, uint8_t il[256]) const {
+        lod::islandLow(cx, cz, [&](double a, double b, double c, double d, std::vector<wgen::Gen::Island>& o) { world.islandsNear(a, b, c, d, o); }, il);
+    }
+    std::shared_ptr<lod::ChunkSum> lodSummarize(const Chunk& c) const {
+        auto s = std::make_shared<lod::ChunkSum>();
+        uint8_t il[256]; lodIslands(c.cx, c.cz, il);
+        lod::summarize(c.raw(), c.rawMeta(), c.biome.data(), *lodColors, *s, il);
+        return s;
+    }
+    // Kacheln, die den Chunk enthalten, neu bauen lassen (die alte bleibt sichtbar, bis die neue da ist)
+    void lodInvalidate(int cx, int cz) {
+        for (int l = 1; l <= lod::LEVELS; ++l) {
+            const int tc = lod::tileChunks(l);
+            auto it = lodNodes.find(lod::tkey(l, floorDivI(cx, tc), floorDivI(cz, tc)));
+            if (it != lodNodes.end() && (it->second.ready || it->second.requested)) { it->second.stale = true; it->second.requested = false; }
+        }
+    }
+    // veränderte Chunks: Zusammenfassung aus dem echten Inhalt (auch ausgelagerte), damit das LOD die Bauten zeigt
+    void lodPinEdited(bool all, int pcx, int pcz) {
+        const int r = fullR();
+        world.forEachChunk([&](const Chunk& c) {
+            if (!c.edited) return;
+            const int dx = c.cx - pcx, dz = c.cz - pcz;
+            if (!all && dx * dx + dz * dz <= r * r + r) return;  // im Bereich der echten Chunks egal (dort maskiert)
+            const int64_t k = lod::ckey(c.cx, c.cz);
+            auto it = lodPinSeq.find(k);
+            if (it != lodPinSeq.end() && it->second == c.modSeq) return;
+            lodStore->pin(c.cx, c.cz, lodSummarize(c));
+            lodPinSeq[k] = c.modSeq;
+            if (!all) lodInvalidate(c.cx, c.cz);
+        });
+        if (all) {
+            std::vector<uint8_t> bl(static_cast<size_t>(Chunk::SIZE)), me(static_cast<size_t>(Chunk::META_BYTES));
+            world.forEachParked([&](int cx, int cz, const std::vector<uint8_t>& rec) {
+                if (lodPinSeq.count(lod::ckey(cx, cz))) return;
+                if (!World::decodeRecord(rec, bl.data(), me.data())) return;
+                uint8_t bio[256];
+                for (int z = 0; z < 16; ++z) for (int x = 0; x < 16; ++x) bio[z * 16 + x] = uint8_t(world.biomeAt(cx * 16 + x, cz * 16 + z));
+                auto s = std::make_shared<lod::ChunkSum>();
+                uint8_t il[256]; lodIslands(cx, cz, il);
+                lod::summarize(bl.data(), me.data(), bio, *lodColors, *s, il);
+                lodStore->pin(cx, cz, s);
+                lodPinSeq[lod::ckey(cx, cz)] = 0;
+            });
+        }
+    }
+    // frisch erzeugter (unveränderter) echter Chunk: seine Zusammenfassung spart dem LOD das zweite Erzeugen
+    void lodNoteGenerated(const Chunk& c) {
+        if (!lodActive() || !lodColors || !lodColors->ready || c.edited) return;
+        lodStore->put(c.cx, c.cz, lodSummarize(c));
+    }
+    bool lodCovered(int cx, int cz) const {  // zeigt das LOD diesen Chunk vollständig (fertig, nicht veraltet)?
+        for (int l = 1; l <= lod::LEVELS; ++l) {
+            const int tc = lod::tileChunks(l);
+            auto it = lodNodes.find(lod::tkey(l, floorDivI(cx, tc), floorDivI(cz, tc)));
+            if (it != lodNodes.end() && it->second.mode == 2 && !it->second.stale) return true;
+        }
+        return false;
+    }
+    void lodUpload(LodNode& n, const lod::TileMesh& m) {
+        if (!n.vao) { glGenVertexArrays(1, &n.vao); glGenBuffers(1, &n.vbo); glGenBuffers(1, &n.ibo); }
+        glBindVertexArray(n.vao);
+        glBindBuffer(GL_ARRAY_BUFFER, n.vbo);
+        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(m.v.size() * sizeof(lod::LodVertex)), m.v.data(), GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, n.ibo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(m.idx.size() * sizeof(uint32_t)), m.idx.data(), GL_STATIC_DRAW);
+        const GLsizei st = sizeof(lod::LodVertex);
+        for (int a = 0; a <= 6; ++a) glEnableVertexAttribArray(GLuint(a));
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, st, (void*)0);
+        glVertexAttribPointer(1, 2, GL_UNSIGNED_SHORT, GL_TRUE, st, (void*)12);
+        glVertexAttribPointer(2, 1, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)16);
+        glVertexAttribPointer(3, 1, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)17);
+        glVertexAttribPointer(4, 1, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)18);
+        glVertexAttribPointer(5, 1, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)19);
+        glVertexAttribPointer(6, 2, GL_UNSIGNED_BYTE, GL_FALSE, st, (void*)20);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        n.n = GLsizei(m.idx.size()); n.minY = m.minY; n.maxY = m.maxY;
+        n.ready = true; n.stale = false; n.requested = false;
+    }
+    // gewünschte Kacheln (Blätter des Baums) bestimmen
+    void lodCollect(int lvl, int tx, int tz, float R, float D1, double t) {
+        const float d = lodDist(lvl, tx, tz);
+        if (d > R) return;
+        LodNode& n = lodNodes[lod::tkey(lvl, tx, tz)];
+        n.lvl = lvl; n.tx = tx; n.tz = tz; n.seen = t;
+        if (lvl > 1) {
+            const float Dk = D1 * float(1 << (lvl - 1));
+            n.split = n.split ? d < Dk * 1.1f : d < Dk * 0.9f;
+            if (n.split) {
+                for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) lodCollect(lvl - 1, tx * 2 + a, tz * 2 + b, R, D1, t);
+                return;
+            }
+        }
+        lodDesired.push_back(lod::tkey(lvl, tx, tz));
+    }
+    static bool lodInside(const LodNode& a, const LodNode& b) {  // liegt a (feiner) in b?
+        if (a.lvl >= b.lvl) return false;
+        const int sh = b.lvl - a.lvl;
+        return (a.tx >> sh) == b.tx && (a.tz >> sh) == b.tz;
+    }
+    void lodUpdate() {
+        const double t = now();
+        const float dt = lodLastT > 0.0 ? float(std::min(0.1, t - lodLastT)) : 0.f;
+        lodLastT = t;
+        const bool act = lodActive();
+        if (act != lodWasActive || (act && lodGenEpochSeen != genEpoch)) {  // an/aus, neue Welt oder Weltwechsel: neu beginnen
+            lodWasActive = act;
+            lodGenEpochSeen = genEpoch;
+            lodClear();
+            rebuildOffsets();
+            if (act) { lodEnsure(); int pcx, pcz; playerChunk(pcx, pcz); lodPinEdited(true, pcx, pcz); }
+        }
+        if (!act) return;
+        lodEnsure();
+        if (!lodColors->ready) { if (atlasPx.empty()) return; lodColors->build(atlasPx); }
+        int pcx, pcz; playerChunk(pcx, pcz);
+        if (t - lodPinT > 0.5) { lodPinT = t; lodPinEdited(false, pcx, pcz); }
+        // 1. fertige Kacheln übernehmen
+        for (auto& w : lodW) {
+            LodResult r;
+            while (w->pop(r)) {
+                if (r.epoch != lodEpoch) continue;
+                lodGenerated += r.generated;
+                auto it = lodNodes.find(lod::tkey(r.lvl, r.tx, r.tz));
+                if (it == lodNodes.end()) continue;
+                if (it->second.stale && it->second.requested) continue;  // inzwischen schon wieder veraltet
+                lodUpload(it->second, r.mesh);
+            }
+        }
+        // 2. gewünschte Kacheln
+        lodDesired.clear();
+        const float R = viewR * 16.f + 8.f, D1 = fullR() * 16.f;
+        const int T4 = lod::tileBlocks(lod::LEVELS);
+        for (int tx = floorDivI(int(pos.x - R), T4); tx <= floorDivI(int(pos.x + R), T4); ++tx)
+            for (int tz = floorDivI(int(pos.z - R), T4); tz <= floorDivI(int(pos.z + R), T4); ++tz) lodCollect(lod::LEVELS, tx, tz, R, D1, t);
+        lodDesiredSet.clear(); lodDesiredSet.insert(lodDesired.begin(), lodDesired.end());
+        // 3. Aufträge: die nächsten zuerst, höchstens 3 je Thread unterwegs
+        {
+            std::vector<std::pair<float, LodNode*>> want;
+            for (uint64_t k : lodDesired) { LodNode& n = lodNodes[k]; if ((!n.ready || n.stale) && !n.requested) want.push_back({lodDist(n.lvl, n.tx, n.tz) * (n.stale ? 0.5f : 1.f), &n}); }
+            std::sort(want.begin(), want.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (auto& w : want) {
+                BgWorker<LodJob, LodResult>* best = nullptr;
+                for (auto& wk : lodW) if (wk->inFlight() < 3 && (!best || wk->inFlight() < best->inFlight())) best = wk.get();
+                if (!best) break;
+                LodJob j; j.lvl = w.second->lvl; j.tx = w.second->tx; j.tz = w.second->tz; j.epoch = lodEpoch;
+                j.seed = world.seed(); j.terrain = world.terrain(); j.worldMode = world.worldMode(); j.store = lodStore; j.colors = lodColors;
+                best->push(std::move(j));
+                w.second->requested = true;
+            }
+        }
+        // 4. Zeigen und Überblenden
+        std::vector<LodNode*> shown;
+        for (auto& kv : lodNodes) if (kv.second.mode != 0) shown.push_back(&kv.second);
+        for (uint64_t k : lodDesired) {
+            LodNode& L = lodNodes[k];
+            if (!L.ready) continue;
+            if (L.mode == 3) { L.mode = 2; L.f = 1.f; continue; }  // wieder gebraucht (selten): bleibt
+            if (L.mode != 0) continue;
+            LodNode* anc = nullptr; std::vector<LodNode*> desc;
+            for (LodNode* S : shown) { if (S == &L) continue; if (lodInside(L, *S)) anc = S; else if (lodInside(*S, L)) desc.push_back(S); }
+            if (anc) {  // feinere Kacheln ersetzen eine gröbere: erst, wenn alle gewünschten darin fertig sind
+                if (anc->mode == 3) continue;
+                bool all = true;
+                std::vector<LodNode*> group;
+                for (uint64_t k2 : lodDesired) { LodNode& Q = lodNodes[k2]; if (lodInside(Q, *anc)) { if (!Q.ready) { all = false; break; } group.push_back(&Q); } }
+                if (!all) continue;
+                anc->mode = 3; anc->f = 0.f;
+                for (LodNode* Q : group) if (Q->mode == 0) { Q->mode = 1; Q->f = 0.f; shown.push_back(Q); }
+            } else {
+                L.mode = 1; L.f = 0.f; shown.push_back(&L);
+                for (LodNode* S : desc) if (S->mode != 3) { S->mode = 3; S->f = 0.f; }
+            }
+        }
+        for (LodNode* S : shown) {  // aus der Sichtweite gefallen: allein ausblenden (im Nebel)
+            if (S->mode != 2 || lodDesiredSet.count(lod::tkey(S->lvl, S->tx, S->tz))) continue;
+            bool covered = false;
+            for (uint64_t k2 : lodDesired) { const LodNode& Q = lodNodes[k2]; if (lodInside(Q, *S) || lodInside(*S, Q)) { covered = true; break; } }
+            if (!covered) { S->mode = 3; S->f = 0.f; }
+        }
+        for (auto& kv : lodNodes) {
+            LodNode& n = kv.second;
+            if (n.mode == 1 || n.mode == 3) {
+                n.f += dt / lod::FADE_S;
+                if (n.f >= 1.f) { n.f = 1.f; n.mode = n.mode == 1 ? 2 : 0; }
+            }
+        }
+        // 5. echte Chunks: Anteil realA (ein: sobald das Mesh da ist; aus: erst, wenn das LOD dort fertig ist)
+        const int r = fullR();
+        std::fill(lodMaskPx.begin(), lodMaskPx.end(), uint8_t(0));
+        for (auto& kv : gpu) {
+            const int cx = int(kv.first >> 32), cz = int(int32_t(uint32_t(kv.first & 0xffffffffu)));
+            const int dx = cx - pcx, dz = cz - pcz;
+            GpuChunk& g = kv.second;
+            if (dx * dx + dz * dz <= r * r + r) g.realA = std::min(1.f, g.realA + dt / lod::FADE_S);
+            else if (g.realA > 0.f && (lodCovered(cx, cz) || dx * dx + dz * dz > viewR * viewR)) g.realA = std::max(0.f, g.realA - dt / lod::FADE_S);
+            if (g.realA > 0.f) lodMaskPx[size_t(((cz % 128) + 128) % 128 * 128 + ((cx % 128) + 128) % 128)] = uint8_t(std::lround(g.realA * 255.f));
+        }
+        glActiveTexture(GL_TEXTURE0 + LOD_MASK_UNIT);
+        glBindTexture(GL_TEXTURE_2D, lodMaskTex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 128, 128, GL_RED, GL_UNSIGNED_BYTE, lodMaskPx.data());
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glActiveTexture(GL_TEXTURE0);
+        // 6. Aufräumen: Kacheln, die 5 s lang nicht gebraucht wurden
+        for (auto it = lodNodes.begin(); it != lodNodes.end();) {
+            LodNode& n = it->second;
+            if (n.mode == 0 && !lodDesiredSet.count(it->first) && t - n.seen > 5.0 && !n.requested) { lodFreeNode(n); it = lodNodes.erase(it); }
+            else ++it;
+        }
+        if (t - lodTrimT > 10.0) { lodTrimT = t; lodStore->trim(pcx, pcz, viewR + 6); }
+    }
+    // Kacheln zeichnen (nach den undurchsichtigen echten Chunks, mit dem normalen Welt-Programm)
+    void lodDraw(const Frustum& fr) {
+        lodTris = 0; lodDraws = 0;
+        if (!lodWasActive || lodNodes.empty()) return;
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, lodPalTex);
+        glUniform1f(uPosScale, 1.f);
+        glUniform1f(uFade, 1.f);
+        glUniform1f(uDith, 1.f);
+        glUniform1f(uLodMaskOn, 1.f);
+        for (auto& kv : lodNodes) {
+            const LodNode& n = kv.second;
+            if (n.mode == 0 || !n.vao || n.n == 0) continue;
+            float x0, z0, x1, z1; lodRect(n.lvl, n.tx, n.tz, x0, z0, x1, z1);
+            if (!fr.box(x0, n.minY - 1.f, z0, x1, n.maxY + 1.f, z1)) continue;
+            if (n.lvl == 1) {  // ganz von echten Chunks bedeckt: nichts zu sehen
+                bool all = true;
+                const int c0x = n.tx * 4, c0z = n.tz * 4;
+                for (int a = 0; a < 4 && all; ++a) for (int b = 0; b < 4 && all; ++b) { auto g = gpu.find(ckey(c0x + a, c0z + b)); all = g != gpu.end() && g->second.realA >= 1.f; }
+                if (all) continue;
+            }
+            glUniform3f(uPosOff, x0 - rOrg[0], 0.f, z0 - rOrg[2]);
+            glUniform1f(uDLo, n.mode == 3 ? n.f : 0.f);
+            glUniform1f(uDHi, n.mode == 1 ? n.f : 1.f);
+            glBindVertexArray(n.vao);
+            glDrawElements(GL_TRIANGLES, n.n, GL_UNSIGNED_INT, (void*)0);
+            lodTris += n.n / 3; ++lodDraws; ++statDraws;
+        }
+        glBindVertexArray(0);
+        glUniform1f(uDith, 0.f); glUniform1f(uLodMaskOn, 0.f); glUniform1f(uDLo, 0.f); glUniform1f(uDHi, 1.f);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        statTris += lodTris;
+    }
+
     // Chunks nachladen: Erzeugen und Meshen laufen in Hintergrund-Threads; hier werden nur Aufträge vergeben,
     // fertige Chunks übernommen und fertige Meshes hochgeladen (mit Zeitbudget, damit kein Bild zu lange dauert).
     void stream() {
@@ -8648,8 +9048,9 @@ struct Game {
             GenResult gr;
             while (workers.popGen(gr)) {
                 if (gr.epoch != genEpoch || !gr.chunk) continue;
-                pendingGen.erase(ckey(gr.chunk->cx, gr.chunk->cz));
-                world.insertGenerated(std::move(gr.chunk));
+                const int gcx = gr.chunk->cx, gcz = gr.chunk->cz;
+                pendingGen.erase(ckey(gcx, gcz));
+                if (world.insertGenerated(std::move(gr.chunk)) && lodWasActive) if (const Chunk* c = world.find(gcx, gcz)) lodNoteGenerated(*c);  // ab 1.99
             }
         }
         {   // 2. fertige Meshes hochladen: Änderungen durch den Spieler immer sofort, sonst höchstens etwa 4 ms pro Bild
@@ -8774,13 +9175,14 @@ struct Game {
         if (remeshWait.size() > 512) remeshWait.clear();  // (Reste entladener Chunks)
         for (auto it = gpu.begin(); it != gpu.end();) {  // weit entfernte Meshes freigeben
             int cx = (int)(it->first >> 32), cz = (int)(uint32_t)(it->first & 0xffffffffu);
-            if (!inMeshRange(cx - pcx, cz - pcz)) {  // ab 1.97 kreisförmig
+            if (!inMeshRange(cx - pcx, cz - pcz) && (!lodWasActive || it->second.realA <= 0.f)) {  // ab 1.97 kreisförmig; ab 1.99 erst nach dem Überblenden
                 freeChunk(it->second);
                 it = gpu.erase(it);
             } else {
                 ++it;
             }
         }
+        lodUpdate();  // ab 1.99 Detailstufen
     }
 
     // ----- Zeichnen -----
@@ -11523,7 +11925,7 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 10, OPT_TABS = 3;  // ab 1.96 Schalter 9: Leistungsanzeige  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 11, OPT_TABS = 3;  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
@@ -11531,7 +11933,7 @@ struct Game {
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 9}, {3, 5, 6}, {8}};
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 9}, {3, 5, 6, 10}, {8}};
         return T[t];
     }
     struct OptGeo {
@@ -11630,12 +12032,13 @@ struct Game {
         else if (i == 6) { name = "TEXTURDREHUNG"; value = texRotate ? "AN" : "AUS"; }
         else if (i == 8) { name = "MUSIK"; value = musicAlways ? "IMMER" : "NORMAL"; }  // ab 1.85
         else if (i == 9) { name = "LEISTUNGSANZEIGE"; value = showPerf ? "AN" : "AUS"; }  // ab 1.96
+        else if (i == 10) { name = "LOD"; value = lodOn ? "AN" : "AUS"; }  // ab 1.99
         else { name = "BLICK UMKEHREN"; value = invertLook ? "AN" : "AUS"; }
     }
     bool optToggleOn(int i) const {
         switch (i) {
             case 0: return showCoords; case 1: return true; case 2: return autoJump; case 3: return showFps;
-            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; default: return invertLook;
+            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; default: return invertLook;
         }
     }
     // ab 1.48: feste Schriftgröße für eine Gruppe von Knöpfen. gen(out) liefert alle Texte, die dort je stehen können
@@ -11696,7 +12099,7 @@ struct Game {
             line(bxp + c, ty + c - d, bxp + c, ty + c + d, th, 1, 1, 1, 1.f);
         }
         const float togPx = stablePx([&](std::vector<std::string>& o) {  // alle Namen und alle möglichen Werte
-            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE",
+            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE", "LOD",
                                   "AN", "AUS", "DEUTSCH", "ENGLISCH", "MUSIK", "NORMAL", "IMMER"}) o.push_back(lang::tr(s));
         }, g.togW * 0.88f, std::floor(H * 0.0072f));
         for (int i = 0; i < OPT_TOGGLES; ++i) {  // Schalter (ab 1.97 alle grau)
@@ -11733,6 +12136,7 @@ struct Game {
                 else if (i == 6) { texRotate = !texRotate; applyOptions(); world.markAllChunks(); }  // ab 1.67: Kacheln anders: alles neu bauen
                 else if (i == 8) setMusicAlways(!musicAlways);  // ab 1.85
                 else if (i == 9) showPerf = !showPerf;  // ab 1.96
+                else if (i == 10) lodOn = !lodOn;  // ab 1.99 (umgestellt wird im nächsten Bild, siehe lodUpdate)
                 else invertLook = !invertLook;  // ab 1.68
                 saveOptions();
                 sfx.playFx(FX_CLICK, 0.6f);
@@ -13458,8 +13862,9 @@ struct Game {
             if (first) {
                 first = false;
                 glUniform3f(dcPosOff, x0 - rOrg[0] - PV_OFF, -PV_OFF, z0 - rOrg[2] - PV_OFF);
-                // ab 1.55: neuer Chunk blendet in 0,7 s aus der Himmelsfarbe ein, statt hart aufzuploppen
-                const float fade = g.born < 0 ? 1.f : float(std::min(1.0, (now() - g.born) / 0.7));
+                // ab 1.55: neuer Chunk blendet in 0,7 s aus der Himmelsfarbe ein, statt hart aufzuploppen (ab 1.99 mit LOD
+                // stattdessen die Überblendung mit dem LOD)
+                const float fade = (g.born < 0 || lodWasActive) ? 1.f : float(std::min(1.0, (now() - g.born) / 0.7));
                 glUniform1f(dcFade, fade * fade * (3.f - 2.f * fade));
             }
             glBindVertexArray(q.vao);
@@ -13891,18 +14296,31 @@ struct Game {
         beginChunks();
         // ab 1.96 zwei Durchgänge: erst alle ganz deckenden Flächen mit dem Programm ohne discard (frühe Tiefenprüfung bleibt
         // wirksam), dann Laub, Glas und Pflanzen mit Alpha-Test. Das zweite Programm bekommt dieselben Uniform-Werte.
-        static std::vector<std::pair<const GpuChunk*, std::array<int, 3>>> todo;
-        todo.clear();
+        static std::vector<std::pair<const GpuChunk*, std::array<int, 3>>> todo, fading;
+        todo.clear(); fading.clear();
+        const bool lodNow = lodWasActive;  // ab 1.99: echte Chunks, die gerade mit dem LOD überblenden, kommen extra
         for (auto& o : offsets) {
             const int cx = pcx + o.first, cz = pcz + o.second;
             auto it = gpu.find(ckey(cx, cz));
             if (it == gpu.end() || it->second.count == 0) continue;
+            if (lodNow && it->second.realA < 1.f) continue;
             const uint8_t sm = sectionMask(cx, cz);
             if (!sm) continue;
             if (!frustum.box(cx * 16.f, 0.f, cz * 16.f, cx * 16.f + 16.f, float(CY), cz * 16.f + 16.f)) continue;  // ganzer Chunk außerhalb
             todo.push_back({&it->second, {cx, cz, int(sm)}});
             ++statChunksDrawn;
         }
+        if (lodNow)
+            for (auto& kv : gpu) {
+                const GpuChunk& g = kv.second;
+                if (g.realA <= 0.f || g.realA >= 1.f) continue;
+                const int cx = int(kv.first >> 32), cz = int(int32_t(uint32_t(kv.first & 0xffffffffu)));
+                if (!frustum.box(cx * 16.f, 0.f, cz * 16.f, cx * 16.f + 16.f, float(CY), cz * 16.f + 16.f)) continue;
+                uint8_t sm = sectionMask(cx, cz);
+                if (!sm) sm = 0xFF;
+                fading.push_back({&g, {cx, cz, int(sm)}});
+                ++statChunksDrawn;
+            }
         const bool twoPass = progSolid != 0;
         if (twoPass) {
             glUseProgram(progSolid);
@@ -13912,6 +14330,16 @@ struct Game {
         for (auto& t : todo) statTris += drawChunk(frustum, t.second[0], t.second[1], *t.first, uint8_t(t.second[2]), 0) / 3;
         if (twoPass) { glUseProgram(progWorld); dcPosOff = uPosOff; dcFade = uFade; }
         for (auto& t : todo) statTris += drawChunk(frustum, t.second[0], t.second[1], *t.first, uint8_t(t.second[2]), 1) / 3;
+        if (!fading.empty()) {  // ab 1.99: Pixel mit Blue-Noise-Wert unter realA zeigen den echten Chunk, der Rest das LOD
+            glUniform1f(uDith, 1.f); glUniform1f(uDLo, 0.f);
+            for (auto& t : fading) {
+                glUniform1f(uDHi, t.first->realA);
+                statTris += drawChunk(frustum, t.second[0], t.second[1], *t.first, uint8_t(t.second[2]), 0) / 3;
+                statTris += drawChunk(frustum, t.second[0], t.second[1], *t.first, uint8_t(t.second[2]), 1) / 3;
+            }
+            glUniform1f(uDith, 0.f); glUniform1f(uDHi, 1.f);
+        }
+        lodDraw(frustum);  // ab 1.99 ferne Landschaft
         endChunks();
         glUniform1f(uEmitAll, 1.f);  // ab 1.79: Tiere, Teilchen, Gegenstände lesen die Leuchtmaske immer (Augen)
         drawShadows(frustum);  // ab 1.79
@@ -14110,13 +14538,21 @@ struct Game {
         glUniform1f(uWater, 1.f);    // ab 1.79 tiefes Wasser dunkler und dichter
         glUniform1f(uEmitAll, 0.f);
         beginChunks();
+        auto waterOne = [&](int cx, int cz, const GpuChunk& g, uint8_t sm) {
+            const bool part = lodNow && g.realA < 1.f;  // ab 1.99 überblendender Chunk: Wasser ebenso
+            if (part) { glUniform1f(uDith, 1.f); glUniform1f(uDLo, 0.f); glUniform1f(uDHi, g.realA); }
+            statTris += drawChunk(frustum, cx, cz, g, sm, 2) / 3;
+            if (part) { glUniform1f(uDith, 0.f); glUniform1f(uDHi, 1.f); }
+        };
+        for (auto& t : fading) if (t.first->wcount) waterOne(t.second[0], t.second[1], *t.first, uint8_t(t.second[2]));  // (weiter weg: zuerst)
         for (auto o = offsets.rbegin(); o != offsets.rend(); ++o) {
             const int cx = pcx + o->first, cz = pcz + o->second;
             auto g = gpu.find(ckey(cx, cz));
             if (g == gpu.end() || g->second.wcount == 0) continue;
+            if (lodNow && g->second.realA < 1.f) continue;
             const uint8_t sm = sectionMask(cx, cz);
             if (!sm) continue;
-            statTris += drawChunk(frustum, cx, cz, g->second, sm, 2) / 3;
+            waterOne(cx, cz, g->second, sm);
         }
         endChunks();
         glUniform1f(uWater, 0.f);
