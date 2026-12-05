@@ -6160,17 +6160,23 @@ struct Game {
         if (spawnTick) {
             fishSchools.erase(std::remove_if(fishSchools.begin(), fishSchools.end(), [&](const FishSchool& s) { return far(s.c, 44.f) || !fishWater(s.c); }), fishSchools.end());
             const size_t maxS = lowPerf ? 3 : 7;
-            if (!dead && fishSchools.size() < maxS && world.biomeAt((int)std::floor(pos.x), (int)std::floor(pos.z)) == wgen::OCEAN) {
+            // ab 1.98 in allen Gewässern (vorher nur im Ozean): Seen und Flüsse ab drei Blöcken Tiefe, wenn das Wasser auch ein Stück
+            // daneben noch da ist (keine Pfützen); im Ozean wie bisher ab fünf Blöcken
+            for (int tries = 0; tries < 3 && !dead && fishSchools.size() < maxS && !inSulfurNow(); ++tries) {
                 const float a = frand() * 6.2831853f, d = 8.f + 26.f * frand();
                 const int x = (int)std::floor(pos.x + std::cos(a) * d), z = (int)std::floor(pos.z + std::sin(a) * d);
-                if (world.loaded(x, z) && world.biomeAt(x, z) == wgen::OCEAN) {
+                if (world.loaded(x, z)) {
                     const int ground = world.surfaceHeight(x, z);  // Grund unter dem Wasser
                     int top = ground + 1;
                     while (top < CY - 2 && world.get(x, top + 1, z) == WATER) ++top;
-                    if (world.get(x, top, z) == WATER && top - ground >= 5) {
+                    const bool ocean = world.biomeAt(x, z) == wgen::OCEAN;
+                    const int depth = top - ground;
+                    bool wide = true;
+                    for (int k = 0; k < 4 && wide; ++k) wide = world.get(x + (k == 0 ? 3 : k == 1 ? -3 : 0), top, z + (k == 2 ? 3 : k == 3 ? -3 : 0)) == WATER;
+                    if (world.get(x, top, z) == WATER && depth >= (ocean ? 5 : 3) && wide) {
                         FishSchool s;
                         s.kind = int(frand() * 2.99f);
-                        s.anchor = {x + 0.5f, float(ground) + 2.f + frand() * float(top - ground - 3), z + 0.5f};
+                        s.anchor = {x + 0.5f, float(ground) + 1.5f + frand() * float(depth - 2), z + 0.5f};
                         s.c = s.anchor; s.target = s.anchor;
                         s.speed = 1.2f + 1.2f * frand();
                         const int n = 6 + int(frand() * 9.f);
@@ -12433,6 +12439,7 @@ struct Game {
         const uint8_t t = rc.out;
         ToolInfo ti; SwordInfo si; ArmorInfo ai;
         if (toolInfo(t, ti) || swordInfo(t, si) || armorInfo(t, ai) || t == FISHING_ROD || t == SLINGSHOT || isWand(t)) return 1;
+        if (t == BACKPACK || isAccessory(Stack{t, 1, rc.outDmg})) return 1;  // ab 1.98 Ketten, Accessoires und Rucksack unter AUSRÜSTUNG
         if (t == FURNITURE) return 3;
         if (t == PLASTIC) return plasticForm(rc.outDmg) == PF_GRANULATE ? 4 : 2;
         if (isBlockType(t) || t == STONE_BRICKS_ITEM || t == SNOW_BRICKS_ITEM || t == POLYMERIZER_ITEM || t == WOOD_DOOR || (t == XITEM && xitemBlock(rc.outDmg) != AIR)) return 2;
@@ -12724,6 +12731,7 @@ struct Game {
         if (t == XITEM && d == XI_CRYSTAL) return 201009;         // Schwefelkristall: hinter den Erzen
         if (t == XITEM && d == XI_CRUSHER) return 100085;  // ab 1.76 Zerkleinerer: bei den Arbeitsplätzen, gleich hinter dem Polymerisator
         if (t == XITEM && d == XI_SULFUR_NECKLACE) return 800006;  // ab 1.89 Schwefelkette: hinter der Spinnenkette
+        if (t == ACCESSORY) return 800010 + d;  // ab 1.98 Accessoires: hinter den Ketten
         if (t == XITEM) return d == XI_SPIDER_NECKLACE ? 800004 : (d == XI_MUSHROOM ? 950004 : 905000 + d);  // ab 1.75 Höhlenfunde
         if (!isItem(t)) return 210000 + t;  // übrige Blöcke (Katalog)
         return 910000 + int(t) * 10;  // Rohstoffe und Sonstiges (ab 1.78 mit Platz für Sorten dazwischen)

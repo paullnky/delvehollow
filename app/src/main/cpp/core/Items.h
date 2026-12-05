@@ -1213,6 +1213,10 @@ inline const std::vector<Recipe>& creativeRecipes() {
                 for (int w = DOOR_MAT_GLASS; w < DOOR_MAT_END; ++w) { r.outDmg = uint16_t(w); v.push_back(r); }  // ab 1.94
                 continue;
             }
+            if (t == ACCESSORY) {  // ab 1.98: alle Accessoires (vorher nur ein wirkungsloser Platzhalter mit Sorte 0)
+                for (int k = ACC_THORNS; k < ACC_END; ++k) if (accKindValid(uint16_t(k))) { r.outDmg = uint16_t(k); v.push_back(r); }
+                continue;
+            }
             if (t == BALLOON) {  // ab 1.74: dazu die Flöße in allen Holzarten
                 v.push_back(r);
                 for (int w = 0; w < WOOD_TYPES; ++w) { r.outDmg = raftDmg(w); v.push_back(r); }
@@ -1223,7 +1227,10 @@ inline const std::vector<Recipe>& creativeRecipes() {
             if (t == AZURITE_ORE) { r.outDmg = 1; v.push_back(r); }  // ab 1.68: Voltariterz (siehe isVoltOreStack)
         }
         v.erase(std::remove_if(v.begin(), v.end(), [](const Recipe& r) { return r.out == XITEM && r.outDmg == 0; }), v.end());  // ab 1.75 Höhlenfunde: alle Sorten
-        for (int k = XI_HEART; k < XI_END; ++k) { Recipe r; r.out = XITEM; r.n = 1; r.outDmg = uint16_t(k); v.push_back(r); }
+        for (int k = XI_HEART; k < XI_END; ++k) {
+            if (k == XI_SALT) continue;  // ab 1.98: das Bleichsalz aus 1.81 wird beim Laden zum Salzblock (der steht bei den Blöcken)
+            Recipe r; r.out = XITEM; r.n = 1; r.outDmg = uint16_t(k); v.push_back(r);
+        }
         return v;
     }();
     return R;

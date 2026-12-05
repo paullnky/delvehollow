@@ -2,6 +2,22 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.98 – 05.12.2026
+
+### Geändert
+- Mit ALLE ROHSTOFFE enthält das Rezeptbuch jetzt alle 13 Accessoires. Der wirkungslose Gegenstand, der nur „Accessoire“
+  hieß, ist entfernt.
+- Ketten, Accessoires und der Rucksack stehen im Rezeptbuch unter AUSRÜSTUNG statt unter SONSTIGES, die Accessoires direkt
+  hinter den Ketten.
+- Fischschwärme erscheinen jetzt in allen Gewässern: im Ozean wie bisher ab fünf Blöcken Tiefe, in Seen und Flüssen ab
+  drei Blöcken. Pfützen und flache Ufer bleiben leer.
+
+### Behoben
+- Unter SONSTIGES stand mit ALLE ROHSTOFFE ein Salz aus einer früheren Version, das beim nächsten Laden zum Salzblock wurde.
+  Es ist entfernt; der Salzblock steht wie gewohnt unter BLÖCKE.
+- Das Symbol des Walfetts hatte in der Mitte ein durchsichtiges Pixel, das als schwarzer Punkt erschien. Es ist jetzt
+  gefüllt.
+
 ## 1.97 – 05.12.2026
 
 ### Geändert

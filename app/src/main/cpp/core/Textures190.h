@@ -56,6 +56,18 @@ inline void makeAtlas190(std::vector<uint8_t>& px) {
             uint8_t* d = pxAt(px, TILE_WHALE_FAT, x, y);
             for (int c = 0; c < 4; ++c) d[c] = q[c];
         }
+    // ab 1.98: durchsichtige Einzelpixel mitten im Walfett (wirkten als schwarzer Punkt) mit dem Mittel der Nachbarn füllen
+    for (int y = 1; y < TILE_PX - 1; ++y)
+        for (int x = 1; x < TILE_PX - 1; ++x) {
+            uint8_t* d = pxAt(px, TILE_WHALE_FAT, x, y);
+            if (d[3] != 0) continue;
+            int n = 0, s[3] = {0, 0, 0};
+            const int NB[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (const auto& o : NB) { const uint8_t* q = pxAt(px, TILE_WHALE_FAT, x + o[0], y + o[1]); if (q[3]) { ++n; for (int c = 0; c < 3; ++c) s[c] += q[c]; } }
+            if (n < 4) continue;  // nur Löcher, die ringsum zugedeckt sind (der Rand bleibt)
+            for (int c = 0; c < 3; ++c) d[c] = uint8_t(s[c] / n);
+            d[3] = 255;
+        }
     // ab 1.91 durchsichtige Kachel
     for (int y = 0; y < TILE_PX; ++y)
         for (int x = 0; x < TILE_PX; ++x) { uint8_t* d = pxAt(px, TILE_CLEAR, x, y); d[0] = d[1] = d[2] = d[3] = 0; }
