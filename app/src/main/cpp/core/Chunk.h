@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 enum Block : uint8_t { AIR = 0, GRASS, DIRT, STONE, SAND, WOOD, LEAVES, WATER,
@@ -632,6 +633,31 @@ inline Box unionBoxes(const Box* b, int n) {
 
 constexpr int CX = 16, CY = 128, CZ = 16;
 
+// ab 1.96: Blockzustände nur dann im Speicher, wenn ein Block im Chunk einen hat (die meisten Chunks haben keinen: spart je
+// Chunk 32 KB, auch in den Kopien fürs Meshen). Kopieren kopiert den Inhalt mit.
+struct LazyMeta {
+    static constexpr size_t N = size_t(CX) * CY * CZ;
+    std::unique_ptr<std::array<uint8_t, N>> p;
+    LazyMeta() = default;
+    LazyMeta(const LazyMeta& o) : p(o.p ? std::make_unique<std::array<uint8_t, N>>(*o.p) : nullptr) {}
+    LazyMeta& operator=(const LazyMeta& o) { if (this != &o) p = o.p ? std::make_unique<std::array<uint8_t, N>>(*o.p) : nullptr; return *this; }
+    LazyMeta(LazyMeta&&) = default;
+    LazyMeta& operator=(LazyMeta&&) = default;
+    static const uint8_t* zeros() { static const std::array<uint8_t, N> z{}; return z.data(); }
+    uint8_t get(size_t i) const { return p ? (*p)[i] : uint8_t(0); }
+    void set(size_t i, uint8_t v) { if (!p) { if (!v) return; alloc(); } (*p)[i] = v; }
+    uint8_t* data() { if (!p) alloc(); return p->data(); }
+    const uint8_t* cdata() const { return p ? p->data() : zeros(); }
+    bool allocated() const { return bool(p); }
+    void compact() {  // alles 0: Speicher wieder freigeben
+        if (!p) return;
+        for (uint8_t v : *p) if (v) return;
+        p.reset();
+    }
+private:
+    void alloc() { p = std::make_unique<std::array<uint8_t, N>>(); p->fill(0); }
+};
+
 class Chunk {
 public:
     int cx, cz;          // Chunk-Koordinaten
@@ -654,23 +680,25 @@ public:
     uint32_t modSeq = 1;
     uint8_t* raw() { ++modSeq; return blocks_.data(); }  // (schreibender Zugriff: gilt als Änderung)
     const uint8_t* raw() const { return blocks_.data(); }
-    Chunk(int cx_, int cz_) : cx(cx_), cz(cz_) { blocks_.fill(AIR); meta_.fill(0); }
+    Chunk(int cx_, int cz_) : cx(cx_), cz(cz_) { blocks_.fill(AIR); }
 
     // ab 1.53 Zustand je Block (Welterzeugung schreibt ihn nur für wenige Blöcke, sonst 0); bis 1.72 4 Bit (zwei Blöcke je Byte),
     // ab 1.73 ein ganzes Byte je Block (Farbe der Kunststoffblöcke in Bit 4-7, umgedrehte Treppen)
     uint8_t getMeta(int x, int y, int z) const {
         if (x < 0 || x >= CX || y < 0 || y >= CY || z < 0 || z >= CZ) return 0;
-        return meta_[size_t(idx(x, y, z))];
+        return meta_.get(size_t(idx(x, y, z)));
     }
     void setMeta(int x, int y, int z, uint8_t v) {
         if (x < 0 || x >= CX || y < 0 || y >= CY || z < 0 || z >= CZ) return;
-        meta_[size_t(idx(x, y, z))] = v;
+        meta_.set(size_t(idx(x, y, z)), v);
         ++modSeq;
         dirty = true;
         dirtyMask |= sectionsNear(y);
     }
-    uint8_t* rawMeta() { ++modSeq; return meta_.data(); }
-    const uint8_t* rawMeta() const { return meta_.data(); }
+    uint8_t* rawMeta() { ++modSeq; return meta_.data(); }   // (legt den Speicher an; danach compactMeta aufrufen)
+    const uint8_t* rawMeta() const { return meta_.cdata(); }
+    void compactMeta() { meta_.compact(); }                 // ab 1.96
+    bool hasMeta() const { return meta_.allocated(); }
     static constexpr int META_BYTES = SIZE;
     static constexpr int META_BYTES_OLD = SIZE / 2;  // bis 1.72 (4 Bit je Block)
 
@@ -701,5 +729,5 @@ public:
 private:
     static int idx(int x, int y, int z) { return (y * CZ + z) * CX + x; }
     std::array<uint8_t, CX * CY * CZ> blocks_;
-    std::array<uint8_t, CX * CY * CZ> meta_;
+    LazyMeta meta_;  // ab 1.96 (vorher immer 32 KB)
 };

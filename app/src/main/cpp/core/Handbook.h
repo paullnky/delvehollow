@@ -51,7 +51,7 @@ inline const std::vector<Entry>& basics() {
          "Die Liste zeigt, was man gerade herstellen kann. Der Knopf rechts unter der Liste zeigt alle Gegenstaende, die fehlenden grau. "
          "Rechts stehen nur die Zutaten mit Menge, darunter wie viel man davon hat. Erneutes Antippen erhoeht die Anzahl, der Haken stellt her.\n"
          "Die Werkbank nimmt Zutaten auch aus Truhen im Umkreis von 16 Bloecken. Oben teilen Rubriken die Liste ein: alles, Ausruestung, Bloecke, Moebel, Sonstiges.\n"
-         "Rezepte schalten sich frei: Hat man eine Zutat zum ersten Mal im Inventar, erscheinen alle Rezepte mit ihr im Rezeptbuch, und ein kurzer Hinweis nennt das neue Rezept oder wie viele es sind. So entdeckt man nach und nach, was sich herstellen laesst. In Welten aus Versionen vor 1.93 sind alle Rezepte frei.\n"
+         "Rezepte schalten sich frei: Hat man eine Zutat zum ersten Mal im Inventar, erscheinen alle Rezepte mit ihr im Rezeptbuch. Jede Holzart schaltet dabei auch die allgemeinen Holzrezepte frei, etwa Werkbank und Truhe. So entdeckt man nach und nach, was sich herstellen laesst. In Welten aus Versionen vor 1.93 sind alle Rezepte frei.\n"
          "Das Suchfeld oben rechts im Rezeptbuch findet Rezepte nach dem Namen: Antippen oeffnet die Tastatur, die Liste zeigt schon beim Tippen nur noch Passendes. Das X leert die Suche.\n"
          "Welten mit ALLE ROHSTOFFE: das Rezeptbuch ist ein Katalog aller Bloecke und Gegenstaende, alles gratis. Das echte Rezept steht trotzdem daneben, bei Barren und Glas der Ofen.",
          "There is no crafting grid: things are made from a list. In the inventory the button with the book opens the simple recipes, "
@@ -59,7 +59,7 @@ inline const std::vector<Entry>& basics() {
          "The list shows what you can make right now. The button on the right below the list shows all items, the missing ones in grey. "
          "On the right you only see the ingredients with their amount and below how many you have. Tapping again raises the amount, the tick makes it.\n"
          "The crafting table also takes ingredients from chests within 16 blocks. Tabs at the top split the list: all, equipment, blocks, furniture, other.\n"
-         "Recipes unlock: the first time an ingredient is in your inventory, all recipes using it appear in the recipe book, and a short hint names the new recipe or how many there are. So you discover step by step what can be made. In worlds from versions before 1.93 all recipes are unlocked.\n"
+         "Recipes unlock: the first time an ingredient is in your inventory, all recipes using it appear in the recipe book. Every kind of wood also unlocks the general wood recipes, such as crafting table and chest. So you discover step by step what can be made. In worlds from versions before 1.93 all recipes are unlocked.\n"
          "The search field at the top right of the recipe book finds recipes by name: tap it to open the keyboard, the list already shows only matches while you type. The X clears the search.\n"
          "Worlds with ALL RESOURCES: the recipe book is a catalogue of all blocks and items, everything free. The real recipe is still shown next to it, for ingots and glass the furnace."},
         {FURNACE, 0, -1, "OFEN UND BRENNSTOFF", "FURNACE AND FUEL",
@@ -314,15 +314,17 @@ inline const std::vector<Entry>& basics() {
          "In the world settings: WEATHER normal, always on or always off."},
         {TORCH, 0, -1, "GRAFIK UND LEISTUNG", "GRAPHICS AND PERFORMANCE",
          "Lava, Erzadern, der Leuchtpilz, die Punkte der Grosspilze und die Augen der Gegner leuchten im Dunkeln, ohne Licht auszusenden.\n"
-         "In Hoehlen geht der Nebel ins Dunkle statt in die Himmelsfarbe. Unter Wasser sieht man nur ein paar Bloecke weit, auf dem Grund tanzen Lichtflecken. Tiefes Wasser ist dunkler und dichter als seichtes.\n"
+         "In Hoehlen geht der Nebel ins Dunkle statt in die Himmelsfarbe. Unter Wasser sieht man nur ein paar Bloecke weit. Tiefes Wasser ist dunkler und dichter als seichtes.\n"
          "Tiere, Gegner und Gegenstaende werfen einen weichen runden Schatten, besiegte Tiere kippen um und verblassen.\n"
          "RENDERQUALITAET in den Optionen unter GRAFIK: 100 zeichnet die Welt in voller Aufloesung, kleinere Werte bis 50 zeichnen sie mit so viel Prozent der Aufloesung und vergroessern sie dann auf den ganzen Bildschirm. Das spart auf hochaufloesenden Handys viel Leistung, die Bedienelemente bleiben scharf.\n"
-         "Der LEISTUNGSMODUS spart zusaetzlich: weniger Partikel und Tiere der Umgebung, keine Wolken und keine Schatten, einfachere Baumkronen.",
+         "Der LEISTUNGSMODUS spart zusaetzlich: weniger Partikel und Tiere der Umgebung, keine Wolken und keine Schatten, einfachere Baumkronen.\n"
+         "Die LEISTUNGSANZEIGE unter ALLGEMEIN zeigt links oben: Bilder pro Sekunde, die Zeit je Bild im Mittel und die laengste, die Rechenzeit fuer Spiellogik, Nachladen und Zeichnen, wie viele Chunks gezeichnet werden, mit wie vielen Aufrufen und Dreiecken, wie viele Chunks geladen sind und wie viele davon Blockzustaende speichern, Tiere, Teilchen, belegten Arbeitsspeicher und Sichtweite.",
          "Lava, ore veins, the glowing mushroom, the spots of giant mushrooms and the eyes of enemies glow in the dark without giving off light.\n"
-         "In caves the fog fades into darkness instead of the sky colour. Under water you only see a few blocks far, and patches of light dance on the bottom. Deep water is darker and denser than shallow water.\n"
+         "In caves the fog fades into darkness instead of the sky colour. Under water you only see a few blocks far. Deep water is darker and denser than shallow water.\n"
          "Animals, enemies and items cast a soft round shadow, defeated animals topple over and fade.\n"
          "RENDER QUALITY in the options under GRAPHICS: 100 draws the world at full resolution, lower values down to 50 draw it at that percentage of the resolution and then enlarge it to the whole screen. This saves a lot of power on high-resolution phones while the controls stay sharp.\n"
-         "PERFORMANCE MODE saves even more: fewer particles and less wildlife, no clouds and no shadows, simpler tree tops."},
+         "PERFORMANCE MODE saves even more: fewer particles and less wildlife, no clouds and no shadows, simpler tree tops.\n"
+         "PERFORMANCE under GENERAL shows at the top left: frames per second, the average and the longest time per frame, the processing time for game logic, loading and drawing, how many chunks are drawn, with how many calls and triangles, how many chunks are loaded and how many of them store block states, animals, particles, used memory and view distance."},
         {GRASS, 0, -1, "TIERE DER UMGEBUNG", "WILDLIFE",
          "Tagsueber flattern Schmetterlinge ueber dem Gras in Wald, Sonnenheide, Rubinwald und Azurwald, bei Regen nicht. Nachts leuchten in den Waeldern Gluehwuermchen dicht ueber dem Boden. Ueber Seen und Fluessen schwirren am Tag Libellen, die immer wieder kurz in der Luft stehen. Im Ozean ziehen kleine Fischschwaerme umher, in drei Arten: silberblau, gelb gestreift und orange. Ueber dem Ozean kreisen am Tag Moewen, im Schwefelbruch flattern Fledermaeuse mit grellgruenen Augen.\n"
          "Ab und zu zieht am Tag ein Vogelschwarm knapp unter den Wolken quer ueber den Himmel. In der Pilzhoehle schweben leuchtende Sporen.\n"

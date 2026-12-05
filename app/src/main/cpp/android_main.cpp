@@ -192,14 +192,13 @@ void main() {
     float d = (u_water > 0.5 && flag > 0.5) ? clamp((flag - 1.0) / 6.0, 0.0, 1.0) : 0.0;
     float wet = (u_water > 0.5 && flag > 0.5) ? 1.0 : 0.0;
     float glow = (u_water < 0.5 && (u_emitAll > 0.5 || flag > 0.5)) ? 2.0 : 1.0;
-    v_ext = vec4(max(smoothstep(0.18, 0.62, a_sky), u_camOpen), wet > 0.5 ? mix(0.82, 1.18, d) : glow, p.xz * 1.7 + vec2(p.y * 0.6));
+    v_ext = vec4(max(smoothstep(0.18, 0.62, a_sky), u_camOpen), wet > 0.5 ? mix(0.82, 1.18, d) : glow, vec2(0.0));  // zw ab 1.96 ungenutzt (Lichtflecken unter Wasser entfernt)
     // Handfackel: nimmt wie eine gesetzte Fackel je Block Abstand eine Stufe ab (Stufe 13 an der Quelle), ohne Schatten
-    float hr = u_hand.w > 3.5 ? 7.0 : 13.0;  // ab 1.95 Grubenlicht (Art 4): kleiner Kreis, sonst Fackelreichweite
-    float hl = clamp((hr - distance(p, u_hand.xyz)) / (hr + 1.0), 0.0, 1.0);
+    float hl = clamp((13.0 - distance(p, u_hand.xyz)) / 14.0, 0.0, 1.0);
     float handL = u_hand.w > 0.5 ? pow(hl, 1.8) : 0.0;
-    float torch = max(a_torch, (u_hand.w < 1.5 || u_hand.w > 3.5) ? handL * (u_hand.w > 3.5 ? 0.8 : 1.0) : 0.0);
+    float torch = max(a_torch, u_hand.w < 1.5 ? handL : 0.0);
     float gb = (u_hand.w > 1.5 && u_hand.w < 2.5) ? handL : 0.0;  // Phantomfackel: hellblau
-    float gh = (u_hand.w > 2.5 && u_hand.w < 3.5) ? handL : 0.0;  // ab 1.82 Schwefelfackel: hellgrün
+    float gh = u_hand.w > 2.5 ? handL : 0.0;  // ab 1.82 Schwefelfackel: hellgrün
     for (int i = 0; i < 8; ++i) gb += u_ghost[i].w * pow(clamp((6.0 - distance(p, u_ghost[i].xyz)) / 6.0, 0.0, 1.0), 1.6);
     float blue = max(a_blue, min(gb, 1.0));
     // ab 1.56: Licht = Grundlicht (wie ganz ohne Himmel, 0,17) + Himmelsanteil darüber; nur der Himmelsanteil folgt Tag und
@@ -265,15 +264,7 @@ void main() {
     float a = u_alpha * ta * min(v_ext.y, 1.18);  // ab 1.79 tiefes Wasser dichter
     vec3 fogC = mix(u_caveFog, u_sky, v_ext.x);
     float fg = v_fog * v_fog;
-    if (u_under > 0.5) {  // tanzende Lichtnetze wie durch Wellen gebrochenes Sonnenlicht, naher blauer Nebel
-        // ab 1.95: vier schräg laufende Wellen mit unrunden Frequenzen, leicht verwirbelt; helle Linien, wo ihre Summe nahe null
-        // ist. Vorher das Produkt zweier achsparalleler Wellen, das ein sichtbares Gitter aus Ovalen ergab.
-        vec2 q = v_ext.zw * 0.8;
-        q += 0.55 * vec2(sin(q.y * 0.53 + u_time * 0.7), sin(q.x * 0.47 - u_time * 0.6));
-        float w = sin(dot(q, vec2(0.83, 0.56)) + u_time * 1.2) + sin(dot(q, vec2(-0.47, 0.88)) * 1.37 - u_time * 1.0)
-                + sin(dot(q, vec2(0.21, -0.98)) * 0.79 + u_time * 1.55) + sin(dot(q, vec2(-0.95, -0.31)) * 1.71 + u_time * 0.85);
-        float ridge = pow(max(0.0, 1.0 - abs(w) * 0.5), 6.0);
-        c += t.rgb * lit * ridge * 0.75 * (1.0 - v_fog);
+    if (u_under > 0.5) {  // naher blauer Nebel (ab 1.96 ohne Lichtflecken bzw. Lichtnetze: entfernt)
         fogC = u_waterFog; fg = v_fog;
     }
     o_color = vec4(mix(c, fogC, max(fg, 1.0 - u_fade)), a);
@@ -401,8 +392,23 @@ GLuint buildProgram(const char* vs, const char* fs) {
 struct GpuSec {
     GLuint vao = 0, vbo = 0, ibo = 0;
     GLsizei n = 0;      // Anzahl Indizes
+    GLsizei nSolid = 0; // ab 1.96: die ersten nSolid Indizes zeigen nur ganz deckende Kacheln (ohne Alpha-Test zeichenbar)
     bool i16 = true;    // 16-Bit-Indizes (fast immer: ein Abschnitt hat weniger als 65536 Ecken)
 };
+// ab 1.96: je Atlaskachel 1, wenn sie durchsichtige Stellen hat (Laub, Glas, Pflanzen); aus den Atlaspixeln bestimmt.
+// Vorbelegt mit 1 (sicher: alles mit Alpha-Test), bis der Atlas da ist.
+static uint8_t g_tileCut[ATLAS_N * ATLAS_N];
+static bool g_tileCutInit = [] { std::fill(std::begin(g_tileCut), std::end(g_tileCut), uint8_t(1)); return true; }();
+inline void computeTileCut(const std::vector<uint8_t>& atlas) {
+    for (int ty = 0; ty < ATLAS_N; ++ty)
+        for (int tx = 0; tx < ATLAS_N; ++tx) {
+            uint8_t cut = 0;
+            for (int y = 0; y < TILE_PX && !cut; ++y)
+                for (int x = 0; x < TILE_PX; ++x)
+                    if (atlas[(size_t(ty * TILE_PX + y) * ATLAS_PX + size_t(tx * TILE_PX + x)) * 4 + 3] < 128) { cut = 1; break; }
+            g_tileCut[ty * ATLAS_N + tx] = cut;
+        }
+}
 struct GpuChunk {
     GpuSec s[Mesh::SECTIONS], w[Mesh::SECTIONS];  // undurchsichtig / Wasser (und Geleeblöcke)
     uint64_t secSeq[Mesh::SECTIONS] = {};         // Nummer des Meshes je Abschnitt (ältere Ergebnisse werden verworfen)
@@ -527,6 +533,52 @@ struct Game {
     bool ready = false, focused = false, worldInit = false;
 
     GLuint progWorld = 0, progUi = 0, progLine = 0, progSky = 0;
+    // ab 1.96: Welt-Programm ohne discard für ganz deckende Flächen; bekommt vor dem Zeichnen die Uniform-Werte von progWorld
+    GLuint progSolid = 0;
+    GLint uSolidPosOff = -1, uSolidFade = -1;
+    struct USync { GLint a, b; GLenum type; };
+    std::vector<USync> uSync;
+    void initSolidProgram() {
+        uSync.clear();
+        std::string fs = WORLD_FS;
+        const std::string cut = "if (t.a < u_cut) discard;";
+        const size_t at = fs.find(cut);
+        if (at == std::string::npos) { progSolid = 0; return; }
+        fs.replace(at, cut.size(), "");
+        progSolid = buildProgram(WORLD_VS, fs.c_str());
+        GLint ok = 0;
+        glGetProgramiv(progSolid, GL_LINK_STATUS, &ok);
+        if (!ok) { glDeleteProgram(progSolid); progSolid = 0; return; }
+        uSolidPosOff = glGetUniformLocation(progSolid, "u_posOff");
+        uSolidFade = glGetUniformLocation(progSolid, "u_fade");
+        GLint cnt = 0;
+        glGetProgramiv(progWorld, GL_ACTIVE_UNIFORMS, &cnt);
+        for (GLint i = 0; i < cnt; ++i) {
+            char name[96]; GLsizei len = 0; GLint size = 0; GLenum type = 0;
+            glGetActiveUniform(progWorld, GLuint(i), sizeof name, &len, &size, &type, name);
+            std::string base(name, size_t(len));
+            if (base.size() > 3 && base.compare(base.size() - 3, 3, "[0]") == 0) base.resize(base.size() - 3);
+            for (GLint k = 0; k < size; ++k) {
+                const std::string nm = size > 1 ? base + "[" + std::to_string(k) + "]" : base;
+                const GLint a = glGetUniformLocation(progWorld, nm.c_str()), b = glGetUniformLocation(progSolid, nm.c_str());
+                if (a >= 0 && b >= 0) uSync.push_back(USync{a, b, type});
+            }
+        }
+    }
+    void syncSolidUniforms() {  // progSolid muss gerade benutzt werden
+        GLfloat f[16]; GLint iv[4];
+        for (const USync& u : uSync) {
+            switch (u.type) {
+                case GL_FLOAT: glGetUniformfv(progWorld, u.a, f); glUniform1fv(u.b, 1, f); break;
+                case GL_FLOAT_VEC2: glGetUniformfv(progWorld, u.a, f); glUniform2fv(u.b, 1, f); break;
+                case GL_FLOAT_VEC3: glGetUniformfv(progWorld, u.a, f); glUniform3fv(u.b, 1, f); break;
+                case GL_FLOAT_VEC4: glGetUniformfv(progWorld, u.a, f); glUniform4fv(u.b, 1, f); break;
+                case GL_FLOAT_MAT4: glGetUniformfv(progWorld, u.a, f); glUniformMatrix4fv(u.b, 1, GL_FALSE, f); break;
+                case GL_INT: case GL_BOOL: case GL_SAMPLER_2D: glGetUniformiv(progWorld, u.a, iv); glUniform1i(u.b, iv[0]); break;
+                default: break;
+            }
+        }
+    }
     GLint uSkFwd = -1, uSkRight = -1, uSkUp = -1, uSkSun = -1, uSkHor = -1, uSkZen = -1, uSkGlow = -1, uSkGlowAmt = -1;
     GLint uHand = -1, uTexAlpha = -1, uTexTint = -1, uTint = -1, uGhost = -1, uGamma = -1, uFade = -1, uNv = -1;
     GLint uTime = -1, uCaveFog = -1, uWaterFog = -1, uUnder = -1, uWater = -1, uEmit = -1, uEmitAll = -1, uCamOpen = -1, uCut = -1;  // ab 1.79
@@ -1360,6 +1412,7 @@ struct Game {
     int fpsLimit = 120;          // ab 1.47: Bildrate begrenzen (30..120)
     bool autoJump = false;       // ab 1.47: automatisch über 1 Block hohe Kanten springen
     bool showFps = false;       // ab 1.64: Bilder pro Sekunde in der Ecke anzeigen (Option, standardmäßig aus)
+    bool showPerf = false;      // ab 1.96: Leistungsanzeige (Bildzeiten, Rechenzeit, Chunks, Dreiecke, Speicher; Option, standardmäßig aus)
     int fovDeg = 70;            // ab 1.64: Sichtfeld (Option 60-120, Vorgabe 70)
     int lookPct = 50;           // ab 1.67: Blickempfindlichkeit (50 = wie bisher)
     float lookMul() const { return 0.25f + 1.5f * float(lookPct) / 100.f; }
@@ -1388,8 +1441,7 @@ struct Game {
         if (!h.empty() && h.type == PHANTOM_TORCH) return 2.f;
         if (!h.empty() && h.type == XITEM && h.dmg == XI_SULFUR_TORCH) return 3.f;  // ab 1.82 Schwefelfackel: hellgrün
         if (!h.empty() && h.type == TORCH) return std::max(1.f, inv.handLightKind());
-        const float k = inv.handLightKind();
-        return k > 0.f ? k : (wearsAcc(ACC_LIGHT) ? 4.f : 0.f);  // ab 1.95 Grubenlicht: kleiner warmer Lichtkreis (Art 4)
+        return inv.handLightKind();
     }  // ab 1.76: auch wer unsterblich ist, wird nicht angegriffen
     bool noclip = false, xray = false;  // ab 1.70: durch Blöcke fliegen (Höhensteuerung wie im Ballon) / nur Erze sehen
     int dayMode = 0;  // ab 1.71: 0 Tag-Nacht-Wechsel, 1 immer Tag, 2 immer Nacht
@@ -1540,6 +1592,7 @@ struct Game {
                 if (std::sscanf(line, "fps=%d", &v) == 1) fpsLimit = std::max(FPS_MIN, std::min(FPS_MAX, v));
                 if (std::sscanf(line, "autojump=%d", &v) == 1) autoJump = v != 0;
                 if (std::sscanf(line, "showfps=%d", &v) == 1) showFps = v != 0;
+                if (std::sscanf(line, "showperf=%d", &v) == 1) showPerf = v != 0;  // ab 1.96
                 if (std::sscanf(line, "fov=%d", &v) == 1) fovDeg = std::max(FOV_MIN, std::min(FOV_MAX, v));
                 if (std::sscanf(line, "look=%d", &v) == 1) lookPct = std::max(0, std::min(100, v));
                 if (std::sscanf(line, "clock=%d", &v) == 1) showClock = v != 0;
@@ -1567,6 +1620,7 @@ struct Game {
         FILE* f = fopen(optionsPath().c_str(), "w");
         if (!f) return;
         std::fprintf(f, "optver=182\nshowfps=%d\nfov=%d\n", showFps ? 1 : 0, fovDeg);
+        std::fprintf(f, "showperf=%d\n", showPerf ? 1 : 0);  // ab 1.96
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, lowPerf ? 1 : 0, texRotate ? 1 : 0, invertLook ? 1 : 0);
         for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
@@ -1693,6 +1747,7 @@ struct Game {
         }
 
         progWorld = buildProgram(WORLD_VS, WORLD_FS);
+        initSolidProgram();  // ab 1.96
         uMvp = glGetUniformLocation(progWorld, "u_mvp");
         uPosScale = glGetUniformLocation(progWorld, "u_posScale");
         uPosOff = glGetUniformLocation(progWorld, "u_posOff");
@@ -1761,6 +1816,7 @@ struct Game {
         makeAtlas(atlas);
         writeSkinTiles(atlas);  // ab 1.74 gewählter Skin statt des Standard-Spielers
         atlasPx = atlas;  // Kopie für die räumlichen Gegenstände in der Hand
+        computeTileCut(atlas);  // ab 1.96 welche Kacheln den Alpha-Test brauchen
         mapColors.build(atlas);  // ab 1.56: Farben der Karte aus den Kacheln
         mapTex = 0; mapTexVer = ~0u;  // neuer Kontext: Kartentextur neu anlegen
         for (auto& t : thumbTex) t = 0;  // ab 1.70 Vorschaubilder ebenso
@@ -5349,6 +5405,7 @@ struct Game {
                 continue;
             }
             // ab 1.66: Tiere sparsamer aktualisieren: ruhige Tiere ab 24 Blöcken nur jeden 2., ab 40 Blöcken jeden 4. Takt
+            // (ab 1.96 ab 64 Blöcken jeden 8. Takt)
             // (dann mit entsprechend größerem Zeitschritt; gezeichnet wird weich über die Takte dazwischen)
             if (m.stepI != 0) {
                 if (m.hp <= 0.f) { killMob(i); continue; }
@@ -5359,7 +5416,7 @@ struct Game {
                 const float fdx = m.x - pos.x, fdz = m.z - pos.z, fd2 = fdx * fdx + fdz * fdz;
                 const bool calm = m.aggroT <= 0.f && m.chaseT <= 0.f && m.hurt <= 0.f && m.panicT <= 0.f && m.poisonLeft <= 0.f && m.onGround && !mobHunts(m.type) &&
                                   m.dotT <= 0.f && m.slowT <= 0.f && m.stunT <= 0.f;
-                m.stepN = !calm ? 1 : (fd2 > 40.f * 40.f ? 4 : (fd2 > 24.f * 24.f ? 2 : 1));
+                m.stepN = !calm ? 1 : (fd2 > 64.f * 64.f ? 8 : (fd2 > 40.f * 40.f ? 4 : (fd2 > 24.f * 24.f ? 2 : 1)));
             }
             const float dtS = dt * float(m.stepN);
             const bool nearP = std::fabs(m.x - pos.x) < MOB_RANGE && std::fabs(m.z - pos.z) < MOB_RANGE;  // nur bis 4 Chunks
@@ -6155,10 +6212,10 @@ struct Game {
             // Blickrichtung: schwimmt der Schwarm auf dem Bild nach links, wird das Bild gespiegelt
             const bool left = dot(s.dir, sR) < 0.f;
             const float ua = left ? u1 : u0, ub = left ? u0 : u1;
+            float lt, tl, bl; approxLight(s.c.x, s.c.y, s.c.z, lt, tl, bl);  // ab 1.96 einmal je Schwarm (vorher je Fisch)
             for (const auto& f : s.fish) {
                 const V3 p = s.c + f.off + V3{0.f, std::sin(t * 1.7f + f.ph) * 0.12f, 0.f} + s.dir * (std::sin(t * 2.3f + f.ph) * 0.15f);
                 if (!fishWater(p)) continue;
-                float lt, tl, bl; approxLight(p.x, p.y, p.z, lt, tl, bl);
                 const float sz = 0.2f, wig = 1.f + 0.08f * std::sin(t * 12.f + f.ph);  // Schwanzschlag: leichtes Strecken
                 const V3 a = sR * (sz * wig), b = uU * sz;
                 const V3 c0 = p - a - b, c1 = p + a - b, c2 = p + a + b, c3 = p - a + b;
@@ -7962,7 +8019,11 @@ struct Game {
         add(CHITIN_BANDAGE, ri(1, 3));
         // ab 1.95: in jeder zweiten Truhe ein Accessoire, jede Sorte gleich wahrscheinlich (auch später hinzugefügte); die Ketten
         // gibt es nicht mehr hier (vorher 10 %), sie werden hergestellt
-        if (frand() < ROOM_ACC_P) add(ACCESSORY, 1, uint16_t(ri(ACC_THORNS, ACC_END - 1)));
+        if (frand() < ROOM_ACC_P) {
+            uint16_t k;
+            do k = uint16_t(ri(ACC_THORNS, ACC_END - 1)); while (!accKindValid(k));  // ab 1.96 ohne das entfernte Grubenlicht
+            add(ACCESSORY, 1, k);
+        }
         if (frand() < 0.10f) { static const uint8_t K[3] = {FIRE_CORE, FROST_CORE, BOLT_CORE}; add(K[ri(0, 2)], 1); }
         {   // ab 1.78 Gemüsesamen: eine oder zwei Sorten, zusammen 8 bis 16 Samen
             const int total = ri(8, 16), a = ri(0, VEG_KINDS - 1);
@@ -8481,8 +8542,26 @@ struct Game {
     }
     // Einen Abschnitt hochladen: Ecken v[v0..v1), Indizes idx[i0..i1) (die Indizes zählen ab v0)
     static void uploadSec(GpuSec& g, const std::vector<Vertex>& v, const std::vector<uint32_t>& idx,
-                          uint32_t v0, uint32_t v1, uint32_t i0, uint32_t i1, float ox, float oz) {
-        if (i1 <= i0 || v1 <= v0) { g.n = 0; return; }
+                          uint32_t v0, uint32_t v1, uint32_t i0, uint32_t i1, float ox, float oz, bool split = false) {
+        if (i1 <= i0 || v1 <= v0) { g.n = 0; g.nSolid = 0; return; }
+        // ab 1.96: Dreiecke ganz deckender Kacheln nach vorn, die mit durchsichtigen Stellen dahinter. Die vorderen zeichnet ein
+        // Programm ohne discard: so kann die Grafikeinheit verdeckte Pixel schon vor dem Fragment-Shader verwerfen.
+        static std::vector<uint32_t> sorted, cutTri;
+        GLsizei nSolid = 0;
+        if (split) {
+            sorted.clear(); cutTri.clear();
+            for (uint32_t i = i0; i + 2 < i1; i += 3) {
+                const Vertex &a = v[idx[i]], &b = v[idx[i + 1]], &c = v[idx[i + 2]];
+                const int tx = std::min(ATLAS_N - 1, std::max(0, int((a.u + b.u + c.u) * (ATLAS_N / 3.f))));
+                const int ty = std::min(ATLAS_N - 1, std::max(0, int((a.v + b.v + c.v) * (ATLAS_N / 3.f))));
+                auto& dst = g_tileCut[ty * ATLAS_N + tx] ? cutTri : sorted;
+                dst.push_back(idx[i]); dst.push_back(idx[i + 1]); dst.push_back(idx[i + 2]);
+            }
+            nSolid = GLsizei(sorted.size());
+            sorted.insert(sorted.end(), cutTri.begin(), cutTri.end());
+        }
+        const std::vector<uint32_t>& ix = split ? sorted : idx;
+        if (split) { i0 = 0; i1 = uint32_t(sorted.size()); }
         static std::vector<PackedVertex> pv;
         static std::vector<uint16_t> i16v;
         pv.resize(v1 - v0);
@@ -8503,12 +8582,12 @@ struct Game {
         g.i16 = (v1 - v0) < 65536;
         if (g.i16) {
             i16v.resize(i1 - i0);
-            for (uint32_t i = i0; i < i1; ++i) i16v[i - i0] = uint16_t(idx[i] - v0);
+            for (uint32_t i = i0; i < i1; ++i) i16v[i - i0] = uint16_t(ix[i] - v0);
             glBufferData(GL_ELEMENT_ARRAY_BUFFER, i16v.size() * sizeof(uint16_t), i16v.data(), GL_STATIC_DRAW);
         } else {
             static std::vector<uint32_t> i32v;
             i32v.resize(i1 - i0);
-            for (uint32_t i = i0; i < i1; ++i) i32v[i - i0] = idx[i] - v0;
+            for (uint32_t i = i0; i < i1; ++i) i32v[i - i0] = ix[i] - v0;
             glBufferData(GL_ELEMENT_ARRAY_BUFFER, i32v.size() * sizeof(uint32_t), i32v.data(), GL_STATIC_DRAW);
         }
         if (fresh) setChunkAttribs();  // im VAO gespeichert
@@ -8516,6 +8595,7 @@ struct Game {
         glBindBuffer(GL_ARRAY_BUFFER, 0);          // (gehört nicht zum VAO: sonst lesen spätere Zeichnungen ohne Puffer daraus)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);  // (VAO 0)
         g.n = GLsizei(i1 - i0);
+        g.nSolid = nSolid;
     }
     static void freeSec(GpuSec& g) {
         if (g.vao) { glDeleteVertexArrays(1, &g.vao); glDeleteBuffers(1, &g.vbo); glDeleteBuffers(1, &g.ibo); }
@@ -8528,7 +8608,7 @@ struct Game {
         const float ox = float(cx * CX), oz = float(cz * CZ);
         for (int s = 0; s < Mesh::SECTIONS; ++s) {
             if (!(m.mask >> s & 1) || seq < g.secSeq[s]) continue;
-            uploadSec(g.s[s], m.vertices, m.indices, m.vsec[s], m.vsec[s + 1], m.sec[s], m.sec[s + 1], ox, oz);
+            uploadSec(g.s[s], m.vertices, m.indices, m.vsec[s], m.vsec[s + 1], m.sec[s], m.sec[s + 1], ox, oz, true);
             uploadSec(g.w[s], m.wvertices, m.windices, m.wvsec[s], m.wvsec[s + 1], m.wsec[s], m.wsec[s + 1], ox, oz);
             g.secSeq[s] = seq;
             g.vis[s] = m.vis[s];
@@ -9754,9 +9834,9 @@ struct Game {
             (void)b;
             if (u.kind == 2 || u.kind == 3) rect(u.x - 4 * uiPx(), u.y - 4 * uiPx(), u.s + 8 * uiPx(), u.s + 8 * uiPx(), 0.40f, 0.38f, 0.55f, 1.f);  // Ausgabeplatz
             slotBox(u.x, u.y, u.s, hot && int(u.st - &inv.slots[0]) == selected);
-            if (u.kind == 7 && u.st->empty()) {  // leerer Rüstungs-/Zweithandplatz: blasses Symbol zeigt, was hineingehört
+            if (u.kind == 7 && u.st->empty() && !isAccSlot(u.st)) {  // leerer Rüstungs-/Zweithandplatz: blasses Symbol zeigt, was hineingehört (ab 1.96 Accessoire-Plätze bleiben leer)
                 texRect(u.x + u.s * 0.14f, u.y + u.s * 0.14f, u.s * 0.72f, u.s * 0.72f,
-                        u.st == &inv.offhand ? int(TILE_TORCH) : (u.st == &inv.backpack ? itemTile(BACKPACK) : (isAccSlot(u.st) ? itemTile(ACCESSORY, ACC_MANA) /* ab 1.95 Accessoire-Platz: blasser Ring */ : itemTile(uint8_t(IRON_HELMET + int(u.st - inv.armor))))));
+                        u.st == &inv.offhand ? int(TILE_TORCH) : (u.st == &inv.backpack ? itemTile(BACKPACK) : itemTile(uint8_t(IRON_HELMET + int(u.st - inv.armor)))));
                 rect(u.x, u.y, u.s, u.s, 0.11f, 0.11f, 0.14f, 0.55f);  // blass, wie in der Vorlage
             }
             drawStack(*u.st, u.x, u.y, u.s);
@@ -9956,6 +10036,55 @@ struct Game {
         rect(x - px * 2, y - px * 2, tw + px * 4, 7 * px + px * 4, 0, 0, 0, 0.35f);
         const float ok = std::min(1.f, fpsShown / 50.f);
         drawText(buf, x, y, px, 1.f - 0.4f * ok, 0.6f + 0.4f * ok, 0.6f, 1.f);
+    }
+    // ab 1.96 Leistungsanzeige (Schalter unter ALLGEMEIN): je halbe Sekunde gemittelt. Bildzeit (von Bild zu Bild, mit Maximum),
+    // Rechenzeit des Hauptfadens für Spiellogik, Nachladen und das Absenden der Zeichnungen, gezeichnete Chunks und Aufrufe,
+    // Dreiecke, geladene Chunks (davon mit Blockzuständen), Tiere und belegter Arbeitsspeicher.
+    int statDraws = 0, statTris = 0, statChunksDrawn = 0;
+    double perfLastFrameT = 0.0;
+    struct Perf {
+        double t0 = 0.0, sumDt = 0.0, maxDt = 0.0, sumUpd = 0.0, sumStr = 0.0, sumRen = 0.0; int n = 0;
+        float fps = 0.f, avgMs = 0.f, maxMs = 0.f, updMs = 0.f, strMs = 0.f, renMs = 0.f; long rssMb = 0;
+    } perf;
+    static long readRssMb() {
+        long pages = 0, rss = 0;
+        if (FILE* f = std::fopen("/proc/self/statm", "r")) { if (std::fscanf(f, "%ld %ld", &pages, &rss) != 2) rss = 0; std::fclose(f); }
+        return rss * long(sysconf(_SC_PAGESIZE)) / (1024L * 1024L);
+    }
+    void perfAdd(double frameDt, double upd, double str, double ren) {
+        if (frameDt > 0.0 && frameDt < 2.0) { perf.sumDt += frameDt; perf.maxDt = std::max(perf.maxDt, frameDt); }
+        perf.sumUpd += upd; perf.sumStr += str; perf.sumRen += ren; ++perf.n;
+        const double t = now();
+        if (perf.t0 <= 0.0) perf.t0 = t;
+        if (t - perf.t0 >= 0.5 && perf.n > 0) {
+            const double k = 1000.0 / perf.n;
+            perf.fps = float(perf.n / (t - perf.t0));
+            perf.avgMs = float(perf.sumDt * k); perf.maxMs = float(perf.maxDt * 1000.0);
+            perf.updMs = float(perf.sumUpd * k); perf.strMs = float(perf.sumStr * k); perf.renMs = float(perf.sumRen * k);
+            if (showPerf) perf.rssMb = readRssMb();
+            perf.t0 = t; perf.sumDt = perf.maxDt = perf.sumUpd = perf.sumStr = perf.sumRen = 0.0; perf.n = 0;
+        }
+    }
+    void drawPerf() {
+        char L[7][96];
+        const bool en = lang::current() == lang::EN;
+        std::snprintf(L[0], sizeof L[0], en ? "FPS %.0f   FRAME %.1f MS   MAX %.1f MS" : "FPS %.0f   BILD %.1f MS   MAX %.1f MS", perf.fps, perf.avgMs, perf.maxMs);
+        std::snprintf(L[1], sizeof L[1], en ? "CPU  LOGIC %.1f  LOADING %.1f  DRAWING %.1f MS" : "CPU  LOGIK %.1f  LADEN %.1f  ZEICHNEN %.1f MS", perf.updMs, perf.strMs, perf.renMs);
+        std::snprintf(L[2], sizeof L[2], en ? "CHUNKS DRAWN %d   CALLS %d" : "CHUNKS GEZEICHNET %d   AUFRUFE %d", statChunksDrawn, statDraws);
+        std::snprintf(L[3], sizeof L[3], en ? "TRIANGLES %d K" : "DREIECKE %d K", (statTris + 500) / 1000);
+        std::snprintf(L[4], sizeof L[4], en ? "CHUNKS LOADED %d   WITH STATES %d   MESHES %d" : "CHUNKS GELADEN %d   MIT ZUSTAENDEN %d   MESHES %d",
+                      int(world.loadedCount()), int(world.metaChunkCount()), int(gpu.size()));
+        std::snprintf(L[5], sizeof L[5], en ? "MOBS %d   PARTICLES %d" : "TIERE %d   TEILCHEN %d", int(mobs.size()), int(particles.size()));
+        std::snprintf(L[6], sizeof L[6], en ? "MEMORY %ld MB   VIEW %d" : "SPEICHER %ld MB   SICHTWEITE %d", perf.rssMb, viewR);
+        const float px = std::max(1.f, std::floor(H * 0.0048f));
+        float w = 0.f;
+        for (auto& s : L) w = std::max(w, textW(s, px));
+        const float x = H * 0.03f, y0 = H * 0.13f, lh = 10.f * px;
+        rect(x - px * 3, y0 - px * 3, w + px * 6, lh * 7 - 3.f * px + px * 6, 0, 0, 0, 0.45f);
+        for (int i = 0; i < 7; ++i) {
+            const float ok = i == 0 ? std::min(1.f, perf.fps / 50.f) : 1.f;
+            drawText(L[i], x, y0 + i * lh, px, i == 0 ? 1.f - 0.4f * ok : 0.92f, i == 0 ? 0.6f + 0.4f * ok : 0.92f, i == 0 ? 0.6f : 0.92f, 1.f);
+        }
     }
     // ab 1.67: Weltpunkt -> Bildschirm (false = hinter der Kamera)
     bool worldToScreen(float x, float y, float z, float& sx, float& sy) const {
@@ -11311,7 +11440,7 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 9, OPT_TABS = 3;  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 10, OPT_TABS = 3;  // ab 1.96 Schalter 9: Leistungsanzeige  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
@@ -11319,7 +11448,7 @@ struct Game {
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7}, {3, 5, 6}, {8}};
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 9}, {3, 5, 6}, {8}};
         return T[t];
     }
     struct OptGeo {
@@ -11417,12 +11546,13 @@ struct Game {
         else if (i == 5) { name = "LEISTUNGSMODUS"; value = lowPerf ? "AN" : "AUS"; }
         else if (i == 6) { name = "TEXTURDREHUNG"; value = texRotate ? "AN" : "AUS"; }
         else if (i == 8) { name = "MUSIK"; value = musicAlways ? "IMMER" : "NORMAL"; }  // ab 1.85
+        else if (i == 9) { name = "LEISTUNGSANZEIGE"; value = showPerf ? "AN" : "AUS"; }  // ab 1.96
         else { name = "BLICK UMKEHREN"; value = invertLook ? "AN" : "AUS"; }
     }
     bool optToggleOn(int i) const {
         switch (i) {
             case 0: return showCoords; case 1: return true; case 2: return autoJump; case 3: return showFps;
-            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; default: return invertLook;
+            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; default: return invertLook;
         }
     }
     // ab 1.48: feste Schriftgröße für eine Gruppe von Knöpfen. gen(out) liefert alle Texte, die dort je stehen können
@@ -11483,7 +11613,7 @@ struct Game {
             line(bxp + c, ty + c - d, bxp + c, ty + c + d, th, 1, 1, 1, 1.f);
         }
         const float togPx = stablePx([&](std::vector<std::string>& o) {  // alle Namen und alle möglichen Werte
-            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN",
+            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE",
                                   "AN", "AUS", "DEUTSCH", "ENGLISCH", "MUSIK", "NORMAL", "IMMER"}) o.push_back(lang::tr(s));
         }, g.togW * 0.88f, std::floor(H * 0.0072f));
         for (int i = 0; i < OPT_TOGGLES; ++i) {  // Schalter (grün = an; Sprache ist immer "an" mit der gewählten Sprache)
@@ -11520,6 +11650,7 @@ struct Game {
                 else if (i == 5) { lowPerf = !lowPerf; applyOptions(); world.markAllChunks(); }  // Blätter anders: alles neu bauen
                 else if (i == 6) { texRotate = !texRotate; applyOptions(); world.markAllChunks(); }  // ab 1.67: Kacheln anders: alles neu bauen
                 else if (i == 8) setMusicAlways(!musicAlways);  // ab 1.85
+                else if (i == 9) showPerf = !showPerf;  // ab 1.96
                 else invertLook = !invertLook;  // ab 1.68
                 saveOptions();
                 sfx.playFx(FX_CLICK, 0.6f);
@@ -12291,23 +12422,27 @@ struct Game {
     std::vector<uint8_t> knownIng = std::vector<uint8_t>(1024, 0);  // je ingKey: schon einmal gehabt
     bool recipesAll = true;   // alles frei (Welten vor 1.93)
     float recipeScanT = 0.f;
-    double recipeMsgUntil = -1.0;
-    std::string recipeMsg;
     bool recipeKnown(const Recipe& r) const {
         if (recipesAll || godCraft) return true;
         for (const Ing& i : r.ing) { const int k = ingKey(i.t, i.d); if (k >= 0 && k < int(knownIng.size()) && knownIng[size_t(k)]) return true; }
         return false;
     }
-    void resetRecipeKnowledge(bool all) { recipesAll = all; std::fill(knownIng.begin(), knownIng.end(), uint8_t(0)); recipeMsgUntil = -1.0; }
+    void resetRecipeKnowledge(bool all) { recipesAll = all; std::fill(knownIng.begin(), knownIng.end(), uint8_t(0)); }
     // neue Zutaten im Inventar eintragen; liefert die Zahl der dadurch neu sichtbaren Rezepte (je Ergebnis einmal) und zeigt den Hinweis
     int scanRecipeUnlocks() {
         if (recipesAll || godCraft) return 0;
         std::vector<int> fresh;
-        auto see = [&](const Stack& s) {
-            if (s.empty()) return;
-            const int k = ingKey(s.type, s.dmg);
+        auto mark = [&](int k) {
             if (k < 0 || k >= int(knownIng.size()) || knownIng[size_t(k)]) return;
             knownIng[size_t(k)] = 1; fresh.push_back(k);
+        };
+        auto see = [&](const Stack& s) {
+            if (s.empty()) return;
+            mark(ingKey(s.type, s.dmg));
+            // ab 1.96: jede Bretter- bzw. Stammart schaltet auch die allgemeinen Holzrezepte frei (Werkbank, Truhe, Stöcke, Werkzeuge
+            // usw. verlangen "Bretter" und nehmen beim Herstellen jede Holzart); vorher ging das nur mit Eichenholz
+            if (isPlanks(s.type)) mark(ingKey(PLANKS, 0));
+            if (isLog(s.type)) mark(ingKey(WOOD, 0));
         };
         for (const Stack& s : inv.slots) see(s);
         for (const Stack& s : inv.bag) see(s);
@@ -12328,11 +12463,7 @@ struct Game {
             const std::pair<uint8_t, uint16_t> o{r.out, r.outDmg};
             if (std::find(outs.begin(), outs.end(), o) == outs.end()) outs.push_back(o);
         }
-        if (outs.empty()) return 0;
-        if (outs.size() == 1) recipeMsg = std::string(lang::tr("NEUES REZEPT: ")) + lang::tr(stackName(Stack{outs[0].first, 1, outs[0].second}));
-        else { char b[96]; std::snprintf(b, sizeof b, lang::tr("%d NEUE REZEPTE IM REZEPTBUCH"), int(outs.size())); recipeMsg = b; }
-        recipeMsgUntil = clockT + 4.5;
-        return int(outs.size());
+        return int(outs.size());  // ab 1.96 ohne Hinweis auf dem Bildschirm (entfernt)
     }
     void serializeRecipeKnowledge(std::vector<uint8_t>& d) const {
         d.push_back(uint8_t(recipesAll ? 1 : 0));
@@ -12348,19 +12479,6 @@ struct Game {
         if (!getU32(p, e, n) || n > 1024 || uint32_t(e - p) < n * 2) return;
         resetRecipeKnowledge(all);
         for (uint32_t i = 0; i < n; ++i) { const int k = p[0] | (p[1] << 8); p += 2; if (k < int(knownIng.size())) knownIng[size_t(k)] = 1; }
-    }
-    void drawRecipeMsg() {
-        if (clockT >= recipeMsgUntil || recipeMsg.empty()) return;
-        const float a = float(std::min(1.0, recipeMsgUntil - clockT));
-        float tp = std::max(2.f, std::floor(H * 0.0042f));
-        while (tp > 1.f && textW(recipeMsg.c_str(), tp) > W * 0.80f) tp -= 1.f;
-        const float tw = textW(recipeMsg.c_str(), tp), is = 9.f * tp, y = H * 0.30f;
-        const float x0 = W * 0.5f - (tw + is * 1.3f) * 0.5f;
-        rect(x0 - tp * 3.f, y - tp * 2.5f, tw + is * 1.3f + tp * 6.f, is + tp * 2.f, 0.f, 0.f, 0.f, 0.45f * a);
-        // kleines Buch als Symbol
-        rect(x0, y - tp, is * 0.9f, is * 0.85f, 0.74f * a, 0.58f * a, 0.34f * a, a);
-        rect(x0 + is * 0.12f, y - tp + is * 0.08f, is * 0.66f, is * 0.66f, 0.94f, 0.91f, 0.80f, a);
-        drawTextShadowC(recipeMsg.c_str(), x0 + is * 1.3f + tw * 0.5f, y, tp, 0.95f, 0.92f * a + 0.05f, 0.70f * a + 0.2f);
     }
     bool bookCan(const Recipe& rc, int sets = 1) const { return godCraft ? true : inv.canCraft(rc, sets); }
     int bookMax(const Recipe& rc) const { return godCraft ? std::max(1, stackMax(rc.out, rc.outDmg) / int(rc.n)) : inv.maxSets(rc); }
@@ -12395,7 +12513,34 @@ struct Game {
         const std::string q = upperAscii(bookSearch);
         return upperAscii(de).find(q) != std::string::npos || upperAscii(lang::trTo(de, lang::EN)).find(q) != std::string::npos;
     }
+    // ab 1.96: Ergebnis zwischengespeichert (wird mehrmals je Bild gebraucht: Seitenzahl, Zeichnen, Tippen). Neu berechnet, wenn
+    // sich Suche, Rubrik, Filter, Station, Freischaltungen, Lieblingsrezepte oder der Inhalt von Inventar und Truhen ändern.
+    struct BookCache { uint64_t key = 0; bool valid = false; std::vector<int> list; };
+    mutable BookCache bookCache;
+    uint64_t bookListKey() const {
+        uint64_t h = 1469598103934665603ULL;
+        auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ULL; };
+        for (char c : bookSearch) mix(uint8_t(c));
+        mix(0xFF); mix(uint64_t(bookCat)); mix(bookOnlyCraftable); mix(godCraft); mix(recipesAll); mix(uint64_t(inv.anvilStation)); mix(inv.atTable);
+        for (size_t i = 0; i < knownIng.size(); ++i) if (knownIng[i]) mix(i);
+        mix(0xFE);
+        for (const auto& f : bookFavs) mix(uint64_t(f));
+        auto st = [&](const Stack& s) { mix(uint64_t(s.type) | uint64_t(s.count) << 8 | uint64_t(s.dmg) << 16); };
+        for (const Stack& s : inv.slots) st(s);
+        for (const Stack& s : inv.bag) st(s);
+        st(inv.offhand); st(inv.backpack);
+        for (const Stack* s : inv.ext) if (s) st(*s);
+        mix(uint64_t(inv.ext.size()));
+        return h;
+    }
     std::vector<int> bookList() const {
+        const uint64_t key = bookListKey();
+        if (bookCache.valid && bookCache.key == key) return bookCache.list;
+        bookCache.list = bookListCompute();
+        bookCache.key = key; bookCache.valid = true;
+        return bookCache.list;
+    }
+    std::vector<int> bookListCompute() const {
         std::vector<int> v;
         const auto& R = bookRecipes();
         for (int i = 0; i < int(R.size()); ++i) {
@@ -13233,27 +13378,32 @@ struct Game {
         }
     }
     // ab 1.65: ein Chunk, Abschnitt für Abschnitt (je ein VAO-Bind und ein Zeichenaufruf); water = Wasser-Puffer
-    int drawChunk(const Frustum& fr, int cx, int cz, const GpuChunk& g, uint8_t secMask, bool water) {
+    // ab 1.96 part: 0 = ganz deckende Dreiecke (Programm ohne discard), 1 = Dreiecke mit durchsichtigen Stellen, 2 = Wasser
+    GLint dcPosOff = -1, dcFade = -1;  // Uniform-Orte im gerade benutzten Programm
+    int drawChunk(const Frustum& fr, int cx, int cz, const GpuChunk& g, uint8_t secMask, int part) {
         const float x0 = cx * 16.f, z0 = cz * 16.f;
         int drawn = 0;
         bool first = true;
         for (int s = 0; s < Mesh::SECTIONS; ++s) {
-            const GpuSec& q = water ? g.w[s] : g.s[s];
-            if (!q.n || !(secMask >> s & 1) || !fr.box(x0, s * 16.f - 0.5f, z0, x0 + 16.f, s * 16.f + 16.5f, z0 + 16.f)) continue;
+            const GpuSec& q = part == 2 ? g.w[s] : g.s[s];
+            const GLsizei cnt = part == 0 ? q.nSolid : part == 1 ? q.n - q.nSolid : q.n;
+            if (cnt <= 0 || !(secMask >> s & 1) || !fr.box(x0, s * 16.f - 0.5f, z0, x0 + 16.f, s * 16.f + 16.5f, z0 + 16.f)) continue;
             if (first) {
                 first = false;
-                glUniform3f(uPosOff, x0 - rOrg[0] - PV_OFF, -PV_OFF, z0 - rOrg[2] - PV_OFF);
+                glUniform3f(dcPosOff, x0 - rOrg[0] - PV_OFF, -PV_OFF, z0 - rOrg[2] - PV_OFF);
                 // ab 1.55: neuer Chunk blendet in 0,7 s aus der Himmelsfarbe ein, statt hart aufzuploppen
                 const float fade = g.born < 0 ? 1.f : float(std::min(1.0, (now() - g.born) / 0.7));
-                glUniform1f(uFade, fade * fade * (3.f - 2.f * fade));
+                glUniform1f(dcFade, fade * fade * (3.f - 2.f * fade));
             }
             glBindVertexArray(q.vao);
-            glDrawElements(GL_TRIANGLES, q.n, q.i16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, (void*)0);
-            drawn += q.n;
+            const size_t off = part == 1 ? size_t(q.nSolid) * (q.i16 ? 2 : 4) : 0;
+            glDrawElements(GL_TRIANGLES, cnt, q.i16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, (void*)off);
+            drawn += cnt;
+            ++statDraws;
         }
         return drawn;
     }
-    void beginChunks() { glUniform1f(uPosScale, 1.f / PV_SCALE); }
+    void beginChunks() { glUniform1f(uPosScale, 1.f / PV_SCALE); dcPosOff = uPosOff; dcFade = uFade; }
     void endChunks() {  // zurück zu Ecken in Weltkoordinaten (Tiere, Teilchen, Hand) ohne VAO
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -13571,6 +13721,7 @@ struct Game {
         glEnable(GL_CULL_FACE);
     }
     void render() {
+        statDraws = 0; statTris = 0; statChunksDrawn = 0;  // ab 1.96 (Leistungsanzeige)
         glViewport(insL, insB, W, H);  // ab 1.73 sicherer Bereich
         beginWorldTarget();  // ab 1.79 Renderqualität
         daynight::State ds = daynight::state(worldTime);
@@ -13671,6 +13822,10 @@ struct Game {
         const Frustum frustum(mvp);  // nur zeichnen, was im Blickfeld liegt (je Chunk und Höhenabschnitt)
         computeVisibleSections(frustum, cam, pcx, pcz);  // ab 1.64: Verdeckungsprüfung (Höhlen, Hinter-dem-Berg)
         beginChunks();
+        // ab 1.96 zwei Durchgänge: erst alle ganz deckenden Flächen mit dem Programm ohne discard (frühe Tiefenprüfung bleibt
+        // wirksam), dann Laub, Glas und Pflanzen mit Alpha-Test. Das zweite Programm bekommt dieselben Uniform-Werte.
+        static std::vector<std::pair<const GpuChunk*, std::array<int, 3>>> todo;
+        todo.clear();
         for (auto& o : offsets) {
             const int cx = pcx + o.first, cz = pcz + o.second;
             auto it = gpu.find(ckey(cx, cz));
@@ -13678,8 +13833,18 @@ struct Game {
             const uint8_t sm = sectionMask(cx, cz);
             if (!sm) continue;
             if (!frustum.box(cx * 16.f, 0.f, cz * 16.f, cx * 16.f + 16.f, float(CY), cz * 16.f + 16.f)) continue;  // ganzer Chunk außerhalb
-            drawChunk(frustum, cx, cz, it->second, sm, false);
+            todo.push_back({&it->second, {cx, cz, int(sm)}});
+            ++statChunksDrawn;
         }
+        const bool twoPass = progSolid != 0;
+        if (twoPass) {
+            glUseProgram(progSolid);
+            syncSolidUniforms();
+            dcPosOff = uSolidPosOff; dcFade = uSolidFade;
+        }
+        for (auto& t : todo) statTris += drawChunk(frustum, t.second[0], t.second[1], *t.first, uint8_t(t.second[2]), 0) / 3;
+        if (twoPass) { glUseProgram(progWorld); dcPosOff = uPosOff; dcFade = uFade; }
+        for (auto& t : todo) statTris += drawChunk(frustum, t.second[0], t.second[1], *t.first, uint8_t(t.second[2]), 1) / 3;
         endChunks();
         glUniform1f(uEmitAll, 1.f);  // ab 1.79: Tiere, Teilchen, Gegenstände lesen die Leuchtmaske immer (Augen)
         drawShadows(frustum);  // ab 1.79
@@ -13884,7 +14049,7 @@ struct Game {
             if (g == gpu.end() || g->second.wcount == 0) continue;
             const uint8_t sm = sectionMask(cx, cz);
             if (!sm) continue;
-            drawChunk(frustum, cx, cz, g->second, sm, true);
+            statTris += drawChunk(frustum, cx, cz, g->second, sm, 2) / 3;
         }
         endChunks();
         glUniform1f(uWater, 0.f);
@@ -13967,13 +14132,13 @@ struct Game {
         } else {
             beginPanelXf(); drawInventory(); endPanelXf();
         }
-        if (!dead) drawRecipeMsg();  // ab 1.93: auch bei offenem Inventar (z. B. nach dem Herstellen)
         if (!dead) drawBagButton();
         if (!dead && invOpen && !mapOpen) { drawCameraButton(); drawHandbookButton(); drawOptionsButton(); }  // nur bei geöffnetem Inventar wählbar (Handbuch ab 1.72, Einstellungen ab 1.73)
         if (!invOpen && !dead && showCoords) drawCoords();
         if (!invOpen) { drawDmgNums(); drawWaypointsWorld(); }  // ab 1.67
         if (showClock && !dead) drawClock();
         if (showFps) drawFps();
+        if (showPerf && !dead) drawPerf();  // ab 1.96
         if (invOpen) { drawMenuButton(); if (!mapOpen) drawMapButton(); }
         drawPadFocus();
         uiFlush();
@@ -14009,10 +14174,15 @@ struct Game {
         padFrame(dt);
         if (mode == Mode::PLAY) {
             if (needsSave && t - lastSaveT > 30.0) saveGame();  // Autosave alle 30 s nach Änderungen
+            const double t1 = now();
             update(dt);
             updateMusic(dt);
+            const double t2 = now();
             stream();
+            const double t3 = now();
             render();
+            perfAdd(t - perfLastFrameT, t2 - t1, t3 - t2, now() - t3);  // ab 1.96 Leistungsanzeige
+            perfLastFrameT = t;
             if (menuAfterThumb) goMenu();  // ab 1.70: Vorschaubild ist aufgenommen
         } else {
             setSwimLoop(0.f);  // im Menü kein Schwimmgeräusch

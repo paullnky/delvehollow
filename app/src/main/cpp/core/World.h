@@ -96,6 +96,7 @@ public:
             auto c = std::make_unique<Chunk>(cx, cz);
             const int sv = sdVerFor(cx, cz);  // ab 1.85: Stand des Generators der Schwefeltiefe für diesen Chunk
             gen_.generate(cx, cz, c->raw(), c->biome.data(), c->rawMeta(), sv);  // Gelände, Höhlen, Erze, Bäume
+            c->compactMeta();  // ab 1.96
             noteSdVer(cx, cz, sv);
             c->scanLights();  // ab 1.71 mit Fackeln
             c->markAll();
@@ -383,6 +384,7 @@ public:
             for (int i = 0; i < Chunk::SIZE; ++i)  // entfernte Blöcke (Eisenblock aus 1.24) verschwinden
                 if (c.raw()[i] == CACTUS) c.raw()[i] = AIR;  // ab 1.48 Kakteen (die frühere Eisenblock-ID ist ab 1.63 der Geleeblock)
             if (!rw189) { migrate182(c.raw(), c.rawMeta()); migrate189(c.raw()); }  // ab 1.89 nur für ältere Spielstände
+            c.compactMeta();  // ab 1.96
             c.torches.clear();  // Fackelliste aus den geladenen Blöcken neu aufbauen
             for (int y = 0; y < CY; ++y)
                 for (int z = 0; z < CZ; ++z)
@@ -555,6 +557,7 @@ public:
         return n;
     }
     size_t loadedCount() const { return chunks_.size(); }
+    size_t metaChunkCount() const { size_t n = 0; for (const auto& kv : chunks_) if (kv.second->hasMeta()) ++n; return n; }  // ab 1.96
     void markAllChunks() { for (auto& kv : chunks_) kv.second->markAll(); }  // ab 1.67: alles neu bauen (z. B. Leistungsmodus)
 
     // Welt neu beginnen (anderer Seed); alle erzeugten Chunks werden verworfen

@@ -72,7 +72,8 @@ constexpr uint8_t JELLY_GOO = 241;  // ab 1.63: Quallengelee (lässt die Qualle 
 // Neue Accessoires: Sorte vor ACC_END anhängen, Name, Symbol (Textures195.h) und Eintrag in accessoryDefs() ergänzen; sie sind
 // dann automatisch tragbar, stehen im Handbuch und können in den Truhen der unterirdischen Räume liegen.
 constexpr uint8_t ACCESSORY = 232;
-enum AccKind : uint16_t { ACC_THORNS = 1, ACC_FIST, ACC_MANA, ACC_SHADOW, ACC_LIGHT, ACC_HEART, ACC_GILLS, ACC_FEATHERFALL,
+// ACC_LIGHT_REMOVED: das Grubenlicht (bis 1.95), ab 1.96 entfernt; die Nummer bleibt frei, damit gespeicherte Sorten stimmen
+enum AccKind : uint16_t { ACC_THORNS = 1, ACC_FIST, ACC_MANA, ACC_SHADOW, ACC_LIGHT_REMOVED, ACC_HEART, ACC_GILLS, ACC_FEATHERFALL,
                           ACC_ROOT, ACC_GUST, ACC_RAGE, ACC_TIDE, ACC_SPARK, ACC_VENOM, ACC_END };
 constexpr uint8_t WILD_GRASS_SEED = 240;  // ab 1.62: Wildgrassamen (auf jedem Grasblock säen)
 // ab 1.75 Höhlenfunde auf der früheren ID der Kletterkrallen (1.66-1.74): die Sorte steht im dmg (wie beim Kunststoff).
@@ -446,7 +447,7 @@ inline const char* raftName(int wood) {
 }
 static_assert(WOOD_DOOR - ITEM_BASE == 61, "Türsymbol (TILE_DOOR_ICON_OAK)");
 inline const char* accName(uint16_t k) {  // ab 1.95
-    static const char* N[ACC_END] = {"ACCESSOIRE", "DORNENREIF", "KRAFTFAUST", "MANAQUARZ-RING", "SCHATTENMANTEL", "GRUBENLICHT",
+    static const char* N[ACC_END] = {"ACCESSOIRE", "DORNENREIF", "KRAFTFAUST", "MANAQUARZ-RING", "SCHATTENMANTEL", "ACCESSOIRE",
                                      "HERZSCHLAG-ANHAENGER", "KIEMENMUSCHEL", "STURZFEDER", "WURZELSCHILD", "BOEENKRISTALL", "ZORNSTEIN",
                                      "GEZEITENPERLE", "FUNKENFEUERSTEIN", "GIFTZAHN-AMULETT"};
     return N[k < ACC_END ? k : 0];
@@ -604,7 +605,6 @@ inline const std::vector<AccDef>& accessoryDefs() {
         {Stack{ACCESSORY, 1, ACC_FIST}, "Deine Schlaege stossen Gegner weiter weg, und du schlaegst 10 Prozent schneller zu.", "Your hits knock enemies further back, and you strike 10 percent faster."},
         {Stack{ACCESSORY, 1, ACC_MANA}, "Dein Mana laedt sich 50 Prozent schneller auf.", "Your mana recharges 50 percent faster."},
         {Stack{ACCESSORY, 1, ACC_SHADOW}, "Gegner bemerken dich erst, wenn du viel naeher bist.", "Enemies only notice you when you are much closer."},
-        {Stack{ACCESSORY, 1, ACC_LIGHT}, "Um dich herum ist immer ein kleiner Lichtkreis.", "There is always a small circle of light around you."},
         {Stack{ACCESSORY, 1, ACC_HEART}, "Nach einem Treffer bist du doppelt so lange unverwundbar.", "After a hit you stay invulnerable twice as long."},
         {Stack{ACCESSORY, 1, ACC_GILLS}, "Du kannst viermal so lange unter Wasser atmen.", "You can breathe underwater four times as long."},
         {Stack{ACCESSORY, 1, ACC_FEATHERFALL}, "Du nimmst nur halb so viel Fallschaden.", "You take only half as much fall damage."},
@@ -624,6 +624,7 @@ inline const AccDef* accDef(const Stack& s) {
     return nullptr;
 }
 inline bool isAccessory(const Stack& s) { return accDef(s) != nullptr; }
+inline bool accKindValid(uint16_t k) { return k >= ACC_THORNS && k < ACC_END && k != ACC_LIGHT_REMOVED; }  // ab 1.96
 constexpr int STACK_MAX = 128;  // ab 1.61 (vorher 64)
 inline int stackMax(uint8_t t, uint16_t d = 0) {  // ab 1.75 mit dmg: die Spinnenkette einzeln
     if (t == XITEM) return d == XI_SPIDER_NECKLACE || d == XI_SULFUR_NECKLACE || d == XI_CAN || d == XI_SUD_BUCKET ? 1 : STACK_MAX;  // ab 1.80 auch die Gießkanne einzeln  // (der Zerkleinerer stapelt wie Öfen)

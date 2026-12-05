@@ -324,6 +324,11 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
                         const uint8_t* q = src + ((y * 16 / TILE_PX) * 16 + x * 16 / TILE_PX) * 4;
                         c = Col{q[0] / 255.f, q[1] / 255.f, q[2] / 255.f};
                         if (q[3] < 128) { c = Col{0.33f, 0.52f, 0.64f}; a = 0.f; }  // Laublöcher: durchsichtig, Farbe fürs Mipmapping
+                        if (tile == TILE_AZURE_LEAVES) {  // ab 1.96 kräftigeres Blau (Sättigung 1,7-fach, etwas heller): wirkte grau
+                            const float l = 0.30f * c.r + 0.59f * c.g + 0.11f * c.b;
+                            auto sat = [&](float v) { return std::max(0.f, std::min(1.f, (l + (v - l) * 1.7f) * 1.06f)); };
+                            c = Col{sat(c.r), sat(c.g), sat(c.b)};
+                        }
                         break;
                     }
                     case TILE_PALM_SAPLING: case TILE_SPRUCE_SAPLING: {  // ab 1.49: Setzlinge als kleine Pixelbilder

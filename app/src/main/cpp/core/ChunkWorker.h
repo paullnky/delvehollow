@@ -173,6 +173,7 @@ private:
         g.gen->setWorldMode(j.worldMode);
         auto c = std::make_unique<Chunk>(j.cx, j.cz);
         g.gen->generate(j.cx, j.cz, c->raw(), c->biome.data(), c->rawMeta(), j.sdVer);
+        c->compactMeta();  // ab 1.96
         c->scanLights();  // ab 1.71 mit Fackeln (Räume)
         c->markAll();
         r.epoch = j.epoch;

@@ -2,6 +2,36 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.96 – 05.12.2026
+
+### Neu
+- **Leistungsanzeige:** Unter Einstellungen, ALLGEMEIN lässt sich eine Leistungsanzeige einschalten. Sie zeigt links oben
+  Bilder pro Sekunde, die mittlere und die längste Bildzeit, die Rechenzeit für Spiellogik, Nachladen und Zeichnen, die
+  gezeichneten Chunks mit Zeichenaufrufen und Dreiecken, geladene Chunks, Tiere, Teilchen, belegten Arbeitsspeicher und
+  die Sichtweite. Die Einstellung wird gespeichert.
+
+### Geändert
+- Leere Accessoire-Plätze zeigen kein Platzhaltersymbol mehr.
+- Das Laub im Azurwald ist kräftiger blau und wirkt nicht mehr grau.
+- Jede Holzart schaltet jetzt auch die allgemeinen Holzrezepte frei, etwa Werkbank, Truhe, Stöcke und Holzwerkzeuge.
+  Damit lassen sich alle Holzrezepte auch mit Rostholz und den anderen Holzarten herstellen, ohne vorher Eichenholz
+  aufgehoben zu haben.
+- Neue Rezepte werden weiterhin freigeschaltet, aber ohne Hinweis auf dem Bildschirm.
+
+### Entfernt
+- Das Grubenlicht. Gespeicherte Grubenlichter verschwinden beim Laden, die Truhen enthalten die übrigen 13 Accessoires.
+- Die Lichtmuster unter Wasser. Der Wassernebel bleibt.
+
+### Leistung
+- Ganz deckende Flächen werden mit einem eigenen Shader ohne Alpha-Test gezeichnet. So kann die Grafikeinheit verdeckte
+  Pixel früh verwerfen; Laub, Glas und Pflanzen folgen danach mit Alpha-Test. Das Bild bleibt gleich.
+- Ruhige Tiere ab 64 Blöcken Entfernung werden nur noch jeden achten Welttakt berechnet.
+- Das Licht der Fischschwärme wird einmal je Schwarm statt für jeden Fisch bestimmt.
+- Die Liste des Rezeptbuchs wird zwischengespeichert und nur neu berechnet, wenn sich Suche, Rubrik, Filter oder Inventar
+  ändern.
+- Blockzustände belegen nur noch in Chunks Speicher, die tatsächlich welche haben. Das spart bei den meisten Chunks 32 KB,
+  auch in den Kopien für den Mesh-Aufbau.
+
 ## 1.95 – 05.12.2026
 
 ### Neu
