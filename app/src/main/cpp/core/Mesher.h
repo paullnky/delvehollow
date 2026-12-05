@@ -39,7 +39,7 @@ inline int phantomChestTile(int face, int dir) {
 inline int tileFor(uint8_t b, int face, int meta = 0) {
     if (isDoor(b)) {  // ab 1.39: Vorderseite (Griff) innen, Rückseite außen, Kanten, oben/unten
         const bool up = doorUpper(b);
-        const int w = meta >= 0 && meta < WOOD_TYPES ? meta : 0;  // ab 1.71 Holzart im Blockzustand (ab 1.90 bis Rostholz)
+        const int w = (meta >= 0 && meta < WOOD_TYPES) || doorMatNew(meta) ? meta : 0;  // ab 1.71 Holzart im Blockzustand (ab 1.90 bis Rostholz, ab 1.94 Glas und Kunststoff)
         if (face == 2) return doorTileWood(TILE_DOOR_TOP, w);
         if (face == 3) return doorTileWood(TILE_DOOR_BOTTOM, w);
         static const int FD[6] = {1, 3, 0, 0, 2, 0};  // Fläche -> Himmelsrichtung
@@ -1136,7 +1136,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     }
                     const bool upsd = isStairs(b) && stairUpside(meta);
                     // ab 1.93 Buntglastreppe/-stufe: halbdurchsichtig im Wasser-Durchgang wie Buntglas (mit Rückseiten); Glas wie Glas
-                    const bool tglass = isGlassShape(b) && (meta & shapeAltBit(b)) != 0;
+                    const bool tglass = (isGlassShape(b) && (meta & shapeAltBit(b)) != 0) || (isDoor(b) && doorMatDyedGlass(meta));  // ab 1.94 auch Buntglastüren
                     auto& SV = tglass ? m.wvertices : m.vertices;
                     auto& SI = tglass ? m.windices : m.indices;
                     for (int k = 0; k < nbox; ++k) {

@@ -2,6 +2,42 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 1.94 – 05.12.2026
+
+### Neu
+- **Glastüren, farbige Glastüren und Kunststofftüren:** An der Werkbank ergeben 3 Glas eine Glastür, 3 farbige Glasblöcke
+  einer Farbe eine farbige Glastür und 3 Kunststoffblöcke einer Farbe eine Kunststofftür, jeweils in allen 14 Farben. Sie
+  funktionieren genau wie Holztüren. Glastüren haben die Glastextur und sind durchsichtig, farbige Glastüren
+  halbdurchsichtig. Kunststofftüren haben einen eigenen Stil: eine glatte Fläche mit Rahmen, zwei eingelassene Felder und
+  einen Hebelgriff aus Metall.
+- **Todesursache:** Der Bildschirm nach dem Tod zeigt, woran man gestorben ist, etwa „Vom Gruftschreiter erschlagen“,
+  „Ertrunken“ oder „In der Lava verbrannt“.
+- **Fischschwärme im Ozean:** Kleine, flache Fische in drei Arten ziehen in Schwärmen umher und beleben das Wasser.
+- **Orca-Rufe:** Der Orca ruft ab und zu leise. Zu hören ist das nur in seiner unmittelbaren Nähe und nur, wenn man selbst im
+  Wasser ist.
+
+### Geändert
+- **Basaltkönig** deutlich leichter: 4000 statt 6000 HP, Schlag 120 statt 400 HP und Nebelkugel 70 statt 240 HP vor der
+  Rüstung. Mit voller Schattenrüstung übersteht man jetzt etwa elf Schläge statt vier. Sein Leben bleibt erhalten, wenn man
+  den Kampf oder die Welt verlässt. Seine Lebensleiste bleibt sichtbar, solange man weniger als 20 Blöcke von ihm entfernt ist.
+- **Nachtgegner:** Geister, Mumien, Trolle und Yetis erscheinen in ihren Gebieten gleich häufig. Trolle kommen jetzt in allen
+  Wäldern vor, auch im Rosthain, und in der Sonnenheide. Gruftschreiter, Mumie, Troll, Yeti und Geist verursachen ohne Rüstung
+  einheitlich 50 HP Schaden je Treffer.
+- **Lava:** Mit dem Kopf in der Lava sieht man nur noch etwa zwei Blöcke weit, statt durch Wände.
+- **Unendlich Leben und Mana:** Auch der Manabalken ist in solchen Welten ausgeblendet.
+- **Weltenauswahl:** Die Weltkarten sind quadratisch, und der Weltname überlappt das Vorschaubild nicht mehr.
+- **Musik im Schwefelbruch:** Sieben Stücke mit starken tiefen Frequenzen wurden im Bassbereich abgesenkt. Auf
+  Handylautsprechern schnarrt es dadurch nicht mehr, der Klang bleibt sonst gleich.
+- **Handbuch:** Alle Tiere sind einheitlich beschrieben, mit Verhalten, Leben, Schaden ohne Rüstung und Beute. Die Erze nennen
+  alle die nötige Spitzhacke, und farbiges Glas heißt überall gleich.
+
+### Behoben
+- Nach langer Zeit im Hintergrund blieb das Spiel beim Zurückkehren stumm. Der Audiostrom wird jetzt im Hintergrund
+  geschlossen, beim Zurückkehren neu geöffnet und während des Spiels überwacht.
+- In etwa jeder fünften Basaltfestung fehlte vor der Halle eine Treppenreihe, so dass man ohne Bauen nicht hineinkam. Neue
+  Festungen sind vollständig begehbar, bestehende bekommen die fehlenden Treppen, sobald man in die Nähe kommt.
+- Magmakrokodile versuchten auch an Lavaseen zu erscheinen, die neben einer Pilzhöhle gar nicht erzeugt werden.
+
 ## 1.93 – 04.12.2026
 
 ### Neu

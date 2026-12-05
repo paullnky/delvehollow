@@ -425,8 +425,8 @@ inline std::vector<int16_t> synthChew(uint32_t seed) {
 
 enum Rec { REC_PICK, REC_SHOVEL, REC_MOBHIT, REC_BREAK, REC_BREAK_STONE /* ab 1.76 weicher für Gestein */, REC_EAT /* ab 1.76 Kauen */, REC_COUNT };
 // ab 1.62: Tierstimmen aus den Aufnahmen (assets/sounds/*.raw, mono, 44100 Hz, 16 Bit): je 3 Rufe und ein Todesgeräusch
-enum AnimalVoice { AV_EAGLE, AV_FOX, AV_BOAR, AV_CRYPT, AV_COUNT };
-inline const char* animalVoiceName(int v) { static const char* N[AV_COUNT] = {"eagle", "fox", "boar", "crypt"}; return N[v]; }  // Aufnahmen ohne Material (ab 1.46, Blockbruch ab 1.47)
+enum AnimalVoice { AV_EAGLE, AV_FOX, AV_BOAR, AV_CRYPT, AV_ORCA /* ab 1.94 */, AV_COUNT };
+inline const char* animalVoiceName(int v) { static const char* N[AV_COUNT] = {"eagle", "fox", "boar", "crypt", "orca"}; return N[v]; }  // Aufnahmen ohne Material (ab 1.46, Blockbruch ab 1.47)
 
 struct SoundBank {
     static constexpr int VARIANTS = 4;

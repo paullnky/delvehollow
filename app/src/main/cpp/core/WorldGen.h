@@ -274,6 +274,11 @@ enum Biome : uint8_t { RAINFOREST, SWAMPLAND, SEASONAL_FOREST, FOREST, SAVANNA, 
                        RIFT_EDGE,    // ab 1.89 Weltrand zum Schwefelbruch und der Schwefelbruch selbst (eigene Regeln im Spiel)
                        OCEAN,        // ab 1.90 Ozean (nur Welten ab Geländestand 6): weite, tiefe See mit Sandgrund, dort lebt der Orca
                        BIOME_COUNT };
+// ab 1.94: alle Wälder (dort erscheinen nachts Trolle). Neue Waldbiome hier eintragen. Der Winterwald (Taiga, Tundra)
+// gehört dem Yeti und zählt hier nicht.
+inline bool isForestBiome(int b) {
+    return b == FOREST || b == RUBY_FOREST || b == AZURE_FOREST || b == RUST_WOOD || b == SEASONAL_FOREST || b == RAINFOREST;
+}
 
 // Ab 1.40 gibt es nur noch sechs Biome: Wald, Savanne (beide aus dem Klima), Wüste, Rubinwald, Aschebiom, Schneebiom (je aus
 // eigenem Rauschen). Regenwald, Sumpf, Buschland, Laubwald, Ebene und Taiga werden nicht mehr erzeugt (die Werte bleiben im Enum,
@@ -2395,18 +2400,22 @@ public:
     // ---------- ab 1.75: Spinnen- und Pilzhöhlen (siehe CaveFeatures.h) ----------
     template <class Fn> void caveFeaturesNear(int x0, int z0, int x1, int z1, Fn fn) const { cavefeat::forNear(seed_, x0, z0, x1, z1, fn); }
     // ab 1.76 Lavaseen (siehe lavafeat): Lava bis Höhe 6, darunter und daneben Stein, darüber eine flache Höhle mit Steinufer
+    // Liegt der See neben einer Pilzhöhle, wird er nicht erzeugt (ab 1.94 auch für den Spawn der Magmakrokodile abfragbar)
+    bool lavaLakeReal(const lavafeat::Lake& L) const {
+        const float ext = lavafeat::extent(L);
+        bool nearMush = false;  // nie neben einer Pilzhöhle
+        cavefeat::forNear(seed_, int(L.x - ext) - 14, int(L.z - ext) - 14, int(L.x + ext) + 14, int(L.z + ext) + 14, [&](const cavefeat::Feature& f) {
+            if (f.kind != cavefeat::MUSHROOM) return;
+            // ab 1.78 nur der Raum selbst zählt (vorher die Gänge mit: das sperrte große Gebiete für Lavaseen)
+            const int bx0 = f.x - f.ax - 14, bz0 = f.z - f.az - 14, bx1 = f.x + f.ax + 14, bz1 = f.z + f.az + 14;
+            if (!(L.x + ext < bx0 || L.x - ext > bx1 || L.z + ext < bz0 || L.z - ext > bz1)) nearMush = true;
+        });
+        return !nearMush;
+    }
     void carveLavaLakes(int cx, int cz, uint8_t* a) const {
         const int X0 = cx * 16, Z0 = cz * 16;
         lavafeat::forNear(seed_, X0, Z0, X0 + 15, Z0 + 15, [&](const lavafeat::Lake& L) {
-            const float ext = lavafeat::extent(L);
-            bool nearMush = false;  // nie neben einer Pilzhöhle
-            cavefeat::forNear(seed_, int(L.x - ext) - 14, int(L.z - ext) - 14, int(L.x + ext) + 14, int(L.z + ext) + 14, [&](const cavefeat::Feature& f) {
-                if (f.kind != cavefeat::MUSHROOM) return;
-                // ab 1.78 nur der Raum selbst zählt (vorher die Gänge mit: das sperrte große Gebiete für Lavaseen)
-                const int bx0 = f.x - f.ax - 14, bz0 = f.z - f.az - 14, bx1 = f.x + f.ax + 14, bz1 = f.z + f.az + 14;
-                if (!(L.x + ext < bx0 || L.x - ext > bx1 || L.z + ext < bz0 || L.z - ext > bz1)) nearMush = true;
-            });
-            if (nearMush) return;
+            if (!lavaLakeReal(L)) return;
             const int T = lavafeat::TOP;
             for (int x = 0; x < 16; ++x)
                 for (int z = 0; z < 16; ++z) {

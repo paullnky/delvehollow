@@ -44,7 +44,8 @@ struct Layout {
     int x0 = 0, z0 = 0, fy = 0, nx = 0, nz = 0, W = 0, D = 0;
     int gateSide = 0, gateCell = 0;
     int hx0 = 0, hz0 = 0, hw = 0, hd = 0;      // Halle in Zellen
-    int hallY = 0;                              // ab 1.87 Standhöhe auf dem Podest der Halle
+    int hallY = 0;
+    std::vector<std::array<int, 4>> lowStairs;  // ab 1.94 zweite Treppenreihe vor Durchgängen über zwei Ebenen (x, y, z, Richtung)                              // ab 1.87 Standhöhe auf dem Podest der Halle
     std::vector<std::array<int, 6>> towerInfo;  // ab 1.87 Türme: Mitte x, z, halbe Breite, Boden, Dach, Ringfeld der Tür (für Prüfungen)
     int hallX = 0, hallZ = 0, hallX0 = 0, hallX1 = 0, hallZ0 = 0, hallZ1 = 0;  // Weltkoordinaten (Innenraum)
     // Puffer (Weltkoordinaten bx0.., by0.., bz0..)
@@ -182,6 +183,10 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
     };
     auto roofAt = [&](int x, int z) { return (inHallXZ(x, z) || onHallRim(x, z)) ? hallRoof : fy + colLvl(x, z) + CH + 1; };
     // ----- Grundriss: Böden, Wände, Durchgänge (mit Stufe bei Ebenenwechsel), Decken -----
+    // ab 1.94: zwei Ebenen Unterschied (Gang unten, Halle oben) bekommen eine zweite Treppenreihe vor dem Durchgang;
+    // vorher stand dort nur ein voller Block unter der oberen Treppe und man kam ohne Bauen nicht hinauf
+    struct LowStair { int x, y, z, d; };
+    std::vector<LowStair> lowStairs;
     for (int x = X0; x <= X1; ++x)
         for (int z = Z0; z <= Z1; ++z) {
             clearCol(x, z, fy + 1);
@@ -216,10 +221,15 @@ inline std::shared_ptr<Layout> build(const sulfur::Gen& g, const Site& st) {
             for (int y = fy; y <= fy + lo; ++y) set(x, y, z, BRICK);
             int airFrom = fy + lo + 1;
             if (hi > lo) { set(x, fy + hi, z, SPRUCE_STAIRS, stairMeta(dirHigh, false)); for (int y = fy + lo + 1; y < fy + hi; ++y) set(x, y, z, BRICK); airFrom = fy + hi + 1; }
+            if (hi - lo >= 2) {  // tiefe Seite: der Nachbarblock gegen die Richtung nach oben
+                static const int SX[4] = {0, 1, 0, -1}, SZ[4] = {-1, 0, 1, 0};
+                lowStairs.push_back({x - SX[dirHigh], fy + lo + 1, z - SZ[dirHigh], dirHigh});
+            }
             const int airTo = fy + lo + CH;  // Durchgang so hoch wie die niedrigere Seite
             for (int y = airFrom; y <= std::max(airTo, airFrom + 2); ++y) set(x, y, z, AIR);
             for (int y = std::max(airTo, airFrom + 2) + 1; y <= roof; ++y) set(x, y, z, BRICK);
         }
+    for (const LowStair& s : lowStairs) { L->lowStairs.push_back({s.x, s.y, s.z, s.d}); set(s.x, s.y, s.z, SPRUCE_STAIRS, stairMeta(s.d, false)); for (int y = s.y + 1; y <= s.y + 2; ++y) if (get(s.x, y, s.z) != AIR) set(s.x, y, s.z, AIR); }
     // Bögen in Durchgängen gleicher Höhe, Kristalle an der Decke, Bänke und Bodenkristalle in Sackgassen
     for (int j = 0; j < nz; ++j)
         for (int i = 0; i < nx; ++i) {
@@ -583,7 +593,7 @@ inline void apply(const sulfur::Gen& g, int ox, int oz, int H, const Get& get, c
         }
 }
 // Halle der Festung bei (x, z) (für den Basaltkönig)
-struct Hall { bool ok = false; int64_t key = 0; int x = 0, y = 0, z = 0, x0 = 0, x1 = 0, z0 = 0, z1 = 0; };
+struct Hall { bool ok = false; int64_t key = 0; int x = 0, y = 0, z = 0, x0 = 0, x1 = 0, z0 = 0, z1 = 0; std::shared_ptr<const Layout> lay; };
 inline Hall hallNear(const sulfur::Gen& g, int x, int z) {
     Hall h;
     const Site st = siteAt(g.s, x, z);
@@ -591,6 +601,7 @@ inline Hall hallNear(const sulfur::Gen& g, int x, int z) {
     const auto L = layoutOf(g, st);
     h.ok = true; h.key = L->key(); h.x = L->hallX; h.y = L->hallY; h.z = L->hallZ;
     h.x0 = L->hallX0; h.x1 = L->hallX1; h.z0 = L->hallZ0; h.z1 = L->hallZ1;
+    h.lay = L;
     return h;
 }
 }  // namespace fortress

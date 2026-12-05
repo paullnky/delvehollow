@@ -575,6 +575,7 @@ public:
         return n;
     }  // ab 1.64: Geländestand der Welt (0 bis 1.62, 1 = Berge (1.63), 2 = breitere Flüsse (1.64))
     int terrain() const { return gen_.terrain(); }
+    bool lavaLakeReal(const lavafeat::Lake& L) const { return gen_.lavaLakeReal(L); }  // ab 1.94
     bool mountains() const { return gen_.mountains(); }
 
     // Startpunkt: von (0,0) nach außen suchen, bis eine Stelle mit Gras, Sand oder Schnee oben über dem Meeresspiegel liegt

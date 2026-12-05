@@ -227,7 +227,7 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == STONE_BRICKS_ITEM) return TILE_STONE_BRICKS;  // ab 1.70
     if (t == SNOW_BRICKS_ITEM) return TILE_SNOW_BRICKS;    // ab 1.72
     if (t == SNOWBALL) return TILE_SNOWBALL;
-    if (t == WOOD_DOOR && dmg >= 1 && dmg < WOOD_TYPES) return doorIconTile(dmg);  // ab 1.71 Türen je Holzart (ab 1.90 auch Rostholz)
+    if (t == WOOD_DOOR && ((dmg >= 1 && dmg < WOOD_TYPES) || doorMatNew(dmg))) return doorIconTile(dmg);  // ab 1.94 auch Glas und Kunststoff  // ab 1.71 Türen je Holzart (ab 1.90 auch Rostholz)
     if (t == BALLOON && isRaftDmg(dmg)) return raftIconTile(raftWood(dmg));  // ab 1.74 Floß je Holzart (ab 1.90 auch Rostholz)
     if (t == XITEM && dmg == XI_CRUSHER) return TILE_CRUSH_FRONT;  // ab 1.76 Zerkleinerer
     if (t == XITEM && dmg >= XI_SEED0 && dmg < XI_SEED0 + VEG_KINDS) return TILE_VEG0 + int(dmg - XI_SEED0) * 5 + 1;  // ab 1.78 Samen
@@ -422,11 +422,16 @@ inline const char* furnName(int kind, int wood) {
     return N[kind][wood < 0 || wood >= WOOD_TYPES ? 0 : wood];
 }
 // ab 1.71 Holztüren in allen Holzarten: im Inventar dmg = Holzart, in der Welt steht sie im Blockzustand beider Hälften
+// ab 1.94 dazu Glas (16), Buntglas (17..30) und Kunststoff (31..44), siehe DOOR_MAT_* in Atlas.h
 inline const char* doorName(int wood) {
     static const char* N[WOOD_TYPES] = {"HOLZTUER", "RUBINHOLZTUER", "PALMENHOLZTUER", "NADELHOLZTUER", "AZURHOLZTUER", "GOLDHOLZTUER", "ROSTHOLZTUER"};
+    static const char* const G[15] = {"GLASTUER", "WEISSE GLASTUER", "SCHWARZE GLASTUER", "ROTE GLASTUER", "GELBE GLASTUER", "GRUENE GLASTUER", "BLAUE GLASTUER", "TUERKISE GLASTUER", "PINKE GLASTUER", "HELLBLAUE GLASTUER", "HELLGRUENE GLASTUER", "MINTFARBENE GLASTUER", "ORANGE GLASTUER", "VIOLETTE GLASTUER", "MAGENTAFARBENE GLASTUER"};
+    static const char* const P[14] = {"KUNSTSTOFFTUER WEISS", "KUNSTSTOFFTUER SCHWARZ", "KUNSTSTOFFTUER ROT", "KUNSTSTOFFTUER GELB", "KUNSTSTOFFTUER GRUEN", "KUNSTSTOFFTUER BLAU", "KUNSTSTOFFTUER TUERKIS", "KUNSTSTOFFTUER PINK", "KUNSTSTOFFTUER HELLBLAU", "KUNSTSTOFFTUER HELLGRUEN", "KUNSTSTOFFTUER MINT", "KUNSTSTOFFTUER ORANGE", "KUNSTSTOFFTUER VIOLETT", "KUNSTSTOFFTUER MAGENTA"};
+    if (doorMatGlass(wood)) return G[wood - DOOR_MAT_GLASS];
+    if (doorMatPlastic(wood)) return P[wood - DOOR_MAT_PLASTIC0];
     return N[wood < 0 || wood >= WOOD_TYPES ? 0 : wood];
 }
-inline int doorWoodOf(int meta) { return meta >= 0 && meta < WOOD_TYPES ? meta : 0; }
+inline int doorWoodOf(int meta) { return (meta >= 0 && meta < WOOD_TYPES) || doorMatNew(meta) ? meta : 0; }
 inline bool isRaftStack(const Stack& s) { return !s.empty() && s.type == BALLOON && isRaftDmg(s.dmg); }
 inline const char* raftName(int wood) {
     static const char* N[WOOD_TYPES] = {"FLOSS", "RUBINHOLZFLOSS", "PALMENHOLZFLOSS", "NADELHOLZFLOSS", "AZURHOLZFLOSS", "GOLDHOLZFLOSS", "ROSTHOLZFLOSS"};
@@ -777,6 +782,7 @@ inline const std::vector<Recipe>& recipes() {
         {   // Holztür aus 3 Brettern in jeder Holzart (dmg = Holzart wie bei den Möbeln)
             const uint8_t planks[WOOD_TYPES] = {PLANKS, RUBY_PLANKS, PALM_PLANKS, SPRUCE_PLANKS, AZURE_PLANKS, GOLD_PLANKS, RUST_PLANKS};  // ab 1.90 auch Rostholz
             for (int w = WOOD_TYPES - 1; w >= 0; --w) add(WOOD_DOOR, 1, {{planks[w], 3}}, T, uint16_t(w));
+            add(WOOD_DOOR, 1, {{GLASS, 3}}, T, uint16_t(DOOR_MAT_GLASS));  // ab 1.94 Glastür (Buntglas- und Kunststofftüren beim Kunststoff)
         }
         // Rüstung: Helm 5, Brustpanzer 8, Hose 7, Stiefel 4
         auto armor = [&](uint8_t m, uint8_t helmet) {
@@ -899,6 +905,8 @@ inline const std::vector<Recipe>& recipes() {
                 add(PLASTIC, 8, {{PLASTIC, 4, plasticDmg(PF_GLASS, c)}}, false, plasticDmg(PF_PANE, c), c);
                 add(XITEM, 4, {{PLASTIC, 6, plasticDmg(PF_GLASS, c)}}, T, glassShapeX(true, c), c);   // ab 1.93 Buntglastreppe
                 add(XITEM, 6, {{PLASTIC, 3, plasticDmg(PF_GLASS, c)}}, T, glassShapeX(false, c), c);  // ab 1.93 Buntglasstufe
+                add(WOOD_DOOR, 1, {{PLASTIC, 3, plasticDmg(PF_GLASS, c)}}, T, uint16_t(DOOR_MAT_DGLASS0 + c), c);   // ab 1.94 Buntglastür
+                add(WOOD_DOOR, 1, {{PLASTIC, 3, P}}, T, uint16_t(DOOR_MAT_PLASTIC0 + c), c);                        // ab 1.94 Kunststofftür
                 for (int k = 0; k < FURN_KINDS; ++k) {
                     if (k == FK_COUCH) add(FURNITURE, 1, {{PLASTIC, uint8_t(PFURN_GRANULATE[k]), G}, {CLOTH, uint8_t(PFURN_COUCH_CLOTH)}}, T, furnDmgPlastic(k, c), c);
                     else add(FURNITURE, 1, {{PLASTIC, uint8_t(PFURN_GRANULATE[k]), G}}, T, furnDmgPlastic(k, c), c);
@@ -1152,6 +1160,7 @@ inline const std::vector<Recipe>& creativeRecipes() {
             }
             if (t == WOOD_DOOR) {  // ab 1.71: Türen in allen Holzarten
                 for (int w = 0; w < WOOD_TYPES; ++w) { r.outDmg = uint16_t(w); v.push_back(r); }
+                for (int w = DOOR_MAT_GLASS; w < DOOR_MAT_END; ++w) { r.outDmg = uint16_t(w); v.push_back(r); }  // ab 1.94
                 continue;
             }
             if (t == BALLOON) {  // ab 1.74: dazu die Flöße in allen Holzarten

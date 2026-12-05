@@ -104,11 +104,12 @@ inline void makeAtlas182(std::vector<uint8_t>& px);
 inline void makeAtlas189(std::vector<uint8_t>& px);
 inline void makeAtlas190(std::vector<uint8_t>& px);
 inline void makeAtlas193(std::vector<uint8_t>& px);
+inline void makeAtlas194(std::vector<uint8_t>& px);
 inline void makeAtlas181Mobs(std::vector<uint8_t>& px);
 inline void makeAtlas(std::vector<uint8_t>& px) {
     using namespace atlas_detail;
     px.assign(size_t(ATLAS_PX) * ATLAS_PX * 4, 255);
-    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); makeAtlas189(p); makeAtlas190(p); makeAtlas193(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
+    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); makeAtlas189(p); makeAtlas190(p); makeAtlas193(p); makeAtlas194(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
 
     // Paletten, jeweils dunkel -> hell
     static const Col STONE_P[5] = {{0.38f, 0.39f, 0.42f}, {0.46f, 0.47f, 0.50f}, {0.53f, 0.54f, 0.57f}, {0.60f, 0.61f, 0.64f}, {0.68f, 0.69f, 0.71f}};
@@ -1444,10 +1445,12 @@ inline const int* doorKinds() {
 }
 // Kachel einer Türseite in Holzart wood (0 = Eiche: die alte Kachel)
 inline int rwDoorTile0();  // ab 1.90 Rostholz (eigene Kacheln, weiter hinten im Atlas)
+inline int newDoorTile0();  // ab 1.94 Glas, Buntglas, Kunststoff (16..44, Kacheln ganz hinten)
 inline int doorTileWood(int tile, int wood) {
-    if (wood <= 0 || wood > 6) return tile;
+    const bool nw = wood >= 16 && wood < 45;
+    if (!nw && (wood <= 0 || wood > 6)) return tile;
     const int* K = doorKinds();
-    for (int k = 0; k < 10; ++k) if (K[k] == tile) return wood == 6 ? rwDoorTile0() + k : TILE_DOOR_W0 + (wood - 1) * 10 + k;
+    for (int k = 0; k < 10; ++k) if (K[k] == tile) return nw ? newDoorTile0() + (wood - 16) * 10 + k : wood == 6 ? rwDoorTile0() + k : TILE_DOOR_W0 + (wood - 1) * 10 + k;
     return tile;
 }
 static_assert(TILE_DOOR_ICON0 + 4 < ATLAS_N * ATLAS_N, "Atlas voll");
@@ -1553,12 +1556,23 @@ static_assert(TILE_C191_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // ab 1.93: Symbole der Glastreppen und -stufen (je Glas und 14 Buntglasfarben)
 constexpr int TILE_GSHAPE_ICON0 = TILE_C191_END, TILE_C193_END = TILE_GSHAPE_ICON0 + 30;
 static_assert(TILE_C193_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 1.94: Fische der Schwärme im Ozean (3 Arten, flach), Glas- und Kunststofftüren: Material der Tür im Zustand (wie die Holzart):
+// 16 Glas, 17..30 Buntglas (Farbe 0..13), 31..44 Kunststoff (Farbe 0..13); je 10 Kacheln wie die Holztür, dann je ein Symbol
+constexpr int DOOR_MAT_GLASS = 16, DOOR_MAT_DGLASS0 = 17, DOOR_MAT_PLASTIC0 = 31, DOOR_MAT_END = 45, DOOR_MATS_NEW = DOOR_MAT_END - DOOR_MAT_GLASS;
+inline bool doorMatNew(int m) { return m >= DOOR_MAT_GLASS && m < DOOR_MAT_END; }
+inline bool doorMatGlass(int m) { return m >= DOOR_MAT_GLASS && m < DOOR_MAT_PLASTIC0; }
+inline bool doorMatDyedGlass(int m) { return m >= DOOR_MAT_DGLASS0 && m < DOOR_MAT_PLASTIC0; }
+inline bool doorMatPlastic(int m) { return m >= DOOR_MAT_PLASTIC0 && m < DOOR_MAT_END; }
+constexpr int TILE_FISH0 = TILE_C193_END, TILE_DOOR_M0 = TILE_FISH0 + 3, TILE_DOOR_MICON0 = TILE_DOOR_M0 + DOOR_MATS_NEW * 10,
+              TILE_C194_END = TILE_DOOR_MICON0 + DOOR_MATS_NEW;
+static_assert(TILE_C194_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 static_assert(TILE_C190_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 inline int rwDoorTile0() { return TILE_RW_DOOR0; }
+inline int newDoorTile0() { return TILE_DOOR_M0; }
 // Kacheln je Holzart (ab 1.90 mit Rostholz auf eigenen Plätzen)
 inline int drawerTile(int wood) { return wood == 6 ? TILE_RW_DRAWER : TILE_DRAWER0 + std::max(0, std::min(5, wood)); }
 inline int furnIconTile(int kind, int wood) { return wood == 6 ? TILE_RW_FURN_ICON0 + kind : TILE_FURN_ICON0 + kind * 6 + std::max(0, std::min(5, wood)); }
-inline int doorIconTile(int wood) { return wood == 6 ? TILE_RW_DOOR_ICON : wood >= 1 && wood <= 5 ? TILE_DOOR_ICON0 + wood - 1 : TILE_DOOR_ICON_OAK; }
+inline int doorIconTile(int wood) { return doorMatNew(wood) ? TILE_DOOR_MICON0 + wood - DOOR_MAT_GLASS : wood == 6 ? TILE_RW_DOOR_ICON : wood >= 1 && wood <= 5 ? TILE_DOOR_ICON0 + wood - 1 : TILE_DOOR_ICON_OAK; }
 inline int raftIconTile(int wood) { return wood == 6 ? TILE_RW_RAFT_ICON : TILE_RAFT_ICON0 + std::max(0, std::min(5, wood)); }
 // Farben des Kunststoffs (0 Naturweiß, 1 Schwarz, 2 Rot, 3 Zitronengelb, 4 Grün, 5 Blau, 6 Türkis, 7 Pink, 8 Hellblau, 9 Hellgrün,
 // 10 Mint, 11 Orange, 12 Violett, 13 Magenta)
@@ -2018,4 +2032,5 @@ inline void makeAtlasExtras169(std::vector<uint8_t>& px) {
 #include "Textures189.h"
 #include "Textures190.h"
 #include "Textures193.h"  // ab 1.93
+#include "Textures194.h"  // ab 1.94
 #include "CaveTextures.h"
