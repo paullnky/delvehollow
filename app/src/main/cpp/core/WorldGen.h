@@ -1660,7 +1660,7 @@ public:
     }
     // ab 1.64 Geländestand: 0 = wie bis 1.62, 1 = mit Bergen (1.63), 2 = dazu breitere, verschnörkeltere Flüsse (1.64), 3 = sanftere Gewässerböden (1.65),
     // 4 = seltenere Berge mit Ebenen dazwischen (1.66)
-    static constexpr int TERRAIN_LATEST = 9;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen; 6 ab 1.90: Ozeane; 7 ab 1.91: flachere Ozeane mit sanften Hängen; 8 ab 1.92: Ozean an den tiefsten Stellen 2 Blöcke tiefer; 9 ab 1.93: weniger tiefe Höhlengänge
+    static constexpr int TERRAIN_LATEST = 10;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen; 6 ab 1.90: Ozeane; 7 ab 1.91: flachere Ozeane mit sanften Hängen; 8 ab 1.92: Ozean an den tiefsten Stellen 2 Blöcke tiefer; 9 ab 1.93: weniger tiefe Höhlengänge; 10 ab 2.01: sanfte Küsten
     // ab 1.90 Ozean (Geländestand 6): eigenes Rauschen. Wo es hoch ist, sinkt das Gelände um bis zu gut
     // 30 Blöcke unter den Meeresspiegel (weicher Übergang zur Küste); im Kern liegt das Biom Ozean.
     // Abgestimmt über 6 Welten zu je 9,6 x 9,6 km: es gibt etwa so viele Ozeane wie Gebiete jedes anderen Bioms, aber jeder ist im
@@ -1673,6 +1673,12 @@ public:
     // ab 1.91 (Geländestand 7): weniger tief, und das 3D-Rauschen wird im Ozean gedämpft (vorher senkrechte Sandwände unter Wasser)
     struct OceanShape { double drop = 2.75, drop8 = 3.0, flat = 0.62, noiseDamp = 0.72; };  // drop8 ab 1.92 (Geländestand 8): +0,25 Zellen = 2 Blöcke
     static OceanShape& oceanShape() { static OceanShape s; return s; }
+    // ab 2.01 (Geländestand 10) sanfte Küsten: Wo das Land an den Ozean grenzt, senkte der Ozean bisher nur den Grund. Berge und das
+    // zerklüftende 3D-Rauschen wirkten dort fast ungebremst weiter, es entstanden senkrechte Sand- und Felswände und Tafeln mit
+    // glatten Wänden direkt im Wasser. Jetzt wird Gelände über dem Meeresspiegel zum Ozean hin heruntergezogen (je Zelle über dem
+    // Meer stärker), das Rauschen darüber gedämpft und die Berge klingen früher aus. Im Landesinneren (kein Ozean) ändert sich nichts.
+    struct CoastShape { double pull = 6.0, noiseAbove = 0.85, mntFade = 0.85, seaCell = 8.0, gain = 5.0; };  // gain: schon am Rand des Ozeans voll
+    static CoastShape& coastShape() { static CoastShape s; return s; }
     double oceanRaw(double x, double z) const {
         thread_local std::vector<double> v;
         ocean_.gen(v, x, z, 1, 1, oceanTuning().scale, oceanTuning().scale, 0.5);
@@ -1786,7 +1792,9 @@ private:
                 // Überhänge, Felsbögen, schwebende Brocken – wie die alten Klötzchen-Berge, nicht realistisch)
                 const double mraw = mountains_ ? mountainRaw(double((i + j2) * 4), double((k + l2) * 4)) : -9.0;
                 const double ocn = terrain_ >= 6 ? oceanAt(double((i + j2) * 4), double((k + l2) * 4)) : 0.0;  // ab 1.90 Ozean
-                const double mnt = mountainFromRaw(mraw) * (1.0 - ocn);
+                double mnt = mountainFromRaw(mraw) * (1.0 - ocn);
+                const double coastW = terrain_ >= 10 ? std::min(1.0, ocn * coastShape().gain) : 0.0;  // ab 2.01: schon am Rand des Ozeans voll
+                if (coastW > 0.0) mnt *= std::max(0.0, 1.0 - coastShape().mntFade * coastW);  // ab 2.01: Berge klingen vor der Küste aus
                 if (terrain_ >= 4) d5 = std::max(0.35, d5 * (1.0 - PLAIN_FLAT4 * plainFromRaw(mraw)));  // ab 1.66: Ebenen
                 d5 += mnt * MOUNTAIN_ROUGH;
                 d7 += mnt * MOUNTAIN_RISE;
@@ -1813,6 +1821,12 @@ private:
                     if (d12 < 0.0) d8 = d10;
                     else if (d12 > 1.0) d8 = d11;
                     else d8 = d10 + (d11 - d10) * d12;
+                    if (terrain_ >= 10 && ocn > 0.0 && double(j3) > coastShape().seaCell) {  // ab 2.01 sanfte Küsten (siehe CoastShape)
+                        const double above = double(j3) - coastShape().seaCell;
+                        const double cw = coastW;
+                        const double kk = std::max(0.0, 1.0 - coastShape().noiseAbove * cw * std::min(1.0, above));
+                        d8 = d8 * noiseK * kk - d9 - cw * coastShape().pull * above;
+                    } else
                     d8 = d8 * noiseK - d9;
                     if (mnt > 0.0) {  // zerklüftet; ab Geländestand 3 (1.65) unter dem Meeresspiegel kaum noch (keine Steilwände unter Wasser)
                         double a3 = 1.0;

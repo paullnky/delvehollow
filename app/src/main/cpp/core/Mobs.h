@@ -204,7 +204,15 @@ inline void mobUpdate(Mob& m, float dt, const S& solid, const L& liquid, const W
     else m.vy = std::max(-30.f, m.vy - 22.f * dt);
     const float ny = m.y + m.vy * dt;
     if (mobBlocked(solid, m.x, ny, m.z, mi.radius, mobColH(m.type))) {
-        if (m.vy < 0.f) { m.y = std::floor(ny) + 1.f; m.onGround = true; }
+        if (m.vy < 0.f) {
+            // ab 2.01 auf der obersten freien Höhe zwischen Ziel und Start aufsetzen. Vorher immer eine über dem Ziel: Bei großem
+            // Zeitschritt (ferne Tiere werden seit 1.96 nur jeden 8. Takt bewegt) ging es in einem Schritt mehr als einen Block
+            // tief, das Tier landete im Boden statt darauf und sank so Schritt für Schritt bis unter die Welt.
+            float ly = std::floor(ny) + 1.f;
+            while (ly < m.y && mobBlocked(solid, m.x, ly, m.z, mi.radius, mobColH(m.type))) ly += 1.f;
+            m.y = std::min(ly, m.y);
+            m.onGround = true;
+        }
         m.vy = 0.f;
     } else {
         m.y = ny;

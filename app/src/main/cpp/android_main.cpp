@@ -5679,6 +5679,7 @@ struct Game {
     }
     void killMob(size_t i) {
         const Mob m = mobs[i];
+        if (m.y < -15.f) { mobs.erase(mobs.begin() + long(i)); return; }  // ab 2.01 unter die Welt gefallen: still weg (ohne Beute und Geräusch)
         addCorpse(interpMob(m));  // ab 1.79
         mobSound(m, 1);  // ab 1.62: Todesgeräusch
         if (m.type < GameStats::MOBS) ++stats.kills[m.type];
@@ -5719,9 +5720,14 @@ struct Game {
             const int n = 1 + int(mrnd() * 3.f) % 3;
             for (int k = 0; k < n; ++k) spawnDrop(LEATHER, m.x, y, m.z);
         }
-        sfx.play(SM_DIRT, SK_BREAK, 0.5f);
+        {   // ab 2.01 leiser mit der Entfernung (vorher überall gleich laut, auch bei Tieren weit weg)
+            const float ddx = m.x - pos.x, ddy = m.y - pos.y, ddz = m.z - pos.z;
+            const float vol = 0.5f * std::max(0.f, 1.f - std::sqrt(ddx * ddx + ddy * ddy + ddz * ddz) / LOOT_SOUND_R);
+            if (vol > 0.02f) sfx.play(SM_DIRT, SK_BREAK, vol);
+        }
         needsSave = true;
     }
+    static constexpr float LOOT_SOUND_R = 20.f;  // ab 2.01
     // Treffer auf ein Tier (Schlag oder ab 1.61 Stein der Steinschleuder): Schaden, Rückstoß, Flucht bzw. Gegenwehr
     // ab 1.95 Zornstein: bis zu 30 % mehr Nahkampfschaden, je weniger Leben (linear: volles Leben +0 %, fast tot +30 %)
     float rageMul() const { return wearsAcc(ACC_RAGE) ? 1.f + ACC_RAGE_MAX * std::max(0.f, std::min(1.f, 1.f - hp / MAX_HP)) : 1.f; }

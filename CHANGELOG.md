@@ -2,6 +2,27 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.02 – 06.12.2026
+
+### Weltgenerierung
+- **Sanfte Küsten (Geländestand 10, für neue Welten).** Wo Land an den Ozean grenzt, senkte der Ozean bisher nur den Grund
+  ab. Berge und das zerklüftende Geländerauschen wirkten dort fast ungebremst weiter, sodass senkrechte Sand- und Felswände
+  sowie Sandtafeln mit glatten Wänden und zackigem Steinsockel direkt aus dem Wasser ragten. Jetzt wird Gelände über dem
+  Meeresspiegel zum Ozean hin heruntergezogen, das Rauschen darüber gedämpft, und Berge laufen vor der Küste aus.
+  In einem Testgebiet sank die Zahl der Säulen, die mindestens zwölf Blöcke hoch direkt am Ozean stehen, von 825 auf 7;
+  die Küsten haben dafür breite Strände und sanfte Hänge. Das Landesinnere bleibt Block für Block gleich.
+  Bestehende Welten behalten ihren Geländestand, damit an den Grenzen zu bereits erkundeten Gebieten keine Kanten entstehen.
+
+### Behoben
+- **Seltsame dumpfe Geräusche ohne erkennbaren Ursprung.** Ruhige Tiere in mehr als 64 Blöcken Entfernung werden seit 1.96
+  nur in jedem achten Takt bewegt, dafür mit entsprechend größerem Zeitschritt. Bei so einem Schritt fiel ein Tier in einem
+  Zug mehr als einen Block tief und wurde beim Aufsetzen einen Block zu tief, also in den Boden, gesetzt. So sank es Schritt
+  für Schritt bis unter die Welt, starb dort und löste das Beute-Geräusch aus, das unabhängig von der Entfernung immer gleich
+  laut war. Tiere setzen jetzt immer auf der obersten freien Höhe auf. Tiere, die dennoch unter die Welt geraten, verschwinden
+  still und ohne Beute, und das Beute-Geräusch wird mit der Entfernung leiser (ab 20 Blöcken nicht mehr hörbar).
+  In Simulationen an drei Küsten (je 8 bis 10 Minuten stehen) starben vorher 1 bis 3 Tiere je 10 Minuten auf diese Weise,
+  jetzt keines mehr.
+
 ## 2.01 – 06.12.2026
 
 ### Behoben
