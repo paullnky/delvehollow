@@ -262,14 +262,15 @@ public:
     struct SaveBlob { uint32_t uid = 0, seq = 0; std::vector<uint8_t> data; };
     mutable std::unordered_map<int64_t, SaveBlob> saveCache_;
     mutable int saveEncoded = 0;  // (für Tests: zuletzt neu kodierte Chunks)
-    static void encodeChunk(const Chunk& c, std::vector<uint8_t>& out) {
+    static void encodeChunk(const Chunk& c, std::vector<uint8_t>& out) { encodeRaw(c.cx, c.cz, c.raw(), c.rawMeta(), out); }
+    // ab 2.01 auch aus losen Blöcken und Zuständen (Laden, LOD)
+    static void encodeRaw(int cx, int cz, const uint8_t* d, const uint8_t* md, std::vector<uint8_t>& out) {
         out.clear();
-        putU32(out, uint32_t(c.cx));
-        putU32(out, uint32_t(c.cz));
+        putU32(out, uint32_t(cx));
+        putU32(out, uint32_t(cz));
         const size_t rcPos = out.size();
         putU32(out, 0);
         uint32_t rc = 0;
-        const uint8_t* d = c.raw();
         for (int i = 0; i < Chunk::SIZE;) {
             int j = i + 1;
             while (j < Chunk::SIZE && d[j] == d[i] && j - i < 65535) ++j;
@@ -280,7 +281,6 @@ public:
             i = j;
         }
         for (int k = 0; k < 4; ++k) out[rcPos + size_t(k)] = uint8_t(rc >> (8 * k));
-        const uint8_t* md = c.rawMeta();
         uint32_t nm = 0;
         for (int i = 0; i < Chunk::META_BYTES; ++i) if (md[i]) ++nm;
         putU32(out, nm);
@@ -357,12 +357,15 @@ public:
     }
     // ab 1.99 (LOD): ausgelagerte Chunks lesen, ohne sie zu laden
     template <class F> void forEachParked(F f) const { for (const auto& kv : parked_) f(int(kv.first >> 32), int(int32_t(uint32_t(kv.first & 0xffffffffu))), kv.second); }
+    void parkedRecord(int cx, int cz, const std::vector<uint8_t>*& out) const { auto it = parked_.find(key(cx, cz)); out = it == parked_.end() ? nullptr : &it->second; }
     template <class F> void forEachChunk(F f) const { for (const auto& kv : chunks_) f(*kv.second); }
 
-    // Liest erst alles und prüft es; verändert die Welt nur, wenn die Daten gültig sind.
+    // Liest erst alles und prüft es; verändert die Welt nur, wenn die Daten gültig sind. ab 2.01 werden die gespeicherten Chunks
+    // nicht mehr alle sofort erzeugt (bei einer weit erkundeten Welt waren das Hunderte, die App reagierte dann beim Öffnen nicht
+    // mehr), sondern nur geprüft, umgerechnet und kompakt ausgelagert; geladen werden sie erst, wenn man in die Nähe kommt.
     bool deserialize(const uint8_t*& p, const uint8_t* e) {
         struct Saved { int cx, cz; std::vector<uint8_t> data, meta; };
-        std::vector<Saved> list;
+        std::vector<std::pair<int64_t, std::vector<uint8_t>>> list;
         uint32_t n;
         if (!getU32(p, e, n)) return false;
         const bool withMeta = (n & META_FLAG) != 0;  // ab 1.53
@@ -428,25 +431,24 @@ public:
             // ab 1.82: Schwefeltiefe aus 1.81 neu erzeugen. ab 1.85 bleiben gespeicherte Chunks der Schwefeltiefe immer erhalten,
             // auch wenn sich das Gelände geändert hat (vorher wurden sie mit 1.83 und 1.84 noch einmal verworfen)
             if (!sd181ok && int(s.cx) * CX >= sulfur::OW_EDGE) continue;
-            list.push_back(std::move(s));
-        }
-        for (auto& s : list) {
-            Chunk& c = chunk(s.cx, s.cz);
-            std::memcpy(c.raw(), s.data.data(), Chunk::SIZE);
-            std::memcpy(c.rawMeta(), s.meta.data(), Chunk::META_BYTES);
             for (int i = 0; i < Chunk::SIZE; ++i)  // entfernte Blöcke (Eisenblock aus 1.24) verschwinden
-                if (c.raw()[i] == CACTUS) c.raw()[i] = AIR;  // ab 1.48 Kakteen (die frühere Eisenblock-ID ist ab 1.63 der Geleeblock)
-            if (!rw189) { migrate182(c.raw(), c.rawMeta()); migrate189(c.raw()); }  // ab 1.89 nur für ältere Spielstände
-            c.compactMeta();  // ab 1.96
-            c.torches.clear();  // Fackelliste aus den geladenen Blöcken neu aufbauen
-            for (int y = 0; y < CY; ++y)
-                for (int z = 0; z < CZ; ++z)
-                    for (int x = 0; x < CX; ++x)
-                        if (isLightBlock(c.get(x, y, z))) c.torches.push_back({s.cx * CX + x, y, s.cz * CZ + z});
-            c.scanLava();
-            c.edited = true;
-            c.markAll();
-            markAround(s.cx, s.cz);
+                if (s.data[size_t(i)] == CACTUS) s.data[size_t(i)] = AIR;  // ab 1.48 Kakteen (die frühere Eisenblock-ID ist ab 1.63 der Geleeblock)
+            if (!rw189) { migrate182(s.data.data(), s.meta.data()); migrate189(s.data.data()); }  // ab 1.89 nur für ältere Spielstände
+            std::vector<uint8_t> rec;
+            encodeRaw(s.cx, s.cz, s.data.data(), s.meta.data(), rec);
+            rec.shrink_to_fit();
+            list.push_back({key(s.cx, s.cz), std::move(rec)});
+        }
+        for (auto& kv : list) {
+            auto it = chunks_.find(kv.first);
+            if (it != chunks_.end()) {  // schon geladen (nur in Prüfungen): gleich hineinschreiben
+                Chunk& c = *it->second;
+                parked_[kv.first] = std::move(kv.second);
+                if (unpark(kv.first, c)) { c.scanLights(); c.markAll(); markAround(c.cx, c.cz); }
+            } else {
+                parked_[kv.first] = std::move(kv.second);
+                saveCache_.erase(kv.first);
+            }
         }
         return true;
     }
@@ -636,6 +638,10 @@ public:
         int n = 0;
         for (auto it = chunks_.begin(); it != chunks_.end();) {
             if (pred(it->second->cx)) { dst.chunks_[it->first] = std::move(it->second); it = chunks_.erase(it); ++n; }
+            else ++it;
+        }
+        for (auto it = parked_.begin(); it != parked_.end();) {  // ab 2.01 auch ausgelagerte
+            if (pred(int(it->first >> 32))) { dst.parked_[it->first] = std::move(it->second); it = parked_.erase(it); ++n; }
             else ++it;
         }
         return n;
@@ -842,7 +848,10 @@ public:
     void forceSdVer(int cx, int cz, int v) { if (sulfur::inZoneChunk(cx)) sdVer_[key(cx, cz)] = uint8_t(v); }
     bool hasSdVer(int cx, int cz) const { return sdVer_.count(key(cx, cz)) != 0; }
     // Spielstände bis 1.84: alle Chunks, die es schon gab (gespeicherte), gelten als Stand 1.84
-    void markSavedSdOld() { for (auto& kv : chunks_) if (kv.second->edited) forceSdVer(kv.second->cx, kv.second->cz, sulfur::SD_VER_OLDEST); }
+    void markSavedSdOld() {
+        for (auto& kv : chunks_) if (kv.second->edited) forceSdVer(kv.second->cx, kv.second->cz, sulfur::SD_VER_OLDEST);
+        for (auto& kv : parked_) forceSdVer(int(kv.first >> 32), int(int32_t(uint32_t(kv.first & 0xffffffffu))), sulfur::SD_VER_OLDEST);  // ab 2.01
+    }
     void takeSdVerFrom(World& o) { sdVer_ = std::move(o.sdVer_); o.sdVer_.clear(); }  // ab 1.86: der Stand gehört zur Welt der Schwefeltiefe
     void serializeSdVer(std::vector<uint8_t>& out) const {
         putU32(out, uint32_t(sdVer_.size()));

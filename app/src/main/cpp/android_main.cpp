@@ -197,7 +197,9 @@ void main() {
     float d = (u_water > 0.5 && flag > 0.5) ? clamp((flag - 1.0) / 6.0, 0.0, 1.0) : 0.0;
     float wet = (u_water > 0.5 && flag > 0.5) ? 1.0 : 0.0;
     float glow = (u_water < 0.5 && (u_emitAll > 0.5 || flag > 0.5)) ? 2.0 : 1.0;
-    v_ext = vec4(max(smoothstep(0.18, 0.62, a_sky), u_camOpen), wet > 0.5 ? mix(0.82, 1.18, d) : glow, p.xz + u_org.xz);  // zw ab 1.99 Weltlage (Chunk-Maske)
+    // zw ab 1.99 Weltlage (Chunk-Maske). ab 2.01 ein Hauch von der Kamera weg: eine Wand, die genau auf einer Chunkgrenze steht,
+    // gehört so eindeutig zur Säule dahinter (vorher entschied die Rundung je Pixel, und die Wand flimmerte beim Bewegen)
+    v_ext = vec4(max(smoothstep(0.18, 0.62, a_sky), u_camOpen), wet > 0.5 ? mix(0.82, 1.18, d) : glow, p.xz + u_org.xz + sign(p.xz - u_cam.xz) * 0.03);
     // Handfackel: nimmt wie eine gesetzte Fackel je Block Abstand eine Stufe ab (Stufe 13 an der Quelle), ohne Schatten
     float hl = clamp((13.0 - distance(p, u_hand.xyz)) / 14.0, 0.0, 1.0);
     float handL = u_hand.w > 0.5 ? pow(hl, 1.8) : 0.0;
@@ -2544,7 +2546,7 @@ struct Game {
             for (int cx = World::floorDiv(sulfur::SD_PORTAL_X - 9, CX); cx <= World::floorDiv(sulfur::SD_PORTAL_X + 9, CX); ++cx)
                 for (int cz = World::floorDiv(sulfur::SD_PORTAL_Z - 9, CZ); cz <= World::floorDiv(sulfur::SD_PORTAL_Z + 9, CZ); ++cz) {
                     const Chunk* c = world.find(cx, cz);
-                    if (!c || !c->edited) world.forceSdVer(cx, cz, sulfur::SD_VER_LATEST);
+                    if ((!c || !c->edited) && !world.isParked(cx, cz)) world.forceSdVer(cx, cz, sulfur::SD_VER_LATEST);
                 }
         }
         spawnedChunks = lspawned;  // die Einstellungen der Welt stehen in worldN.cfg (startSlot); das Flag-Byte bleibt für ältere Versionen
@@ -3384,6 +3386,7 @@ struct Game {
         if (fboDepth) glDeleteRenderbuffers(1, &fboDepth);
         fbo = fboColor = fboDepth = 0; fboW = fboH = 0;
     }
+    int fboDepthBits = 0;  // ab 2.01 (Tests)
     bool ensureFbo(int w, int h) {
         if (fboFailed) return false;
         if (fbo && fboW == w && fboH == h) return true;
@@ -3396,14 +3399,21 @@ struct Game {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glGenRenderbuffers(1, &fboDepth);
-        glBindRenderbuffer(GL_RENDERBUFFER, fboDepth);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, w, h);
+        // ab 2.01 Tiefe mit 24 Bit (vorher 16): mit 16 Bit lagen in 200 Blöcken Entfernung Flächen, die bis zu 6 Blöcke
+        // auseinander sind, auf demselben Tiefenwert und flimmerten beim Bewegen gegeneinander (vor allem in der fernen Landschaft)
         glGenFramebuffers(1, &fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fboColor, 0);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fboDepth);
-        const bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        bool ok = false;
+        for (GLenum df : {GLenum(GL_DEPTH_COMPONENT24), GLenum(GL_DEPTH_COMPONENT16)}) {
+            if (fboDepth) { glDeleteRenderbuffers(1, &fboDepth); fboDepth = 0; }
+            glGenRenderbuffers(1, &fboDepth);
+            glBindRenderbuffer(GL_RENDERBUFFER, fboDepth);
+            glRenderbufferStorage(GL_RENDERBUFFER, df, w, h);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fboColor, 0);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fboDepth);
+            ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+            if (ok) { fboDepthBits = df == GLenum(GL_DEPTH_COMPONENT24) ? 24 : 16; break; }
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindTexture(GL_TEXTURE_2D, tex);
         if (!ok) { LOGE("Zwischenbild nicht moeglich: volle Aufloesung"); freeFbo(); fboFailed = true; return false; }
@@ -8734,6 +8744,7 @@ struct Game {
     std::unordered_map<uint64_t, LodNode> lodNodes;
     std::vector<uint64_t> lodDesired;
     std::unordered_set<uint64_t> lodDesiredSet;
+    std::unordered_set<uint64_t> lodRealTiles;  // ab 2.01 Kacheln (alle Stufen), in denen ein echter Chunk gezeichnet wird
     GLuint lodPalTex = 0, lodNoiseTex = 0, lodMaskTex = 0, lodMaskTex2 = 0;
     std::vector<uint8_t> lodMaskPx, lodMaskPrev;
     int lodMaskUploads = 0;  // (Tests)
@@ -8741,6 +8752,12 @@ struct Game {
     uint32_t lodGenEpochSeen = 0;
     double lodLastT = 0.0, lodPinT = 0.0, lodTrimT = 0.0;
     std::unordered_map<int64_t, uint32_t> lodPinSeq;  // veränderter Chunk -> modSeq der letzten Zusammenfassung
+    // ab 2.01 ausgelagerte veränderte Chunks in Reichweite des LOD: werden nach und nach zusammengefasst (höchstens etwa 1 ms je
+    // Bild; vorher alle auf einmal beim Einschalten, das konnte bei einer weit erkundeten Welt sekundenlang dauern)
+    std::vector<int64_t> lodPinQueue;
+    std::unordered_set<int64_t> lodPinQueued;
+    double lodParkScanT = -1e9;
+    int lodParkPinned = 0;  // (Tests)
     int lodTris = 0, lodDraws = 0, lodGenerated = 0;  // (Anzeige, Tests)
     int lodPopTurn = 0, lodSolidDraws = 0;
     static int floorDivI(int a, int b) { return World::floorDiv(a, b); }
@@ -8804,7 +8821,7 @@ struct Game {
     // alles verwerfen (Welt gewechselt, LOD aus): neue Epoche, Ergebnisse alter Aufträge werden verworfen
     void lodClear() {
         for (auto& kv : lodNodes) lodFreeNode(kv.second);
-        lodNodes.clear(); lodDesired.clear(); lodDesiredSet.clear(); lodPinSeq.clear();
+        lodNodes.clear(); lodDesired.clear(); lodDesiredSet.clear(); lodPinSeq.clear(); lodPinQueue.clear(); lodPinQueued.clear(); lodParkScanT = -1e9;
         ++lodEpoch;
         lodStore->clear();
         lodStore->epoch = lodEpoch;
@@ -8843,20 +8860,43 @@ struct Game {
             lodPinSeq[k] = c.modSeq;
             if (!all) lodInvalidate(c.cx, c.cz);
         });
-        if (all) {
-            std::vector<uint8_t> bl(static_cast<size_t>(Chunk::SIZE)), me(static_cast<size_t>(Chunk::META_BYTES));
-            world.forEachParked([&](int cx, int cz, const std::vector<uint8_t>& rec) {
-                if (lodPinSeq.count(lod::ckey(cx, cz))) return;
-                if (!World::decodeRecord(rec, bl.data(), me.data())) return;
-                uint8_t bio[256];
-                for (int z = 0; z < 16; ++z) for (int x = 0; x < 16; ++x) bio[z * 16 + x] = uint8_t(world.biomeAt(cx * 16 + x, cz * 16 + z));
-                auto s = std::make_shared<lod::ChunkSum>();
-                uint8_t il[256]; lodIslands(cx, cz, il);
-                lod::summarize(bl.data(), me.data(), bio, *lodColors, *s, il);
-                lodStore->pin(cx, cz, s);
-                lodPinSeq[lod::ckey(cx, cz)] = 0;
+        const double t = now();
+        if (all || t - lodParkScanT > 2.0) {  // ausgelagerte in Reichweite vormerken (die Arbeit macht lodPinStep)
+            lodParkScanT = t;
+            const int R2 = (viewR + 2) * (viewR + 2);
+            world.forEachParked([&](int cx, int cz, const std::vector<uint8_t>&) {
+                const int64_t k = lod::ckey(cx, cz);
+                const int dx = cx - pcx, dz = cz - pcz;
+                if (dx * dx + dz * dz > R2 || lodPinSeq.count(k) || lodPinQueued.count(k)) return;
+                lodPinQueue.push_back(k); lodPinQueued.insert(k);
             });
         }
+    }
+    void lodPinStep() {
+        if (lodPinQueue.empty() || !lodColors || !lodColors->ready) return;
+        const double t0 = now();
+        static std::vector<uint8_t> bl, me;
+        bl.resize(static_cast<size_t>(Chunk::SIZE)); me.resize(static_cast<size_t>(Chunk::META_BYTES));
+        size_t i = 0;
+        for (; i < lodPinQueue.size() && (i == 0 || now() - t0 < 0.001); ++i) {
+            const int64_t k = lodPinQueue[i];
+            lodPinQueued.erase(k);
+            const int cx = int(k >> 32), cz = int(int32_t(uint32_t(k & 0xffffffffu)));
+            if (lodPinSeq.count(k)) continue;
+            const std::vector<uint8_t>* rec = nullptr;
+            world.parkedRecord(cx, cz, rec);
+            if (!rec || !World::decodeRecord(*rec, bl.data(), me.data())) continue;
+            uint8_t bio[256];
+            for (int z = 0; z < 16; ++z) for (int x = 0; x < 16; ++x) bio[z * 16 + x] = uint8_t(world.biomeAt(cx * 16 + x, cz * 16 + z));
+            auto s = std::make_shared<lod::ChunkSum>();
+            uint8_t il[256]; lodIslands(cx, cz, il);
+            lod::summarize(bl.data(), me.data(), bio, *lodColors, *s, il);
+            lodStore->pin(cx, cz, s);
+            lodPinSeq[k] = 0;
+            ++lodParkPinned;
+            lodInvalidate(cx, cz);
+        }
+        lodPinQueue.erase(lodPinQueue.begin(), lodPinQueue.begin() + long(i));
     }
     bool lodShownAt(int cx, int cz) const {  // irgendeine gezeigte Kachel (auch beim Überblenden) über diesem Chunk?
         for (int l = 1; l <= lod::LEVELS; ++l) {
@@ -8934,6 +8974,7 @@ struct Game {
         if (!lodColors->ready) { if (atlasPx.empty()) return; lodColors->build(atlasPx); }
         int pcx, pcz; playerChunk(pcx, pcz);
         if (t - lodPinT > 0.5) { lodPinT = t; lodPinEdited(false, pcx, pcz); }
+        lodPinStep();  // ab 2.01
         // 1. fertige Kacheln übernehmen: ab 2.00 höchstens eine je Bild (eine Kachel sind bis einige hundert KB für die Grafikeinheit;
         // vorher kamen beim Nachladen mehrere in einem Bild an)
         int lodUploads = 0;
@@ -9019,6 +9060,7 @@ struct Game {
         // 5. echte Chunks: Anteil realA (ein: sobald das Mesh da ist; aus: erst, wenn das LOD dort fertig ist)
         const int r = fullR();
         std::fill(lodMaskPx.begin(), lodMaskPx.end(), uint8_t(0));
+        lodRealTiles.clear();
         for (auto& kv : gpu) {
             const int cx = int(kv.first >> 32), cz = int(int32_t(uint32_t(kv.first & 0xffffffffu)));
             const int dx = cx - pcx, dz = cz - pcz;
@@ -9029,7 +9071,10 @@ struct Game {
                 else g.realA = std::min(1.f, g.realA + dt / lod::FADE_S);
             }
             else if (g.realA > 0.f && (lodCovered(cx, cz) || dx * dx + dz * dz > viewR * viewR)) g.realA = std::max(0.f, g.realA - dt / lod::FADE_S);
-            if (g.realA > 0.f) lodMaskPx[size_t(((cz % 128) + 128) % 128 * 128 + ((cx % 128) + 128) % 128)] = uint8_t(std::lround(g.realA * 255.f));
+            if (g.realA > 0.f) {
+                lodMaskPx[size_t(((cz % 128) + 128) % 128 * 128 + ((cx % 128) + 128) % 128)] = uint8_t(std::lround(g.realA * 255.f));
+                for (int l = 1; l <= lod::LEVELS; ++l) { const int tc = lod::tileChunks(l); lodRealTiles.insert(lod::tkey(l, floorDivI(cx, tc), floorDivI(cz, tc))); }
+            }
         }
         // ab 2.00 nur bei Änderung hochladen, und in die gerade nicht benutzte der beiden Masken (manche Grafikchips warten sonst,
         // bis das vorige Bild fertig ist)
@@ -9065,14 +9110,15 @@ struct Game {
             if (n.mode == 0 || !n.vao || n.n == 0) continue;
             float x0, z0, x1, z1; lodRect(n.lvl, n.tx, n.tz, x0, z0, x1, z1);
             if (!fr.box(x0, n.minY - 1.f, z0, x1, n.maxY + 1.f, z1)) continue;
-            bool nearReal = false;
-            if (n.lvl == 1) {  // ganz von echten Chunks bedeckt: nichts zu sehen; teilweise: mit Maske
+            // ab 2.01 auf allen Stufen: liegt ein echter Chunk in der Kachel, wird sie mit Maske gezeichnet (vorher nur Stufe 1;
+            // eine gröbere Kachel, die beim schnellen Bewegen noch über echten Chunks stand, flimmerte dann gegen deren Gelände)
+            const bool nearReal = lodRealTiles.count(lod::tkey(n.lvl, n.tx, n.tz)) != 0;
+            if (n.lvl == 1 && nearReal) {  // ganz von echten Chunks bedeckt: nichts zu sehen
                 bool all = true;
                 const int c0x = n.tx * 4, c0z = n.tz * 4;
-                for (int a = 0; a < 4; ++a) for (int b = 0; b < 4; ++b) {
+                for (int a = 0; a < 4 && all; ++a) for (int b = 0; b < 4 && all; ++b) {
                     auto g = gpu.find(ckey(c0x + a, c0z + b));
-                    const float ra = g != gpu.end() ? g->second.realA : 0.f;
-                    all = all && ra >= 1.f; nearReal = nearReal || ra > 0.f;
+                    all = g != gpu.end() && g->second.realA >= 1.f;
                 }
                 if (all) continue;
             }
@@ -13844,21 +13890,15 @@ struct Game {
         glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)(5 * sizeof(float)));
         glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)(6 * sizeof(float)));
         glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)(7 * sizeof(float)));
-        // 1. nur Tiefe: danach hat jedes Pixel genau die vorderste Wolkenfläche (keine doppelt überblendeten Flächen)
-        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        glDrawArrays(GL_TRIANGLES, 0, cloudCount);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        // 2. Farbe, halbdurchsichtig, nur die vorderste Fläche
+        // ab 2.01 eine flache Schicht: keine Fläche liegt hinter einer anderen, ein Durchgang genügt (vorher erst nur Tiefe)
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDepthFunc(GL_LEQUAL);
         glDepthMask(GL_FALSE);
         glUniform1f(uAlpha, 0.82f + 0.14f * wxHide);  // ab 1.72 bei Wetter dichter und grauer
         glUniform3f(uTint, wxCloud, wxCloud, wxCloud);
         glDrawArrays(GL_TRIANGLES, 0, cloudCount);
         glUniform3f(uTint, 1.f, 1.f, 1.f);
         glDepthMask(GL_TRUE);
-        glDepthFunc(GL_LESS);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glUniform1f(uAlpha, 1.f);
         glDisable(GL_BLEND);

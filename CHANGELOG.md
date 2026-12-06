@@ -2,6 +2,31 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.01 – 06.12.2026
+
+### Behoben
+- **Weit erkundete Welten ließen sich nicht mehr öffnen.** Beim Öffnen wurden alle gespeicherten veränderten Chunks sofort
+  und auf einmal erzeugt. Dazu zählen auch Chunks, in denen nur Wasser aus der Weltentstehung weitergeflossen ist, sodass
+  eine erkundete Welt schnell Hunderte davon hat. Seit dem Auslagern veränderter Chunks in 1.99 wuchs diese Zahl beim
+  Erkunden ständig, bis das Öffnen so lange dauerte, dass das System die App als nicht mehr reagierend meldete.
+  Gespeicherte Chunks werden jetzt beim Öffnen nur geprüft und kompakt ausgelagert; erzeugt und eingesetzt werden sie erst,
+  wenn man in ihre Nähe kommt. In einer Testwelt mit 241 gespeicherten Chunks sank die Ladezeit von 7,2 auf 0,04 Sekunden.
+  Spielstände bleiben unverändert lesbar, es geht nichts verloren.
+- Mit eingeschaltetem LOD wurden ausgelagerte veränderte Chunks beim Einschalten alle auf einmal für die ferne Landschaft
+  zusammengefasst. Das geschieht jetzt nach und nach, höchstens etwa eine Millisekunde pro Bild.
+- **Flimmern der fernen Landschaft beim Bewegen:**
+  - Bei einer Renderqualität unter 100 hatte das Zwischenbild nur 16 Bit Tiefe. In 200 Blöcken Entfernung fielen so Flächen,
+    die bis zu sechs Blöcke auseinanderliegen, auf denselben Tiefenwert und flimmerten gegeneinander. Das Zwischenbild hat
+    jetzt 24 Bit Tiefe.
+  - Wände der LOD-Landschaft, die genau auf einer Chunkgrenze stehen, wurden je Pixel mal dem echten Chunk, mal der
+    LOD-Säule zugeordnet. Sie gehören jetzt eindeutig zur Säule dahinter.
+  - LOD-Kacheln jeder Stufe, in denen echte Chunks liegen, werden immer mit Abdeckungsmaske gezeichnet (vorher nur die
+    feinste Stufe).
+
+### Geändert
+- **Wolken:** Die Wolken sind jetzt flache, zweidimensionale Scheiben statt Kästen. Benachbarte Wolkenzellen werden zu
+  großen Rechtecken zusammengefasst, und die Wolken brauchen nur noch einen Zeichendurchgang.
+
 ## 2.00 – 05.12.2026
 
 ### Leistung

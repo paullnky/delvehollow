@@ -1,8 +1,9 @@
 #pragma once
 // Wolken an der obersten Baugrenze, die langsam über den Himmel ziehen.
 // ab 1.67 wieder einfach: eine einzige Schicht aus flachen, eckigen Kästen (4 Blöcke hoch). Die Stufenwolken von 1.33 bis 1.66
-// (bis zu drei Stufen übereinander) sind weg. Die Form kommt aus einem glatten Wert-Rauschen über einem Raster aus Zellen;
-// benachbarte Wolkenzellen verschmelzen (innere Seitenflächen entfallen).
+// (bis zu drei Stufen übereinander) sind weg. Die Form kommt aus einem glatten Wert-Rauschen über einem Raster aus Zellen.
+// ab 2.01 ganz flach: zweidimensionale Scheiben ohne Seiten, von oben und unten gleich. Wolkenzellen werden zu möglichst
+// großen Rechtecken zusammengefasst (wenige Dreiecke).
 // Die Ecken liegen relativ zu einer Ursprungszelle (kleine Zahlen), die Lage in der Welt kommt als Verschiebung dazu.
 #include "Atlas.h"
 #include "Mesher.h"
@@ -14,7 +15,8 @@
 namespace clouds {
 
 constexpr float CELL = 8.f;          // Kantenlänge einer Wolkenzelle (Blöcke)
-constexpr float THICK = 4.f;         // Dicke der Wolkenschicht
+constexpr float LAYER_Y = 2.f;       // ab 2.01 Höhe der flachen Schicht über BASE_Y (Mitte der früheren 4 Blöcke dicken Kästen)
+constexpr float SHADE = 0.94f;       // ab 2.01 eine Helligkeit für die ganze Scheibe
 constexpr float BASE_Y = float(CY);  // Unterkante: oberste Baugrenze
 constexpr float WIND = 0.9f;         // Blöcke pro Sekunde (nach +X)
 constexpr int MARGIN = 4;            // so viele Zellen Vorrat: neu gebaut wird erst, wenn man so weit gezogen ist
@@ -54,19 +56,31 @@ inline void build(int ci, int cj, int R, uint32_t seed, std::vector<Vertex>& V) 
     auto at = [&](int a, int b) -> bool { return st[size_t(a + 1) * (N + 2) + (b + 1)] != 0; };
     for (int a = -1; a <= N; ++a)
         for (int b = -1; b <= N; ++b) st[size_t(a + 1) * (N + 2) + (b + 1)] = cloudAt(ci - R + a, cj - R + b, seed) ? 1 : 0;
-    const float y0 = 0.f, y1 = THICK;
+    // nur Zellen im runden Ausschnitt
+    std::vector<uint8_t> on(size_t(N) * N, 0);
     for (int a = 0; a < N; ++a)
         for (int b = 0; b < N; ++b) {
-            if (!at(a, b)) continue;
             const int da = a - R, db = b - R;
-            if (da * da + db * db > R * R) continue;  // runder Ausschnitt
-            const float x0 = float(da) * CELL, x1 = x0 + CELL, z0 = float(db) * CELL, z1 = z0 + CELL;
-            quad({{x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}}, 1.0f);   // Oberseite
-            quad({{x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}}, 0.72f);  // Unterseite
-            if (!at(a + 1, b)) quad({{x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}, {x1, y0, z1}}, 0.86f);
-            if (!at(a - 1, b)) quad({{x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}, {x0, y0, z0}}, 0.86f);
-            if (!at(a, b + 1)) quad({{x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}, {x0, y0, z1}}, 0.80f);
-            if (!at(a, b - 1)) quad({{x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}, {x1, y0, z0}}, 0.80f);
+            on[size_t(a) * N + b] = at(a, b) && da * da + db * db <= R * R;
+        }
+    // Rechtecke: Lauf entlang b, dann so viele Reihen a wie möglich mit genau demselben Lauf
+    const float y = LAYER_Y;
+    for (int a = 0; a < N; ++a)
+        for (int b = 0; b < N;) {
+            if (!on[size_t(a) * N + b]) { ++b; continue; }
+            int b1 = b;
+            while (b1 < N && on[size_t(a) * N + b1]) ++b1;
+            int a1 = a + 1;
+            while (a1 < N) {
+                bool same = true;
+                for (int k = b; k < b1 && same; ++k) same = on[size_t(a1) * N + k] != 0;
+                if (!same) break;
+                ++a1;
+            }
+            for (int r = a; r < a1; ++r) for (int k = b; k < b1; ++k) on[size_t(r) * N + k] = 0;
+            const float x0 = float(a - R) * CELL, x1 = float(a1 - R) * CELL, z0 = float(b - R) * CELL, z1 = float(b1 - R) * CELL;
+            quad({{x0, y, z1}, {x1, y, z1}, {x1, y, z0}, {x0, y, z0}}, SHADE);
+            b = b1;
         }
 }
 

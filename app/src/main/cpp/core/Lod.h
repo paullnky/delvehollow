@@ -264,22 +264,7 @@ struct RawCache {
 };
 // Datensatz wie World::encodeChunk (lesbar mit World::decodeRecord)
 inline void encodeRaw(int cx, int cz, const uint8_t* d, const uint8_t* md, std::vector<uint8_t>& out) {
-    out.clear();
-    putU32(out, uint32_t(cx)); putU32(out, uint32_t(cz));
-    const size_t rcPos = out.size();
-    putU32(out, 0);
-    uint32_t rc = 0;
-    for (int i = 0; i < Chunk::SIZE;) {
-        int j = i + 1;
-        while (j < Chunk::SIZE && d[j] == d[i] && j - i < 65535) ++j;
-        out.push_back(d[i]); out.push_back(uint8_t(j - i)); out.push_back(uint8_t((j - i) >> 8));
-        ++rc; i = j;
-    }
-    for (int k = 0; k < 4; ++k) out[rcPos + size_t(k)] = uint8_t(rc >> (8 * k));
-    uint32_t nm = 0;
-    for (int i = 0; i < Chunk::META_BYTES; ++i) if (md[i]) ++nm;
-    putU32(out, nm);
-    for (int i = 0; i < Chunk::META_BYTES; ++i) if (md[i]) { out.push_back(uint8_t(i)); out.push_back(uint8_t(i >> 8)); out.push_back(md[i]); }
+    World::encodeRaw(cx, cz, d, md, out);
     out.shrink_to_fit();
 }
 
