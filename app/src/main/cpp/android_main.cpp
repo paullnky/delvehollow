@@ -170,7 +170,7 @@ layout(location = 3) in float a_torch;
 layout(location = 4) in float a_sky;
 layout(location = 5) in float a_blue;  // ab 1.54 hellblaues Phantomlicht (ohne Attribut: 0)
 layout(location = 6) in vec2 a_lamp;   // ab 1.74 Kunststofflampen: x = Stärke 0..255, y = Lichtfarbe 0..27 (ohne Attribut: 0); ab 1.79 Bit 5-7: Wassertiefe bzw. "kann leuchten"
-layout(location = 7) in float a_ao;    // ab 2.04 Ecken-Verdunklung der vier Kachelecken, je 4 Bit (ohne Attribut: 0 = keine)
+layout(location = 7) in vec4 a_ao;     // ab 2.04 Dunkelheit der vier Kachelecken 0..1 (ab 2.05 je ein Byte; ohne Attribut: 0 = keine)
 uniform vec3 u_lampCol[28];
 uniform mat4 u_mvp;
 uniform float u_posScale;  // ab 1.65: Chunk-Ecken kommen kompakt (16 Bit je Achse, 1/256 Block, relativ zum Chunk); sonst 1
@@ -192,8 +192,24 @@ out float v_fog;
 // ab 1.79 in einem Wert: x = wie offen (1 Himmel, 0 tief in der Höhle; für die Nebelfarbe), y = 2 Leuchtmaske lesen, sonst
 // Faktor für die Deckkraft (tiefes Wasser dichter, 1 = unverändert), zw = Lage für die Lichtflecken unter Wasser
 out vec4 v_ext;
-flat out float v_ao;  // ab 2.04 (gleich für alle vier Ecken einer Fläche)
-out vec4 v_wp;        // ab 2.04 xyz = Lage (Zeichenkoordinaten, für Flächenrichtung und Nebel), w = Anteil des Himmelslichts am Licht
+flat out vec4 v_ao;   // ab 2.04 (gleich für alle vier Ecken einer Fläche)
+out float v_sk;       // ab 2.04 Anteil des Himmelslichts am Licht (Fackellicht wird von den Ecken-Schatten nur leicht gedämpft)
+out vec3 v_fogC;      // ab 2.05 Nebelfarbe = Himmelsfarbe in Blickrichtung, je Ecke berechnet
+// ab 2.04/2.05: Himmelsfarbe in einer Richtung, dieselbe Formel wie SKY_FS (u_fogDir 0, z. B. in Vorschaubildern: u_sky wie bisher)
+uniform vec3 u_sky;
+uniform vec3 u_hor, u_zen, u_glow, u_sunDir;
+uniform float u_glowAmt;
+uniform float u_fogDir;
+vec3 skyDir(vec3 d) {
+    float e = d.y;
+    vec3 c = mix(u_hor, u_zen, smoothstep(0.0, 0.65, max(e, 0.0)));
+    float s = max(dot(d, u_sunDir), 0.0);
+    float s2 = s * s, s4 = s2 * s2;
+    float low = 1.0 - smoothstep(0.0, 0.55, abs(e));
+    float g = u_glowAmt * (0.95 * s4 * s4 + 0.45 * s2) * (0.35 + 0.65 * low);
+    float band = u_glowAmt * 0.30 * (1.0 - smoothstep(0.0, 0.22, abs(e)));
+    return mix(c, u_glow, clamp(g + band * (0.4 + 0.6 * s), 0.0, 0.92));
+}
 void main() {
     vec3 p = a_pos * u_posScale + u_posOff;
     v_ao = a_ao;
@@ -227,7 +243,8 @@ void main() {
                   gh * vec3(0.70, 1.0, 0.32));                                                                // Schwefelfackel in der Hand
     v_light = pow(clamp(l + tw * (1.0 - l), 0.0, 1.0), vec3(u_gamma));
     float skyL = max(a_sky - BASE, 0.0) * dot(u_amb, vec3(0.3333));
-    v_wp = vec4(p, skyL / (skyL + dot(tw, vec3(0.3333)) + 0.04));
+    v_sk = skyL / (skyL + dot(tw, vec3(0.3333)) + 0.04);
+    v_fogC = u_fogDir > 0.5 ? skyDir(normalize(p - u_cam)) : u_sky;
     v_light = max(v_light, vec3(0.80, 0.78, 0.84) * u_nv * min(1.0, a_shade / max(a_sky, 0.05)));  // Nachtsicht: hell, die Flächen behalten ihre Schattierung
     v_light *= mix(1.0, 0.50, d);  // ab 1.79 tiefes Wasser dunkler
     v_fog = clamp(distance(p, u_cam) / u_fogEnd, 0.0, 1.0);
@@ -265,44 +282,12 @@ uniform float u_dHi;
 uniform float u_lodMaskOn;
 uniform sampler2D u_noise;
 uniform sampler2D u_lodMask;
-// ab 2.04 Licht und Farbe: Sonne (bzw. Mond) beleuchtet die ihr zugewandten Flächen warm und lässt die abgewandten kühl;
-// der Nebel nimmt die Farbe des Himmels in Blickrichtung an (dieselbe Formel wie SKY_FS); am Ende eine leichte Farbabstimmung.
-// Alle Werte 0 (z. B. in Vorschaubildern) = wie bis 2.03.
-flat in float v_ao;
-in vec4 v_wp;
-uniform vec3 u_cam;
-uniform float u_gamma;
-uniform vec3 u_sunL;       // Richtung zur Lichtquelle (Sonne oder Mond)
-uniform float u_sunStr;    // Stärke der Richtungswirkung (0 = aus)
-uniform vec3 u_sunCol;     // Faktor auf der zugewandten Seite
-uniform vec3 u_shadeCol;   // Faktor auf der abgewandten Seite
-uniform vec3 u_hor, u_zen, u_glow, u_sunDir;
-uniform float u_glowAmt;
-uniform vec4 u_grade;      // x Sättigung (+/-), y Kontrast (S-Kurve), z Vignette, w 1 = Nebel in Himmelsfarbe der Blickrichtung
-uniform vec3 u_gradeTint;  // Tönung als Abweichung von 1 (0 = keine)
-uniform vec4 u_vig;        // Mitte des Bildes (Pixel) und 1 / halbe Größe
+// ab 2.04 Ecken-Schatten gleichmäßig über die Fläche; ab 2.05 Nebelfarbe aus dem Vertex-Shader (ohne Rechnung je Pixel)
+flat in vec4 v_ao;
+in float v_sk;
+in vec3 v_fogC;
 out vec4 o_color;
-vec3 skyDir(vec3 d) {
-    float e = d.y;
-    vec3 c = mix(u_hor, u_zen, smoothstep(0.0, 0.65, max(e, 0.0)));
-    float s = max(dot(d, u_sunDir), 0.0);
-    float s2 = s * s, s4 = s2 * s2;
-    float low = 1.0 - smoothstep(0.0, 0.55, abs(e));
-    float g = u_glowAmt * (0.95 * s4 * s4 + 0.45 * s2) * (0.35 + 0.65 * low);
-    float band = u_glowAmt * 0.30 * (1.0 - smoothstep(0.0, 0.22, abs(e)));
-    return mix(c, u_glow, clamp(g + band * (0.4 + 0.6 * s), 0.0, 0.92));
-}
-vec3 grade(vec3 c) {
-    c *= vec3(1.0) + u_gradeTint;
-    float l = dot(c, vec3(0.299, 0.587, 0.114));
-    c = mix(vec3(l), c, 1.0 + u_grade.x);
-    vec3 cc = clamp(c, 0.0, 1.0);
-    c = mix(cc, cc * cc * (3.0 - 2.0 * cc), u_grade.y);
-    vec2 q = (gl_FragCoord.xy - u_vig.xy) * u_vig.zw;
-    return c * (1.0 - u_grade.z * smoothstep(0.55, 1.45, length(q)));
-}
 void main() {
-    vec3 nrm = cross(dFdx(v_wp.xyz), dFdy(v_wp.xyz));  // Flächenrichtung (ganz am Anfang berechnet, solange alle Pixel noch dabei sind)
     vec4 t;
     vec2 cell = floor(v_uv * 64.0);
     float sp = 0.0;
@@ -325,36 +310,21 @@ void main() {
         if (n < lo || n >= u_dHi) discard;
     }/*CUT_END*/
     vec3 lit = v_light;
-    if (v_ao > 0.5) {  // ab 2.04 Ecken-Verdunklung gleichmäßig (bilinear, weich) über die ganze Fläche
+    if (v_ao != vec4(0.0)) {  // ab 2.04 Ecken-Schatten bilinear über die ganze Fläche (ab 2.05 fertige Werte je Ecke)
         vec2 l = clamp(v_uv * 64.0 - cell, 0.0, 1.0);
-        l = l * l * (3.0 - 2.0 * l);
-        float pk = v_ao;
-        float d0 = mod(pk, 16.0); pk = floor(pk / 16.0);
-        float d1 = mod(pk, 16.0); pk = floor(pk / 16.0);
-        float d2 = mod(pk, 16.0); float d3 = floor(pk / 16.0);
-        vec4 f = vec4(1.0) - vec4(d0, d1, d2, d3) * 0.07;
-        float aoF = pow(mix(mix(f.x, f.y, l.x), mix(f.z, f.w, l.x), l.y), u_gamma);
-        lit *= mix(0.65 + 0.35 * aoF, aoF, v_wp.w);  // Fackellicht nur leicht
-    }
-    float nl = length(nrm);
-    if (u_sunStr > 0.0 && nl > 1e-9) {  // ab 2.04 Licht aus Richtung der Sonne
-        vec3 n = nrm / nl;
-        if (dot(n, u_cam - v_wp.xyz) < 0.0) n = -n;
-        float ndl = dot(n, u_sunL);
-        float w = u_sunStr * v_wp.w;
-        lit *= ndl >= 0.0 ? mix(vec3(1.0), u_sunCol, ndl * w) : mix(vec3(1.0), u_shadeCol, -ndl * w);
+        float d = mix(mix(v_ao.x, v_ao.y, l.x), mix(v_ao.z, v_ao.w, l.x), l.y);
+        lit *= 1.0 - d * mix(0.35, 1.0, v_sk);  // Fackellicht nur leicht
     }
     if (v_ext.y > 1.5) lit = max(lit, vec3(texture(u_emit, v_uv).r));  // leuchtet, ohne Licht auszusenden
     vec3 c = t.rgb * lit * u_tint;
     float ta = t.a > 0.99 ? 1.0 : t.a;  // ab 1.63: halbdurchsichtige Kacheln (Geleeblock) im Wasser-Durchgang
     float a = u_alpha * ta * min(v_ext.y, 1.18);  // ab 1.79 tiefes Wasser dichter
-    vec3 skyC = u_grade.w > 0.5 ? skyDir(normalize(v_wp.xyz - u_cam)) : u_sky;  // ab 2.04 Himmelsfarbe in Blickrichtung
-    vec3 fogC = mix(u_caveFog, skyC, v_ext.x);
+    vec3 fogC = mix(u_caveFog, v_fogC, v_ext.x);  // ab 2.04 Himmelsfarbe in Blickrichtung (ab 2.05 je Ecke)
     float fg = v_fog * v_fog;
     if (u_under > 0.5) {  // naher blauer Nebel (ab 1.96 ohne Lichtflecken bzw. Lichtnetze: entfernt)
         fogC = u_waterFog; fg = v_fog;
     }
-    o_color = vec4(grade(mix(c, fogC, max(fg, 1.0 - u_fade))), a);
+    o_color = vec4(mix(c, fogC, max(fg, 1.0 - u_fade)), a);
 })";
 
 // ab 1.79 Renderqualität: das kleinere Zwischenbild der Welt bildschirmfüllend und weich vergrößert zeichnen
@@ -369,8 +339,10 @@ const char* BLIT_FS = R"(#version 300 es
 precision mediump float;
 in vec2 v_uv;
 uniform sampler2D u_tex;
+uniform vec3 u_gain;  // ab 2.05 Farbkurve: Farbe * (1 + u_gain) - u_off (0 = unverändert)
+uniform vec3 u_off;
 out vec4 o_color;
-void main() { o_color = vec4(texture(u_tex, v_uv).rgb, 1.0); }
+void main() { o_color = vec4(texture(u_tex, v_uv).rgb * (vec3(1.0) + u_gain) - u_off, 1.0); }
 )";
 
 // ab 1.65: Farbe, Deckkraft und "mit Kachel" je Ecke, damit die ganze Oberfläche in wenigen Zeichenaufrufen aus einem Puffer kommt
@@ -418,19 +390,7 @@ uniform vec3 u_fwd, u_right, u_up;  // Blickrichtung; rechts/oben schon mit tan(
 uniform vec3 u_sunDir;
 uniform vec3 u_horizon, u_zenith, u_glow;
 uniform float u_glowAmt;
-uniform vec4 u_grade;      // ab 2.04 wie im WORLD_FS
-uniform vec3 u_gradeTint;
-uniform vec4 u_vig;
 out vec4 o_color;
-vec3 grade(vec3 c) {
-    c *= vec3(1.0) + u_gradeTint;
-    float l = dot(c, vec3(0.299, 0.587, 0.114));
-    c = mix(vec3(l), c, 1.0 + u_grade.x);
-    vec3 cc = clamp(c, 0.0, 1.0);
-    c = mix(cc, cc * cc * (3.0 - 2.0 * cc), u_grade.y);
-    vec2 q = (gl_FragCoord.xy - u_vig.xy) * u_vig.zw;
-    return c * (1.0 - u_grade.z * smoothstep(0.55, 1.45, length(q)));
-}
 void main() {
     vec3 d = normalize(u_fwd + v_ndc.x * u_right + v_ndc.y * u_up);
     float e = d.y;
@@ -440,7 +400,7 @@ void main() {
     float g = u_glowAmt * (0.95 * pow(s, 8.0) + 0.45 * pow(s, 2.0)) * (0.35 + 0.65 * low);
     float band = u_glowAmt * 0.30 * (1.0 - smoothstep(0.0, 0.22, abs(e)));  // ganzer Horizont leicht gefärbt
     c = mix(c, u_glow, clamp(g + band * (0.4 + 0.6 * s), 0.0, 0.92));
-    o_color = vec4(grade(c), 1.0);
+    o_color = vec4(c, 1.0);
 })";
 
 const char* LINE_VS = R"(#version 300 es
@@ -682,13 +642,11 @@ struct Game {
         }
     }
     GLint uSkFwd = -1, uSkRight = -1, uSkUp = -1, uSkSun = -1, uSkHor = -1, uSkZen = -1, uSkGlow = -1, uSkGlowAmt = -1;
-    // ab 2.04 Licht und Farbe (siehe WORLD_FS)
-    GLint uSkGrade = -1, uSkGradeTint = -1, uSkVig = -1;
-    GLint uSunL = -1, uSunStr = -1, uSunCol = -1, uShadeCol = -1, uWHor = -1, uWZen = -1, uWGlow = -1, uWSunDir = -1, uWGlowAmt = -1,
-          uGrade = -1, uGradeTint = -1, uVig = -1;
-    struct Look { float sunL[3], sunStr, sunCol[3], shadeCol[3], hor[3], zen[3], glow[3], sunDir[3], glowAmt, grade[4], tint[3], vig[4]; };
+    // ab 2.04 Nebel in Himmelsfarbe (ab 2.05 im Vertex-Shader), ab 2.05 Farbkurve und Vignette einmal am Ende des Bildes
+    GLint uWHor = -1, uWZen = -1, uWGlow = -1, uWSunDir = -1, uWGlowAmt = -1, uFogDir = -1, uBlitGain = -1, uBlitOff = -1;
+    struct Look { float hor[3], zen[3], glow[3], sunDir[3], glowAmt, gain[3], off[3], vig; };
     Look frameLook{};
-    // Werte für dieses Bild: Sonnen- bzw. Mondlicht, Himmelsfarben für den Nebel, Farbabstimmung, Vignette
+    // Werte für dieses Bild: Himmelsfarben für den Nebel, Farbkurve (Farbe * (1 + gain) - off) und Stärke der Vignette
     void computeLook(const daynight::State& ds) {
         Look L{};
         auto grey = [&](const float* c, float* o) {
@@ -702,43 +660,50 @@ struct Game {
         for (int i = 0; i < 3; ++i) L.glow[i] = ds.glow[i];
         L.glowAmt = ds.glowAmt * (1.f - ashSky);
         daynight::sunDir(worldTime, L.sunDir);
-        // Licht: die Sonne, nachts schwach der Mond (gegenüber); für die Schattierung leicht nach Süden geneigt, sonst
-        // bekämen die Nord- und Südseiten nie etwas ab (die Bahn führt genau über den Spieler)
-        const float e = L.sunDir[1];
-        const float dayW = daynight::smooth01((e + 0.04f) / 0.14f), nightW = daynight::smooth01((-e - 0.04f) / 0.18f);
-        const float warm = 1.f - daynight::smooth01((e - 0.06f) / 0.45f);
-        float ld[3] = {L.sunDir[0], L.sunDir[1], L.sunDir[2] + 0.35f};
-        if (nightW > dayW) { ld[0] = -ld[0]; ld[1] = -ld[1]; }
-        const float ll = std::sqrt(ld[0] * ld[0] + ld[1] * ld[1] + ld[2] * ld[2]);
-        for (int i = 0; i < 3; ++i) L.sunL[i] = ld[i] / ll;
-        float str = dayW * (0.55f + 0.35f * warm) + nightW * 0.30f;
-        str *= (1.f - 0.75f * wxHide) * (1.f - 0.6f * ashSky);
-        if (sulfurView || lowPerf) str = 0.f;  // in der Schwefeltiefe keine Sonne; Sparmodus: aus
-        L.sunStr = str;
-        const float sunA[3] = {1.10f, 1.05f, 0.95f}, sunB[3] = {1.20f, 1.00f, 0.78f}, shA[3] = {0.87f, 0.91f, 1.00f}, shB[3] = {0.80f, 0.85f, 1.02f};
-        for (int i = 0; i < 3; ++i) {
-            if (nightW > dayW) { L.sunCol[i] = i == 2 ? 1.06f : 1.0f; L.shadeCol[i] = i == 2 ? 0.98f : 0.92f; }
-            else { L.sunCol[i] = sunA[i] + (sunB[i] - sunA[i]) * warm; L.shadeCol[i] = shA[i] + (shB[i] - shA[i]) * warm; }
-        }
-        // Farbabstimmung: etwas mehr Kontrast und Sättigung; morgens und abends golden, nachts kühl, in Höhlen grauer
+        // Farbkurve: etwas mehr Kontrast um die Mitte; morgens und abends golden, nachts kühl (nicht in Höhlen)
         const float cave = std::min(1.f, caveFogAmt * 1.4f);
-        const float gold = ds.glowAmt * (1.f - wxHide) * (1.f - cave);
-        const float cool = ds.night * (1.f - cave);
-        L.tint[0] = 0.05f * gold - 0.04f * cool; L.tint[1] = 0.00f * gold - 0.015f * cool; L.tint[2] = -0.09f * gold + 0.05f * cool;
-        L.grade[0] = 0.10f - 0.22f * cave;  // Sättigung
-        L.grade[1] = 0.20f;                 // Kontrast
-        L.grade[2] = lowPerf ? 0.f : 0.20f + 0.10f * cave;  // Vignette
-        L.grade[3] = 1.f;                   // Nebel in Himmelsfarbe der Blickrichtung
-        if (fboOn) { L.vig[0] = fboW * 0.5f; L.vig[1] = fboH * 0.5f; L.vig[2] = 2.f / float(std::max(1, fboW)); L.vig[3] = 2.f / float(std::max(1, fboH)); }
-        else { L.vig[0] = insL + W * 0.5f; L.vig[1] = insB + H * 0.5f; L.vig[2] = 2.f / float(std::max(1, W)); L.vig[3] = 2.f / float(std::max(1, H)); }
+        const float gold = ds.glowAmt * (1.f - wxHide) * (1.f - cave), cool = ds.night * (1.f - cave);
+        const float K = 0.10f;
+        L.gain[0] = K + 0.05f * gold - 0.04f * cool;
+        L.gain[1] = K;
+        L.gain[2] = K - 0.08f * gold + 0.04f * cool;
+        for (int i = 0; i < 3; ++i) { L.gain[i] = std::max(0.f, L.gain[i]); L.off[i] = 0.5f * K; }
+        L.vig = 0.24f + 0.10f * cave;
+        if (lowPerf) { for (int i = 0; i < 3; ++i) L.gain[i] = L.off[i] = 0.f; L.vig = 0.f; }  // Leistungsmodus: beides aus
         frameLook = L;
     }
     void applyLookWorld() {  // progWorld muss gerade benutzt werden
         const Look& L = frameLook;
-        glUniform3fv(uSunL, 1, L.sunL); glUniform1f(uSunStr, L.sunStr); glUniform3fv(uSunCol, 1, L.sunCol); glUniform3fv(uShadeCol, 1, L.shadeCol);
         glUniform3fv(uWHor, 1, L.hor); glUniform3fv(uWZen, 1, L.zen); glUniform3fv(uWGlow, 1, L.glow); glUniform3fv(uWSunDir, 1, L.sunDir);
-        glUniform1f(uWGlowAmt, L.glowAmt);
-        glUniform4fv(uGrade, 1, L.grade); glUniform3fv(uGradeTint, 1, L.tint); glUniform4fv(uVig, 1, L.vig);
+        glUniform1f(uWGlowAmt, L.glowAmt); glUniform1f(uFogDir, 1.f);
+    }
+    bool gradeInBlit = false;  // Farbkurve schon beim Vergrößern des Zwischenbilds angewandt
+    // Farbkurve über das fertige Weltbild: zwei Flächen über den ganzen Bildschirm, nur Mischen, ohne Textur
+    // (1. Farbe * (1 + gain), 2. minus off). Mit Zwischenbild (Renderqualität unter 100) erledigt das der Vergrößerungs-Shader.
+    void drawColorCurve() {
+        const Look& L = frameLook;
+        if (gradeInBlit || (L.gain[0] <= 0.f && L.gain[1] <= 0.f && L.gain[2] <= 0.f)) return;
+        uiFlush();
+        rect(0, 0, float(W), float(H), L.gain[0], L.gain[1], L.gain[2], 1.f);
+        uiFlushBlend(GL_DST_COLOR, GL_ONE, GL_FUNC_ADD);
+        rect(0, 0, float(W), float(H), L.off[0], L.off[1], L.off[2], 1.f);
+        uiFlushBlend(GL_ONE, GL_ONE, GL_FUNC_REVERSE_SUBTRACT);
+    }
+    // Vignette: nur ein schmaler Ring am Bildrand (innen durchsichtig, außen dunkel), nicht jedes Pixel
+    void drawVignette() {
+        const float v = frameLook.vig;
+        if (v <= 0.f) return;
+        const int N = 40;
+        const float cx = W * 0.5f, cy = H * 0.5f, rx = W * 0.5f, ry = H * 0.5f;
+        const float R0 = 0.80f, R1 = 1.50f;  // innen (bezogen auf die halbe Bildgröße) ganz klar, außen (über die Ecken hinaus) dunkel
+        for (int i = 0; i < N; ++i) {
+            const float a0 = 6.2831853f * float(i) / N, a1 = 6.2831853f * float(i + 1) / N;
+            const float c0 = std::cos(a0), s0 = std::sin(a0), c1 = std::cos(a1), s1 = std::sin(a1);
+            const UiV i0{cx + c0 * rx * R0, cy + s0 * ry * R0, 0, 0, 0, 0, 0, 0, 0}, i1{cx + c1 * rx * R0, cy + s1 * ry * R0, 0, 0, 0, 0, 0, 0, 0};
+            const UiV o0{cx + c0 * rx * R1, cy + s0 * ry * R1, 0, 0, 0, 0, 0, v, 0}, o1{cx + c1 * rx * R1, cy + s1 * ry * R1, 0, 0, 0, 0, 0, v, 0};
+            uiB.push_back(i0); uiB.push_back(o0); uiB.push_back(o1);
+            uiB.push_back(i0); uiB.push_back(o1); uiB.push_back(i1);
+        }
     }
     GLint uHand = -1, uTexAlpha = -1, uTexTint = -1, uTint = -1, uGhost = -1, uGamma = -1, uFade = -1, uNv = -1;
     GLint uTime = -1, uCaveFog = -1, uWaterFog = -1, uUnder = -1, uWater = -1, uEmit = -1, uEmitAll = -1, uCamOpen = -1, uCut = -1;  // ab 1.79
@@ -2002,12 +1967,9 @@ struct Game {
         uSkZen = glGetUniformLocation(progSky, "u_zenith");
         uSkGlow = glGetUniformLocation(progSky, "u_glow");
         uSkGlowAmt = glGetUniformLocation(progSky, "u_glowAmt");
-        uSkGrade = glGetUniformLocation(progSky, "u_grade"); uSkGradeTint = glGetUniformLocation(progSky, "u_gradeTint"); uSkVig = glGetUniformLocation(progSky, "u_vig");  // ab 2.04
-        uSunL = glGetUniformLocation(progWorld, "u_sunL"); uSunStr = glGetUniformLocation(progWorld, "u_sunStr");
-        uSunCol = glGetUniformLocation(progWorld, "u_sunCol"); uShadeCol = glGetUniformLocation(progWorld, "u_shadeCol");
-        uWHor = glGetUniformLocation(progWorld, "u_hor"); uWZen = glGetUniformLocation(progWorld, "u_zen"); uWGlow = glGetUniformLocation(progWorld, "u_glow");
-        uWSunDir = glGetUniformLocation(progWorld, "u_sunDir"); uWGlowAmt = glGetUniformLocation(progWorld, "u_glowAmt");
-        uGrade = glGetUniformLocation(progWorld, "u_grade"); uGradeTint = glGetUniformLocation(progWorld, "u_gradeTint"); uVig = glGetUniformLocation(progWorld, "u_vig");
+        uWHor = glGetUniformLocation(progWorld, "u_hor"); uWZen = glGetUniformLocation(progWorld, "u_zen"); uWGlow = glGetUniformLocation(progWorld, "u_glow");  // ab 2.04
+        uWSunDir = glGetUniformLocation(progWorld, "u_sunDir"); uWGlowAmt = glGetUniformLocation(progWorld, "u_glowAmt"); uFogDir = glGetUniformLocation(progWorld, "u_fogDir");
+        uBlitGain = glGetUniformLocation(progBlit, "u_gain"); uBlitOff = glGetUniformLocation(progBlit, "u_off");  // ab 2.05
 
         // Atlas zur Laufzeit erzeugen und hochladen (nach Kontextverlust neu nötig)
         std::vector<uint8_t> atlas;
@@ -3627,6 +3589,8 @@ struct Game {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, fboColor);
         glUniform1i(uBlitTex, 0);
+        glUniform3fv(uBlitGain, 1, frameLook.gain); glUniform3fv(uBlitOff, 1, frameLook.off);  // ab 2.05 Farbkurve gleich hier
+        gradeInBlit = true;
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, Q);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         glBindTexture(GL_TEXTURE_2D, tex);
@@ -8904,10 +8868,11 @@ struct Game {
     // Datenmenge, die die Grafikkarte pro Bild lesen muss.
     // ab 1.65 kompakte Ecken (16 statt 20 Byte): Lage relativ zum Chunk in 1/256 Block (mit 32 Blöcken Rand, damit nichts negativ wird)
     // Felder auf 4 Byte ausgerichtet (Texturkoordinaten ab Byte 8): viele Handy-Grafikchips lesen nicht ausgerichtete Attribute falsch
-    struct PackedVertex { uint16_t x, y, z; uint8_t lamp, lampC; uint16_t u, v; uint8_t shade, torch, sky, blue; uint16_t ao, pad; };  // lamp/lampC ab 1.74 (vorher frei); ao ab 2.04
+    struct PackedVertex { uint16_t x, y, z; uint8_t lamp, lampC; uint16_t u, v; uint8_t shade, torch, sky, blue; uint8_t ao[4]; };  // lamp/lampC ab 1.74 (vorher frei); ao ab 2.04 (ab 2.05 je Ecke ein Byte Dunkelheit)
     static_assert(sizeof(PackedVertex) == 20, "PackedVertex muss 20 Byte groß sein");
     static_assert(offsetof(PackedVertex, u) == 8 && offsetof(PackedVertex, shade) == 12, "Attribute ausgerichtet");
     static constexpr float PV_OFF = 32.f, PV_SCALE = 256.f;
+    static uint8_t aoByte(int halfSteps) { return uint8_t(std::lround(std::min(1.f, 0.07f * float(halfSteps)) * 255.f)); }  // ab 2.05
     static void setChunkAttribs() {
         const GLsizei st = sizeof(PackedVertex);
         glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2);
@@ -8921,7 +8886,7 @@ struct Game {
         glEnableVertexAttribArray(6);
         glVertexAttribPointer(6, 2, GL_UNSIGNED_BYTE, GL_FALSE, st, (void*)6);  // ab 1.74 Lampenlicht
         glEnableVertexAttribArray(7);
-        glVertexAttribPointer(7, 1, GL_UNSIGNED_SHORT, GL_FALSE, st, (void*)16);  // ab 2.04 Ecken-Verdunklung (nur im VAO der Chunks)
+        glVertexAttribPointer(7, 4, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)16);  // ab 2.04 Ecken-Verdunklung (nur im VAO der Chunks)
     }
     // Einen Abschnitt hochladen: Ecken v[v0..v1), Indizes idx[i0..i1) (die Indizes zählen ab v0)
     static void uploadSec(GpuSec& g, const std::vector<Vertex>& v, const std::vector<uint32_t>& idx,
@@ -8954,7 +8919,11 @@ struct Game {
         for (uint32_t i = v0; i < v1; ++i) {
             const Vertex& a = v[i];
             pv[i - v0] = PackedVertex{qp(a.x - ox), qp(a.y), qp(a.z - oz), q8(a.lamp), uint8_t(std::lround(std::min(255.f, std::max(0.f, a.lampC))))  /* ab 1.79 Bit 5-7: Wassertiefe bzw. Leuchten */,
-                                      q16(a.u), q16(a.v), q8(a.shade), q8(a.torch), q8(a.sky), q8(a.blue), uint16_t(std::lround(std::min(65535.f, std::max(0.f, a.ao)))), 0};
+                                      q16(a.u), q16(a.v), q8(a.shade), q8(a.torch), q8(a.sky), q8(a.blue), {0, 0, 0, 0}};
+            if (a.ao > 0.f) {  // ab 2.05 entpackt: Dunkelheit je Kachelecke (halbe Stufen zu je 7 Prozent)
+                const uint32_t pk = uint32_t(a.ao);
+                for (int k = 0; k < 4; ++k) pv[i - v0].ao[k] = aoByte(int((pk >> (4 * k)) & 15u));
+            }
         }
         const bool fresh = !g.vao;
         if (fresh) { glGenVertexArrays(1, &g.vao); glGenBuffers(1, &g.vbo); glGenBuffers(1, &g.ibo); }
@@ -9746,7 +9715,9 @@ struct Game {
         uiB.push_back(P(0)); uiB.push_back(P(1)); uiB.push_back(P(2));
         uiB.push_back(P(1)); uiB.push_back(P(3)); uiB.push_back(P(2));
     }
-    void uiFlush() {
+    void uiFlush() { uiFlushBlend(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_FUNC_ADD); }
+    // ab 2.05 mit wählbarem Mischen (Farbkurve); danach wieder das übliche
+    void uiFlushBlend(GLenum sf, GLenum df, GLenum eq) {
         if (uiB.empty()) return;
         ++uiFlushes;
         // ab 1.66: setzt seinen Zustand selbst (Programm, kein VAO, Mischen, keine Tiefe). In 1.65 wurde der Puffer teils mit
@@ -9758,7 +9729,8 @@ struct Game {
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
         glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glBlendEquation(eq);
+        glBlendFunc(sf, df);
         glDepthMask(GL_TRUE);
         for (int i = 4; i < 10; ++i) glDisableVertexAttribArray(GLuint(i));
         if (!uiVbo) glGenBuffers(1, &uiVbo);
@@ -9774,6 +9746,7 @@ struct Game {
         glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, st, (void*)16);
         glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, st, (void*)32);
         glDrawArrays(GL_TRIANGLES, 0, GLsizei(uiB.size()));
+        if (eq != GL_FUNC_ADD || sf != GL_SRC_ALPHA || df != GL_ONE_MINUS_SRC_ALPHA) { glBlendEquation(GL_FUNC_ADD); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
         glDisableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         uiB.clear();
@@ -14475,7 +14448,6 @@ struct Game {
         glUniform3f(uSkZen, zen[0], zen[1], zen[2]);
         glUniform3f(uSkGlow, ds.glow[0], ds.glow[1], ds.glow[2]);
         glUniform1f(uSkGlowAmt, ds.glowAmt * (1.f - ashSky));
-        glUniform4fv(uSkGrade, 1, frameLook.grade); glUniform3fv(uSkGradeTint, 1, frameLook.tint); glUniform4fv(uSkVig, 1, frameLook.vig);  // ab 2.04
         static const float quad[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glEnableVertexAttribArray(0);
@@ -15129,7 +15101,10 @@ struct Game {
             else { captureThumb(); thumbNextT = clockT + 60.0; }
         }
         if (!invOpen && !dead && !thirdPersonOn()) draw3DHand(sky);  // Gegenstand in der Hand, räumlich, vor allem anderen
+        gradeInBlit = false;
         endWorldTarget();  // ab 1.79
+        drawColorCurve();  // ab 2.05 einmal am Ende (mit Zwischenbild schon beim Vergrößern)
+        drawVignette();
 
         // Bedienelemente
         glDisable(GL_DEPTH_TEST);

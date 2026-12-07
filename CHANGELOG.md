@@ -2,6 +2,26 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.05 – 08.12.2026
+
+### Leistung
+In 2.04 ist die Bildrate deutlich gesunken, weil der Pixel-Shader der Welt wieder viel je Pixel rechnete. 2.05 bringt ihn
+auf den schlanken Stand von 2.03 zurück (Textur, Licht, Nebel) und behält die Optik weitgehend:
+- **Licht aus Richtung der Sonne entfernt.** Die Flächenrichtung je Pixel (Ableitungen, Kreuzprodukt, Normalisieren) fällt weg.
+- **Nebel in Himmelsfarbe je Ecke statt je Pixel.** Die Himmelsformel läuft jetzt im Vertex-Shader; über eine Fläche
+  ändert sich die Farbe kaum.
+- **Farbkurve einmal am Ende statt je Pixel.** Statt Kontrastkurve und Sättigung in jedem Pixel (bei Laub, Wasser und
+  Wolken mehrfach) gibt es eine vereinfachte Kurve (etwas mehr Kontrast, goldene Tönung am Morgen und Abend, kühle in der
+  Nacht): zwei Flächen über das fertige Weltbild, die nur mischen und keine Textur lesen. Mit Renderqualität unter 100
+  erledigt das der ohnehin vorhandene Vergrößerungs-Shader ohne zusätzliche Fläche. Die Sättigungsanhebung entfällt.
+- **Vignette als schmaler Ring.** Der dunklere Bildrand wird als Ring aus Dreiecken nur am Rand gezeichnet.
+- **Ecken-Schatten ohne Potenz und ohne Entpacken.** Die vier Eckwerte kommen fertig als vier Bytes je Ecke an
+  (bisher 16 Bit, im Shader zerlegt); der Shader verläuft sie nur noch bilinear über die Fläche.
+- Im LEISTUNGSMODUS entfallen Farbkurve und Vignette ganz.
+
+### Handbuch
+- Grafik-Eintrag angepasst (Farbe und Nebel statt Licht aus Richtung der Sonne).
+
 ## 2.04 – 07.12.2026
 
 ### Mehrspieler
