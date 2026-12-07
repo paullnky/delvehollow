@@ -2,6 +2,46 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.04 – 07.12.2026
+
+### Mehrspieler
+- **Gastgeber im Hintergrund.** Wechselt der Gastgeber ins Handymenü oder in eine andere App, läuft die Welt für die
+  Mitspieler weiter (bisher wurden sie nach 15 Sekunden getrennt). Ohne Grafik laufen alle 50 ms Netz, Tageszeit, Wetter,
+  Wasser, Öfen und Tiere weiter, Chunks um die Mitspieler werden weiter erzeugt, Blöcke lassen sich weiter abbauen und
+  setzen. Der Gastgeber steht in dieser Zeit still und wird nicht angegriffen. Ein Vordergrunddienst mit Hinweis in der
+  Benachrichtigungsleiste hält die App dabei wach (Prozessor und WLAN); er läuft nur, solange das Handy Gastgeber ist.
+  Wird die App ganz geschlossen, endet das Spiel für alle. Dafür kommen ein kleiner Java-Teil (`HostService`) und die
+  Berechtigungen für Vordergrunddienste und Wach-Sperre dazu.
+- **Namensänderung im laufenden Spiel.** Ein in den Optionen geänderter Spielername wird sofort an alle übertragen, und
+  der Gastgeber führt das gespeicherte Inventar unter dem neuen Namen weiter. Bisher galt die Änderung erst nach dem
+  nächsten Beitreten.
+- **Spieler schlagen.** Andere Spieler lassen sich wie Tiere antippen. Der Schaden richtet sich nach der Waffe (auch mit
+  Gemüsesuppe und Zornstein), die Rüstung des Getroffenen schützt, und er wird zurückgestoßen, mit Schwert oder Kraftfaust
+  weiter. Der Name des Getroffenen leuchtet kurz rot auf. Neue Todesursache „Von einem Mitspieler erschlagen“.
+- **Spieler auf der Karte.** Alle Spieler erscheinen auf der Karte als farbiger Punkt mit Namen. Ein neuer Knopf oben rechts
+  (mit Controller die Taste Y) blendet sie aus und ein; die Einstellung wird gespeichert.
+
+### Grafik
+- **Licht aus Richtung der Sonne.** Flächen, die zur Sonne zeigen, sind heller und warm, abgewandte etwas dunkler und kühl;
+  morgens und abends stärker, nachts schwach vom Mond. Die Flächenrichtung berechnet der Shader selbst, die Chunks
+  brauchen dafür keine zusätzlichen Daten.
+- **Nebel in der Himmelsfarbe der Blickrichtung.** Ferne Landschaft geht in genau die Himmelsfarbe über, vor der sie steht,
+  mit derselben Formel wie der Himmel: Berge Richtung Sonnenuntergang glühen orange, auf der anderen Seite bläulich.
+- **Farbabstimmung.** Etwas mehr Kontrast und Sättigung, eine leichte goldene Tönung am Morgen und Abend, eine kühle in der
+  Nacht, grauere Farben in Höhlen und ein sanft dunklerer Bildrand. Alles im vorhandenen Shader, ohne zusätzlichen
+  Zeichendurchgang.
+- **Weichere Ecken-Schatten.** Die Verdunklung der vier Ecken einer Blockfläche wird jetzt gepackt an den Shader gegeben und
+  dort gleichmäßig über die Fläche verlaufen; die bisherigen Knicke und Rauten entlang der Dreiecks-Diagonale entfallen.
+  Dafür wächst eine Chunk-Ecke im Grafikspeicher von 16 auf 20 Byte.
+- **Ecken-Schatten auch für weitere Blöcke.** Laub, Stufen, Treppen, Möbel und Zäune werfen halb so starke Schatten.
+  Möbel, Zäune, Stufen, Treppen und Amboss bekommen selbst Ecken-Schatten (z. B. dunkler am Boden), Gras und Pflanzen
+  sind am Fuß dunkler. Die ferne Landschaft (LOD) hat dunklere Talböden und Felsfüße.
+- Im LEISTUNGSMODUS entfallen das seitliche Sonnenlicht und der dunkle Bildrand.
+
+### Handbuch
+- Mehrspieler-Eintrag ergänzt (Hintergrund, Namensänderung, Schlagen, Karte); Grafik-Eintrag um Licht, Farbe und
+  Ecken-Schatten ergänzt.
+
 ## 2.03 – 07.12.2026
 
 ### Mehrspieler im eigenen WLAN

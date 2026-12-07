@@ -43,6 +43,7 @@ je Welt in einer eigenen Datei im internen App-Speicher. Unveränderte Teile der
   `Inventory.h`), Meshes und Licht (`Mesher.h`), Texturen (`Atlas.h` und die `*Textures*.h`), Tiere (`Mobs.h`), Geräusche (`Sound.h`),
   Texte und Übersetzungen (`Handbook.h`, `Lang.h`).
 - `app/src/main/cpp/core/Net.h`, `MpGame.h`: Mehrspieler (Verbindungen, Suche im WLAN, Abgleich zwischen Gastgeber und Mitspielern).
+- `app/src/main/java/com/example/delvehollow/HostService.java`: Vordergrunddienst, damit die Welt des Gastgebers im Hintergrund weiterläuft.
 - `app/src/main/assets/`: Musik, aufgenommene Geräusche, Blockdaten.
 - `medien/`: alle Texturen als PNG und Geräusche als WAV zum Ansehen; das Spiel liest diesen Ordner nicht (siehe `medien/LIESMICH.md`).
 - `CHANGELOG.md`: Änderungen je Version.

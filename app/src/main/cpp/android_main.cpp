@@ -170,6 +170,7 @@ layout(location = 3) in float a_torch;
 layout(location = 4) in float a_sky;
 layout(location = 5) in float a_blue;  // ab 1.54 hellblaues Phantomlicht (ohne Attribut: 0)
 layout(location = 6) in vec2 a_lamp;   // ab 1.74 Kunststofflampen: x = Stärke 0..255, y = Lichtfarbe 0..27 (ohne Attribut: 0); ab 1.79 Bit 5-7: Wassertiefe bzw. "kann leuchten"
+layout(location = 7) in float a_ao;    // ab 2.04 Ecken-Verdunklung der vier Kachelecken, je 4 Bit (ohne Attribut: 0 = keine)
 uniform vec3 u_lampCol[28];
 uniform mat4 u_mvp;
 uniform float u_posScale;  // ab 1.65: Chunk-Ecken kommen kompakt (16 Bit je Achse, 1/256 Block, relativ zum Chunk); sonst 1
@@ -191,8 +192,11 @@ out float v_fog;
 // ab 1.79 in einem Wert: x = wie offen (1 Himmel, 0 tief in der Höhle; für die Nebelfarbe), y = 2 Leuchtmaske lesen, sonst
 // Faktor für die Deckkraft (tiefes Wasser dichter, 1 = unverändert), zw = Lage für die Lichtflecken unter Wasser
 out vec4 v_ext;
+flat out float v_ao;  // ab 2.04 (gleich für alle vier Ecken einer Fläche)
+out vec4 v_wp;        // ab 2.04 xyz = Lage (Zeichenkoordinaten, für Flächenrichtung und Nebel), w = Anteil des Himmelslichts am Licht
 void main() {
     vec3 p = a_pos * u_posScale + u_posOff;
+    v_ao = a_ao;
     gl_Position = u_mvp * vec4(p, 1.0);
     v_uv = a_uv;
     float flag = floor(a_lamp.y / 32.0 + 0.01);
@@ -222,6 +226,8 @@ void main() {
                   (a_lamp.x / 255.0) * u_lampCol[int(clamp(mod(a_lamp.y, 32.0), 0.0, 27.0) + 0.5)] +       // Lampenlicht in seiner Farbe,
                   gh * vec3(0.70, 1.0, 0.32));                                                                // Schwefelfackel in der Hand
     v_light = pow(clamp(l + tw * (1.0 - l), 0.0, 1.0), vec3(u_gamma));
+    float skyL = max(a_sky - BASE, 0.0) * dot(u_amb, vec3(0.3333));
+    v_wp = vec4(p, skyL / (skyL + dot(tw, vec3(0.3333)) + 0.04));
     v_light = max(v_light, vec3(0.80, 0.78, 0.84) * u_nv * min(1.0, a_shade / max(a_sky, 0.05)));  // Nachtsicht: hell, die Flächen behalten ihre Schattierung
     v_light *= mix(1.0, 0.50, d);  // ab 1.79 tiefes Wasser dunkler
     v_fog = clamp(distance(p, u_cam) / u_fogEnd, 0.0, 1.0);
@@ -259,8 +265,44 @@ uniform float u_dHi;
 uniform float u_lodMaskOn;
 uniform sampler2D u_noise;
 uniform sampler2D u_lodMask;
+// ab 2.04 Licht und Farbe: Sonne (bzw. Mond) beleuchtet die ihr zugewandten Flächen warm und lässt die abgewandten kühl;
+// der Nebel nimmt die Farbe des Himmels in Blickrichtung an (dieselbe Formel wie SKY_FS); am Ende eine leichte Farbabstimmung.
+// Alle Werte 0 (z. B. in Vorschaubildern) = wie bis 2.03.
+flat in float v_ao;
+in vec4 v_wp;
+uniform vec3 u_cam;
+uniform float u_gamma;
+uniform vec3 u_sunL;       // Richtung zur Lichtquelle (Sonne oder Mond)
+uniform float u_sunStr;    // Stärke der Richtungswirkung (0 = aus)
+uniform vec3 u_sunCol;     // Faktor auf der zugewandten Seite
+uniform vec3 u_shadeCol;   // Faktor auf der abgewandten Seite
+uniform vec3 u_hor, u_zen, u_glow, u_sunDir;
+uniform float u_glowAmt;
+uniform vec4 u_grade;      // x Sättigung (+/-), y Kontrast (S-Kurve), z Vignette, w 1 = Nebel in Himmelsfarbe der Blickrichtung
+uniform vec3 u_gradeTint;  // Tönung als Abweichung von 1 (0 = keine)
+uniform vec4 u_vig;        // Mitte des Bildes (Pixel) und 1 / halbe Größe
 out vec4 o_color;
+vec3 skyDir(vec3 d) {
+    float e = d.y;
+    vec3 c = mix(u_hor, u_zen, smoothstep(0.0, 0.65, max(e, 0.0)));
+    float s = max(dot(d, u_sunDir), 0.0);
+    float s2 = s * s, s4 = s2 * s2;
+    float low = 1.0 - smoothstep(0.0, 0.55, abs(e));
+    float g = u_glowAmt * (0.95 * s4 * s4 + 0.45 * s2) * (0.35 + 0.65 * low);
+    float band = u_glowAmt * 0.30 * (1.0 - smoothstep(0.0, 0.22, abs(e)));
+    return mix(c, u_glow, clamp(g + band * (0.4 + 0.6 * s), 0.0, 0.92));
+}
+vec3 grade(vec3 c) {
+    c *= vec3(1.0) + u_gradeTint;
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    c = mix(vec3(l), c, 1.0 + u_grade.x);
+    vec3 cc = clamp(c, 0.0, 1.0);
+    c = mix(cc, cc * cc * (3.0 - 2.0 * cc), u_grade.y);
+    vec2 q = (gl_FragCoord.xy - u_vig.xy) * u_vig.zw;
+    return c * (1.0 - u_grade.z * smoothstep(0.55, 1.45, length(q)));
+}
 void main() {
+    vec3 nrm = cross(dFdx(v_wp.xyz), dFdy(v_wp.xyz));  // Flächenrichtung (ganz am Anfang berechnet, solange alle Pixel noch dabei sind)
     vec4 t;
     vec2 cell = floor(v_uv * 64.0);
     float sp = 0.0;
@@ -283,16 +325,36 @@ void main() {
         if (n < lo || n >= u_dHi) discard;
     }/*CUT_END*/
     vec3 lit = v_light;
+    if (v_ao > 0.5) {  // ab 2.04 Ecken-Verdunklung gleichmäßig (bilinear, weich) über die ganze Fläche
+        vec2 l = clamp(v_uv * 64.0 - cell, 0.0, 1.0);
+        l = l * l * (3.0 - 2.0 * l);
+        float pk = v_ao;
+        float d0 = mod(pk, 16.0); pk = floor(pk / 16.0);
+        float d1 = mod(pk, 16.0); pk = floor(pk / 16.0);
+        float d2 = mod(pk, 16.0); float d3 = floor(pk / 16.0);
+        vec4 f = vec4(1.0) - vec4(d0, d1, d2, d3) * 0.07;
+        float aoF = pow(mix(mix(f.x, f.y, l.x), mix(f.z, f.w, l.x), l.y), u_gamma);
+        lit *= mix(0.65 + 0.35 * aoF, aoF, v_wp.w);  // Fackellicht nur leicht
+    }
+    float nl = length(nrm);
+    if (u_sunStr > 0.0 && nl > 1e-9) {  // ab 2.04 Licht aus Richtung der Sonne
+        vec3 n = nrm / nl;
+        if (dot(n, u_cam - v_wp.xyz) < 0.0) n = -n;
+        float ndl = dot(n, u_sunL);
+        float w = u_sunStr * v_wp.w;
+        lit *= ndl >= 0.0 ? mix(vec3(1.0), u_sunCol, ndl * w) : mix(vec3(1.0), u_shadeCol, -ndl * w);
+    }
     if (v_ext.y > 1.5) lit = max(lit, vec3(texture(u_emit, v_uv).r));  // leuchtet, ohne Licht auszusenden
     vec3 c = t.rgb * lit * u_tint;
     float ta = t.a > 0.99 ? 1.0 : t.a;  // ab 1.63: halbdurchsichtige Kacheln (Geleeblock) im Wasser-Durchgang
     float a = u_alpha * ta * min(v_ext.y, 1.18);  // ab 1.79 tiefes Wasser dichter
-    vec3 fogC = mix(u_caveFog, u_sky, v_ext.x);
+    vec3 skyC = u_grade.w > 0.5 ? skyDir(normalize(v_wp.xyz - u_cam)) : u_sky;  // ab 2.04 Himmelsfarbe in Blickrichtung
+    vec3 fogC = mix(u_caveFog, skyC, v_ext.x);
     float fg = v_fog * v_fog;
     if (u_under > 0.5) {  // naher blauer Nebel (ab 1.96 ohne Lichtflecken bzw. Lichtnetze: entfernt)
         fogC = u_waterFog; fg = v_fog;
     }
-    o_color = vec4(mix(c, fogC, max(fg, 1.0 - u_fade)), a);
+    o_color = vec4(grade(mix(c, fogC, max(fg, 1.0 - u_fade))), a);
 })";
 
 // ab 1.79 Renderqualität: das kleinere Zwischenbild der Welt bildschirmfüllend und weich vergrößert zeichnen
@@ -356,7 +418,19 @@ uniform vec3 u_fwd, u_right, u_up;  // Blickrichtung; rechts/oben schon mit tan(
 uniform vec3 u_sunDir;
 uniform vec3 u_horizon, u_zenith, u_glow;
 uniform float u_glowAmt;
+uniform vec4 u_grade;      // ab 2.04 wie im WORLD_FS
+uniform vec3 u_gradeTint;
+uniform vec4 u_vig;
 out vec4 o_color;
+vec3 grade(vec3 c) {
+    c *= vec3(1.0) + u_gradeTint;
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    c = mix(vec3(l), c, 1.0 + u_grade.x);
+    vec3 cc = clamp(c, 0.0, 1.0);
+    c = mix(cc, cc * cc * (3.0 - 2.0 * cc), u_grade.y);
+    vec2 q = (gl_FragCoord.xy - u_vig.xy) * u_vig.zw;
+    return c * (1.0 - u_grade.z * smoothstep(0.55, 1.45, length(q)));
+}
 void main() {
     vec3 d = normalize(u_fwd + v_ndc.x * u_right + v_ndc.y * u_up);
     float e = d.y;
@@ -366,7 +440,7 @@ void main() {
     float g = u_glowAmt * (0.95 * pow(s, 8.0) + 0.45 * pow(s, 2.0)) * (0.35 + 0.65 * low);
     float band = u_glowAmt * 0.30 * (1.0 - smoothstep(0.0, 0.22, abs(e)));  // ganzer Horizont leicht gefärbt
     c = mix(c, u_glow, clamp(g + band * (0.4 + 0.6 * s), 0.0, 0.92));
-    o_color = vec4(c, 1.0);
+    o_color = vec4(grade(c), 1.0);
 })";
 
 const char* LINE_VS = R"(#version 300 es
@@ -608,6 +682,64 @@ struct Game {
         }
     }
     GLint uSkFwd = -1, uSkRight = -1, uSkUp = -1, uSkSun = -1, uSkHor = -1, uSkZen = -1, uSkGlow = -1, uSkGlowAmt = -1;
+    // ab 2.04 Licht und Farbe (siehe WORLD_FS)
+    GLint uSkGrade = -1, uSkGradeTint = -1, uSkVig = -1;
+    GLint uSunL = -1, uSunStr = -1, uSunCol = -1, uShadeCol = -1, uWHor = -1, uWZen = -1, uWGlow = -1, uWSunDir = -1, uWGlowAmt = -1,
+          uGrade = -1, uGradeTint = -1, uVig = -1;
+    struct Look { float sunL[3], sunStr, sunCol[3], shadeCol[3], hor[3], zen[3], glow[3], sunDir[3], glowAmt, grade[4], tint[3], vig[4]; };
+    Look frameLook{};
+    // Werte für dieses Bild: Sonnen- bzw. Mondlicht, Himmelsfarben für den Nebel, Farbabstimmung, Vignette
+    void computeLook(const daynight::State& ds) {
+        Look L{};
+        auto grey = [&](const float* c, float* o) {
+            for (int i = 0; i < 3; ++i) o[i] = c[i];
+            if (ashSky <= 0.001f) return;
+            const float g = (0.30f * c[0] + 0.59f * c[1] + 0.11f * c[2]) * 0.82f;
+            const float gc[3] = {g, g * 0.99f, g * 1.01f};
+            for (int i = 0; i < 3; ++i) o[i] += (gc[i] - o[i]) * ashSky;
+        };
+        grey(ds.sky, L.hor); grey(ds.zenith, L.zen);
+        for (int i = 0; i < 3; ++i) L.glow[i] = ds.glow[i];
+        L.glowAmt = ds.glowAmt * (1.f - ashSky);
+        daynight::sunDir(worldTime, L.sunDir);
+        // Licht: die Sonne, nachts schwach der Mond (gegenüber); für die Schattierung leicht nach Süden geneigt, sonst
+        // bekämen die Nord- und Südseiten nie etwas ab (die Bahn führt genau über den Spieler)
+        const float e = L.sunDir[1];
+        const float dayW = daynight::smooth01((e + 0.04f) / 0.14f), nightW = daynight::smooth01((-e - 0.04f) / 0.18f);
+        const float warm = 1.f - daynight::smooth01((e - 0.06f) / 0.45f);
+        float ld[3] = {L.sunDir[0], L.sunDir[1], L.sunDir[2] + 0.35f};
+        if (nightW > dayW) { ld[0] = -ld[0]; ld[1] = -ld[1]; }
+        const float ll = std::sqrt(ld[0] * ld[0] + ld[1] * ld[1] + ld[2] * ld[2]);
+        for (int i = 0; i < 3; ++i) L.sunL[i] = ld[i] / ll;
+        float str = dayW * (0.55f + 0.35f * warm) + nightW * 0.30f;
+        str *= (1.f - 0.75f * wxHide) * (1.f - 0.6f * ashSky);
+        if (sulfurView || lowPerf) str = 0.f;  // in der Schwefeltiefe keine Sonne; Sparmodus: aus
+        L.sunStr = str;
+        const float sunA[3] = {1.10f, 1.05f, 0.95f}, sunB[3] = {1.20f, 1.00f, 0.78f}, shA[3] = {0.87f, 0.91f, 1.00f}, shB[3] = {0.80f, 0.85f, 1.02f};
+        for (int i = 0; i < 3; ++i) {
+            if (nightW > dayW) { L.sunCol[i] = i == 2 ? 1.06f : 1.0f; L.shadeCol[i] = i == 2 ? 0.98f : 0.92f; }
+            else { L.sunCol[i] = sunA[i] + (sunB[i] - sunA[i]) * warm; L.shadeCol[i] = shA[i] + (shB[i] - shA[i]) * warm; }
+        }
+        // Farbabstimmung: etwas mehr Kontrast und Sättigung; morgens und abends golden, nachts kühl, in Höhlen grauer
+        const float cave = std::min(1.f, caveFogAmt * 1.4f);
+        const float gold = ds.glowAmt * (1.f - wxHide) * (1.f - cave);
+        const float cool = ds.night * (1.f - cave);
+        L.tint[0] = 0.05f * gold - 0.04f * cool; L.tint[1] = 0.00f * gold - 0.015f * cool; L.tint[2] = -0.09f * gold + 0.05f * cool;
+        L.grade[0] = 0.10f - 0.22f * cave;  // Sättigung
+        L.grade[1] = 0.20f;                 // Kontrast
+        L.grade[2] = lowPerf ? 0.f : 0.20f + 0.10f * cave;  // Vignette
+        L.grade[3] = 1.f;                   // Nebel in Himmelsfarbe der Blickrichtung
+        if (fboOn) { L.vig[0] = fboW * 0.5f; L.vig[1] = fboH * 0.5f; L.vig[2] = 2.f / float(std::max(1, fboW)); L.vig[3] = 2.f / float(std::max(1, fboH)); }
+        else { L.vig[0] = insL + W * 0.5f; L.vig[1] = insB + H * 0.5f; L.vig[2] = 2.f / float(std::max(1, W)); L.vig[3] = 2.f / float(std::max(1, H)); }
+        frameLook = L;
+    }
+    void applyLookWorld() {  // progWorld muss gerade benutzt werden
+        const Look& L = frameLook;
+        glUniform3fv(uSunL, 1, L.sunL); glUniform1f(uSunStr, L.sunStr); glUniform3fv(uSunCol, 1, L.sunCol); glUniform3fv(uShadeCol, 1, L.shadeCol);
+        glUniform3fv(uWHor, 1, L.hor); glUniform3fv(uWZen, 1, L.zen); glUniform3fv(uWGlow, 1, L.glow); glUniform3fv(uWSunDir, 1, L.sunDir);
+        glUniform1f(uWGlowAmt, L.glowAmt);
+        glUniform4fv(uGrade, 1, L.grade); glUniform3fv(uGradeTint, 1, L.tint); glUniform4fv(uVig, 1, L.vig);
+    }
     GLint uHand = -1, uTexAlpha = -1, uTexTint = -1, uTint = -1, uGhost = -1, uGamma = -1, uFade = -1, uNv = -1;
     GLint uTime = -1, uCaveFog = -1, uWaterFog = -1, uUnder = -1, uWater = -1, uEmit = -1, uEmitAll = -1, uCamOpen = -1, uCut = -1;  // ab 1.79
     GLint uFlowCells = -1;  // ab 1.80
@@ -1218,6 +1350,7 @@ struct Game {
             if (padPressed(PB_LB)) mapZoomBy(1.f / 1.5f);
             if (padPressed(PB_RB)) mapZoomBy(1.5f);
             if (padPressed(PB_X)) { mapCX = pos.x; mapCZ = pos.z; }
+            if (padPressed(PB_Y) && mpActive()) { mapShowPlayers = !mapShowPlayers; saveOptions(); sfx.playFx(FX_CLICK, 0.5f); }  // ab 2.04
             if (padPressed(PB_B)) { mapOpen = false; sfx.playFx(FX_CLICK, 0.5f); }
             return;
         }
@@ -1639,6 +1772,7 @@ struct Game {
                 if (std::sscanf(line, "showfps=%d", &v) == 1) showFps = v != 0;
                 if (std::sscanf(line, "showperf=%d", &v) == 1) showPerf = v != 0;  // ab 1.96
                 if (std::sscanf(line, "lod=%d", &v) == 1) lodOn = v != 0;  // ab 1.99
+                if (std::sscanf(line, "mapplayers=%d", &v) == 1) mapShowPlayers = v != 0;  // ab 2.04
                 if (std::strncmp(line, "name=", 5) == 0) {  // ab 2.03 Name im Mehrspieler
                     std::string nm(line + 5);
                     while (!nm.empty() && (nm.back() == '\n' || nm.back() == '\r')) nm.pop_back();
@@ -1674,6 +1808,7 @@ struct Game {
         std::fprintf(f, "showperf=%d\n", showPerf ? 1 : 0);  // ab 1.96
         std::fprintf(f, "lod=%d\n", lodOn ? 1 : 0);  // ab 1.99
         if (!playerName.empty()) std::fprintf(f, "name=%s\n", playerName.c_str());  // ab 2.03
+        std::fprintf(f, "mapplayers=%d\n", mapShowPlayers ? 1 : 0);  // ab 2.04
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, lowPerf ? 1 : 0, texRotate ? 1 : 0, invertLook ? 1 : 0);
         for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
@@ -1867,6 +2002,12 @@ struct Game {
         uSkZen = glGetUniformLocation(progSky, "u_zenith");
         uSkGlow = glGetUniformLocation(progSky, "u_glow");
         uSkGlowAmt = glGetUniformLocation(progSky, "u_glowAmt");
+        uSkGrade = glGetUniformLocation(progSky, "u_grade"); uSkGradeTint = glGetUniformLocation(progSky, "u_gradeTint"); uSkVig = glGetUniformLocation(progSky, "u_vig");  // ab 2.04
+        uSunL = glGetUniformLocation(progWorld, "u_sunL"); uSunStr = glGetUniformLocation(progWorld, "u_sunStr");
+        uSunCol = glGetUniformLocation(progWorld, "u_sunCol"); uShadeCol = glGetUniformLocation(progWorld, "u_shadeCol");
+        uWHor = glGetUniformLocation(progWorld, "u_hor"); uWZen = glGetUniformLocation(progWorld, "u_zen"); uWGlow = glGetUniformLocation(progWorld, "u_glow");
+        uWSunDir = glGetUniformLocation(progWorld, "u_sunDir"); uWGlowAmt = glGetUniformLocation(progWorld, "u_glowAmt");
+        uGrade = glGetUniformLocation(progWorld, "u_grade"); uGradeTint = glGetUniformLocation(progWorld, "u_gradeTint"); uVig = glGetUniformLocation(progWorld, "u_vig");
 
         // Atlas zur Laufzeit erzeugen und hochladen (nach Kontextverlust neu nötig)
         std::vector<uint8_t> atlas;
@@ -3583,6 +3724,47 @@ struct Game {
             mpLock = nullptr;
         }
     }
+    // ab 2.04: Vordergrunddienst (HostService.java), solange das Handy Gastgeber ist: hält die App im Hintergrund wach,
+    // damit die Welt für die Mitspieler weiterläuft. Ohne Java-Teil oder wenn Android es verbietet, passiert einfach nichts.
+    bool mpKeepOn = false;
+    void mpKeepAlive(bool on) {
+        if (on == mpKeepOn || !app || !app->activity) return;
+        mpKeepOn = on;
+        JNIEnv* env = nullptr;
+        JavaVM* vm = app->activity->vm;
+        if (!vm || vm->AttachCurrentThread(&env, nullptr) != 0 || !env) return;
+        auto bad = [&]() { if (env->ExceptionCheck()) { env->ExceptionClear(); return true; } return false; };
+        jobject act = app->activity->clazz;
+        jclass ac = env->GetObjectClass(act);
+        // eigene Klassen nur über den Klassenlader der App (FindClass sieht aus diesem Thread nur Systemklassen)
+        jmethodID gcl = ac ? env->GetMethodID(ac, "getClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
+        jobject cl = (!bad() && gcl) ? env->CallObjectMethod(act, gcl) : nullptr;
+        jclass clc = (!bad() && cl) ? env->FindClass("java/lang/ClassLoader") : nullptr;
+        jmethodID lc = (!bad() && clc) ? env->GetMethodID(clc, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;") : nullptr;
+        jstring cn = (!bad() && lc) ? env->NewStringUTF("com.example.delvehollow.HostService") : nullptr;
+        jobject svc = (!bad() && cn) ? env->CallObjectMethod(cl, lc, cn) : nullptr;
+        jclass ic = (!bad() && svc) ? env->FindClass("android/content/Intent") : nullptr;
+        jmethodID ictor = (!bad() && ic) ? env->GetMethodID(ic, "<init>", "(Landroid/content/Context;Ljava/lang/Class;)V") : nullptr;
+        jobject intent = (!bad() && ictor) ? env->NewObject(ic, ictor, act, svc) : nullptr;
+        if (bad() || !intent) return;
+        if (on) {
+            jmethodID put = env->GetMethodID(ic, "putExtra", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;");
+            if (bad() || !put) return;
+            char tx[160];
+            std::snprintf(tx, sizeof tx, lang::tr("DEINE WELT LAEUFT FUER DEINE MITSPIELER WEITER: %s"), net::localIp().c_str());
+            const char* kv[3][2] = {{"title", lang::tr("DELVEHOLLOW: MEHRSPIELER OFFEN")}, {"text", tx}, {"channel", lang::tr("MEHRSPIELER")}};
+            for (auto& e : kv) {
+                jstring k = env->NewStringUTF(e[0]), v = env->NewStringUTF(e[1]);
+                env->CallObjectMethod(intent, put, k, v);
+                bad();
+            }
+            jmethodID st = env->GetMethodID(ac, "startForegroundService", "(Landroid/content/Intent;)Landroid/content/ComponentName;");
+            if (!bad() && st) { env->CallObjectMethod(act, st, intent); bad(); }
+        } else {
+            jmethodID sp = env->GetMethodID(ac, "stopService", "(Landroid/content/Intent;)Z");
+            if (!bad() && sp) { env->CallBooleanMethod(act, sp, intent); bad(); }
+        }
+    }
     // MENU aus dem Spiel: erst das Vorschaubild im nächsten Bild aufnehmen, dann speichern und ins Hauptmenü
     void goMenuSoon() {
         if (mode == Mode::PLAY && worldInit && !dead) { menuAfterThumb = true; return; }
@@ -4937,7 +5119,7 @@ struct Game {
 
     // Schaden nehmen: Rüstung fängt einen Teil ab (3,5 % je Rüstungspunkt) und nutzt sich dabei ab
     // ab 1.94 Todesursache für den Todesbildschirm: CAUSE_* oder CAUSE_MOB + Tierart
-    enum : int { CAUSE_NONE = 0, CAUSE_FALL, CAUSE_LAVA, CAUSE_FIRE, CAUSE_SUD, CAUSE_DROWN, CAUSE_OIL, CAUSE_MOB = 100 };
+    enum : int { CAUSE_NONE = 0, CAUSE_FALL, CAUSE_LAVA, CAUSE_FIRE, CAUSE_SUD, CAUSE_DROWN, CAUSE_OIL, CAUSE_PVP /* ab 2.04 */, CAUSE_MOB = 100 };
     int deathCause = CAUSE_NONE;
     static int causeMob(int type) { return CAUSE_MOB + type; }
     // Text der Todesursache (deutsch, die Übersetzung kommt aus Lang.h); nullptr ohne bekannte Ursache
@@ -4956,6 +5138,7 @@ struct Game {
             case CAUSE_SUD: return "IM SCHWEFELSUD VERGIFTET";
             case CAUSE_DROWN: return "ERTRUNKEN";
             case CAUSE_OIL: return "IM ERDOEL ERSTICKT";
+            case CAUSE_PVP: return "VON EINEM MITSPIELER ERSCHLAGEN";
             default: break;
         }
         if (c >= CAUSE_MOB && c < CAUSE_MOB + MOB_COUNT) return MOBT[c - CAUSE_MOB];
@@ -4975,7 +5158,7 @@ struct Game {
         addDmgNum(m.x, m.y + mi.height * mi.scale + 0.2f, m.z, back);
     }
     void hurt(float amount, bool ignoreArmor = false, int cause = CAUSE_NONE, bool projectile = false) {  // ignoreArmor: Ertrinken geht durch jede Rüstung; amount in alten Einheiten (ab 1.69 x10)
-        if (dead || amount <= 0.f || godImmortal) return;  // Welt-Einstellung "unsterblich"
+        if (dead || amount <= 0.f || godImmortal || mpAway) return;  // Welt-Einstellung "unsterblich"; ab 2.04 Gastgeber im Hintergrund: nicht angreifbar
         if (cause >= CAUSE_MOB && !projectile) {  // nur Nahkampf (Nebelkugeln einer Salve treffen weiter alle)
             if (mobInvulnUntil - clockT > 2.0) mobInvulnUntil = -100.0;  // Uhr zurückgesetzt (neue Welt): Sperre aufheben
             if (clockT < mobInvulnUntil) return;
@@ -5907,10 +6090,13 @@ struct Game {
             const float t = mobRayHit(mobs[i], e.x, e.y, e.z, d.x, d.y, d.z, 4.f);
             if (t >= 0.f && t < bt && t < blockD) { bt = t; best = int(i); }
         }
-        if (best < 0) return false;
+        // ab 2.04 Mehrspieler: andere Spieler lassen sich ebenfalls schlagen (wenn sie näher sind als Tier und Block)
+        float pt = std::min(bt, blockD);
+        const int peer = mpActive() ? mpPickPeer(e, d, pt) : -1;
+        if (best < 0 && peer < 0) return false;
         if (clockT - lastAttackT < (wearsAcc(ACC_FIST) ? ACC_FIST_CD : 0.5f)) return true;  // höchstens ein Schlag alle 0,5 s (ab 1.95 mit Kraftfaust 0,45 s)
         lastAttackT = clockT;
-        Mob& m = mobs[size_t(best)];
+        Mob* mp = peer < 0 ? &mobs[size_t(best)] : nullptr;
         Stack& held = inv.slots[selected];
         const bool swordHit = !held.empty() && isSword(held.type);  // vor der Abnutzung merken (das Schwert kann dabei zerbrechen)
         float dmg = 1.f;  // Faust: halbes Herz
@@ -5918,13 +6104,21 @@ struct Game {
         if (!held.empty() && swordInfo(held.type, si)) {
             dmg = si.damage;
             const int pc = swordPoison(held.dmg);
-            if (pc > 0) { m.poisonLeft = 10.f * HP_SCALE; m.poisonT = 0.f; held.dmg = withPoison(held.dmg, pc - 1); }  // bis zu 5 Herzen Gift
+            if (pc > 0 && mp) { mp->poisonLeft = 10.f * HP_SCALE; mp->poisonT = 0.f; held.dmg = withPoison(held.dmg, pc - 1); }  // bis zu 5 Herzen Gift
             const int w = swordWear(held.dmg) + 1;
             if (w >= si.maxDur) { held = Stack(); sfx.play(SM_STONE, SK_BREAK, 0.6f); }
             else held.dmg = uint16_t((held.dmg & 0xF000) | w);
         } else if (!held.empty() && toolInfo(held.type, ti)) {
             dmg = 2.f + float(std::min(ti.tier, 3)) * 0.5f;  // ab 1.37: Feueropal, Glasit, Frostium, Rubin wie Diamant
             if (held.dmg + 2 >= ti.maxDur) held = Stack(); else held.dmg = uint16_t(held.dmg + 2);
+        }
+        if (peer >= 0) {
+            // Schaden wie bei einem Tier (Gemüsesuppe, Zornstein), Rüstung rechnet der Getroffene selbst; Rückstoß vom Schlagenden weg
+            const float pd = dmg * soupBoost() * rageMul();
+            mpHitPlayer(peer, pd, swordHit || wearsAcc(ACC_FIST));
+            swingPh = 0.f;
+            needsSave = true;
+            return true;
         }
         hitMob(size_t(best), dmg, d, swordHit, true);
         swingPh = 0.f;
@@ -8710,8 +8904,8 @@ struct Game {
     // Datenmenge, die die Grafikkarte pro Bild lesen muss.
     // ab 1.65 kompakte Ecken (16 statt 20 Byte): Lage relativ zum Chunk in 1/256 Block (mit 32 Blöcken Rand, damit nichts negativ wird)
     // Felder auf 4 Byte ausgerichtet (Texturkoordinaten ab Byte 8): viele Handy-Grafikchips lesen nicht ausgerichtete Attribute falsch
-    struct PackedVertex { uint16_t x, y, z; uint8_t lamp, lampC; uint16_t u, v; uint8_t shade, torch, sky, blue; };  // lamp/lampC ab 1.74 (vorher frei)
-    static_assert(sizeof(PackedVertex) == 16, "PackedVertex muss 16 Byte groß sein");
+    struct PackedVertex { uint16_t x, y, z; uint8_t lamp, lampC; uint16_t u, v; uint8_t shade, torch, sky, blue; uint16_t ao, pad; };  // lamp/lampC ab 1.74 (vorher frei); ao ab 2.04
+    static_assert(sizeof(PackedVertex) == 20, "PackedVertex muss 20 Byte groß sein");
     static_assert(offsetof(PackedVertex, u) == 8 && offsetof(PackedVertex, shade) == 12, "Attribute ausgerichtet");
     static constexpr float PV_OFF = 32.f, PV_SCALE = 256.f;
     static void setChunkAttribs() {
@@ -8726,6 +8920,8 @@ struct Game {
         glVertexAttribPointer(5, 1, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)15);
         glEnableVertexAttribArray(6);
         glVertexAttribPointer(6, 2, GL_UNSIGNED_BYTE, GL_FALSE, st, (void*)6);  // ab 1.74 Lampenlicht
+        glEnableVertexAttribArray(7);
+        glVertexAttribPointer(7, 1, GL_UNSIGNED_SHORT, GL_FALSE, st, (void*)16);  // ab 2.04 Ecken-Verdunklung (nur im VAO der Chunks)
     }
     // Einen Abschnitt hochladen: Ecken v[v0..v1), Indizes idx[i0..i1) (die Indizes zählen ab v0)
     static void uploadSec(GpuSec& g, const std::vector<Vertex>& v, const std::vector<uint32_t>& idx,
@@ -8758,7 +8954,7 @@ struct Game {
         for (uint32_t i = v0; i < v1; ++i) {
             const Vertex& a = v[i];
             pv[i - v0] = PackedVertex{qp(a.x - ox), qp(a.y), qp(a.z - oz), q8(a.lamp), uint8_t(std::lround(std::min(255.f, std::max(0.f, a.lampC))))  /* ab 1.79 Bit 5-7: Wassertiefe bzw. Leuchten */,
-                                      q16(a.u), q16(a.v), q8(a.shade), q8(a.torch), q8(a.sky), q8(a.blue)};
+                                      q16(a.u), q16(a.v), q8(a.shade), q8(a.torch), q8(a.sky), q8(a.blue), uint16_t(std::lround(std::min(65535.f, std::max(0.f, a.ao)))), 0};
         }
         const bool fresh = !g.vao;
         if (fresh) { glGenVertexArrays(1, &g.vao); glGenBuffers(1, &g.vbo); glGenBuffers(1, &g.ibo); }
@@ -9294,6 +9490,50 @@ struct Game {
 
     // Chunks nachladen: Erzeugen und Meshen laufen in Hintergrund-Threads; hier werden nur Aufträge vergeben,
     // fertige Chunks übernommen und fertige Meshes hochgeladen (mit Zeitbudget, damit kein Bild zu lange dauert).
+    static constexpr size_t GEN_MAX = 6;  // höchstens so viele Chunks gleichzeitig in den Erzeuger-Threads
+    // fertig erzeugte Chunks aus den Erzeuger-Threads einhängen (ohne Grafik: geht auch, wenn die App im Hintergrund ist)
+    void takeGenerated() {
+        GenResult gr;
+        while (workers.popGen(gr)) {
+            if (gr.epoch != genEpoch || !gr.chunk) continue;
+            const int gcx = gr.chunk->cx, gcz = gr.chunk->cz;
+            pendingGen.erase(ckey(gcx, gcz));
+            if (gr.fromCache) ++lodRawHits;
+            if (world.insertGenerated(std::move(gr.chunk)) && lodWasActive && gr.sum) {  // ab 2.00 Zusammenfassung aus dem Erzeuger-Thread
+                const Chunk* c = world.find(gcx, gcz);
+                if (c && !c->edited) lodStore->put(gcx, gcz, gr.sum);
+            }
+        }
+    }
+    // ab 2.03: Umgebung der Mitspieler laden (für Tiere, Wasser und Öfen dort; gezeichnet wird sie hier nicht)
+    void mpStreamPeers(size_t& genFlight) {
+        if (mpRole == MP_HOST) {
+            for (const MpPeer& p : mpPeers) {
+                if (!p.joined || !p.hasPos) continue;
+                const int qcx = World::floorDiv(int(std::floor(p.x)), CX), qcz = World::floorDiv(int(std::floor(p.z)), CZ);
+                const int R = MOB_CHUNKS;
+                for (int dx = -R; dx <= R; ++dx)
+                    for (int dz = -R; dz <= R; ++dz) {
+                        if (dx * dx + dz * dz > R * R + R) continue;
+                        const int cx = qcx + dx, cz = qcz + dz;
+                        const int64_t k = ckey(cx, cz);
+                        if (!world.find(cx, cz)) {
+                            if (!pendingGen.count(k) && genFlight < GEN_MAX) {
+                                const int sv = world.sdVerFor(cx, cz);
+                                workers.pushGen(GenJob{cx, cz, world.seed(), genEpoch, world.terrain(), sv, world.worldMode()});
+                                world.noteSdVer(cx, cz, sv);
+                                pendingGen.insert(k);
+                                ++genFlight;
+                            }
+                        } else if (!spawnedChunks.count(k) && std::abs(dx) <= MOB_CHUNKS && std::abs(dz) <= MOB_CHUNKS) {
+                            spawnedChunks.insert(k);
+                            if (mrnd() < 0.10f) spawnPack(cx, cz);
+                        }
+                    }
+            }
+        }
+    }
+
     void stream() {
         int pcx, pcz;
         playerChunk(pcx, pcz);
@@ -9303,19 +9543,7 @@ struct Game {
             if (mpRole == MP_HOST && !mpPeers.empty()) world.unloadFar(pcx, pcz, fullR() + 3, [&](int cx, int cz) { return mpChunkNearPeer(cx, cz, MOB_CHUNKS + 2); });  // ab 2.03
             else world.unloadFar(pcx, pcz, fullR() + 3);
         }
-        {   // 1. fertig erzeugte Chunks übernehmen (schnell: nur einhängen)
-            GenResult gr;
-            while (workers.popGen(gr)) {
-                if (gr.epoch != genEpoch || !gr.chunk) continue;
-                const int gcx = gr.chunk->cx, gcz = gr.chunk->cz;
-                pendingGen.erase(ckey(gcx, gcz));
-                if (gr.fromCache) ++lodRawHits;
-                if (world.insertGenerated(std::move(gr.chunk)) && lodWasActive && gr.sum) {  // ab 2.00 Zusammenfassung aus dem Erzeuger-Thread
-                    const Chunk* c = world.find(gcx, gcz);
-                    if (c && !c->edited) lodStore->put(gcx, gcz, gr.sum);
-                }
-            }
-        }
+        takeGenerated();  // 1. fertig erzeugte Chunks übernehmen (schnell: nur einhängen)
         {   // 2. fertige Meshes hochladen: Änderungen durch den Spieler immer sofort, sonst höchstens etwa 4 ms pro Bild
             MeshResult mr;
             auto take = [&](MeshResult& r, bool editJob) {
@@ -9345,7 +9573,7 @@ struct Game {
         flushMap(mapOpen ? SIZE_MAX : 2);  // ab 1.66: Karte bei Bedarf
         // 3. Aufträge vergeben, nächste Chunks zuerst (wenige gleichzeitig, damit beim Laufen die Nähe Vorrang behält)
         size_t genFlight = workers.genInFlight(), meshFlight = workers.meshInFlight();
-        const size_t GEN_MAX = 6, MESH_MAX = 6;  // ab 1.65: zwei Mesh-Threads, ab 1.66 zwei Erzeuger-Threads
+        const size_t MESH_MAX = 6;  // ab 1.65: zwei Mesh-Threads, ab 1.66 zwei Erzeuger-Threads (GEN_MAX ab 2.04 als Konstante der Klasse)
         int scanBudget = 1;
         const int vr2 = fullR() * fullR() + fullR();
         auto inView = [&](int cx, int cz) { const int dx = cx - pcx, dz = cz - pcz; return dx * dx + dz * dz <= vr2; };
@@ -9366,31 +9594,7 @@ struct Game {
             std::stable_partition(loadOrder.begin(), loadOrder.end(), [&](const std::pair<int, int>& o) { return editChunks.count(ckey(pcx + o.first, pcz + o.second)) != 0; });
             loadOrderYaw = 1e9f;  // Reihenfolge beim nächsten Mal wieder nach Blickrichtung
         }
-        if (mpRole == MP_HOST) {  // ab 2.03: Umgebung der Mitspieler laden (für Tiere, Wasser und Öfen dort; gezeichnet wird sie hier nicht)
-            for (const MpPeer& p : mpPeers) {
-                if (!p.joined || !p.hasPos) continue;
-                const int qcx = World::floorDiv(int(std::floor(p.x)), CX), qcz = World::floorDiv(int(std::floor(p.z)), CZ);
-                const int R = MOB_CHUNKS;
-                for (int dx = -R; dx <= R; ++dx)
-                    for (int dz = -R; dz <= R; ++dz) {
-                        if (dx * dx + dz * dz > R * R + R) continue;
-                        const int cx = qcx + dx, cz = qcz + dz;
-                        const int64_t k = ckey(cx, cz);
-                        if (!world.find(cx, cz)) {
-                            if (!pendingGen.count(k) && genFlight < GEN_MAX) {
-                                const int sv = world.sdVerFor(cx, cz);
-                                workers.pushGen(GenJob{cx, cz, world.seed(), genEpoch, world.terrain(), sv, world.worldMode()});
-                                world.noteSdVer(cx, cz, sv);
-                                pendingGen.insert(k);
-                                ++genFlight;
-                            }
-                        } else if (!spawnedChunks.count(k) && std::abs(dx) <= MOB_CHUNKS && std::abs(dz) <= MOB_CHUNKS) {
-                            spawnedChunks.insert(k);
-                            if (mrnd() < 0.10f) spawnPack(cx, cz);
-                        }
-                    }
-            }
-        }
+        mpStreamPeers(genFlight);  // ab 2.03 Umgebung der Mitspieler
         int remeshBudget = 3;  // ab 1.66: höchstens 3 Neubauten schon vorhandener Chunks je Bild (Spieler-Änderungen ausgenommen)
         for (auto& o : loadOrder) {
             const int cx = pcx + o.first, cz = pcz + o.second;
@@ -12932,6 +13136,7 @@ struct Game {
         r = H * 0.045f;
         if (i == 0) { cx = x + r * 1.3f; cy = y + r * 1.3f; return; }
         if (i == 4) { cx = x + r * 1.3f; cy = y + h - r * 1.3f; return; }  // ab 1.67: Wegpunkt setzen (unten links)
+        if (i == 5) { cx = x + w - r * 1.3f; cy = y + r * 1.3f; return; }  // ab 2.04: Mitspieler ein/aus (oben rechts, nur im Mehrspieler)
         cx = x + w - r * 1.3f;
         cy = y + h - r * 1.3f - float(3 - i) * r * 2.4f;
     }
@@ -12941,17 +13146,42 @@ struct Game {
         mapCX = pos.x; mapCZ = pos.z;
         wpEdit = -1; kbOpen = false;  // ab 1.67
     }
+    // ab 2.04: im Mehrspieler alle Spieler auf der Karte (Punkt in eigener Farbe mit Namen); abschaltbar, gespeichert in options.cfg
+    bool mapShowPlayers = true;
+    int mapButtons() const { return mpActive() ? 6 : 5; }
+    static void mpPlayerColor(int id, float& r, float& g, float& b) {
+        static const float C[8][3] = {{1.f, 0.85f, 0.25f}, {0.35f, 0.80f, 1.f}, {1.f, 0.45f, 0.45f}, {0.55f, 1.f, 0.45f},
+                                      {0.85f, 0.55f, 1.f}, {1.f, 0.65f, 0.25f}, {0.35f, 1.f, 0.85f}, {1.f, 0.55f, 0.85f}};
+        const float* c = C[id & 7];
+        r = c[0]; g = c[1]; b = c[2];
+    }
+    template <class ToScreen>
+    void drawMapPlayers(ToScreen& toScreen, float ms) {
+        if (!mpActive() || !mapShowPlayers) return;
+        const float lp = std::max(1.f, std::floor(H * 0.0032f));
+        for (const MpPeer& q : mpPeers) {
+            if (!q.joined || !q.hasPos) continue;
+            float sx, sy;
+            const bool in = toScreen(q.x, q.z, sx, sy, ms * 1.2f);
+            float r, g, b;
+            mpPlayerColor(q.id, r, g, b);
+            circle(sx, sy, ms * 0.95f, 0.06f, 0.06f, 0.08f, 1.f);
+            circle(sx, sy, ms * 0.70f, q.dead ? 0.5f : r, q.dead ? 0.5f : g, q.dead ? 0.5f : b, 1.f);
+            if (in) drawTextShadowC(q.name.c_str(), sx, sy + ms * 1.3f, lp, r, g, b);
+        }
+    }
     void mapZoomBy(float f) { mapZoom = std::max(MAP_ZMIN, std::min(MAP_ZMAX, mapZoom * f)); }
     void mapTouchDown(Touch& t, float x, float y) {
         if (kbOpen) { t.role = Touch::BAGBTN; keyboardTap(x, y); return; }   // ab 1.67: Bildschirmtastatur
         if (wpEdit >= 0) { t.role = Touch::BAGBTN; wpPopupTap(x, y); return; }  // ab 1.67: Wegpunkt bearbeiten
         if (wpMarkerTap(x, y)) { t.role = Touch::BAGBTN; return; }
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < mapButtons(); ++i) {
             float cx, cy, r;
             mapButton(i, cx, cy, r);
             if (dist(x, y, cx, cy) > r * 1.15f) continue;
             t.role = Touch::BAGBTN;
             sfx.playFx(FX_CLICK, 0.5f);
+            if (i == 5) { mapShowPlayers = !mapShowPlayers; saveOptions(); return; }  // ab 2.04
             if (i == 0) mapOpen = false;
             else if (i == 1) mapZoomBy(1.5f);
             else if (i == 2) mapZoomBy(1.f / 1.5f);
@@ -13104,12 +13334,26 @@ struct Game {
             arrow(1.0f, 1.f, 1.f, 1.f);
         }
         drawWaypointsOnMap(toScreen, x, y, w, h, ms);  // ab 1.67
+        drawMapPlayers(toScreen, ms);  // ab 2.04 Mehrspieler
         // Knöpfe: zurück (Pfeil nach links), +, -, zum Spieler, ab 1.67 Wegpunkt setzen.
         // ab 1.67 im Stil der übrigen Bedienflächen (eckige Felder mit Nieten wie Rucksack-, Sortier- und Pfeilknöpfe) statt runder grauer Knöpfe
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < mapButtons(); ++i) {
             float cx, cy, r;
             mapButton(i, cx, cy, r);
             const float s = r * 1.9f, bx = cx - s * 0.5f, by = cy - s * 0.5f, th = s * 0.09f;
+            if (i == 5) {  // ab 2.04 Mitspieler ein/aus: drei farbige Punkte, ausgeschaltet grau und durchgestrichen
+                slotBox(bx, by, s, mapShowPlayers, true);
+                for (int k = 0; k < 3; ++k) {
+                    float pr, pg, pb;
+                    mpPlayerColor(k, pr, pg, pb);
+                    if (!mapShowPlayers) pr = pg = pb = 0.45f;
+                    const float ox = cx + (float(k) - 1.f) * s * 0.24f, oy = cy + (k == 1 ? -s * 0.10f : s * 0.08f);
+                    circle(ox, oy, s * 0.12f, 0.05f, 0.05f, 0.07f, 1.f);
+                    circle(ox, oy, s * 0.09f, pr, pg, pb, 1.f);
+                }
+                if (!mapShowPlayers) line(cx - s * 0.32f, cy + s * 0.32f, cx + s * 0.32f, cy - s * 0.32f, th, 0.9f, 0.25f, 0.25f, 1.f);
+                continue;
+            }
             const float wr = 0.95f, wg = 0.95f, wb = 0.97f;
             slotBox(bx, by, s, false, true);
             if (i == 0) {  // Pfeil nach links (wie "zurück" im Rucksack)
@@ -14231,6 +14475,7 @@ struct Game {
         glUniform3f(uSkZen, zen[0], zen[1], zen[2]);
         glUniform3f(uSkGlow, ds.glow[0], ds.glow[1], ds.glow[2]);
         glUniform1f(uSkGlowAmt, ds.glowAmt * (1.f - ashSky));
+        glUniform4fv(uSkGrade, 1, frameLook.grade); glUniform3fv(uSkGradeTint, 1, frameLook.tint); glUniform4fv(uSkVig, 1, frameLook.vig);  // ab 2.04
         static const float quad[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glEnableVertexAttribArray(0);
@@ -14562,6 +14807,7 @@ struct Game {
         perspective(proj, float(fovDeg) * 3.14159265f / 180.f, float(W) / float(H), 0.1f, std::max(300.f, viewR * 16.f + 120.f));  // ab 1.64 Sichtfeld einstellbar
         lookAt(view, cam, cam + look, up);
         mul(mvp, proj, view);
+        computeLook(ds);  // ab 2.04
         if (!underW) drawSky(ds, proj, look, up, cam.y);
         std::copy(mvp, mvp + 16, frameMvp);  // ab 1.67: für Schadenszahlen und Wegpunkte in der Oberfläche
         // ab 1.82: gezeichnet wird relativ zu einem Bezugspunkt nahe der Kamera (genau auch weit vom Ursprung)
@@ -14587,6 +14833,7 @@ struct Game {
         glUniform3f(uSky, sky[0], sky[1], sky[2]);
         glUniform3f(uAmb, ds.amb[0], ds.amb[1], ds.amb[2]);
         glUniform1f(uAlpha, 1.f);
+        applyLookWorld();  // ab 2.04
         {   // ab 1.79: Höhlennebel, Unterwasser, Leuchtmaske nur auf markierten Flächen
             glUniform1f(uTime, float(std::fmod(clockT, 3600.0)));
             glUniform3f(uCaveFog, 0.032f + 0.30f * nvNow, 0.027f + 0.29f * nvNow, 0.024f + 0.33f * nvNow);  // dunkel bräunlich
@@ -15285,6 +15532,7 @@ void onCmd(android_app* app, int32_t cmd) {
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:
             if (app->window) g->initGL(app->window);
+            for (auto& p : g->mpPeers) p.skinDirty = true;  // ab 2.04: neue Grafik -> Skins der Mitspieler wieder in den Atlas
             break;
         case APP_CMD_TERM_WINDOW:
             g->termGL();
@@ -15388,7 +15636,8 @@ void android_main(android_app* app) {
     while (true) {
         int events = 0;
         android_poll_source* src = nullptr;
-        while (ALooper_pollOnce(g.running() ? 0 : -1, nullptr, &events, (void**)&src) >= 0) {
+        // ab 2.04: Ist das Handy Gastgeber, läuft die Welt im Hintergrund für die Mitspieler weiter (alle 50 ms, ohne Grafik)
+        while (ALooper_pollOnce(g.running() ? 0 : g.mpHostAwayActive() ? 50 : -1, nullptr, &events, (void**)&src) >= 0) {
             if (src) src->process(app, src);
             if (app->destroyRequested) {
                 g.saveGame(true);
@@ -15399,6 +15648,7 @@ void android_main(android_app* app) {
                 return;
             }
         }
-        if (g.running()) g.frame();
+        if (g.running()) { if (g.mpAway) g.mpAwayEnd(); g.frame(); }
+        else if (g.mpHostAwayActive()) g.mpAwayFrame();
     }
 }

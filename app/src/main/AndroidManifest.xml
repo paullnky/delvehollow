@@ -9,12 +9,17 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <!-- ab 2.04: als Gastgeber läuft die Welt im Hintergrund weiter (Vordergrunddienst mit Hinweis, Prozessor und WLAN bleiben wach) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- ab 1.73 für Android 16 (API 36): als Spiel eingetragen (bleibt auch auf Tablets und Faltgeräten im Querformat),
          die Zurück-Taste kommt weiter als Tastendruck im Spiel an (ohne vorhersagende Zurück-Geste) -->
     <application
         android:label="Delvehollow"
         android:icon="@mipmap/ic_launcher"
-        android:hasCode="false"
+        android:hasCode="true"
         android:allowBackup="false"
         android:appCategory="game"
         android:enableOnBackInvokedCallback="false"
@@ -31,5 +36,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".HostService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
     </application>
 </manifest>

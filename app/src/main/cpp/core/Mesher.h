@@ -6,10 +6,13 @@
 #include <algorithm>
 #include <vector>
 
-struct Vertex { float x, y, z; float u, v; float shade; float torch; float sky = 1.f; float blue = 0.f; float lamp = 0.f; float lampC = 0.f; };  // blue (ab 1.54): hellblaues Phantomlicht 0..1
+struct Vertex { float x, y, z; float u, v; float shade; float torch; float sky = 1.f; float blue = 0.f; float lamp = 0.f; float lampC = 0.f; float ao = 0.f; };  // blue (ab 1.54): hellblaues Phantomlicht 0..1
 // lamp/lampC (ab 1.74): Licht der Kunststofflampen 0..1 und Lichtfarbe der stärksten Lampe (0..27, siehe lampLightIndex)
 // shade: Helligkeit (Flächenrichtung, Ecken-Verdunklung, Himmelslicht); torch: Fackel-/Lavalicht 0..1 (warm getönt);
 // sky: nur das Himmelslicht (1 = unter freiem Himmel, klein = tief in einer Höhle). Davon hängt ab, ob Tag/Nacht wirkt.
+// ao (ab 2.04): Ecken-Verdunklung der vier Kachelecken einer vollen Blockfläche, je 4 Bit (Dunkelheit in halben Stufen 0..6,
+// Ecke = (u > 0,5) + 2 (v > 0,5) innerhalb der Kachel); der Fragment-Shader verläuft sie gleichmäßig über die Fläche.
+// 0 = keine (dann steckt eine eventuelle Verdunklung schon in shade).
 struct Mesh {
     std::vector<Vertex> vertices;   // undurchsichtig (inkl. Laub mit Alpha-Test)
     std::vector<uint32_t> indices;
@@ -245,6 +248,7 @@ struct BlockTables {
     uint8_t opaque[256];  // fest und undurchsichtig (hält Licht auf, verdeckt Nachbarflächen)
     uint8_t see[256];     // Nachbar, zu dem ein fester Block seine Fläche zeigt (durchsichtig oder nicht voll)
     uint8_t thin[256];    // Nachbar, zu dem Laub/Glas Flächen zeigen (ohne Wasser)
+    uint8_t occl[256];    // ab 2.04: wie stark der Block Ecken-Schatten wirft (2 voll, 1 halb: Laub, Stufen, Treppen, Möbel, Zäune ...)
     BlockTables() {
         for (int i = 0; i < 256; ++i) {
             const uint8_t b = uint8_t(i);
@@ -254,6 +258,7 @@ struct BlockTables {
             see[i] = b == AIR || b == WATER || isLeaves(b) || b == GLASS || b == DGLASS_B || b == JELLY_BLOCK || isTorch(b) || isCrossPlant(b) || isShaped(b) || isLadder(b) ||
                      b == ANVIL || b == RESPAWN_CORE || b == GRAVE || isDoor(b) || isConnBlock(b) || b == OIL || b == SUD || isFurniture(b);
             thin[i] = b == AIR || isTorch(b) || isCrossPlant(b) || isShaped(b) || isLadder(b) || isConnBlock(b) || isFurniture(b);
+            occl[i] = opaque[i] ? 2 : (isLeaves(b) || isShaped(b) || isFurniture(b) || b == ANVIL || b == RESPAWN_CORE || b == GRAVE || isFence(b) || isGate(b)) ? 1 : 0;
         }
     }
 };
@@ -632,7 +637,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     static const int D[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
     // Flächenrichtung und Ecken-Verdunklung (ab 1.32 weicher: Unterseiten und Ecken nicht mehr so hart dunkel)
     static const float shade[6] = {0.80f, 0.80f, 1.0f, 0.60f, 0.90f, 0.90f};
-    static const float AOM[4] = {0.58f, 0.73f, 0.87f, 1.0f};
+    // (AOM bis 2.03: Helligkeit je Stufe 0,58 / 0,73 / 0,87 / 1; ab 2.04 im Shader: 1 - 0,07 je halbe Stufe Dunkelheit)
     // Ecken pro Fläche, gegen den Uhrzeigersinn von außen gesehen
     static const float F[6][4][3] = {
         {{1,0,0},{1,1,0},{1,1,1},{1,0,1}},  // +X
@@ -656,6 +661,8 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     int tileOverride = -1, flowDir = 0;
     auto emit = [&](std::vector<Vertex>& V, std::vector<uint32_t>& I, int f, uint8_t b,
                     int wx, int y, int wz, float drop, const float* sl, const int* ao, const float* tl) {
+        // ao: Dunkelheit je Ecke in halben Stufen (0 = frei .. 6 = ganz in der Ecke); ab 2.04 verläuft sie der Shader bilinear
+        uint32_t aoPack = 0;
         uint32_t base = (uint32_t)V.size();
         int t = tileFor(b, f, (isOriented(b) || b == PLASTIC_B || b == POLY_B || b == CRUSHER_B || b == PLAMP_B || b == DGLASS_B || b == BASALT_B) ? c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) : 0);  // ab 1.60 Richtung im Zustand, ab 1.73 Farbe
         bool logTurn = false;  // ab 1.56 liegende Stämme: Achse im Blockzustand (0 senkrecht, 1 entlang X, 2 entlang Z)
@@ -715,20 +722,45 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
             float u = (tx + eps + cu * (1.f - 2 * eps)) * inv;
             float v = (ty + eps + cv * (1.f - 2 * eps)) * inv;
             float yy = F[f][k][1] > 0.5f ? 1.f - drop : 0.f;
-            br[k] = shade[f] * sl[k] * AOM[ao[k]];
-            Vertex vx{wx + F[f][k][0], y + yy, wz + F[f][k][2], u, v, br[k], tl[k] * (0.65f + 0.35f * AOM[ao[k]])};
+            br[k] = shade[f] * sl[k];  // ab 2.04 ohne Ecken-Verdunklung (die kommt gepackt in ao)
+            Vertex vx{wx + F[f][k][0], y + yy, wz + F[f][k][2], u, v, br[k], tl[k]};
             vx.sky = sl[k];  // ohne Flächenrichtung und Ecken-Verdunklung: sonst wirken dunkle Ecken nachts wie Höhle und leuchten auf
             V.push_back(vx);
+            const int slot = (cu > 0.5f ? 1 : 0) + (cv > 0.5f ? 2 : 0);
+            aoPack |= uint32_t(std::max(0, std::min(15, ao[k]))) << (4 * slot);
         }
+        for (int k = 0; k < 4; ++k) V[base + uint32_t(k)].ao = float(aoPack);
         if (br[0] + br[2] < br[1] + br[3])  // Diagonale so wählen, dass der Verlauf gleichmäßig bleibt
             I.insert(I.end(), {base + 1, base + 2, base + 3, base + 1, base + 3, base});
         else
             I.insert(I.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
     };
     auto emitFlat = [&](std::vector<Vertex>& V, std::vector<uint32_t>& I, int f, uint8_t b, int wx, int y, int wz, float drop, float dark, float tv) {
-        static const int FLAT[4] = {3, 3, 3, 3};
+        static const int FLAT[4] = {0, 0, 0, 0};  // ab 2.04: Dunkelheit 0
         const float sl[4] = {dark, dark, dark, dark}, tl[4] = {tv, tv, tv, tv};
         emit(V, I, f, b, wx, y, wz, drop, sl, FLAT, tl);
+    };
+    // ab 2.04: Ecken-Schatten für Quader (Stufen, Treppen, Möbel, Zäune, Amboss ...). Liegt eine Ecke auf einer Zellgrenze, verdunkeln
+    // die Nachbarzellen dahinter (vor der Fläche gesehen) wie bei vollen Blöcken; so bekommen z. B. Möbel und Zaunpfosten unten
+    // einen weichen Kontaktschatten zum Boden und Stufen eine dunklere Kante an der Wand. Ergebnis: Faktor für shade (1 = frei).
+    auto boxAO = [&](int f, int x, int y, int z, float lx, float ly, float lz, bool boundary) -> float {
+        int base[3] = {x, y, z};
+        if (boundary) { base[0] += D[f][0]; base[1] += D[f][1]; base[2] += D[f][2]; }
+        const float l[3] = {lx, ly, lz};
+        const int na = f / 2;
+        int dark = 0, n = 0, step[3] = {0, 0, 0};
+        auto occAt = [&](int qx, int qy, int qz) { return (qx < -1 || qx > CX || qz < -1 || qz > CZ) ? 0 : int(BT.occl[P(qx, qy, qz)]); };
+        for (int a = 0; a < 3; ++a) {
+            if (a == na) continue;
+            const int sg = l[a] <= 0.02f ? -1 : (l[a] >= 0.98f ? 1 : 0);
+            if (!sg) continue;
+            int q[3] = {base[0], base[1], base[2]};
+            q[a] += sg;
+            dark += occAt(q[0], q[1], q[2]);
+            step[a] = sg; ++n;
+        }
+        if (n == 2) dark += occAt(base[0] + step[0], base[1] + step[1], base[2] + step[2]);
+        return 1.f - 0.07f * float(std::min(6, dark));
     };
     // ab 1.66: Wasser (und Gelee) wird mit Rückseiten-Culling gezeichnet. Damit Flächen auch von hinten (z. B. die Oberfläche
     // von unten) sichtbar bleiben, bekommt jede die Rückseite: dieselben 4 Ecken, nur die Dreiecke andersherum (6 Indizes mehr,
@@ -861,14 +893,18 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     const float tvS = torchAt(x, y, z);
                     const bool full = b == COTTON_LOWER || b == WILD_GRASS || b == VIOLET_VINE_B || b == COBWEB_B || b == VEG_B;  // ab 1.75 Ranken und Spinnweben ganz hoch
                     const float y0 = float(y), y1 = y0 + (full ? 1.0f : 0.95f), p0 = b == COBWEB_B ? 0.02f : 0.10f, p1 = b == COBWEB_B ? 0.98f : 0.90f;  // Baumwolle: unten bündig mit der oberen Hälfte
+                    // ab 2.04: Pflanzen auf festem Boden sind am Fuß dunkler, so wirken sie verwurzelt statt aufgeklebt (nicht Spinnweben,
+                    // hängende Ranken und Kristalle)
+                    const bool rooted = b != COBWEB_B && b != VIOLET_VINE_B && b != SULFUR_CRYSTAL_B && y > 0 && opaque(P(x, y - 1, z));
+                    const float plantFoot = rooted ? 0.62f : 1.f;
                     auto plane = [&](float ax, float az, float bx, float bz) {
                         for (int side = 0; side < 2; ++side) {  // Vorder- und Rückseite (gegenläufige Reihenfolge)
                             const float sx = side ? bx : ax, sz = side ? bz : az, ex = side ? ax : bx, ez = side ? az : bz;
                             uint32_t base = (uint32_t)m.vertices.size();
-                            m.vertices.push_back({sx, y0, sz, u0, v1, shadeS, tvS, shadeS});
+                            m.vertices.push_back({sx, y0, sz, u0, v1, shadeS * plantFoot, tvS, shadeS});  // ab 2.04 unten dunkler (steht im Boden)
                             m.vertices.push_back({sx, y1, sz, u0, v0, shadeS, tvS, shadeS});
                             m.vertices.push_back({ex, y1, ez, u1, v0, shadeS, tvS, shadeS});
-                            m.vertices.push_back({ex, y0, ez, u1, v1, shadeS, tvS, shadeS});
+                            m.vertices.push_back({ex, y0, ez, u1, v1, shadeS * plantFoot, tvS, shadeS});
                             m.indices.insert(m.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
                         }
                     };
@@ -968,7 +1004,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                                 else { cu = lx; cv = lz; }
                                 cu = cu - std::floor(cu * 0.9999f); cv = cv - std::floor(cv * 0.9999f);  // (über den Block hinaus: wiederholen)
                                 const float u = (tx + eps + cu * (1.f - 2 * eps)) * inv, v = (ty + eps + cv * (1.f - 2 * eps)) * inv;
-                                Vertex vx{wx + lx, y + ly, wz + lz, u, v, shade[f] * dark, tv};
+                                Vertex vx{wx + lx, y + ly, wz + lz, u, v, shade[f] * dark * boxAO(f, x, y, z, lx, ly, lz, boundary), tv};  // ab 2.04 mit Ecken-Schatten
                                 vx.sky = dark;
                                 m.vertices.push_back(vx);
                             }
@@ -1006,7 +1042,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                                 else if (f >= 4) { cu = lx; cv = 1.f - ly - vOff; }
                                 else             { cu = lx; cv = lz; }
                                 const float u = (tx + eps + cu * (1.f - 2 * eps)) * inv, v = (ty + eps + cv * (1.f - 2 * eps)) * inv;
-                                Vertex vx{wx + lx, y + ly, wz + lz, u, v, shade[f] * dark, tv};
+                                Vertex vx{wx + lx, y + ly, wz + lz, u, v, shade[f] * dark * boxAO(f, x, y, z, lx, ly, lz, boundary), tv};  // ab 2.04 mit Ecken-Schatten
                                 vx.sky = dark;
                                 OV.push_back(vx);
                             }
@@ -1168,7 +1204,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                                     if ((f < 2) == (s == 1 || s == 3) && uEnd == doorHingeDir(b)) cu = 1.f - cu;  // nur die großen Flächen
                                 }
                                 const float u = (tx + eps + cu * (1.f - 2 * eps)) * inv, v = (ty + eps + cv * (1.f - 2 * eps)) * inv;
-                                Vertex vx{wx + lx, y + ly, wz + lz, u, v, shade[f] * dark, tv};
+                                Vertex vx{wx + lx, y + ly, wz + lz, u, v, shade[f] * dark * boxAO(f, x, y, z, lx, ly, lz, boundary), tv};  // ab 2.04 mit Ecken-Schatten
                                 vx.sky = dark;
                                 SV.push_back(vx);
                             }
@@ -1275,9 +1311,11 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         int p1[3] = {base[0], base[1], base[2]}, p2[3] = {base[0], base[1], base[2]},
                             p3[3] = {base[0], base[1], base[2]};
                         p1[ta] += sa; p2[tb] += sb; p3[ta] += sa; p3[tb] += sb;
-                        bool s1 = opaque(P(p1[0], p1[1], p1[2])), s2 = opaque(P(p2[0], p2[1], p2[2])),
-                             cr = opaque(P(p3[0], p3[1], p3[2]));
-                        ao[k] = (s1 && s2) ? 0 : 3 - (int(s1) + int(s2) + int(cr));
+                        const uint8_t b1 = P(p1[0], p1[1], p1[2]), b2 = P(p2[0], p2[1], p2[2]), b3 = P(p3[0], p3[1], p3[2]);
+                        bool s1 = opaque(b1), s2 = opaque(b2), cr = opaque(b3);
+                        // ab 2.04: Dunkelheit in halben Stufen; Laub, Stufen, Treppen, Möbel und Zäune zählen halb
+                        const int o1 = BT.occl[b1], o2 = BT.occl[b2], o3 = BT.occl[b3];
+                        ao[k] = (s1 && s2) ? 6 : std::min(6, o1 + o2 + o3);
                         // weiches Licht: Mittel über die Zelle vor der Fläche und die freien Nachbarzellen dieser Ecke
                         float ss = float(sky.at(base[0], base[1], base[2])), ts = lit ? float(tlight.at(base[0], base[1], base[2])) : 0.f;
                         int n = 1;

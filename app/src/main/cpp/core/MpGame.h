@@ -11,7 +11,8 @@
 enum MpRole : uint8_t { MP_NONE = 0, MP_HOST = 1, MP_CLIENT = 2 };
 enum MpMsg : uint8_t {
     MM_HELLO = 1, MM_WELCOME, MM_DENY, MM_PSTATE, MM_PJOIN, MM_PLEAVE, MM_BLOCKS, MM_MOBS, MM_HITMOB, MM_MOBKILL, MM_LOOT, MM_TIME,
-    MM_HURT, MM_OPEN, MM_OPENOK, MM_OPENNO, MM_CONT, MM_CLOSE, MM_INV, MM_BYE, MM_PLAYERS, MM_PING
+    MM_HURT, MM_OPEN, MM_OPENOK, MM_OPENNO, MM_CONT, MM_CLOSE, MM_INV, MM_BYE, MM_PLAYERS, MM_PING,
+    MM_HITPLAYER /* ab 2.04 */, MM_RENAME /* ab 2.04 */
 };
 enum MpCont : uint8_t { MC_CHEST = 1, MC_FURNACE, MC_POLY, MC_CRUSH, MC_RECYCLER, MC_GRAVE };
 static constexpr int MP_MAX_PEERS = MP_SKIN_SLOTS;  // höchstens 7 Mitspieler (dazu der Gastgeber)
@@ -36,6 +37,7 @@ struct MpPeer {
     std::unique_ptr<net::Conn> conn;   // nur beim Gastgeber
     double lastRecv = 0.0;
     std::vector<uint8_t> invBlob;      // beim Gastgeber: zuletzt gemeldetes Inventar (wird gespeichert)
+    float hurtT = 0.f;                 // ab 2.04: kurz rot nach einem Schlag
 };
 std::vector<MpPeer> mpPeers;
 uint8_t mpMyId = 0;
@@ -207,6 +209,8 @@ void mpStop(const char* why = nullptr) {
     mpJoinBuf.clear(); mpMyRecord.clear();
     playerTileBase() = TILE_PL0;
     mpMulticast(false);
+    mpKeepAlive(false);  // ab 2.04 Hintergrunddienst beenden
+    mpAway = false;
 }
 
 // ---------- Gastgeber ----------
@@ -218,6 +222,7 @@ bool mpHostStart() {
     world.netLogOn = true; world.netLog.clear();
     mpLoadPlayers();
     mpMulticast(true);
+    mpKeepAlive(true);  // ab 2.04: im Hintergrund weiterlaufen (Hinweis in der Benachrichtigungsleiste)
     const std::string ip = net::localIp();
     char b[96];
     std::snprintf(b, sizeof b, lang::tr("MEHRSPIELER OFFEN: %s"), ip.empty() ? "?" : ip.c_str());
@@ -277,15 +282,7 @@ void mpHostHello(MpPeer& p, net::In& in) {
     if (!in.bytes(p.skin.data(), p.skin.size())) { deny("FEHLER"); return; }
     if (proto != net::PROTO || ver != DELVEHOLLOW_VERSION) { deny("ANDERE SPIELVERSION"); return; }
     if (inSulfurNow()) { deny("DER GASTGEBER IST IM SCHWEFELBRUCH"); return; }
-    if (name.empty()) name = "SPIELER";
-    name = name.substr(0, PLAYER_NAME_MAX);
-    for (int n = 2; ; ++n) {  // Namen eindeutig machen
-        bool clash = name == playerName;
-        for (const MpPeer& q : mpPeers) clash |= &q != &p && q.joined && q.name == name;
-        if (!clash) break;
-        name = name.substr(0, PLAYER_NAME_MAX - 2) + " " + std::to_string(n);
-    }
-    p.name = name;
+    p.name = mpUniqueName(name, p.id);  // eindeutig machen
     for (int s = 0; s < MP_SKIN_SLOTS; ++s) { bool used = false; for (const MpPeer& q : mpPeers) used |= q.joined && q.skinSlot == s; if (!used) { p.skinSlot = s; break; } }
     p.skinDirty = true;
     // Willkommen: Nummer, Seed, Einstellungen der Welt, der ganze Spielstand, gespeicherte Daten dieses Spielers, die anderen Spieler
@@ -401,6 +398,8 @@ void mpHostHandle(MpPeer& p, uint8_t type, const std::vector<uint8_t>& data) {
         }
         case MM_INV: p.invBlob = data; needsSave = true; break;
         case MM_BYE: p.conn->close(); break;
+        case MM_HITPLAYER: mpHostHitPlayer(p, in); break;  // ab 2.04
+        case MM_RENAME: mpHostRename(p, in); break;        // ab 2.04
         default: break;
     }
 }
@@ -430,16 +429,124 @@ void mpOnMobKilled(const Mob& m) {
     net::Out o; o.u32(m.netId);
     mpBroadcast(MM_MOBKILL, o);
 }
-void mpHurtPeer(int id, float dmg, int cause, float fx, float fz) {
+void mpHurtPeer(int id, float dmg, int cause, float fx, float fz, float kb = 1.f) {
     MpPeer* p = mpPeerById(id);
     if (!p) return;
-    net::Out o; o.f32(dmg); o.i32(cause); o.f32(fx); o.f32(fz);
+    net::Out o; o.f32(dmg); o.i32(cause); o.f32(fx); o.f32(fz); o.f32(kb);  // kb ab 2.04 (Rückstoß-Faktor)
     mpSendTo(*p, MM_HURT, o);
+}
+// ---------- ab 2.04: Namen während des Spiels ändern ----------
+// Wird der Name in den Optionen geändert, sehen ihn die anderen sofort; der Gastgeber trägt die gespeicherten Daten
+// (Inventar) unter dem neuen Namen weiter.
+std::string mpUniqueName(std::string name, int selfId) const {
+    if (name.empty()) name = "SPIELER";
+    name = name.substr(0, PLAYER_NAME_MAX);
+    const std::string base = name;
+    for (int n = 2; ; ++n) {
+        bool clash = selfId != 0 && name == playerName;
+        for (const MpPeer& q : mpPeers) clash |= q.id != selfId && q.joined && q.name == name;
+        if (!clash) return name;
+        name = base.substr(0, PLAYER_NAME_MAX - 2) + " " + std::to_string(n);
+    }
+}
+void mpOnNameChanged(const std::string& oldName) {
+    if (playerName == oldName) return;
+    if (mpRole == MP_CLIENT && mpServer) { net::Out o; o.str(playerName); mpServer->send(MM_RENAME, o); }
+    else if (mpRole == MP_HOST) {
+        const std::string nm = mpUniqueName(playerName, 0);
+        net::Out o; o.u8(0); o.str(nm);
+        mpBroadcast(MM_RENAME, o);
+    }
+}
+void mpHostRename(MpPeer& p, net::In& in) {
+    const std::string want = in.str();
+    if (!in.ok) return;
+    const std::string nm = mpUniqueName(want, p.id);
+    if (nm == p.name) return;
+    auto it = mpPlayerStore.find(p.name);
+    if (it != mpPlayerStore.end()) { mpPlayerStore[nm] = std::move(it->second); mpPlayerStore.erase(p.name); }
+    char b[96]; std::snprintf(b, sizeof b, lang::tr("%s HEISST JETZT %s"), p.name.c_str(), nm.c_str()); mpNote(b);
+    p.name = nm;
+    needsSave = true;
+    net::Out o; o.u8(p.id); o.str(nm);
+    mpBroadcast(MM_RENAME, o);  // auch an ihn selbst (falls der Name angepasst wurde)
+}
+void mpClientRename(net::In& in) {
+    const int id = in.u8(); const std::string nm = in.str();
+    if (!in.ok || id == mpMyId) return;
+    if (MpPeer* p = mpPeerById(id)) {
+        if (p->name == nm) return;
+        char b[96]; std::snprintf(b, sizeof b, lang::tr("%s HEISST JETZT %s"), p->name.c_str(), nm.c_str()); mpNote(b);
+        p->name = nm;
+    }
+}
+
+// ---------- ab 2.04: andere Spieler schlagen ----------
+static constexpr float MP_PLAYER_R = 0.35f, MP_PLAYER_H = 1.8f, MP_HIT_REACH = 4.f;
+static constexpr float MP_PVP_MAX_DMG = 40.f;  // in alten Einheiten (stärkstes Schwert mit allem Zubehör liegt darunter)
+// Strahl gegen den Körper eines anderen Spielers (Quader); Abstand oder -1
+static float mpPeerRayHit(const MpPeer& p, const V3& e, const V3& d, float maxD) {
+    const float lo[3] = {p.x - MP_PLAYER_R, p.y, p.z - MP_PLAYER_R}, hi[3] = {p.x + MP_PLAYER_R, p.y + MP_PLAYER_H, p.z + MP_PLAYER_R};
+    const float o[3] = {e.x, e.y, e.z}, dd[3] = {d.x, d.y, d.z};
+    float t0 = 0.f, t1 = maxD;
+    for (int a = 0; a < 3; ++a) {
+        if (std::fabs(dd[a]) < 1e-6f) { if (o[a] < lo[a] || o[a] > hi[a]) return -1.f; continue; }
+        float ta = (lo[a] - o[a]) / dd[a], tb = (hi[a] - o[a]) / dd[a];
+        if (ta > tb) std::swap(ta, tb);
+        t0 = std::max(t0, ta); t1 = std::min(t1, tb);
+        if (t0 > t1) return -1.f;
+    }
+    return t0;
+}
+// nächster getroffener Mitspieler vor maxD (Nummer) oder -1; maxD wird auf den Abstand gekürzt
+int mpPickPeer(const V3& e, const V3& d, float& maxD) const {
+    int best = -1;
+    for (const MpPeer& p : mpPeers) {
+        if (!p.joined || !p.hasPos || p.dead) continue;
+        const float t = mpPeerRayHit(p, e, d, std::min(maxD, MP_HIT_REACH));
+        if (t >= 0.f && t < maxD) { maxD = t; best = p.id; }
+    }
+    return best;
+}
+// Schlag auf einen anderen Spieler: der Gastgeber schickt ihm den Treffer, ein Mitspieler meldet ihn dem Gastgeber
+void mpHitPlayer(int id, float dmg, bool strong) {
+    MpPeer* p = mpPeerById(id);
+    if (!p) return;
+    p->hurtT = 0.35f;
+    spawnBlood(p->x, p->y + 1.1f, p->z, 8);
+    sfx.playRec(REC_MOBHIT, 0.7f);
+    const float kb = strong ? 1.5f : 1.f;
+    if (mpRole == MP_HOST) mpHurtPeer(id, dmg, CAUSE_PVP, pos.x, pos.z, kb);
+    else if (mpServer) { net::Out o; o.u8(uint8_t(id)); o.f32(dmg); o.f32(kb); mpServer->send(MM_HITPLAYER, o); }
+}
+// ein Spieler wurde von einem anderen geschlagen (beim Gastgeber angekommen): Treffer zustellen
+void mpHostHitPlayer(MpPeer& from, net::In& in) {
+    const int id = in.u8(); float dmg = in.f32(); float kb = in.f32();
+    if (!in.ok || from.dead || !(dmg > 0.f)) return;
+    dmg = std::min(dmg, MP_PVP_MAX_DMG); kb = std::max(0.5f, std::min(kb, 2.f));
+    auto nearOk = [&](float x, float y, float z) { const float dx = x - from.x, dy = y - from.y, dz = z - from.z; return dx * dx + dy * dy + dz * dz < 7.f * 7.f; };
+    if (id == 0) {  // der Gastgeber selbst
+        if (dead || mpAway || !nearOk(pos.x, pos.y, pos.z)) return;
+        mpTakePvp(dmg, from.x, from.z, kb);
+        return;
+    }
+    MpPeer* t = mpPeerById(id);
+    if (!t || t == &from || t->dead || !nearOk(t->x, t->y, t->z)) return;
+    t->hurtT = 0.35f;
+    mpHurtPeer(id, dmg, CAUSE_PVP, from.x, from.z, kb);
+}
+// selbst getroffen (von Tier oder Spieler über das Netz): Schaden und Rückstoß
+int mpPvpTaken = 0;  // (für Tests: Schläge anderer Spieler bekommen)
+void mpTakePvp(float dmg, float fx, float fz, float kb) {
+    ++mpPvpTaken;
+    const float hp0 = hp;
+    hurt(dmg, false, CAUSE_PVP);
+    if (hp < hp0) knockFrom(fx, fz, knockFor(dmg) * kb, 4.5f);
 }
 // nächster lebender Spieler (Gastgeber oder Mitspieler) zu einem Punkt; who = -1 Gastgeber, sonst Nummer des Mitspielers
 float mpNearestPlayer(float x, float z, float& px, float& py, float& pz, int& who, bool& isDead) const {
-    float bd = (pos.x - x) * (pos.x - x) + (pos.z - z) * (pos.z - z);
-    px = pos.x; py = pos.y; pz = pos.z; who = -1; isDead = dead;
+    float bd = mpAway ? 1e12f : (pos.x - x) * (pos.x - x) + (pos.z - z) * (pos.z - z);  // ab 2.04 Gastgeber im Hintergrund: kein Ziel
+    px = pos.x; py = pos.y; pz = pos.z; who = -1; isDead = dead || mpAway;
     if (mpRole != MP_HOST) return std::sqrt(bd);
     for (const MpPeer& p : mpPeers) {
         if (!p.joined || !p.hasPos) continue;
@@ -710,7 +817,10 @@ void mpClientHandle(uint8_t type, const std::vector<uint8_t>& data) {
         }
         case MM_HURT: {
             const float dmg = in.f32(); const int cause = in.i32(); const float fx = in.f32(), fz = in.f32();
-            if (in.ok && !dead) { const float hp0 = hp; hurt(dmg, false, cause); if (hp < hp0) knockFrom(fx, fz, knockFor(dmg), 4.f); }
+            if (!in.ok || dead) break;
+            const float kb = std::max(0.5f, std::min(2.f, in.f32()));
+            if (cause == CAUSE_PVP) { mpTakePvp(dmg, fx, fz, kb); break; }  // ab 2.04 von einem anderen Spieler geschlagen
+            { const float hp0 = hp; hurt(dmg, false, cause); if (hp < hp0) knockFrom(fx, fz, knockFor(dmg), 4.f); }
             break;
         }
         case MM_OPENOK: {
@@ -724,6 +834,8 @@ void mpClientHandle(uint8_t type, const std::vector<uint8_t>& data) {
             break;
         }
         case MM_OPENNO: { mpAwaitOpen = false; mpOpenKind = 0; mpNote(lang::tr("WIRD GERADE VON JEMAND ANDEREM BENUTZT")); break; }
+        case MM_RENAME: mpClientRename(in); break;   // ab 2.04
+        case MM_HITPLAYER: break;
         case MM_BYE: { const std::string why = in.str(); mpLost(why.empty() ? lang::tr("DER GASTGEBER HAT DAS SPIEL BEENDET") : lang::tr(why.c_str())); break; }
         default: break;
     }
@@ -792,6 +904,7 @@ void mpFrame(float dt) {
     // Mitspieler weich bewegen
     const float a = std::min(1.f, dt * 12.f);
     for (MpPeer& p : mpPeers) {
+        p.hurtT = std::max(0.f, p.hurtT - dt);
         if (!p.hasPos) continue;
         p.x += (p.tx - p.x) * a; p.y += (p.ty - p.y) * a; p.z += (p.tz - p.z) * a;
         float dy = p.tyaw - p.yaw;
@@ -802,6 +915,32 @@ void mpFrame(float dt) {
     }
 }
 // Gastgeber in einem Menü (Handbuch, Einstellungen): die Welt läuft für die anderen weiter
+// ---------- ab 2.04: Gastgeber im Hintergrund ----------
+// Geht der Gastgeber kurz ins Handymenü, bleibt die App am Leben, hat aber keine Grafik mehr. Dann läuft hier alle 50 ms
+// die Welt für die Mitspieler weiter: Netz, Tageszeit, Wasser, Öfen, Tiere und das Erzeugen von Chunks um die Mitspieler.
+// Der Gastgeber selbst steht still und wird nicht angegriffen. Damit Android die App dabei nicht einfriert oder beendet,
+// hält ein kleiner Vordergrunddienst mit Hinweis in der Benachrichtigungsleiste sie wach.
+bool mpAway = false;
+double mpAwaySince = 0.0;
+bool mpHostAwayActive() const { return mpRole == MP_HOST && worldInit && !running(); }
+void mpAwayFrame() {
+    const double t = now();
+    if (!mpAway) { mpAway = true; mpAwaySince = t; lastT = t; }
+    const float dt = float(std::min(0.25, std::max(0.0, t - lastT)));
+    lastT = t;
+    mpFrame(dt);
+    if (mpRole != MP_HOST) { mpAwayEnd(); return; }
+    mpHostBackgroundTick(dt);
+    updateMobs(dt);
+    takeGenerated();
+    size_t genFlight = workers.genInFlight();
+    mpStreamPeers(genFlight);
+    if (needsSave && t - lastSaveT > 30.0) saveGame();
+}
+void mpAwayEnd() {
+    mpAway = false;
+    lastT = now();
+}
 void mpHostBackgroundTick(float dt) {
     if (mpRole != MP_HOST || !worldInit) return;
     clockT += dt;
@@ -870,7 +1009,8 @@ void mpDrawNames() {
         const float lp = std::max(1.f, std::floor(H * 0.0042f));
         const float tw = textW(p.name.c_str(), lp);
         rect(sx - tw * 0.5f - lp * 2.f, sy - lp * 9.f, tw + lp * 4.f, lp * 9.f, 0.f, 0.f, 0.f, 0.45f);
-        drawText(p.name.c_str(), sx - tw * 0.5f, sy - lp * 8.f, lp, 1.f, 1.f, 1.f, 1.f);
+        const float r = p.hurtT > 0.f ? 0.35f : 1.f;  // ab 2.04: kurz rot nach einem Schlag
+        drawText(p.name.c_str(), sx - tw * 0.5f, sy - lp * 8.f, lp, 1.f, r, r, 1.f);
     }
 }
 void mpDrawNote() {
@@ -1003,7 +1143,7 @@ void multiBack() {
 // Tastatur fertig (Name oder Adresse)
 void mpKeyboardDone(int forWhat, const std::string& text) {
     if (forWhat == 3) {
-        if (!text.empty()) { playerName = text; saveOptions(); }
+        if (!text.empty()) { const std::string old = playerName; playerName = text; saveOptions(); mpOnNameChanged(old); }  // ab 2.04 auch im laufenden Spiel
         else if (playerName.empty() && mode == Mode::MULTI) { mode = Mode::MENU; mpScan.close(); mpMulticast(false); }
     } else if (forWhat == 4 && !text.empty()) {
         if (!net::validIp(text)) { mpNote(lang::tr("UNGUELTIGE ADRESSE")); return; }

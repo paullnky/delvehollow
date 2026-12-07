@@ -354,16 +354,18 @@ template <class SumFn> void buildTile(int level, int tx, int tz, SumFn&& sum, Ti
             }
         }
     float minY = 1e9f, maxY = -1e9f;
+    // footMul (ab 2.04): Helligkeit der Ecken 0 und 3 (bei Wänden die untere Kante): Felsfüße und Stufen unten dunkler
     auto quad = [&](float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz, float dx, float dy, float dz,
-                    uint16_t col, float shade) {
+                    uint16_t col, float shade, float footMul = 1.f) {
         uint16_t u, v; paletteUV(col, u, v);
         const uint32_t b0 = uint32_t(out.v.size());
         const uint8_t sh = uint8_t(std::lround(std::min(1.f, shade) * 255.f));
+        const uint8_t shFoot = uint8_t(std::lround(std::min(1.f, shade * footMul) * 255.f));
         const float P[4][3] = {{ax, ay, az}, {bx, by, bz}, {cx, cy, cz}, {dx, dy, dz}};
         for (int q = 0; q < 4; ++q) {
             LodVertex lv{};
             lv.x = P[q][0]; lv.y = P[q][1]; lv.z = P[q][2];
-            lv.u = u; lv.v = v; lv.shade = sh; lv.torch = 0; lv.sky = 255; lv.blue = 0; lv.lamp = 0; lv.lampC = 0;
+            lv.u = u; lv.v = v; lv.shade = (q == 0 || q == 3) ? shFoot : sh; lv.torch = 0; lv.sky = 255; lv.blue = 0; lv.lamp = 0; lv.lampC = 0;
             out.v.push_back(lv);
             minY = std::min(minY, P[q][1]); maxY = std::max(maxY, P[q][1]);
         }
@@ -371,14 +373,30 @@ template <class SumFn> void buildTile(int level, int tx, int tz, SumFn&& sum, Ti
     };
     // Flächenhelligkeit wie im Mesher (oben 1, x 0,8, z 0,9), dazu im Mittel etwas Ecken-Verdunklung an den Seiten
     const float SH_TOP = 1.0f, SH_X = 0.80f * 0.93f, SH_Z = 0.90f * 0.93f;
+    // ab 2.04 grobe Ecken-Verdunklung: Felder, neben denen das Gelände höher ist (Talböden, Fuß von Hängen), sind etwas dunkler
+    std::vector<uint8_t> AL(size_t(N) * N, 0);
+    for (int i = 0; i < N; ++i)
+        for (int j = 0; j < N; ++j) {
+            const int h = H[size_t(i * N + j)];
+            if (h < 0) continue;
+            int cnt = 0;
+            const int NB[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (const auto& d : NB) {
+                const int a = i + d[0], b = j + d[1];
+                if (a >= 0 && b >= 0 && a < N && b < N && H[size_t(a * N + b)] > h) ++cnt;
+            }
+            AL[size_t(i * N + j)] = uint8_t(std::min(3, cnt));
+        }
+    const float AL_MUL[4] = {1.f, 0.93f, 0.86f, 0.80f};
+    const float FOOT = 0.72f;  // untere Kante einer Stufe zum Nachbarn
     // --- Oberseiten: gleiche Höhe und Farbe zu Rechtecken zusammenfassen ---
     std::vector<uint8_t> done(size_t(N) * N, 0);
     for (int j = 0; j < N; ++j)
         for (int i = 0; i < N; ++i) {
             const size_t k = size_t(i * N + j);
             if (done[k] || H[k] < 0) continue;
-            const int h = H[k]; const uint16_t c = CT[k]; const uint8_t wv = WV[k];
-            auto same = [&](int a, int b) { const size_t q = size_t(a * N + b); return !done[q] && H[q] == h && CT[q] == c && WV[q] == wv; };
+            const int h = H[k]; const uint16_t c = CT[k]; const uint8_t wv = WV[k], al = wv ? 0 : AL[k];
+            auto same = [&](int a, int b) { const size_t q = size_t(a * N + b); return !done[q] && H[q] == h && CT[q] == c && WV[q] == wv && (wv ? 0 : AL[q]) == al; };
             int w = 1;
             while (i + w < N && same(i + w, j)) ++w;
             int d = 1;
@@ -388,7 +406,7 @@ template <class SumFn> void buildTile(int level, int tx, int tz, SumFn&& sum, Ti
             }
             for (int a = 0; a < w; ++a) for (int b = 0; b < d; ++b) done[size_t((i + a) * N + j + b)] = 1;
             const float x0 = float(i * s), x1 = float((i + w) * s), z0 = float(j * s), z1 = float((j + d) * s), y = float(h) - (wv ? 0.1f : 0.f);
-            quad(x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0, c, SH_TOP);  // gegen den Uhrzeigersinn von oben
+            quad(x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0, c, SH_TOP * AL_MUL[al]);  // gegen den Uhrzeigersinn von oben
         }
     // --- Seiten: Wand zum niedrigeren Nachbarn; am Kachelrand eine Schürze nach unten ---
     const int skirt = 2 * s + 3;
@@ -398,37 +416,38 @@ template <class SumFn> void buildTile(int level, int tx, int tz, SumFn&& sum, Ti
         const int di = dir == 0 ? 1 : dir == 1 ? -1 : 0, dj = dir == 2 ? 1 : dir == 3 ? -1 : 0;
         const bool alongZ = dir < 2;  // Wände entlang z zusammenfassen (Richtung x) bzw. entlang x
         for (int line = 0; line < N; ++line) {
-            int runStart = -1, rTop = 0, rBot = 0, rW = 0; uint16_t rCol = 0;
+            int runStart = -1, rTop = 0, rBot = 0, rW = 0, rFoot = 0; uint16_t rCol = 0;
             auto flush = [&](int endExcl) {
                 if (runStart < 0) return;
                 const float yt = float(rTop) - (rW ? 0.1f : 0.f), yb = float(rBot);
+                const float fm = rFoot ? FOOT : 1.f;
                 if (alongZ) {
                     const int i = line;
                     const float x = float((dir == 0 ? i + 1 : i) * s), za = float(runStart * s), zb = float(endExcl * s);
-                    if (dir == 0) quad(x, yb, za, x, yt, za, x, yt, zb, x, yb, zb, rCol, SH_X);
-                    else quad(x, yb, zb, x, yt, zb, x, yt, za, x, yb, za, rCol, SH_X);
+                    if (dir == 0) quad(x, yb, za, x, yt, za, x, yt, zb, x, yb, zb, rCol, SH_X, fm);
+                    else quad(x, yb, zb, x, yt, zb, x, yt, za, x, yb, za, rCol, SH_X, fm);
                 } else {
                     const int j = line;
                     const float z = float((dir == 2 ? j + 1 : j) * s), xa = float(runStart * s), xb = float(endExcl * s);
-                    if (dir == 2) quad(xb, yb, z, xb, yt, z, xa, yt, z, xa, yb, z, rCol, SH_Z);
-                    else quad(xa, yb, z, xa, yt, z, xb, yt, z, xb, yb, z, rCol, SH_Z);
+                    if (dir == 2) quad(xb, yb, z, xb, yt, z, xa, yt, z, xa, yb, z, rCol, SH_Z, fm);
+                    else quad(xa, yb, z, xa, yt, z, xb, yt, z, xb, yb, z, rCol, SH_Z, fm);
                 }
                 runStart = -1;
             };
             for (int m = 0; m < N; ++m) {
                 const int i = alongZ ? line : m, j = alongZ ? m : line;
                 const int h = hAt(i, j);
-                int top = -1, bot = -1, wv = 0; uint16_t col = 0;
+                int top = -1, bot = -1, wv = 0, foot = 0; uint16_t col = 0;
                 if (h >= 0) {
                     wv = WV[size_t(i * N + j)];
                     const int hn = hAt(i + di, j + dj);
                     if (hn < 0) { top = h; bot = std::max(0, h - skirt); }          // Kachelrand: Schürze
-                    else if (hn < h) { top = h; bot = hn; }                          // Stufe zum Nachbarn
+                    else if (hn < h) { top = h; bot = hn; foot = 1; }               // Stufe zum Nachbarn (ab 2.04 unten dunkler)
                     col = CS[size_t(i * N + j)];
                 }
-                if (top >= 0 && runStart >= 0 && top == rTop && bot == rBot && col == rCol && wv == rW) continue;
+                if (top >= 0 && runStart >= 0 && top == rTop && bot == rBot && col == rCol && wv == rW && foot == rFoot) continue;
                 flush(m);
-                if (top >= 0) { runStart = m; rTop = top; rBot = bot; rCol = col; rW = wv; }
+                if (top >= 0) { runStart = m; rTop = top; rBot = bot; rCol = col; rW = wv; rFoot = foot; }
             }
             flush(N);
         }
