@@ -1576,6 +1576,10 @@ static_assert(TILE_C194_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // ab 1.95 dazu Flieger aus Flächen wie Schmetterling und Libelle: Fledermaus des Schwefelbruchs und Möwe, je Flügel und Körper
 constexpr int TILE_ACC0 = TILE_C194_END, TILE_BAT0 = TILE_ACC0 + 32, TILE_GULL0 = TILE_BAT0 + 2, TILE_C195_END = TILE_GULL0 + 2;
 static_assert(TILE_C195_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 2.03 Mehrspieler: Hautkacheln der Mitspieler (je 36 wie TILE_PL0)
+constexpr int MP_SKIN_SLOTS = 7;
+constexpr int TILE_MP_SKIN0 = TILE_C195_END, TILE_C203_END = TILE_MP_SKIN0 + MP_SKIN_SLOTS * 36;
+static_assert(TILE_C203_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 static_assert(TILE_C190_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 inline int rwDoorTile0() { return TILE_RW_DOOR0; }
 inline int newDoorTile0() { return TILE_DOOR_M0; }

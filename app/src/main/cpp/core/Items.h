@@ -1077,11 +1077,13 @@ struct Furnace {
 // Nutzt dieselben Felder wie der Ofen (in, fuel, out, burn, burnMax, cook).
 constexpr float POLY_TIME = 20.f;
 constexpr int POLY_OUT = 16;
+// ab 2.03 Brennstoff des Polymerisators: Kohle oder Walfett (je Eimer eins)
+inline bool polyFuel(const Stack& s) { return !s.empty() && (s.type == COAL || (s.type == XITEM && s.dmg == XI_WHALE_FAT)); }
 inline void polymerUpdate(Furnace& f, float dt) {
     const Stack white{PLASTIC, uint8_t(POLY_OUT), plasticDmg(PF_GRANULATE, 0)};
     const bool can = !f.in.empty() && f.in.type == OIL_BUCKET &&
                      (f.out.empty() || (f.out.type == PLASTIC && f.out.dmg == white.dmg && int(f.out.count) + POLY_OUT <= stackMax(PLASTIC)));
-    if (f.burn <= 0.f && can && !f.fuel.empty() && f.fuel.type == COAL) {  // je Eimer eine Kohle
+    if (f.burn <= 0.f && can && polyFuel(f.fuel)) {  // je Eimer eine Kohle (ab 2.03 oder ein Walfett)
         f.burn = f.burnMax = POLY_TIME;
         if (--f.fuel.count == 0) f.fuel = Stack();
         f.cook = 0.f;

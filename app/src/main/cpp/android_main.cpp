@@ -37,6 +37,9 @@
 #include <unordered_set>
 #include <vector>
 
+#include <map>
+#include <memory>
+#include "Net.h"  // ab 2.03 Mehrspieler
 #include "DayNight.h"
 #include "Version.h"
 #include "Growth.h"
@@ -793,7 +796,7 @@ struct Game {
 
     // Startmenü, Weltplätze (bis zu 3, jede mit eigenem zufälligem Seed)
     // ab 1.68: MENU ist das Hauptmenü (Welten, Optionen, Statistiken, Handbuch, Spiel verlassen); WORLDS die Weltenauswahl
-    enum class Mode { MENU, LOADING, PLAY, OPTIONS, CREATE, STATS, WORLDS, HANDBOOK, SKINS };  // SKINS ab 1.74  // STATS ab 1.60  // CREATE: neue Welt bzw. Einstellungen einer Welt
+    enum class Mode { MENU, LOADING, PLAY, OPTIONS, CREATE, STATS, WORLDS, HANDBOOK, SKINS, MULTI };  // MULTI ab 2.03  // SKINS ab 1.74  // STATS ab 1.60  // CREATE: neue Welt bzw. Einstellungen einer Welt
     Mode mode = Mode::MENU;
     static constexpr int NUM_WORLDS = 3;      // ab 1.69 wieder drei Welten (1.68: fünf)
     int curSlot = -1;                         // aktuell gespielte Welt (0..NUM_WORLDS-1)
@@ -923,7 +926,7 @@ struct Game {
     bool padPressed(int b) const { return pad.down[b] && !pad.prev[b]; }
     bool padReleased(int b) const { return !pad.down[b] && pad.prev[b]; }
     bool padRecent() const { return now() - pad.lastInput < 20.0; }
-    bool padCursorMode() const { return mode == Mode::MENU || mode == Mode::OPTIONS || mode == Mode::STATS || mode == Mode::SKINS || mode == Mode::CREATE || mode == Mode::WORLDS || mode == Mode::HANDBOOK || (mode == Mode::PLAY && invOpen); }
+    bool padCursorMode() const { return mode == Mode::MENU || mode == Mode::OPTIONS || mode == Mode::STATS || mode == Mode::SKINS || mode == Mode::CREATE || mode == Mode::WORLDS || mode == Mode::MULTI || mode == Mode::HANDBOOK || (mode == Mode::PLAY && invOpen); }
     static float padDead(float v, float dz = 0.18f) {  // Totzone, danach wieder auf 0..1 gestreckt
         const float a = std::fabs(v);
         if (a < dz) return 0.f;
@@ -1035,6 +1038,15 @@ struct Game {
         backArrowRect(ax, ay, as);
         if (mode == Mode::MENU) {  // ab 1.68 Hauptmenü
             for (int i = 0; i < MAIN_BTNS; ++i) { float bx, by, bw, bh; mainBtnRect(i, bx, by, bw, bh); add(bx, by, bw, bh); }
+        } else if (mode == Mode::MULTI) {  // ab 2.03
+            if (kbOpen) { for (const Key& k : keyboardKeys()) add(k.x, k.y, k.w, k.h); return; }
+            add(ax, ay, as, as);
+            const MpGeo g = mpGeo();
+            if (mpMenuPick) { for (int i = 0; i < NUM_WORLDS; ++i) add(g.x, g.b1Y + H * 0.03f + float(i) * (g.bh + H * 0.02f), g.w, g.bh); }
+            else {
+                add(g.x, g.b1Y, g.w, g.bh); add(g.x, g.b2Y, g.w, g.bh); add(g.x, g.b3Y, g.w, g.bh);
+                for (int i = 0; i < int(mpFound.size()) && i < g.rows; ++i) add(g.x, g.listY + float(i) * (g.rowH + H * 0.012f), g.w, g.rowH);
+            }
         } else if (mode == Mode::WORLDS) {
             add(ax, ay, as, as);
             const MenuGeo m = menuGeo();
@@ -1066,6 +1078,7 @@ struct Game {
             add(g.tPrevX, ny, g.navS, g.navS);
             add(g.tNextX, ny, g.navS, g.navS);
         } else if (mode == Mode::OPTIONS) {
+            if (kbOpen && kbFor == 3) { for (const Key& k : keyboardKeys()) add(k.x, k.y, k.w, k.h); return; }  // ab 2.03
             add(ax, ay, as, as);
             const OptGeo g = optGeo();
             for (int t = 0; t < OPT_TABS; ++t) add(g.tabX[t], g.tabY, g.tabW, g.tabH);
@@ -1135,6 +1148,7 @@ struct Game {
             const PadT t = padT[pad.fsel];
             if (mode == Mode::MENU) menuTap(t.tx, t.ty);
             else if (mode == Mode::WORLDS) worldsTap(t.tx, t.ty);
+            else if (mode == Mode::MULTI) multiTap(t.tx, t.ty);
             else if (mode == Mode::HANDBOOK) handbookTap(t.tx, t.ty);
             else if (mode == Mode::OPTIONS) optionsTap(t.tx, t.ty);
             else if (mode == Mode::STATS) statsTap(t.tx, t.ty);
@@ -1294,10 +1308,10 @@ struct Game {
         if (screenMode == 3) for (auto& q : openChest().slots) v.push_back(&q);
         else if (screenMode == 6) for (auto& q : graves[graveKey].slots) v.push_back(&q);
         else if (screenMode == 7) for (auto& q : inv.bag) v.push_back(&q);
-        else if (screenMode == 2 && polyOpen) {  // ab 1.73 Polymerisator: Erdöleimer hinein, Kohle als Brennstoff
+        else if (screenMode == 2 && polyOpen) {  // ab 1.73 Polymerisator: Erdöleimer hinein, Kohle (ab 2.03 auch Walfett) als Brennstoff
             Furnace& f = curFurnace();
             if (st.type == OIL_BUCKET) v.push_back(&f.in);
-            else if (st.type == COAL) v.push_back(&f.fuel);
+            else if (polyFuel(st)) v.push_back(&f.fuel);
         } else if (screenMode == 2 && crushOpen) {  // ab 1.76 Zerkleinerer: Stein, Bruchstein, Kies hinein, Brennstoff wie im Ofen
             Furnace& f = curFurnace();
             if (crushResult(st.type) != AIR) v.push_back(&f.in);
@@ -1490,6 +1504,7 @@ struct Game {
     static constexpr int WORLD_NAME_MAX = 16;
     // Anzeigename einer Welt: eigener Name oder "WELT n"
     std::string worldName(int slot) const {
+        if (slot < 0 && mpRole == MP_CLIENT && !mpWorldName.empty()) return mpWorldName;  // ab 2.03 Welt des Gastgebers
         if (slot >= 0 && slot < NUM_WORLDS && !slotInfo[slot].name.empty()) return slotInfo[slot].name;
         char b[32];
         std::snprintf(b, sizeof b, lang::tr("WELT %d"), slot + 1);
@@ -1624,6 +1639,11 @@ struct Game {
                 if (std::sscanf(line, "showfps=%d", &v) == 1) showFps = v != 0;
                 if (std::sscanf(line, "showperf=%d", &v) == 1) showPerf = v != 0;  // ab 1.96
                 if (std::sscanf(line, "lod=%d", &v) == 1) lodOn = v != 0;  // ab 1.99
+                if (std::strncmp(line, "name=", 5) == 0) {  // ab 2.03 Name im Mehrspieler
+                    std::string nm(line + 5);
+                    while (!nm.empty() && (nm.back() == '\n' || nm.back() == '\r')) nm.pop_back();
+                    playerName = nm.substr(0, PLAYER_NAME_MAX);
+                }
                 if (std::sscanf(line, "fov=%d", &v) == 1) fovDeg = std::max(FOV_MIN, std::min(FOV_MAX, v));
                 if (std::sscanf(line, "look=%d", &v) == 1) lookPct = std::max(0, std::min(100, v));
                 if (std::sscanf(line, "clock=%d", &v) == 1) showClock = v != 0;
@@ -1653,6 +1673,7 @@ struct Game {
         std::fprintf(f, "optver=182\nshowfps=%d\nfov=%d\n", showFps ? 1 : 0, fovDeg);
         std::fprintf(f, "showperf=%d\n", showPerf ? 1 : 0);  // ab 1.96
         std::fprintf(f, "lod=%d\n", lodOn ? 1 : 0);  // ab 1.99
+        if (!playerName.empty()) std::fprintf(f, "name=%s\n", playerName.c_str());  // ab 2.03
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, lowPerf ? 1 : 0, texRotate ? 1 : 0, invertLook ? 1 : 0);
         for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
@@ -1932,7 +1953,22 @@ struct Game {
         if ((mode != Mode::PLAY && !gameOverlay()) || !worldInit || curSlot < 0) { if (sync) saver.wait(); return; }  // ab 1.73 auch aus Handbuch/Einstellungen im Spiel
         const double t0 = now();
         saveStats();
-        std::vector<uint8_t> buf = {'V', 'X', 'L', '6'};
+        std::vector<uint8_t> buf;
+        buildSave(buf);
+        saveBuildMs = (now() - t0) * 1000.0;
+        if (saver.takeFailure()) LOGE("Speichern fehlgeschlagen (Hintergrund)");
+        saver.submit(slotPath(curSlot), std::move(buf));  // ab 1.66: Schreiben im Hintergrund
+        needsSave = false;
+        lastSaveT = now();
+        if (sync) {
+            saver.wait();
+            if (saver.takeFailure()) { LOGE("Speichern fehlgeschlagen"); needsSave = true; }
+        }
+        mpSavePlayers();  // ab 2.03 Mehrspieler: Inventar und Ort der Mitspieler
+    }
+    // ab 2.03 ausgelagert: den ganzen Spielstand zusammenstellen (Speichern; im Mehrspieler bekommt ihn jeder Mitspieler beim Beitreten)
+    void buildSave(std::vector<uint8_t>& buf) {
+        buf = {'V', 'X', 'L', '6'};
         putU32(buf, world.seed());
         {   // ab 1.69: wer sitzt, steht beim Laden oben auf dem Möbel
             const V3 sp = seated ? V3{seatX + 0.5f, float(seatY) + 1.01f, seatZ + 0.5f} : pos;
@@ -2007,16 +2043,6 @@ struct Game {
         for (int i = 0; i < 3; ++i) putU32(buf, uint32_t(lastDeath[i]));
         saveExtraBlocks(buf);  // ab 1.67
         balloons.resize(balAct);
-
-        saveBuildMs = (now() - t0) * 1000.0;
-        if (saver.takeFailure()) LOGE("Speichern fehlgeschlagen (Hintergrund)");
-        saver.submit(slotPath(curSlot), std::move(buf));  // ab 1.66: Schreiben im Hintergrund
-        needsSave = false;
-        lastSaveT = now();
-        if (sync) {
-            saver.wait();
-            if (saver.takeFailure()) { LOGE("Speichern fehlgeschlagen"); needsSave = true; }
-        }
     }
 
     // ===== ab 1.67: Wegpunkte (Karte) =====
@@ -2213,11 +2239,13 @@ struct Game {
                 while (!kbText.empty() && kbText.back() == ' ') kbText.pop_back();
                 if (kbFor == 1) newCfg.name = kbText;  // ab 1.68: Name einer Welt (leer = "WELT n")
                 else if (kbFor == 2) setBookSearch(kbText);  // ab 1.95 Rezeptsuche
+                else if (kbFor == 3 || kbFor == 4) { const int fw = kbFor; kbOpen = false; kbFor = 0; mpKeyboardDone(fw, kbText); return; }  // ab 2.03 Name, Adresse
                 else if (wpEdit >= 0 && wpEdit < int(waypoints.size()) && !kbText.empty()) waypoints[size_t(wpEdit)].name = kbText;
                 kbOpen = false;
                 if (kbFor == 0) needsSave = true;
                 kbFor = 0;
-            } else if (int(kbText.size()) < (kbFor == 1 ? WORLD_NAME_MAX : WP_NAME_MAX) && !(k.ch == ' ' && kbText.empty())) kbText.push_back(k.ch);
+            } else if (int(kbText.size()) < (kbFor == 1 ? WORLD_NAME_MAX : kbFor == 3 ? PLAYER_NAME_MAX : kbFor == 4 ? 15 : WP_NAME_MAX) && !(k.ch == ' ' && kbText.empty()) &&
+                       !(kbFor == 4 && !(std::isdigit(uint8_t(k.ch)) || k.ch == '.'))) kbText.push_back(k.ch);  // ab 2.03 Adresse: nur Ziffern und Punkte
             if (kbFor == 2 && kbOpen) setBookSearch(kbText);  // ab 1.95: die Liste filtert schon beim Tippen
             return;
         }
@@ -2326,6 +2354,18 @@ struct Game {
     bool loadedWorldX = false, loadedActiveSulfur = false;  // ab 1.86: Spielstand mit zwei Welten (Block 'X')
     bool loadedScaled = false;  // ab 1.69: Spielstand hat schon zehnfache Leben/Mana (Block 'S'); sonst wird umgerechnet
     bool loadGame() {
+        saver.wait();  // ab 1.66: ein noch laufender Hintergrund-Speichervorgang muss fertig sein
+        FILE* f = fopen(slotPath(curSlot).c_str(), "rb");
+        if (!f) return false;
+        std::vector<uint8_t> buf;
+        uint8_t chunkBuf[4096];
+        size_t n;
+        while ((n = fread(chunkBuf, 1, sizeof chunkBuf, f)) > 0) buf.insert(buf.end(), chunkBuf, chunkBuf + n);
+        fclose(f);
+        return loadGameFrom(buf);
+    }
+    // ab 2.03 ausgelagert: Spielstand aus dem Speicher lesen (Datei oder, im Mehrspieler, vom Gastgeber)
+    bool loadGameFrom(const std::vector<uint8_t>& buf) {
         loadedScaled = false;
         loadedSdVer = false;  // ab 1.85
         loadedWorldX = loadedActiveSulfur = false;
@@ -2336,14 +2376,6 @@ struct Game {
         for (bool& f : loadedFav) f = false;
         nightVisionT = 0.f; queensDone.clear();  // ab 1.75
         soupT = 0.f;  // ab 1.78
-        saver.wait();  // ab 1.66: ein noch laufender Hintergrund-Speichervorgang muss fertig sein
-        FILE* f = fopen(slotPath(curSlot).c_str(), "rb");
-        if (!f) return false;
-        std::vector<uint8_t> buf;
-        uint8_t chunkBuf[4096];
-        size_t n;
-        while ((n = fread(chunkBuf, 1, sizeof chunkBuf, f)) > 0) buf.insert(buf.end(), chunkBuf, chunkBuf + n);
-        fclose(f);
 
         const uint8_t* p = buf.data();
         const uint8_t* e = p + buf.size();
@@ -3017,19 +3049,24 @@ struct Game {
     }
     // Weltplatz öffnen: vorhandene Welt laden, sonst eine neue mit zufälligem Seed beginnen
     // Weltplatz öffnen; die Einstellungen (alle Rohstoffe, unsterblich, Inventar behalten) kommen aus worldN.cfg
+    // ab 2.03 Mehrspieler: ein Mitspieler öffnet die Welt des Gastgebers (Einstellungen, Seed und Spielstand kommen über das Netz;
+    // slot = -1, gespeichert wird nichts)
+    const std::vector<uint8_t>* mpJoinBlob = nullptr;
+    WorldCfg mpJoinCfg;
+    uint32_t mpJoinSeed = 0;
     void startSlot(int slot) {
         refreshSlots();
-        const WorldCfg wc = readWorldCfg(slot);
+        const WorldCfg wc = mpJoinBlob ? mpJoinCfg : readWorldCfg(slot);
         godCraft = wc.craft; godImmortal = wc.immortal; keepInv = wc.keep; peaceful = wc.peaceful;
         noclip = wc.noclip; xray = wc.xray; g_xray = xray;  // ab 1.70 (vor dem ersten Mesh)
         dayMode = wc.dayMode;  // ab 1.71
         weatherMode = wc.weather;  // ab 1.72
         wx.init(uint32_t(now() * 1000.0) ^ 0x5bd1e995u);
         wxH = weather::Heights();
-        const bool existing = slotInfo[slot].exists;
+        const bool existing = mpJoinBlob ? true : slotInfo[slot].exists;
         const bool fromCreate = pendingNew && !existing;  // ab 1.47: Seed und Start-Biom vom Erstellen-Bildschirm
         pendingNew = false;
-        const uint32_t seed = existing ? slotInfo[slot].seed : (fromCreate && pendingSeedSet ? pendingSeed : randomSeed());
+        const uint32_t seed = mpJoinBlob ? mpJoinSeed : existing ? slotInfo[slot].seed : (fromCreate && pendingSeedSet ? pendingSeed : randomSeed());
         clearGpu();
         world.reset(seed);
         world.setWorldMode(wgen::Gen::WM_OVERWORLD);  // ab 1.85 zwei Welten: Oberwelt und Schwefeltiefe
@@ -3074,7 +3111,8 @@ struct Game {
         needsSave = false;
         vy = 0; yaw = 0; pitch = 0;
         armedSlot = -1;
-        if (existing && loadGame()) {  // ab 1.48 auch hier mit Ladebalken: Umgebung erzeugen und zeichnen, dann spielen
+        if (existing && (mpJoinBlob ? loadGameFrom(*mpJoinBlob) : loadGame())) {  // ab 1.48 auch hier mit Ladebalken: Umgebung erzeugen und zeichnen, dann spielen
+            if (mpJoinBlob) mpAfterJoinLoad();  // ab 2.03: eigenes Inventar und eigener Ort statt dem des Gastgebers
             int pcx, pcz;
             playerChunk(pcx, pcz);
             preload.clear();
@@ -3512,6 +3550,39 @@ struct Game {
         glBindTexture(GL_TEXTURE_2D, tex);
         return true;
     }
+#include "MpGame.h"  // ab 2.03 Mehrspieler im WLAN
+    // ab 2.03: WLAN-Rundrufe empfangen (Android filtert sie sonst auf vielen Geräten heraus): WifiManager.MulticastLock
+    jobject mpLock = nullptr;
+    void mpMulticast(bool on) {
+        if (!app || !app->activity) return;
+        JNIEnv* env = nullptr;
+        JavaVM* vm = app->activity->vm;
+        if (!vm || vm->AttachCurrentThread(&env, nullptr) != 0 || !env) return;
+        auto bad = [&]() { if (env->ExceptionCheck()) { env->ExceptionClear(); return true; } return false; };
+        if (on && !mpLock) {
+            jobject act = app->activity->clazz;
+            jclass ac = env->GetObjectClass(act);
+            jmethodID gs = ac ? env->GetMethodID(ac, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;") : nullptr;
+            jstring wifiName = (!bad() && gs) ? env->NewStringUTF("wifi") : nullptr;
+            jobject wm = (!bad() && wifiName) ? env->CallObjectMethod(act, gs, wifiName) : nullptr;
+            jclass wc = (!bad() && wm) ? env->FindClass("android/net/wifi/WifiManager") : nullptr;
+            jmethodID cm = (!bad() && wc) ? env->GetMethodID(wc, "createMulticastLock", "(Ljava/lang/String;)Landroid/net/wifi/WifiManager$MulticastLock;") : nullptr;
+            jstring tag = (!bad() && cm) ? env->NewStringUTF("delvehollow") : nullptr;
+            jobject lk = (!bad() && tag) ? env->CallObjectMethod(wm, cm, tag) : nullptr;
+            jclass lc = (!bad() && lk) ? env->FindClass("android/net/wifi/WifiManager$MulticastLock") : nullptr;
+            jmethodID acq = (!bad() && lc) ? env->GetMethodID(lc, "acquire", "()V") : nullptr;
+            if (!bad() && acq) {
+                env->CallVoidMethod(lk, acq);
+                if (!bad()) mpLock = env->NewGlobalRef(lk);
+            }
+        } else if (!on && mpLock) {
+            jclass lc = env->FindClass("android/net/wifi/WifiManager$MulticastLock");
+            jmethodID rel = (!bad() && lc) ? env->GetMethodID(lc, "release", "()V") : nullptr;
+            if (!bad() && rel) { env->CallVoidMethod(mpLock, rel); bad(); }
+            env->DeleteGlobalRef(mpLock);
+            mpLock = nullptr;
+        }
+    }
     // MENU aus dem Spiel: erst das Vorschaubild im nächsten Bild aufnehmen, dann speichern und ins Hauptmenü
     void goMenuSoon() {
         if (mode == Mode::PLAY && worldInit && !dead) { menuAfterThumb = true; return; }
@@ -3526,6 +3597,8 @@ struct Game {
             saveGame(true);
             saveThumb();  // ab 1.70
         }
+        mpStop();  // ab 2.03 Mehrspieler beenden
+        if (curSlot < 0) worldInit = false;
         releaseAll();
         invOpen = false;
         mode = Mode::MENU;  // ab 1.69 wieder ins Hauptmenü (1.68: Weltenauswahl)
@@ -3535,12 +3608,13 @@ struct Game {
 
     bool backHandled() const { return mode != Mode::MENU; }
     void onBack() {  // Zurück-Taste/-Geste: Buch -> Inventar -> geschlossen -> Menü; im Menü beendet das System die App
-        if (mode == Mode::LOADING) { if (travelLoad) return; pendingStartSlot = -1; curSlot = -1; worldInit = false; mode = Mode::WORLDS; refreshSlots(); return; }  // ab 1.85: beim Weltwechsel kein Zurück
-        if (mode == Mode::OPTIONS) { leaveOptions(); return; }
+        if (mode == Mode::LOADING) { if (travelLoad) return; const bool mpBack = mpHostOnStart || mpRole == MP_CLIENT; mpHostOnStart = false; if (mpRole == MP_CLIENT) mpStop(); pendingStartSlot = -1; curSlot = -1; worldInit = false; mode = Mode::WORLDS; refreshSlots(); if (mpBack) openMulti(); return; }  // ab 1.85: beim Weltwechsel kein Zurück
+        if (mode == Mode::OPTIONS) { if (kbOpen && kbFor == 3) { kbOpen = false; kbFor = 0; return; } leaveOptions(); return; }
+        if (mode == Mode::MULTI) { multiBack(); return; }  // ab 2.03
         if (mode == Mode::STATS || mode == Mode::WORLDS) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; mode = Mode::MENU; return; }
         if (mode == Mode::SKINS) { skinBack(); return; }  // ab 1.74
         if (mode == Mode::HANDBOOK) { handbookBack(); return; }
-        if (mode == Mode::CREATE) { if (seedPad) { closeSeedPad(); return; } if (kbOpen) { kbOpen = false; kbFor = 0; return; } mode = Mode::WORLDS; createSlot = -1; return; }
+        if (mode == Mode::CREATE) { if (seedPad) { closeSeedPad(); return; } if (kbOpen) { kbOpen = false; kbFor = 0; return; } mode = mpCreateBackMode(); createSlot = -1; return; }
         if (mode != Mode::PLAY) return;
         if (invOpen) {
             if (mapOpen) { mapOpen = false; return; }  // Karte -> Inventar
@@ -3683,8 +3757,13 @@ struct Game {
         }
         updatePebbles(dt);  // ab 1.61 Steinschleuder
         updateMagic(dt);    // ab 1.67 Mana, Zauberstäbe, Leuchtstäbe
-        playerUpdate(dt);
+        {   // ab 2.03 in festen Teilschritten (höchstens 1/60 s): bei 30 Bildern je Sekunde oder einem Ruckler fiel man sonst bis zu
+            // 2,5 Blöcke in einem Schritt und konnte durch eine dünne Decke rutschen
+            const int n = std::max(1, int(std::ceil(dt / PLAYER_SUBSTEP - 1e-4f)));
+            for (int i = 0; i < n; ++i) playerUpdate(dt / float(n));
+        }
     }
+    static constexpr float PLAYER_SUBSTEP = 1.f / 60.f;
     // Tier zum Zeichnen: Lage, Blickrichtung und Laufphase zwischen dem vorletzten und letzten Welttakt
     Mob interpMob(const Mob& m) const {
         if (!m.hasPrev) return m;
@@ -3701,6 +3780,18 @@ struct Game {
         return r;
     }
     void worldTick(float dt) {
+        if (mpRole == MP_CLIENT) {  // ab 2.03 Mitspieler: Welt, Tiere, Wasser und Öfen rechnet der Gastgeber; hier nur die eigenen Gegenstände
+            for (ItemDrop& d : drops) { d.pp = d.p; d.hasPrev = true; }
+            updateDrops(dt);
+            if (mpOpenKind && !mpAwaitOpen) {  // offener Behälter läuft hier weiter (sein Inhalt geht an den Gastgeber)
+                const auto& k = mpOpenKey;
+                if (mpOpenKind == MC_FURNACE) { auto it = furnaces.find(k); if (it != furnaces.end()) it->second.update(dt); }
+                else if (mpOpenKind == MC_POLY) { auto it = polymers.find(k); if (it != polymers.end()) polymerUpdate(it->second, dt); }
+                else if (mpOpenKind == MC_CRUSH) { auto it = crushers.find(k); if (it != crushers.end()) it->second.update(dt, crushResult); }
+                else if (mpOpenKind == MC_RECYCLER) { auto it = recyclers.find(k); if (it != recyclers.end()) it->second.update(dt); }
+            }
+            return;
+        }
         for (Mob& m : mobs) {  // ab 1.66: Tiere mit seltenerem Takt behalten ihren Ausgangspunkt, bis ihr nächster Schritt dran ist
             if (++m.stepI < m.stepN) continue;
             m.stepI = 0;
@@ -3715,11 +3806,12 @@ struct Game {
         if (world.tickLava(dt)) needsSave = true;  // Lava fließt nach / weicht zurück
         if (world.tickWater(dt)) needsSave = true;  // ab 1.68 Wasser ebenso
         for (auto& kv : recyclers) {  // Recycler arbeiten ebenso weiter (ab 1.38)
+            if (mpLockedByPeer(MC_RECYCLER, kv.first)) continue;  // ab 2.03: rechnet gerade ein Mitspieler
             kv.second.update(dt);
             if (kv.second.busy()) needsSave = true;
         }
         for (auto& kv : polymers) {  // ab 1.73 Polymerisatoren ebenso; in Betrieb leuchtet die Anzeige (Zustand Bit 2)
-            polymerUpdate(kv.second, dt);
+            if (!mpLockedByPeer(MC_POLY, kv.first)) polymerUpdate(kv.second, dt);
             if (kv.second.burn > 0.f) needsSave = true;
             const auto& k = kv.first;
             if (!world.loaded(k[0], k[2]) || world.get(k[0], k[1], k[2]) != POLY_B) continue;
@@ -3728,7 +3820,7 @@ struct Game {
             if (want != m) world.set(k[0], k[1], k[2], POLY_B, uint8_t(want));
         }
         for (auto& kv : crushers) {  // ab 1.76 Zerkleinerer ebenso; in Betrieb leuchtet der rote Knopf (Zustand Bit 2)
-            kv.second.update(dt, crushResult);
+            if (!mpLockedByPeer(MC_CRUSH, kv.first)) kv.second.update(dt, crushResult);
             const bool on = kv.second.burn > 0.f && !kv.second.idle;
             if (on) needsSave = true;
             const auto& k = kv.first;
@@ -3738,7 +3830,7 @@ struct Game {
             if (want != m) world.set(k[0], k[1], k[2], CRUSHER_B, uint8_t(want));
         }
         for (auto& kv : furnaces) {  // Öfen arbeiten weiter, auch wenn man weit weg ist
-            kv.second.update(dt);
+            if (!mpLockedByPeer(MC_FURNACE, kv.first)) kv.second.update(dt);
             if (kv.second.burn > 0.f && !kv.second.idle) needsSave = true;
             // brennt er, zeigt der Block Feuer und leuchtet (FURNACE_LIT), sonst wieder der normale Ofen
             const auto& k = kv.first;
@@ -4313,11 +4405,13 @@ struct Game {
 
     void spawnDropStack(const Stack& st, float x, float y, float z) {
         if (st.empty()) return;
+        if (mpLootTo >= 0) { mpLootBuf.push_back(st); return; }  // ab 2.03 Beute für einen Mitspieler
         spawnDrop(st.type, x, y, z);
         drops.back().count = st.count;
         drops.back().dmg = st.dmg;
     }
     void spawnDrop(uint8_t type, float x, float y, float z) {
+        if (mpLootTo >= 0) { mpLootBuf.push_back(Stack{type, 1, 0}); return; }  // ab 2.03 Beute für einen Mitspieler
         ItemDrop d;
         d.p = {x, y, z};
         d.v = {(frand() - 0.5f) * 2.2f, 2.0f + frand() * 1.5f, (frand() - 0.5f) * 2.2f};
@@ -4336,7 +4430,14 @@ struct Game {
         if (inv.hasBag()) for (const Stack& s : inv.bag) if (ok(s)) return true;
         return false;
     }
+    // ab 2.03 in festen Teilschritten (höchstens 1/60 s): fallende Gegenstände rutschen bei einem Ruckler nicht mehr durch den Boden
+    static constexpr float DROP_SUBSTEP = 1.f / 60.f;
     void updateDrops(float dt) {
+        if (dt <= 0.f) return;
+        const int n = std::max(1, int(std::ceil(dt / DROP_SUBSTEP - 1e-4f)));
+        for (int i = 0; i < n; ++i) updateDropsStep(dt / float(n));
+    }
+    void updateDropsStep(float dt) {
         const float hr = 0.15f;
         for (size_t i = 0; i < drops.size();) {
             ItemDrop& d = drops[i];
@@ -4350,7 +4451,10 @@ struct Game {
             if (solid((int)std::floor(d.p.x), (int)std::floor(d.p.y), (int)std::floor(nz))) d.v.z = 0.f; else d.p.z = nz;
             const float ny = d.p.y + d.v.y * dt;
             if (d.v.y < 0.f && solid((int)std::floor(d.p.x), (int)std::floor(ny - hr), (int)std::floor(d.p.z))) {
-                d.p.y = std::floor(ny - hr) + 1.f + hr;  // liegt auf dem Boden
+                // liegt auf dem Boden: ab 2.03 auf dem obersten festen Block zwischen Start und Ziel (vorher eine Zelle über dem Ziel)
+                int ly = (int)std::floor(ny - hr);
+                while (float(ly + 1) + hr < d.p.y && solid((int)std::floor(d.p.x), ly + 1, (int)std::floor(d.p.z))) ++ly;
+                d.p.y = std::min(d.p.y, float(ly) + 1.f + hr);
                 d.v.y = 0.f;
                 const float f = std::max(0.f, 1.f - 10.f * dt);
                 d.v.x *= f;
@@ -4632,6 +4736,7 @@ struct Game {
             graves.erase(key);
         }
         removeBlockWithDrops(x, y, z, b, br.harvest, true);
+        if (mpRole == MP_CLIENT) contents.clear();  // ab 2.03: den Inhalt schickt der Gastgeber (er hat den aktuellen Stand)
         for (auto& st : contents) spawnDropStack(st, x + 0.5f, y + 0.5f, z + 0.5f);
         furnaces.erase(key);
         chests.erase(key);
@@ -4936,6 +5041,7 @@ struct Game {
             Grave& g = graves[std::array<int, 3>{gx, gyy, gz}];
             g = Grave();
             for (int k = 0; used < all.size() && k < GRAVE_SLOTS; ++used, ++k) g.slots[k] = all[used];
+            mpSendGrave({gx, gyy, gz});  // ab 2.03
         }
         for (size_t i = used; i < all.size(); ++i) spawnDropStack(all[i], pos.x, pos.y + 1.f, pos.z);
         needsSave = true;
@@ -5345,11 +5451,16 @@ struct Game {
         mobSpawnT += dt;
         if (mobSpawnT >= 20.f) {
             mobSpawnT = 0.f;
+            // ab 2.03 Mehrspieler: abwechselnd um den Gastgeber und um einen Mitspieler
+            float cx0 = pos.x, cz0 = pos.z;
+            if (mpRole == MP_HOST && !mpPeers.empty()) {
+                const int pick = int(mrnd() * float(mpPeers.size() + 1)) % int(mpPeers.size() + 1);
+                if (pick > 0 && mpPeers[size_t(pick - 1)].joined && mpPeers[size_t(pick - 1)].hasPos) { cx0 = mpPeers[size_t(pick - 1)].x; cz0 = mpPeers[size_t(pick - 1)].z; }
+            }
             int near = 0;
-            for (const Mob& m : mobs) if (m.type != MOB_CRYPT && m.type != MOB_CROC && m.type != MOB_GHOST && m.type != MOB_EAGLE && m.type != MOB_MUMMY && m.type != MOB_TROLL && m.type != MOB_YETI && std::fabs(m.x - pos.x) < 128.f && std::fabs(m.z - pos.z) < 128.f) ++near;
+            for (const Mob& m : mobs) if (m.type != MOB_CRYPT && m.type != MOB_CROC && m.type != MOB_GHOST && m.type != MOB_EAGLE && m.type != MOB_MUMMY && m.type != MOB_TROLL && m.type != MOB_YETI && std::fabs(m.x - cx0) < 128.f && std::fabs(m.z - cz0) < 128.f) ++near;
             if (near < 10 && !offsets.empty()) {
-                int pcx, pcz;
-                playerChunk(pcx, pcz);
+                const int pcx = World::floorDiv(int(std::floor(cx0)), CX), pcz = World::floorDiv(int(std::floor(cz0)), CZ);
                 const auto& o = offsets[size_t(mrnd() * float(offsets.size())) % offsets.size()];
                 const int d2 = o.first * o.first + o.second * o.second;
                 const int cheb = std::max(std::abs(o.first), std::abs(o.second));
@@ -5381,7 +5492,7 @@ struct Game {
             Mob& m = mobs[i];
             const float effMul = m.slowT > 0.f ? 0.35f : 1.f;  // ab 1.67: Frost verlangsamt
             const bool stunned = m.stunT > 0.f;                // ab 1.67: Blitz lähmt (keine Bewegung, kein Angriff)
-            if ((m.type == MOB_CRYPT || m.type == MOB_CROC || m.type == MOB_GHOST || m.type == MOB_MUMMY || m.type == MOB_TROLL || m.type == MOB_YETI || mobClimbs(m.type)) && (std::fabs(m.x - pos.x) > 80.f || std::fabs(m.z - pos.z) > 80.f)) {  // weit weg: verschwindet
+            if ((m.type == MOB_CRYPT || m.type == MOB_CROC || m.type == MOB_GHOST || m.type == MOB_MUMMY || m.type == MOB_TROLL || m.type == MOB_YETI || mobClimbs(m.type)) && (std::fabs(m.x - pos.x) > 80.f || std::fabs(m.z - pos.z) > 80.f) && !mpNearAnyPeer(m.x, m.z, 80.f)) {  // weit weg: verschwindet (ab 2.03 von allen Spielern)
                 mobs[i] = mobs.back(); mobs.pop_back(); continue;
             }
             if (skinHumanoid(m.type) && (m.vanish >= 0.f || (ghostDay && m.hp > 0.f))) {  // ab 1.72: bei Tagesanbruch versinkt die Mumie im Sand (ab 1.73 Troll und Yeti ebenso)
@@ -5458,26 +5569,29 @@ struct Game {
                 if (m.hurt <= 0.f && m.aggroT <= 0.f) { ++i; continue; }
                 m.stepI = 0; m.stepN = 1;  // getroffen: sofort wieder jeden Takt
             }
+            // ab 2.03 Mehrspieler: Ziel ist der nächste lebende Spieler (Gastgeber oder Mitspieler)
+            float tpx = pos.x, tpy = pos.y, tpz = pos.z; int tWho = -1; bool tDead = dead;
+            if (mpRole == MP_HOST) mpNearestPlayer(m.x, m.z, tpx, tpy, tpz, tWho, tDead);
             {
-                const float fdx = m.x - pos.x, fdz = m.z - pos.z, fd2 = fdx * fdx + fdz * fdz;
+                const float fdx = m.x - tpx, fdz = m.z - tpz, fd2 = fdx * fdx + fdz * fdz;
                 const bool calm = m.aggroT <= 0.f && m.chaseT <= 0.f && m.hurt <= 0.f && m.panicT <= 0.f && m.poisonLeft <= 0.f && m.onGround && !mobHunts(m.type) &&
                                   m.dotT <= 0.f && m.slowT <= 0.f && m.stunT <= 0.f;
                 m.stepN = !calm ? 1 : (fd2 > 64.f * 64.f ? 8 : (fd2 > 40.f * 40.f ? 4 : (fd2 > 24.f * 24.f ? 2 : 1)));
             }
             const float dtS = dt * float(m.stepN);
-            const bool nearP = std::fabs(m.x - pos.x) < MOB_RANGE && std::fabs(m.z - pos.z) < MOB_RANGE;  // nur bis 4 Chunks
+            const bool nearP = std::fabs(m.x - tpx) < MOB_RANGE && std::fabs(m.z - tpz) < MOB_RANGE;  // nur bis 4 Chunks (ab 2.03 um jeden Spieler)
             if (nearP && world.loaded((int)std::floor(m.x), (int)std::floor(m.z))) {
                 // Gruftschreiter: jagt den Spieler in der Nähe. Tiere, die sich wehren (Fuchs, Krabbe, Krokodil, Wildschwein, Skorpion),
                 // tun das nur nach einem Treffer (aggroT). Beide beißen höchstens einmal pro Sekunde für 2 Herzen.
                 m.aggroT = std::max(0.f, m.aggroT - dtS);
                 if (!calmMobs() && !stunned && (mobHunts(m.type) || m.type == MOB_GHOST || m.aggroT > 0.f)) {  // friedlich (ab 1.47): niemand greift an
                     m.attackCD = std::max(0.f, m.attackCD - dtS);
-                    const float dx = pos.x - m.x, dz = pos.z - m.z, dy = pos.y - m.y, hd = std::sqrt(dx * dx + dz * dz);
+                    const float dx = tpx - m.x, dz = tpz - m.z, dy = tpy - m.y, hd = std::sqrt(dx * dx + dz * dz);
                     m.rage = nightHunter(m.type) ? nightK : 0.f;  // ab 1.73: nachts schneller und aufmerksamer
                     float range = mobClimbs(m.type) ? 20.f : (mobHunts(m.type) || m.type == MOB_GHOST) ? 14.f + 8.f * m.rage : 24.f;  // ab 1.75 Spinnen: 20 Blöcke
                     if (m.aggroT <= 0.f && m.chaseT <= 0.f && wearsAcc(ACC_SHADOW)) range *= ACC_SHADOW_MUL;  // ab 1.95 Schattenmantel: erst viel näher bemerkt
-                    if (dead || hd > 32.f) m.aggroT = 0.f;  // Spieler weg: der Ärger ist vorbei
-                    if (!dead && hd < range && std::fabs(dy) < (mobClimbs(m.type) ? 14.f : 5.f)) {  // Spinnen klettern hinterher
+                    if (tDead || hd > 32.f) m.aggroT = 0.f;  // Spieler weg: der Ärger ist vorbei
+                    if (!tDead && hd < range && std::fabs(dy) < (mobClimbs(m.type) ? 14.f : 5.f)) {  // Spinnen klettern hinterher
                         m.burrowT = 0.f;  // eine eingegrabene Krabbe kommt heraus
                         m.chaseT = 0.25f;
                         m.targetYaw = std::atan2(dx, -dz);
@@ -5489,7 +5603,8 @@ struct Game {
                                 // ab 1.73 auch Yeti und Geist (der Geist nachts), Troll 3,5 Herzen
                                 const float dmg = m.type == MOB_SPIDER ? 2.f : m.type == MOB_QUEEN ? 8.f :  /* ab 1.75 Spinne 1 Herz, Königin 4 Herzen */
                                                   nightHunter(m.type) ? NIGHT_HUNTER_DMG :  /* ab 1.94 alle gleich: 50 HP ohne Rüstung */ ((mobHunts(m.type) || m.type == MOB_GHOST) ? 6.f : 4.f);
-                                if (!ratProof) { const float hp0 = hp; hurt(dmg, false, causeMob(m.type)); thornsBack(m, hp0); if (hp < hp0) knockFrom(m.x, m.z, knockFor(dmg), 4.f); }  // ab 1.91 mit Rückstoß, ab 1.95 Dornenreif
+                                if (tWho >= 0) mpHurtPeer(tWho, dmg, causeMob(m.type), m.x, m.z);  // ab 2.03 trifft einen Mitspieler (Rüstung rechnet er selbst)
+                                else if (!ratProof) { const float hp0 = hp; hurt(dmg, false, causeMob(m.type)); thornsBack(m, hp0); if (hp < hp0) knockFrom(m.x, m.z, knockFor(dmg), 4.f); }  // ab 1.91 mit Rückstoß, ab 1.95 Dornenreif
                                 else sfx.play(SM_STONE, SK_HIT, 0.4f);
                             }
                         }
@@ -5684,6 +5799,10 @@ struct Game {
         mobSound(m, 1);  // ab 1.62: Todesgeräusch
         if (m.type < GameStats::MOBS) ++stats.kills[m.type];
         mobs.erase(mobs.begin() + long(i));
+        if (mpRole == MP_CLIENT) return;  // ab 2.03: die Beute kommt vom Gastgeber
+        mpOnMobKilled(m);
+        mpLootTo = (mpRole == MP_HOST && m.hitBy >= 0 && mpPeerById(m.hitBy)) ? m.hitBy : -1;  // getötet von einem Mitspieler: Beute an ihn
+        mpLootBuf.clear();
         const float y = m.y + 0.4f;
         if (m.type == MOB_SCORPION || m.type == MOB_CRAB || m.type == MOB_SALTCRAB) {  // 1-3 Chitin (ab 1.85 auch die Salzkrabbe) (Skorpion dazu weiterhin die Giftflasche)
             const int n = 1 + int(mrnd() * 3.f) % 3;
@@ -5719,6 +5838,11 @@ struct Game {
         if (m.type == MOB_BOAR || m.type == MOB_FOX || m.type == MOB_RFOX || m.type == MOB_LYNX) {  // Wildschwein, Fuchs und Luchs: zusätzlich 1-3 Leder
             const int n = 1 + int(mrnd() * 3.f) % 3;
             for (int k = 0; k < n; ++k) spawnDrop(LEATHER, m.x, y, m.z);
+        }
+        if (mpLootTo >= 0) {  // ab 2.03
+            if (MpPeer* lp = mpPeerById(mpLootTo)) mpSendLoot(*lp, m.x, m.y + 0.4f, m.z, mpLootBuf);
+            mpLootTo = -1; mpLootBuf.clear();
+            return;
         }
         {   // ab 2.01 leiser mit der Entfernung (vorher überall gleich laut, auch bei Tieren weit weg)
             const float ddx = m.x - pos.x, ddy = m.y - pos.y, ddz = m.z - pos.z;
@@ -5767,6 +5891,7 @@ struct Game {
         }
         if (calmMobs() || (!mobHunts(m.type) && !mobDefends(m.type))) m.targetYaw = std::atan2(d.x, -d.z);  // vom Spieler weg
         sfx.playRec(REC_MOBHIT, 0.7f);  // ab 1.46: Trefferaufnahme für alle Tiere
+        mpSendHit(m);  // ab 2.03 Mitspieler: der Gastgeber übernimmt den Treffer
         if (m.hp <= 0.f && m.type != MOB_GHOST) killMob(size_t(best));  // der Geist versinkt stattdessen (updateMobs)
         needsSave = true;
     }
@@ -6725,6 +6850,7 @@ struct Game {
     }
     // Springt man ins Schwefelloch und versinkt bis zur Brust im Nebel, geht es in die andere Welt
     void checkPortal(float dt) {
+        if (mpRole != MP_NONE) { (void)dt; return; }  // ab 2.03: im Mehrspieler ist der Schwefelbruch gesperrt
         portalFade = std::max(0.f, portalFade - dt * 1.2f);
         portalMsgT = std::max(0.f, portalMsgT - dt);
         portalCd = std::max(0.f, portalCd - dt);
@@ -7956,6 +8082,7 @@ struct Game {
             }
             for (size_t k = v0; k < V.size(); ++k) V[k].sky = light;
         }
+        if (mpActive()) mpPeerMeshes(V, maxD);  // ab 2.03 Mitspieler
         for (size_t i = 0; i < balloons.size(); ++i) {
             const Balloon& b = balloons[i];
             const float dx = b.x - pos.x, dz = b.z - pos.z;
@@ -8286,6 +8413,8 @@ struct Game {
         if (!placeTarget(h, bx, by, bz)) return;
         uint8_t target = h.hit ? world.get(h.x, h.y, h.z) : uint8_t(AIR);
         if (isCraftTable(target)) { openScreen(1); gatherTableChests(h.x, h.y, h.z); openBook(); return; }  // ab 1.71 gleich die Liste (kein Gitter mehr)
+        if (const int mk = mpContKindAt(target); mk && mk != MC_GRAVE && mpBeforeOpen(mk, {h.x, h.y, h.z})) return;  // ab 2.03 Mehrspieler: erst fragen
+        if (target == GRAVE && mpBeforeOpen(MC_GRAVE, {h.x, h.y, h.z})) return;
         if (isRecycler(target)) {
             recyclerKey = {h.x, h.y, h.z};
             recyclers[recyclerKey];  // legt ihn an, falls es ihn noch nicht gibt
@@ -9171,7 +9300,8 @@ struct Game {
         const double tStart = now();
         if (now() - lastUnloadT > 3.0) {  // alle 3 s: unveränderte Chunks weit außerhalb der Sichtweite freigeben
             lastUnloadT = now();
-            world.unloadFar(pcx, pcz, fullR() + 3);
+            if (mpRole == MP_HOST && !mpPeers.empty()) world.unloadFar(pcx, pcz, fullR() + 3, [&](int cx, int cz) { return mpChunkNearPeer(cx, cz, MOB_CHUNKS + 2); });  // ab 2.03
+            else world.unloadFar(pcx, pcz, fullR() + 3);
         }
         {   // 1. fertig erzeugte Chunks übernehmen (schnell: nur einhängen)
             GenResult gr;
@@ -9236,6 +9366,31 @@ struct Game {
             std::stable_partition(loadOrder.begin(), loadOrder.end(), [&](const std::pair<int, int>& o) { return editChunks.count(ckey(pcx + o.first, pcz + o.second)) != 0; });
             loadOrderYaw = 1e9f;  // Reihenfolge beim nächsten Mal wieder nach Blickrichtung
         }
+        if (mpRole == MP_HOST) {  // ab 2.03: Umgebung der Mitspieler laden (für Tiere, Wasser und Öfen dort; gezeichnet wird sie hier nicht)
+            for (const MpPeer& p : mpPeers) {
+                if (!p.joined || !p.hasPos) continue;
+                const int qcx = World::floorDiv(int(std::floor(p.x)), CX), qcz = World::floorDiv(int(std::floor(p.z)), CZ);
+                const int R = MOB_CHUNKS;
+                for (int dx = -R; dx <= R; ++dx)
+                    for (int dz = -R; dz <= R; ++dz) {
+                        if (dx * dx + dz * dz > R * R + R) continue;
+                        const int cx = qcx + dx, cz = qcz + dz;
+                        const int64_t k = ckey(cx, cz);
+                        if (!world.find(cx, cz)) {
+                            if (!pendingGen.count(k) && genFlight < GEN_MAX) {
+                                const int sv = world.sdVerFor(cx, cz);
+                                workers.pushGen(GenJob{cx, cz, world.seed(), genEpoch, world.terrain(), sv, world.worldMode()});
+                                world.noteSdVer(cx, cz, sv);
+                                pendingGen.insert(k);
+                                ++genFlight;
+                            }
+                        } else if (!spawnedChunks.count(k) && std::abs(dx) <= MOB_CHUNKS && std::abs(dz) <= MOB_CHUNKS) {
+                            spawnedChunks.insert(k);
+                            if (mrnd() < 0.10f) spawnPack(cx, cz);
+                        }
+                    }
+            }
+        }
         int remeshBudget = 3;  // ab 1.66: höchstens 3 Neubauten schon vorhandener Chunks je Bild (Spieler-Änderungen ausgenommen)
         for (auto& o : loadOrder) {
             const int cx = pcx + o.first, cz = pcz + o.second;
@@ -9257,7 +9412,7 @@ struct Game {
                 continue;
             }
             Chunk& c = *cp;
-            if (!spawnedChunks.count(k) && std::abs(o.first) <= MOB_CHUNKS && std::abs(o.second) <= MOB_CHUNKS) {
+            if (mpRole != MP_CLIENT && !spawnedChunks.count(k) && std::abs(o.first) <= MOB_CHUNKS && std::abs(o.second) <= MOB_CHUNKS) {
                 // erster Besuch (ab 1.35 erst, wenn der Chunk höchstens 4 Chunks entfernt ist): mit 10 % Wahrscheinlichkeit eine Gruppe Tiere
                 spawnedChunks.insert(k);
                 if (mrnd() < 0.10f) spawnPack(cx, cz);
@@ -10288,7 +10443,10 @@ struct Game {
         if (screenMode == 4) {  // Rezeptbuch; ab 1.48 steht der Name des gewählten Rezepts darüber
             drawBook();
             const auto& R = bookRecipes();
-            if (bookSel >= 0 && bookSel < int(R.size())) drawItemLabel(lang::tr(stackName(Stack{R[bookSel].out, 1, R[bookSel].outDmg})), bookGeo().tabY - H * 0.02f);  // ab 1.74 über dem Rahmen (mit den Rubriken), nicht mehr darin
+            if (bookSel >= 0 && bookSel < int(R.size())) {  // ab 1.74 über dem Rahmen (mit den Rubriken), nicht mehr darin
+                const Stack outS{R[bookSel].out, 1, R[bookSel].outDmg};
+                drawItemLabel(lang::tr(stackName(outS)), bookGeo().tabY - H * 0.02f, effectText(outS));  // ab 2.03 mit Wirkung (wie im Inventar)
+            }
             return;
         }
         rect(0, 0, (float)W, (float)H, 0, 0, 0, 0.55f);
@@ -10447,7 +10605,7 @@ struct Game {
             float ax = 0, ay = 0, s = H * 0.088f;
             for (auto& u : uiSlots) if (u.st == &curFurnace().in) { ax = u.x; ay = u.y; s = u.s; }
             const char* h1 = crushOpen ? "ZERKLEINERER" : "POLYMERISATOR";
-            const char* h2 = crushOpen ? "STEIN ZU KIES, KIES ZU SAND" : "ERDOELEIMER UND KOHLE: 16 GRANULAT";
+            const char* h2 = crushOpen ? "STEIN ZU KIES, KIES ZU SAND" : "ERDOEL UND KOHLE ODER WALFETT: 16 GRANULAT";
             const float wdt = s * 4.2f, cx = ax + s * 0.5f;
             const float p1 = fitPx(h1, wdt, std::floor(H * 0.0058f)), p2 = fitPx(h2, wdt, std::floor(H * 0.0042f));
             drawTextShadowC(h1, cx, ay - s * 0.95f, p1, 0.90f, 0.90f, 0.92f);
@@ -11027,15 +11185,15 @@ struct Game {
     }
 
     // ----- ab 1.68: Hauptmenü: Knöpfe untereinander -----
-    static constexpr int MAIN_BTNS = 6;  // ab 1.74 mit SKINS
+    static constexpr int MAIN_BTNS = 7;  // ab 1.74 mit SKINS, ab 2.03 mit MEHRSPIELER (WELTEN heißt jetzt EINZELSPIELER)
     static const char* mainBtnLabel(int i) {
-        static const char* L[MAIN_BTNS] = {"WELTEN", "OPTIONEN", "STATISTIKEN", "HANDBUCH", "SKINS", "SPIEL VERLASSEN"};
+        static const char* L[MAIN_BTNS] = {"EINZELSPIELER", "MEHRSPIELER", "OPTIONEN", "STATISTIKEN", "HANDBUCH", "SKINS", "SPIEL VERLASSEN"};
         return L[i];
     }
     void mainBtnRect(int i, float& x, float& y, float& w, float& h) const {
-        w = std::min(W * 0.6f, H * 0.70f); h = H * 0.080f;
+        w = std::min(W * 0.6f, H * 0.70f); h = H * 0.072f;
         x = (W - w) * 0.5f;
-        y = H * 0.285f + float(i) * H * 0.104f;
+        y = H * 0.275f + float(i) * H * 0.0925f;
     }
     void drawMenu() {
         const MenuGeo m = menuGeo();
@@ -11056,6 +11214,7 @@ struct Game {
         const char* ver = "VERSION " DELVEHOLLOW_VERSION;
         const float vp = std::max(1.f, std::floor(H * 0.0050f));
         drawText(ver, W - textW(ver, vp) - H * 0.03f, H - 7 * vp - H * 0.03f, vp, 0.75f, 0.75f, 0.78f, 1.f);
+        mpDrawNote();  // ab 2.03 (z. B. Verbindung zum Gastgeber verloren)
     }
     void menuTap(float x, float y) {
         for (int i = 0; i < MAIN_BTNS; ++i) {
@@ -11065,10 +11224,11 @@ struct Game {
             sfx.playFx(FX_CLICK, 0.6f);
             armedSlot = -1;
             if (i == 0) { refreshSlots(); mode = Mode::WORLDS; }
-            else if (i == 1) openOptions();
-            else if (i == 2) mode = Mode::STATS;
-            else if (i == 3) openHandbook();
-            else if (i == 4) openSkins();  // ab 1.74
+            else if (i == 1) { refreshSlots(); openMulti(); }  // ab 2.03
+            else if (i == 2) openOptions();
+            else if (i == 3) mode = Mode::STATS;
+            else if (i == 4) openHandbook();
+            else if (i == 5) openSkins();  // ab 1.74
             else quitApp();
             return;
         }
@@ -11080,7 +11240,7 @@ struct Game {
         drawTitle(H * 0.035f, std::max(2.f, std::floor(m.titlePx * 0.55f)));
         drawBackArrow();
         const float hp0 = std::floor(H * 0.0085f);
-        drawTextShadowC("WELTEN", W * 0.5f, H * 0.17f, fitPx("WELTEN", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);
+        drawTextShadowC("EINZELSPIELER", W * 0.5f, H * 0.17f, fitPx("EINZELSPIELER", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);  // ab 2.03 (vorher WELTEN)
         if (armedSlot >= 0 && now() - armedT > 4.0) armedSlot = -1;
         const float lp = std::floor(H * 0.0085f);
         // alle Namen gleich groß (der längste bestimmt die Größe); ab 1.94 höchstens so hoch, dass sie über dem Vorschaubild enden
@@ -12077,7 +12237,7 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 11, OPT_TABS = 3;  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 12, OPT_TABS = 3;  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
@@ -12085,7 +12245,7 @@ struct Game {
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 9}, {3, 5, 6, 10}, {8}};
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 9, 11}, {3, 5, 6, 10}, {8}};
         return T[t];
     }
     struct OptGeo {
@@ -12185,12 +12345,13 @@ struct Game {
         else if (i == 8) { name = "MUSIK"; value = musicAlways ? "IMMER" : "NORMAL"; }  // ab 1.85
         else if (i == 9) { name = "LEISTUNGSANZEIGE"; value = showPerf ? "AN" : "AUS"; }  // ab 1.96
         else if (i == 10) { name = "LOD"; value = lodOn ? "AN" : "AUS"; }  // ab 1.99
+        else if (i == 11) { name = "SPIELERNAME"; value = playerName.empty() ? "-" : playerName.c_str(); }  // ab 2.03
         else { name = "BLICK UMKEHREN"; value = invertLook ? "AN" : "AUS"; }
     }
     bool optToggleOn(int i) const {
         switch (i) {
             case 0: return showCoords; case 1: return true; case 2: return autoJump; case 3: return showFps;
-            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; default: return invertLook;
+            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; default: return invertLook;
         }
     }
     // ab 1.48: feste Schriftgröße für eine Gruppe von Knöpfen. gen(out) liefert alle Texte, die dort je stehen können
@@ -12251,7 +12412,7 @@ struct Game {
             line(bxp + c, ty + c - d, bxp + c, ty + c + d, th, 1, 1, 1, 1.f);
         }
         const float togPx = stablePx([&](std::vector<std::string>& o) {  // alle Namen und alle möglichen Werte
-            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE", "LOD",
+            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE", "LOD", "SPIELERNAME",
                                   "AN", "AUS", "DEUTSCH", "ENGLISCH", "MUSIK", "NORMAL", "IMMER"}) o.push_back(lang::tr(s));
         }, g.togW * 0.88f, std::floor(H * 0.0072f));
         for (int i = 0; i < OPT_TOGGLES; ++i) {  // Schalter (ab 1.97 alle grau)
@@ -12266,8 +12427,14 @@ struct Game {
             drawTextShadowC(nm, g.togX[i] + g.togW * 0.5f, top, tp, 0.85f, 0.85f, 0.88f);
             drawTextShadowC(val, g.togX[i] + g.togW * 0.5f, top + 7.f * tp + lineGap, tp, 1.f, 1.f, 1.f);
         }
+        if (kbOpen && kbFor == 3) {  // ab 2.03 Name im Mehrspieler
+            rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.55f);
+            drawTextShadowC("DEIN NAME IM MEHRSPIELER", W * 0.5f, H * 0.12f, std::max(2.f, std::floor(H * 0.0060f)), 1.f, 0.9f, 0.5f);
+            drawKeyboard();
+        }
     }
     void optionsTap(float x, float y) {
+        if (kbOpen && kbFor == 3) { keyboardTap(x, y); return; }  // ab 2.03 Name im Mehrspieler
         const OptGeo g = optGeo();
         auto in = [&](float rx, float ry, float rw, float rh) { return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh; };
         if (backArrowHit(x, y)) { leaveOptions(); return; }
@@ -12289,6 +12456,7 @@ struct Game {
                 else if (i == 8) setMusicAlways(!musicAlways);  // ab 1.85
                 else if (i == 9) showPerf = !showPerf;  // ab 1.96
                 else if (i == 10) lodOn = !lodOn;  // ab 1.99 (umgestellt wird im nächsten Bild, siehe lodUpdate)
+                else if (i == 11) { kbFor = 3; kbText = playerName; kbOpen = true; pad.fsel = -1; sfx.playFx(FX_CLICK, 0.6f); return; }  // ab 2.03 Name
                 else invertLook = !invertLook;  // ab 1.68
                 saveOptions();
                 sfx.playFx(FX_CLICK, 0.6f);
@@ -12369,7 +12537,7 @@ struct Game {
 
     void renderMenuContent() {
         if (mode == Mode::LOADING) drawLoading(); else if (mode == Mode::OPTIONS) drawOptions(); else if (mode == Mode::STATS) drawStats(); else if (mode == Mode::CREATE) drawCreate();
-        else if (mode == Mode::WORLDS) drawWorlds(); else if (mode == Mode::HANDBOOK) drawHandbook(); else if (mode == Mode::SKINS) drawSkins(); else drawMenu();
+        else if (mode == Mode::WORLDS) drawWorlds(); else if (mode == Mode::MULTI) drawMulti(); else if (mode == Mode::HANDBOOK) drawHandbook(); else if (mode == Mode::SKINS) drawSkins(); else drawMenu();
     }
     void renderMenu() {
         glViewport(insL, insB, W, H);  // ab 1.73 sicherer Bereich
@@ -12589,7 +12757,7 @@ struct Game {
         if (kbOpen) { keyboardTap(x, y); return; }  // ab 1.68: Name
         const CreateGeo g = createGeo();
         auto in = [&](float rx, float ry, float rw, float rh) { return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh; };
-        if (backArrowHit(x, y)) { sfx.playFx(FX_CLICK, 0.6f); mode = Mode::WORLDS; createSlot = -1; return; }
+        if (backArrowHit(x, y)) { sfx.playFx(FX_CLICK, 0.6f); mode = mpCreateBackMode(); createSlot = -1; return; }
         if (in(g.x, g.nameY, g.w, g.h)) {  // Name: Tastatur öffnen
             sfx.playFx(FX_CLICK, 0.6f);
             kbFor = 1; kbText = newCfg.name; kbOpen = true; pad.fsel = -1;
@@ -13791,7 +13959,9 @@ struct Game {
     static constexpr int TABLE_CHEST_R = 16;
     void gatherTableChests(int x, int y, int z) {
         inv.ext.clear();
+        if (mpRole == MP_CLIENT) return;  // ab 2.03: Truhen gehören dem Gastgeber
         for (auto& kv : chests) {
+            if (mpLockedByPeer(MC_CHEST, kv.first)) continue;
             const int dx = kv.first[0] - x, dy = kv.first[1] - y, dz = kv.first[2] - z;
             if (dx * dx + dy * dy + dz * dz > TABLE_CHEST_R * TABLE_CHEST_R) continue;
             { const uint8_t cb = world.get(kv.first[0], kv.first[1], kv.first[2]); if (!isChest(cb) && cb != PHANTOM_CHEST) continue; }
@@ -13827,6 +13997,7 @@ struct Game {
         bookReturn = screenMode; screenMode = 4; bookPage = 0; bookSel = -1;
     }
     void closeInventory() {
+        mpOnClose();  // ab 2.03 Mehrspieler: Behälter freigeben
         favMode = false;  // ab 1.95
         if (kbOpen && kbFor == 2) { kbOpen = false; kbFor = 0; }  // ab 1.95 Tastatur der Rezeptsuche
         crushOpen = false;  // ab 1.76
@@ -14784,7 +14955,8 @@ struct Game {
         if (!dead) drawBagButton();
         if (!dead && invOpen && !mapOpen) { drawCameraButton(); drawHandbookButton(); drawOptionsButton(); }  // nur bei geöffnetem Inventar wählbar (Handbuch ab 1.72, Einstellungen ab 1.73)
         if (!invOpen && !dead && showCoords) drawCoords();
-        if (!invOpen) { drawDmgNums(); drawWaypointsWorld(); }  // ab 1.67
+        if (!invOpen) { drawDmgNums(); drawWaypointsWorld(); if (mpActive()) mpDrawNames(); }  // ab 1.67, ab 2.03 Namen der Mitspieler
+        mpDrawNote();
         if (showClock && !dead) drawClock();
         if (showFps) drawFps();
         if (showPerf && !dead && !invOpen) drawPerf(); else perfBox[2] = 0.f;  // ab 1.96 (nicht bei offenem Inventar: dort liegen Knöpfe)
@@ -14826,9 +14998,12 @@ struct Game {
             const double t1 = now();
             update(dt);
             updateMusic(dt);
+            mpFrame(dt);  // ab 2.03 Mehrspieler
+            if (mpHostOnStart && worldInit && mode == Mode::PLAY) { mpHostOnStart = false; mpHostStart(); }
             const double t2 = now();
             stream();
             const double t3 = now();
+            if (mpActive()) mpUploadSkins();
             render();
             perfAdd(t - perfLastFrameT, t2 - t1, t3 - t2, now() - t3);  // ab 1.96 Leistungsanzeige
             perfLastFrameT = t;
@@ -14838,6 +15013,8 @@ struct Game {
             sfx.mixer.setLoopTargetN(1, 0.f); sfx.mixer.setLoopTargetN(2, 0.f);  // ab 1.72 auch kein Wetter
             sfx.mixer.setReverb(0.f);  // ab 1.75 kein Hall im Menü
             if (mode == Mode::LOADING) updateLoading();
+            mpFrame(dt);  // ab 2.03: Verbindung auch im Menü (Beitreten, Gastgeber im Handbuch)
+            if (mpRole == MP_HOST && gameOverlay()) { mpHostBackgroundTick(dt); stream(); }  // die Welt läuft für die Mitspieler weiter
             renderMenu();
         }
         uiFlush();  // ab 1.65: Rest der Oberfläche
@@ -14872,6 +15049,7 @@ struct Game {
     void touchDown(int id, float x, float y) {
         if (mode == Mode::MENU) { menuTap(x, y); return; }
         if (mode == Mode::WORLDS) { worldsTap(x, y); return; }
+        if (mode == Mode::MULTI) { multiTap(x, y); return; }  // ab 2.03
         if (mode == Mode::HANDBOOK) { handbookTap(x, y); return; }
         if (mode == Mode::OPTIONS) { optionsTap(x, y); return; }
         if (mode == Mode::STATS) { statsTap(x, y); return; }

@@ -103,6 +103,7 @@ public:
             c->markAll();
             it = chunks_.emplace(k, std::move(c)).first;
             markAround(cx, cz);
+            netFlushPending(k);  // ab 2.03
             wakeFluids(cx, cz);  // ab 1.76
         }
         return *it->second;
@@ -149,9 +150,28 @@ public:
         c->markAll();
         chunks_.emplace(k, std::move(c));
         markAround(cx, cz);
+        netFlushPending(k);  // ab 2.03
         wakeFluids(cx, cz);  // ab 1.76
         return true;
     }
+    // ---------- ab 2.03 Mehrspieler ----------
+    // netLogOn: jede Blockänderung wird mitgeschrieben (der Gastgeber schickt sie an alle, ein Mitspieler an den Gastgeber).
+    // Änderungen, die aus dem Netz kommen (netApply), werden nicht wieder mitgeschrieben. Liegt der Chunk beim Mitspieler noch
+    // nicht im Speicher, wartet die Änderung, bis er geladen wird (kein Erzeugen im Haupt-Thread).
+    struct NetChange { int32_t x; uint8_t y; int32_t z; uint8_t b, m; };
+    bool netLogOn = false;
+    bool netNoLoad = false;  // Mitspieler: Änderungen für ungeladene Chunks zurückhalten
+    std::vector<NetChange> netLog;
+    void netApply(int x, int y, int z, uint8_t b, uint8_t m) {
+        if (y < 0 || y >= CY) return;
+        const int cx = floorDiv(x, CX), cz = floorDiv(z, CZ);
+        if (netNoLoad && !find(cx, cz)) { netPending_[key(cx, cz)].push_back({x, uint8_t(y), z, b, m}); return; }
+        netApplying_ = true;
+        set(x, y, z, b, m);
+        netApplying_ = false;
+    }
+    size_t netPendingCount() const { size_t n = 0; for (const auto& kv : netPending_) n += kv.second.size(); return n; }
+    void netClear() { netLog.clear(); netPending_.clear(); netLogOn = false; netNoLoad = false; }
     Chunk* findMut(int cx, int cz) {
         auto it = chunks_.find(key(cx, cz));
         return it == chunks_.end() ? nullptr : it->second.get();
@@ -185,9 +205,13 @@ public:
         Chunk& c = chunk(cx, cz);
         int lx = x - cx * CX, lz = z - cz * CZ;
         const uint8_t old = c.get(lx, y, lz);
+#ifdef DVH_EDIT_HOOK
+        DVH_EDIT_HOOK(c, x, y, z, old, b, c.getMeta(lx, y, lz), meta);
+#endif
         c.set(lx, y, lz, b);
         c.setMeta(lx, y, lz, meta);
         c.edited = true;
+        if (netLogOn && !netApplying_) netLog.push_back({x, uint8_t(y), z, b, meta});  // ab 2.03 Mehrspieler
         if (recordEdits && editLog.size() < 64) editLog.push_back({x, z});  // ab 1.80: Änderungen durch den Spieler (Vorrang beim Neubau)
         if (isLightBlock(old) && !isLightBlock(b)) {
             auto& t = c.torches;
@@ -599,10 +623,13 @@ public:
     // im Spielstand (lauflängenkodiert, meist wenige KB statt 32 KB und mehr) und ausgelagert; kommt man zurück, wird der Chunk
     // erzeugt und mit dem gespeicherten Inhalt überschrieben. Der Spielstand schreibt ausgelagerte Chunks unverändert mit.
     static constexpr int PARK_MARGIN = 2;
-    int unloadFar(int pcx, int pcz, int keepR) {
+    int unloadFar(int pcx, int pcz, int keepR) { return unloadFar(pcx, pcz, keepR, [](int, int) { return false; }); }
+    // ab 2.03: keep(cx, cz) = true hält einen Chunk zusätzlich (Gastgeber im Mehrspieler: Umgebung der Mitspieler)
+    template <class K> int unloadFar(int pcx, int pcz, int keepR, K keep) {
         int n = 0;
         for (auto it = chunks_.begin(); it != chunks_.end();) {
             const Chunk& c = *it->second;
+            if (keep(c.cx, c.cz)) { ++it; continue; }
             // ab 1.97 kreisförmig wie das Laden (vorher ein Quadrat: in den Ecken blieben Chunks liegen)
             const int64_t dx = int64_t(c.cx) - pcx, dz = int64_t(c.cz) - pcz;
             const int64_t r = c.edited ? int64_t(keepR) + PARK_MARGIN : int64_t(keepR);
@@ -869,6 +896,17 @@ public:
         return true;
     }
     std::unordered_map<int64_t, uint8_t> sdVer_;  // ab 1.85: Chunk -> Stand des Generators (nur Schwefeltiefe)
+    void netFlushPending(int64_t k) {
+        auto it = netPending_.find(k);
+        if (it == netPending_.end()) return;
+        std::vector<NetChange> v = std::move(it->second);
+        netPending_.erase(it);
+        netApplying_ = true;
+        for (const NetChange& c : v) set(c.x, c.y, c.z, c.b, c.m);
+        netApplying_ = false;
+    }
+    bool netApplying_ = false;
+    std::unordered_map<int64_t, std::vector<NetChange>> netPending_;
 private:
 
     // ab 1.54 alle acht Nachbarn: Licht (Himmel bis 8, Fackeln bis 14 Blöcke) reicht auch in die schräg angrenzenden Chunks.

@@ -95,6 +95,8 @@ struct Mob {
     // ab 1.67 Zauberstäbe: Nachschaden (1 Punkt je Sekunde), Brennen, Verlangsamung, Lähmung (Sekunden)
     float dotT = 0.f, dotTick = 0.f, fireT = 0.f, slowT = 0.f, stunT = 0.f;
     uint8_t stepN = 1, stepI = 0;  // ab 1.66: ferne, ruhige Tiere rechnen nur jeden 2./4. Welttakt (stepN), stepI = Takte seither
+    uint32_t netId = 0;    // ab 2.03 Mehrspieler: Nummer des Tiers beim Gastgeber (0 = noch keine)
+    int8_t hitBy = -1;     // ab 2.03: zuletzt getroffen von Mitspieler Nr. (-1 = Gastgeber); bekommt die Beute
     uint32_t rng = 1;
     float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xFFFFFF) / 16777216.f; }
 };
@@ -116,7 +118,20 @@ inline bool mobBlocked(const S& solid, float x, float y, float z, float r, float
 
 // W: water(x, y, z) -> bool (Wasser, ab 1.73: darin schwimmen die Tiere), A: lava(x, y, z) -> bool
 template <class S, class L, class W, class A>
+inline void mobUpdateStep(Mob& m, float dt, const S& solid, const L& liquid, const W& water, const A& lava);
+// ab 2.03 in festen Teilschritten: ein Schritt höchstens 1/30 s (bei der höchsten Fallgeschwindigkeit genau ein Block). Ferne
+// Tiere bekommen seit 1.96 seltener, dafür größere Schritte; ein Ruckler macht den Schritt ebenso groß. Mit Teilschritten verhält
+// sich ein Tier bei jedem Zeitschritt gleich (kein Einsinken, kein Durchrutschen).
+constexpr float MOB_SUBSTEP = 1.f / 30.f;
+template <class S, class L, class W, class A>
 inline void mobUpdate(Mob& m, float dt, const S& solid, const L& liquid, const W& water, const A& lava) {
+    if (dt <= 0.f) return;
+    const int n = std::max(1, int(std::ceil(dt / MOB_SUBSTEP - 1e-4f)));
+    const float h = dt / float(n);
+    for (int i = 0; i < n; ++i) mobUpdateStep(m, h, solid, liquid, water, lava);
+}
+template <class S, class L, class W, class A>
+inline void mobUpdateStep(Mob& m, float dt, const S& solid, const L& liquid, const W& water, const A& lava) {
     const MobInfo& mi = mobInfo(m.type);
     const float PI = 3.14159265f;
     // Verhalten: abwechselnd stehen (2-7 s) und in eine zufällige Richtung laufen (2-5 s); getroffen: weglaufen

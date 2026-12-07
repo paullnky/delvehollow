@@ -14,9 +14,11 @@
 constexpr float PL_PX = 0.9f / 16.f;  // Blöcke je Modellpixel
 constexpr float PL_SHOULDER_X = 5.5f, PL_SHOULDER_Y = 22.f;  // Schultergelenk des rechten Arms (Modellpixel)
 
+// ab 2.03: erste Kachel der Haut (eigene: TILE_PL0; Mitspieler im Mehrspieler: eigene Plätze im Atlas)
+inline int& playerTileBase() { static int b = TILE_PL0; return b; }
 inline MobPart playerPart(int part, float x0, float y0, float z0, float x1, float y1, float z1, float px, float py, float pz, int axis, float ang) {
     const float S = PL_PX;
-    const int b = TILE_PL0 + part * 6;
+    const int b = playerTileBase() + part * 6;
     MobPart p{Box{x0 * S, y0 * S, z0 * S, x1 * S, y1 * S, z1 * S}, {b, b + 1, b + 2, b + 3, b + 4, b + 5}, px * S, py * S, pz * S, axis, ang};
     p.texel = 1.f / S;  // ein Modellpixel = ein Kachelpixel
     p.anchor = 0;
@@ -281,7 +283,7 @@ inline void firstPersonArm(std::vector<Vertex>& V, const float hand[3], const fl
     static const float SH[4] = {0.75f, 0.95f, 0.85f, 0.65f};
     static const int SIDE[4] = {5, 0, 4, 1};        // vorne, rechts, hinten, links
     static const float SW[4] = {3.f, 4.f, 3.f, 4.f};
-    const int b0 = TILE_PL0 + 2 * 6;
+    const int b0 = playerTileBase() + 2 * 6;
     for (int f = 0; f < 4; ++f) {
         float a[3], b[3], c[3], dd[3];
         P(0.f, CS[f][0], CS[f][1], a); P(0.f, CS[(f + 1) % 4][0], CS[(f + 1) % 4][1], b);

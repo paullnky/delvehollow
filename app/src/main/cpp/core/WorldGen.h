@@ -697,6 +697,7 @@ public:
                 hh ^= hh >> 15; hh *= 0x2c1b3c6du; hh ^= hh >> 12;
                 if ((hh & 1023u) < 115u) col[y + 1] = WILD_GRASS;
             }
+        sealFluids(w, W);  // ab 2.03
         // Mitte herauskopieren
         for (int y = 0; y < H; ++y)
             for (int z = 0; z < 16; ++z)
@@ -713,6 +714,44 @@ public:
             for (int z = 0; z < 16; ++z)
                 for (int x = 0; x < 16; ++x) biomeCols[z * 16 + x] = bases[1][1]->biome[x * 16 + z];
         trimCache(cx, cz);
+    }
+
+    // ---------- ab 2.03: Wasser und Erdöl ruhen schon nach dem Erzeugen ----------
+    // Wo eine Höhle an einen See, den Meeresgrund oder einen Erdölteich stößt, lag Flüssigkeit direkt neben (oder über) Luft und
+    // floss gleich nach dem Laden los. Das veränderte den Chunk, der dann gespeichert werden musste: Beim Erkunden war das die
+    // häufigste Ursache für veränderte Chunks (weit vor allem, was der Spieler selbst tut). Jetzt wird jede solche Luftzelle des
+    // mittleren Chunks mit Gestein geschlossen (aus dem Boden darunter: Sand, Kies, Erde oder Stein). Liegt die freie Zelle im
+    // Nachbarchunk, wird stattdessen die Flüssigkeitszelle am Rand geschlossen; so ist es an jeder Chunkgrenze dicht, egal was der
+    // Nachbar sieht.
+    static bool sealFluid(uint8_t b) { return b == WATER || b == OIL; }
+    static bool sealFree(uint8_t b) { return b == AIR || b == WILD_GRASS; }
+    static uint8_t sealMat(uint8_t below) {
+        return (below == SAND || below == SANDSTONE || below == GRAVEL || below == DIRT) ? below : uint8_t(STONE);
+    }
+    static void sealFluids(std::vector<uint8_t>& w, int W) {
+        auto at = [&](int lx, int y, int lz) -> uint8_t& { return w[(size_t(lx) * W + lz) * H + y]; };
+        static const int D4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int lx = 16; lx < 32; ++lx)
+            for (int lz = 16; lz < 32; ++lz)
+                for (int y = 1; y < H - 1; ++y) {
+                    uint8_t& b = at(lx, y, lz);
+                    if (sealFree(b)) {
+                        if (b == WILD_GRASS) continue;  // Wildgras am Ufer bleibt (das Wasser daneben steht auf gleicher Höhe)
+                        bool wet = sealFluid(at(lx, y + 1, lz));
+                        for (int d = 0; d < 4 && !wet; ++d) wet = sealFluid(at(lx + D4[d][0], y, lz + D4[d][1]));
+                        if (wet) b = sealMat(at(lx, y - 1, lz));
+                    } else if (sealFluid(b)) {
+                        bool leak = false;  // freie Zelle im Nachbarchunk daneben
+                        for (int d = 0; d < 4 && !leak; ++d) {
+                            const int nx = lx + D4[d][0], nz = lz + D4[d][1];
+                            if (nx >= 16 && nx < 32 && nz >= 16 && nz < 32) continue;
+                            leak = at(nx, y, nz) == AIR;
+                        }
+                        if (leak) b = sealMat(at(lx, y - 1, lz));
+                    }
+                }
+        // zweiter Blick: eine Flüssigkeitszelle über einer freien Zelle im eigenen Chunk ist oben schon erledigt (die freie Zelle wurde
+        // geschlossen); nichts weiter zu tun
     }
 
     // ---------- ab 1.81 Schwefeltiefe ----------
@@ -1206,22 +1245,51 @@ public:
     static constexpr uint8_t ROOM_CHEST_META = 1;
     void undergroundRoom(std::vector<uint8_t>& w, int W, std::vector<uint8_t>& wm, const std::vector<uint8_t>& clean, int cx, int cz) const {
         uint32_t h = poolHash(seed_, cx, cz, 0x3c6ef372u);
-        if (h % (terrain_ >= 9 ? 56u : 62u) != 0u) return;  // ab 1.72 etwa 50 % häufiger (vorher 140), ab 1.73 nochmals (vorher 93); ab 1.93 (Geländestand 9) 56: weniger tiefe Höhlen finden seltener einen Zugang
+        if (h % (terrain_ >= 9 ? 17u : 62u) != 0u) return;  // ab 2.03 (nur noch in festem Gestein mit Gang in eine echte Höhle, das gelingt seltener) wieder etwa so viele Räume wie vorher: 17 statt 56  // ab 1.72 etwa 50 % häufiger (vorher 140), ab 1.73 nochmals (vorher 93); ab 1.93 (Geländestand 9) 56: weniger tiefe Höhlen finden seltener einen Zugang
         auto rnd = [&]() { h = poolHash(int64_t(h), cx, cz, 0x1b873593u); return h; };
         auto R = [&](int n) { return int(rnd() % uint32_t(n)); };
-        const int sx = 5 + R(3), sz = 5 + R(3);              // Innenmaß 5..7
-        const int x0 = 1 + R(15 - sx - 1 + 1 - 1), z0 = 1 + R(15 - sz - 1 + 1 - 1);  // Wände bleiben im Chunk (0..15)
-        const int ox = (cx - 1) * 16, oz = (cz - 1) * 16;
+        // ab 2.03 nur noch ganz in festem Gestein: Hülle und eine Schicht drumherum dürfen keine Höhle anschneiden (vorher standen
+        // Räume oft mitten in einer Höhle und versperrten sie mit Ziegelwänden). Der Zugang ist immer ein kurzer Gang durch den Fels
+        // in eine Höhle. Dafür werden bis zu 6 Lagen im Chunk versucht (vorher eine).
+        int sx = 0, sz = 0, x0 = 0, z0 = 0;
         auto at = [&](int lx, int y, int lz) -> uint8_t& { return w[(size_t(16 + lx) * W + (16 + lz)) * H + y]; };
         auto metaAt = [&](int lx, int y, int lz) -> uint8_t& { return wm[(size_t(lx) * 16 + lz) * H + y]; };
-        (void)ox; (void)oz;
+        static const int DX[4] = {0, 1, 0, -1}, DZ[4] = {-1, 0, 1, 0};
+        auto rock = [](uint8_t b) { return b != AIR && b != WATER && !isLava(b) && b != OIL && !isLeaves(b) && !isLog(b); };
+        int bestY = -1, bestSide = -1, bestLen = 99, bestPos = 0;
+        // ab 2.03: der Gang endet in einer richtigen Höhle, nicht in einer kleinen Luftblase. Gezählt wird nur die zusammenhängende
+        // Luft im eigenen Chunk: Der Rand drumherum ist nur eine Vorschau, die Nachbarn können dort später anders aussehen.
+        std::vector<int> cbStack; std::vector<uint8_t> cbSeen;
+        auto caveBig = [&](int lx, int y, int lz) {
+            constexpr size_t NEED = 160;
+            cbSeen.assign(size_t(W) * W * H, 0); cbStack.clear();
+            auto idx = [&](int x, int yy, int z) { return (size_t(16 + x) * W + size_t(16 + z)) * H + size_t(yy); };
+            size_t n = 0;
+            cbSeen[idx(lx, y, lz)] = 1; cbStack.push_back(lx); cbStack.push_back(y); cbStack.push_back(lz);
+            static const int D6[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+            while (!cbStack.empty() && n < NEED) {
+                const int z = cbStack.back(); cbStack.pop_back(); const int yy = cbStack.back(); cbStack.pop_back(); const int x = cbStack.back(); cbStack.pop_back();
+                ++n;
+                for (const auto& d : D6) {
+                    const int qx = x + d[0], qy = yy + d[1], qz = z + d[2];
+                    if (qx < 0 || qz < 0 || qx > 15 || qz > 15 || qy < 1 || qy >= H - 1) continue;
+                    const size_t q = idx(qx, qy, qz);
+                    if (cbSeen[q] || w[q] != AIR) continue;
+                    cbSeen[q] = 1; cbStack.push_back(qx); cbStack.push_back(qy); cbStack.push_back(qz);
+                }
+            }
+            return n >= NEED;
+        };
+        const int tries = 6;
+        for (int attempt = 0; attempt < tries && bestY < 0; ++attempt) {
+        sx = 5 + R(3); sz = 5 + R(3);              // Innenmaß 5..7
+        x0 = 1 + R(15 - sx - 1 + 1 - 1); z0 = 1 + R(15 - sz - 1 + 1 - 1);  // Wände bleiben im Chunk (0..15)
         // Oberfläche über der Raummitte (unverändertes Gelände)
         const uint8_t* col = &clean[(size_t(16 + x0 + sx / 2) * W + (16 + z0 + sz / 2)) * H];
         int surf = H - 1;
         while (surf > 0 && (col[surf] == AIR || col[surf] == WATER || isLeaves(col[surf]) || isLog(col[surf]))) --surf;
         const int yLo = 13, yHi = std::min(surf, SEA_Y) - 12 - 4;
-        if (yHi < yLo) return;
-        static const int DX[4] = {0, 1, 0, -1}, DZ[4] = {-1, 0, 1, 0};
+        if (yHi < yLo) continue;
         // ab 1.93 (Geländestand 9): nicht in eine Spinnen- oder Pilzhöhle hinein (deren Ausschmückung kommt danach und
         // überschrieb Möbel); mit Rand von 2 Blöcken
         std::vector<cavefeat::Feature> feats;
@@ -1236,14 +1304,13 @@ public:
                     }
             return false;
         };
-        int bestY = -1, bestSide = -1, bestLen = 99, bestPos = 0;
         const int y0start = yLo + R(yHi - yLo + 1);
         for (int k = 0; k <= yHi - yLo; ++k) {
             const int fy = yLo + (y0start - yLo + k) % (yHi - yLo + 1);  // Bodenhöhe
-            bool bad = false;  // keine Flüssigkeit im Raum oder direkt daneben
-            for (int x = x0 - 1; x <= x0 + sx && !bad; ++x)
-                for (int z = z0 - 1; z <= z0 + sz && !bad; ++z)
-                    for (int y = fy - 1; y <= fy + 5 && !bad; ++y) { const uint8_t b = at(x, y, z); if (b == WATER || isLava(b) || b == OIL) bad = true; }
+            bool bad = false;  // ab 2.03: Hülle und eine Schicht drumherum ganz aus Fels (keine Höhle, keine Flüssigkeit)
+            for (int x = x0 - 2; x <= x0 + sx + 1 && !bad; ++x)
+                for (int z = z0 - 2; z <= z0 + sz + 1 && !bad; ++z)
+                    for (int y = fy - 1; y <= fy + 5 && !bad; ++y) if (!rock(at(x, y, z))) bad = true;
             if (bad || (!feats.empty() && inFeature(fy))) continue;
             for (int side = 0; side < 4; ++side) {
                 const int len = (side == 0 || side == 2) ? sx : sz;
@@ -1254,17 +1321,18 @@ public:
                     else if (side == 3) { wx = x0 - 1; wz = z0 + pos; } else { wx = x0 + sx; wz = z0 + pos; }
                     for (int t = 1; t <= 9; ++t) {
                         const int tx = wx + DX[side] * t, tz = wz + DZ[side] * t;
-                        if (tx < 0 || tx > 15 || tz < 0 || tz > 15) break;
+                        if (tx < 0 || tx > 15 || tz < 0 || tz > 15) break;  // der Gang bleibt im Chunk
                         if (at(tx, fy + 1, tz) == AIR && at(tx, fy + 2, tz) == AIR) {
-                            if (t < bestLen) { bestLen = t; bestY = fy; bestSide = side; bestPos = pos; }
+                            if (t < bestLen && caveBig(tx, fy + 1, tz)) { bestLen = t; bestY = fy; bestSide = side; bestPos = pos; }
                             break;
                         }
                         const uint8_t b1 = at(tx, fy + 1, tz), b2 = at(tx, fy + 2, tz);
-                        if (b1 == WATER || isLava(b1) || b2 == WATER || isLava(b2)) break;
+                        if (b1 == WATER || isLava(b1) || b2 == WATER || isLava(b2) || b1 == OIL || b2 == OIL) break;
                     }
                 }
             }
             if (bestY >= 0) break;
+        }
         }
         if (bestY < 0) return;  // keine Höhle in der Nähe: kein Raum
         const int fy = bestY;

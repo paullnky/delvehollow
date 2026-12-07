@@ -2,6 +2,53 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.03 – 07.12.2026
+
+### Mehrspieler im eigenen WLAN
+- **Neuer Knopf MEHRSPIELER im Hauptmenü.** Ein Gerät ist Gastgeber: Es erstellt dort eine neue Welt oder öffnet eine
+  vorhandene Einzelspielerwelt. Die Welt bleibt beim Gastgeber und wird nur dort gespeichert; Mitspieler laden beim
+  Beitreten den aktuellen Spielstand und erzeugen das übrige Gelände selbst aus dem Seed.
+- **Spiele finden.** Offene Spiele im selben WLAN erscheinen automatisch in einer Liste (Gastgeber, Welt, Spielerzahl).
+  Wird ein Spiel nicht gefunden, kann die Adresse des Gastgebers eingegeben werden, die bei ihm angezeigt wird.
+  Bis zu 7 Mitspieler; alle brauchen dieselbe Spielversion.
+- **Gemeinsame Welt.** Abgebaute und gesetzte Blöcke, Tageszeit, Wetter und Tiere sind für alle gleich. Gegner greifen den
+  jeweils nächsten Spieler an. Wer ein Tier erlegt, bekommt die Beute. Alle Spieler sind mit ihrem Skin und ihrem Namen
+  zu sehen.
+- **Behälter.** Truhen, Öfen, Polymerisator, Zerkleinerer, Recycler und Grabsteine teilen sich alle Spieler; geöffnet sein
+  kann ein Behälter immer nur bei einem Spieler, die anderen sehen dann einen Hinweis.
+- **Eigenes Inventar.** Jeder Spieler hat sein eigenes Inventar mit Rüstung und Lebenspunkten. Der Gastgeber speichert es
+  zu seiner Welt, beim nächsten Beitreten ist es wieder da.
+- **Spielername.** Beim ersten Öffnen des Mehrspielers muss ein Name festgelegt werden; danach lässt er sich nur noch in den
+  Optionen unter ALLGEMEIN bei SPIELERNAME ändern.
+- Der Schwefelbruch ist im Mehrspieler gesperrt. Beendet der Gastgeber das Spiel oder bricht die Verbindung ab, kehren die
+  Mitspieler mit einem Hinweis ins Hauptmenü zurück.
+- Die App fordert dafür die Berechtigungen für Netzwerk- und WLAN-Zugriff an.
+- Der Menüpunkt WELTEN heißt jetzt **EINZELSPIELER**.
+
+### Weltgenerierung
+- **Unterirdische Räume nur noch im festen Fels.** Räume wurden bisher oft mitten in eine Höhle gesetzt und versperrten sie
+  mit ihren Ziegelwänden. Jetzt muss die gesamte Hülle samt einer Schicht darum aus Gestein bestehen, und ein kurzer Gang
+  führt in eine richtige Höhle (keine kleine Luftblase). Je Chunk werden mehrere Lagen versucht; die Häufigkeit wurde so
+  angepasst, dass es etwa so viele Räume gibt wie vorher (53 statt 56 in einem Testgebiet von 4.800 Chunks).
+- **Wasser ruht von Anfang an.** Beim Erzeugen eines Chunks werden alle Stellen geschlossen, an denen Wasser oder Erdöl
+  in einen Hohlraum fließen könnte. Bisher floss beim ersten Besuch Wasser aus Seen und Ufern in Höhlen und Nischen; die
+  betroffenen Chunks galten dadurch als verändert und wurden gespeichert. In einem Testgebiet gibt es jetzt keine offene
+  Wasserzelle mehr und kein Chunk wird durch fließendes Wasser verändert.
+
+### Spielmechanik
+- **Bewegung in festen Teilschritten.** Spieler (höchstens 1/60 s), fallende Gegenstände (1/60 s) und Tiere (1/30 s)
+  werden bei großen Zeitschritten in mehrere kleine Schritte zerlegt. Bei niedriger Bildrate oder einem Ruckler fällt so
+  nichts mehr durch eine dünne Decke, und die Geschwindigkeit bleibt gleich.
+- **Der Polymerisator läuft auch mit Walfett** statt Kohle.
+
+### Oberfläche
+- **Rezeptbuch:** Bei Accessoires und anderen Gegenständen mit Wirkung steht die Wirkung jetzt auch im Rezeptbuch unter dem
+  Namen, wie im Inventar.
+
+### Handbuch
+- Neuer Eintrag „Mehrspieler im WLAN“; ergänzt: ruhiges Wasser bei der Weltentstehung, feste Teilschritte, Räume im Fels,
+  Walfett im Polymerisator, EINZELSPIELER statt WELTEN.
+
 ## 2.02 – 06.12.2026
 
 ### Weltgenerierung

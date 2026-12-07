@@ -219,10 +219,12 @@ inline const std::vector<Entry>& basics() {
          "You get up there with the hot-air balloon or by building up."},
         {0, 0, TILE_WATER, "WASSER UND LAVA", "WATER AND LAVA",
          "Wasser und Lava fliessen: sie fallen nach unten und breiten sich auf festem Grund bis zu 3 Bloecke weit aus. Ohne Nachschub weichen sie zurueck. Fliessendes Wasser sieht man stroemen: an Wasserfaellen rinnt es nach unten, auf dem Boden in Richtung des Gefaelles.\n"
+         "Meere, Seen und Quellen liegen schon beim Entstehen der Welt ruhig: Wasser fliesst erst, wenn du in seiner Naehe etwas veraenderst.\n"
          "Treffen Wasser und Lava aufeinander, entsteht Stein.\n"
          "Lava verbrennt, Gegenstaende darin sind verloren. Wer mit dem Kopf in Lava steckt, sieht kaum zwei Bloecke weit.\n"
          "Tief unten liegen sehr viele Lavaseen, jeder in einer eigenen Halle, die mit dem See waechst: meist kleine und mittelgrosse, ab und zu ein riesiger See mit ueber 30 Bloecken Durchmesser und einer Halle bis zu 17 Bloecke hoch. Ueber der Lava steigen Funken auf. Die Lava reicht hoechstens bis Hoehe 6 und ist drei bis vier Bloecke tief. Pilzhoehlen beruehren nie Lava.",
          "Water and lava flow: they fall down and spread up to 3 blocks on solid ground. Without supply they draw back. Flowing water visibly streams: down waterfalls and downhill along the ground.\n"
+         "Seas, lakes and springs are already at rest when the world is created: water only flows once you change something near it.\n"
          "Where water and lava meet, stone appears.\n"
          "Lava burns, items in it are lost. With your head in lava you can barely see two blocks.\n"
          "Deep down there are a great many lava lakes, each in its own hall that grows with the lake: mostly small and medium ones, now and then a huge lake more than 30 blocks across under a hall up to 17 blocks high. Sparks rise above the lava. The lava reaches at most height 6 and is three to four blocks deep. Mushroom caves never touch lava."},
@@ -272,18 +274,18 @@ inline const std::vector<Entry>& basics() {
          "More rarely you find small crude oil ponds, only a few blocks wide."},
         // ab 1.70
         {CHEST, 0, -1, "UNTERIRDISCHE RAEUME", "UNDERGROUND ROOMS",
-         "Selten, etwa so selten wie die fliegenden Inseln, liegen tief unter der Erde kleine Raeume. Ein Gang fuehrt aus einer Hoehle hinein.\n"
+         "Selten, etwa so selten wie die fliegenden Inseln, liegen tief unter der Erde kleine Raeume. Sie sind ganz in den Fels gebaut und versperren keine Hoehle, ein kurzer Gang fuehrt aus einer Hoehle hinein.\n"
          "Waende und Decke sind aus einer Ziegelart, der Boden aus einer Holzart und alle Moebel aus einer anderen. An den Waenden stehen ein Tisch mit Fackel und Stuehlen, "
          "eine Werkbank, ein Ofen und eine Truhe, manchmal auch Kommode, Bank oder Couch.\n"
          "Die Truhe enthaelt 1 bis 3 Diamanten, 5 bis 10 Eisenbarren, 3 bis 5 Goldbarren, 5 bis 15 Kohle, bis zu 5 Stoff und 1 bis 3 Chitinverbaende, "
          "mit je 10 Prozent eine Kette mit Bonus und einen Feuer-, Frost- oder Blitzkern.",
-         "Rarely, about as rare as the floating islands, there are small rooms deep underground. A passage leads in from a cave.\n"
+         "Rarely, about as rare as the floating islands, there are small rooms deep underground. They are built entirely into the rock and never block a cave, and a short passage leads in from a cave.\n"
          "Walls and ceiling are made of one kind of brick, the floor of one kind of wood and all furniture of another. Along the walls stand a table with a torch and chairs, "
          "a crafting table, a furnace and a chest, sometimes also a dresser, bench or couch.\n"
          "The chest holds 1 to 3 diamonds, 5 to 10 iron ingots, 3 to 5 gold ingots, 5 to 15 coal, up to 5 cloth and 1 to 3 chitin bandages, "
          "and with 10 percent each a bonus necklace and a fire, frost or lightning core."},
         {GLASS, 0, -1, "WELT-EINSTELLUNGEN ZUM TESTEN", "WORLD SETTINGS FOR TESTING",
-         "Einstellungen je Welt, unter WELTEN beim Zahnrad.\n"
+         "Einstellungen je Welt, unter EINZELSPIELER beim Zahnrad.\n"
          "NOCLIP: keine Schwerkraft, man fliegt durch alle Bloecke. Der Joystick bewegt in Blickrichtung, die Hoehensteuerung wie im Ballon hebt und senkt. "
          "Kein Fallschaden, kein Ertrinken.\n"
          "X-RAY: Gras, Erde, alle Gesteine und alles andere werden durchsichtig. Sichtbar bleiben die Erze und die unterirdischen Raeume: "
@@ -291,7 +293,7 @@ inline const std::vector<Entry>& basics() {
          "TAG/NACHT: normaler Wechsel, immer Tag oder immer Nacht. Zurueck auf NORMAL laeuft die Zeit von dort einfach weiter.\n"
          "WETTER: normal, also ab und zu, immer an oder immer aus. Siehe Grundlagen: Wetter.\n"
          "In der Weltenliste zeigt jede Welt ein Bild vom letzten Moment.",
-         "Settings per world, under WORLDS at the gear.\n"
+         "Settings per world, under SINGLEPLAYER at the gear.\n"
          "NOCLIP: no gravity, you fly through all blocks. The joystick moves in your view direction, the height control like in the balloon goes up and down. "
          "No fall damage, no drowning.\n"
          "X-RAY: grass, dirt, all rocks and everything else become see-through. The ores and the underground rooms stay visible: "
@@ -318,6 +320,7 @@ inline const std::vector<Entry>& basics() {
          "Tiere, Gegner und Gegenstaende werfen einen weichen runden Schatten, besiegte Tiere kippen um und verblassen.\n"
          "RENDERQUALITAET in den Optionen unter GRAFIK: 100 zeichnet die Welt in voller Aufloesung, kleinere Werte bis 50 zeichnen sie mit so viel Prozent der Aufloesung und vergroessern sie dann auf den ganzen Bildschirm. Das spart auf hochaufloesenden Handys viel Leistung, die Bedienelemente bleiben scharf.\n"
          "Die Wolken sind flache Scheiben an der obersten Baugrenze und ziehen langsam mit dem Wind.\n"
+         "Deine Bewegung, die der Tiere und die von Gegenstaenden wird in festen kleinen Teilschritten berechnet. So bleibt alles gleich schnell, auch wenn das Handy kurz weniger Bilder schafft, und nichts faellt durch den Boden.\n"
          "Der LEISTUNGSMODUS spart zusaetzlich: weniger Partikel und Tiere der Umgebung, keine Wolken und keine Schatten, einfachere Baumkronen.\n"
          "Die LEISTUNGSANZEIGE unter ALLGEMEIN zeigt oben links in einer kleinen Zeile drei Werte mit Ampelpunkt: Bilder pro Sekunde, die Handy-Auslastung und wie viel vom Arbeitsspeicher des Handys das Spiel belegt. Gruen heisst alles gut, gelb am Limit, rot zu viel. Die Handy-Auslastung sagt, wie viel der Zeit fuer jedes Bild das Spiel braucht: Bei 100 Prozent kommt das Handy nicht mehr hinterher. Antippen klappt die Anzeige auf, mit Erklaerung und einem Tipp, wenn es eng wird oder das Handy warm wird. Am meisten hilft dann eine kleinere Sichtweite. Die unterste Zeile der aufgeklappten Anzeige teilt die Rechenzeit je Bild in Millisekunden auf, in Spiel, Laden, LOD und Zeichnen, und nennt das laengste Bild als Spitze. So sieht man, woher ein Ruckler kommt.\n"
          "Geladen werden die Chunks in einem Kreis um dich, die Sichtweite ist sein Radius. Was weiter weg liegt, wird wieder freigegeben. Auch Chunks, die du veraendert hast, werden ausgelagert, sobald du weit genug weg bist: Ihr Inhalt wird platzsparend aufbewahrt und beim Zurueckkommen wieder eingesetzt, genau wie gebaut. Beim Oeffnen einer Welt werden sie ebenso erst geladen, wenn du in ihre Naehe kommst, deshalb oeffnet sich auch eine weit erkundete Welt schnell.\n"
@@ -327,6 +330,7 @@ inline const std::vector<Entry>& basics() {
          "Animals, enemies and items cast a soft round shadow, defeated animals topple over and fade.\n"
          "RENDER QUALITY in the options under GRAPHICS: 100 draws the world at full resolution, lower values down to 50 draw it at that percentage of the resolution and then enlarge it to the whole screen. This saves a lot of power on high-resolution phones while the controls stay sharp.\n"
          "The clouds are flat sheets at the top build limit and drift slowly with the wind.\n"
+         "Your movement, that of animals and that of items is calculated in small fixed steps. Everything keeps the same speed even when the phone briefly manages fewer frames, and nothing falls through the ground.\n"
          "PERFORMANCE MODE saves even more: fewer particles and less wildlife, no clouds and no shadows, simpler tree tops.\n"
          "PERFORMANCE under GENERAL shows three values with a traffic light dot in a small line at the top left: frames per second, the phone load and how much of the phone memory the game uses. Green means all good, yellow at the limit, red too much. The phone load tells how much of the time for each frame the game needs: at 100 percent the phone can no longer keep up. Tapping it opens the display with an explanation and a tip when things get tight or the phone gets warm. A smaller view distance helps most then. The bottom line of the opened display splits the processing time per frame in milliseconds into game, loading, LOD and drawing, and names the longest frame as peak. This shows where a stutter comes from.\n"
          "Chunks are loaded in a circle around you, the view distance is its radius. Whatever lies farther away is freed again. Chunks you have changed are stored away too once you are far enough: their content is kept compactly and put back when you return, exactly as built. When a world is opened they are likewise only loaded once you come near them, so even a widely explored world opens quickly.\n"
@@ -402,12 +406,12 @@ inline const std::vector<Entry>& basics() {
          "While it works, its red button glows."},
         {POLYMERIZER_ITEM, 0, -1, "KUNSTSTOFF UND POLYMERISATOR", "PLASTIC AND POLYMERIZER",
          "Der Polymerisator macht aus Erdoel Kunststoffgranulat. Er entsteht an der Werkbank aus 8 Eisenbarren.\n"
-         "Oben ein Erdoeleimer, unten eine Kohle: nach 20 Sekunden gibt es 16 weisses Granulat, der leere Eimer bleibt im Feld. Waehrend er arbeitet, leuchtet seine Anzeige.\n"
+         "Oben ein Erdoeleimer, unten eine Kohle oder ein Walfett: nach 20 Sekunden gibt es 16 weisses Granulat, der leere Eimer bleibt im Feld. Waehrend er arbeitet, leuchtet seine Anzeige.\n"
          "Granulat faerben an der Werkbank, aus 4 weissen und einem Farbstoff: Kohle schwarz, Rubingrassamen rot, gelbe Grassamen gelb, Grassamen gruen, Azurgrassamen blau, Ektoplasma tuerkis, Rostgrassamen orange.\n"
          "Mischen, je 1 und 1 ergeben 2: Rot und Weiss pink, Blau und Weiss hellblau, Gruen und Weiss hellgruen, Tuerkis und Weiss mint, Rot und Blau violett, Violett und Pink magenta.\n"
          "Aus 4 Granulat wird 1 Kunststoffblock, daraus Stufen und Treppen. Moebel entstehen direkt aus Granulat: Hocker 4, Stuhl 6, Tisch 8, Bank 8, Kommode 12, Couch 8 und 3 Stoff. Lampen aus 4 Granulat und einer Fackel oder Phantomfackel. 1 Glas und 1 Granulat ergeben farbiges Glas, etwa blaues Glas, 4 davon 8 farbige Glasscheiben. Alles in 14 Farben.",
          "The polymerizer turns crude oil into plastic granulate. It is made at the crafting table from 8 iron ingots.\n"
-         "An oil bucket on top, a piece of coal below: after 20 seconds you get 16 white granulate, the empty bucket stays in the slot. While it works, its display glows.\n"
+         "An oil bucket on top, a piece of coal or whale fat below: after 20 seconds you get 16 white granulate, the empty bucket stays in the slot. While it works, its display glows.\n"
          "Dye granulate at the crafting table, 4 white and one dye: coal black, ruby grass seeds red, yellow grass seeds yellow, grass seeds green, azure grass seeds blue, ectoplasm turquoise, rust grass seeds orange.\n"
          "Mix 1 and 1 to get 2: red and white pink, blue and white light blue, green and white light green, turquoise and white mint, red and blue violet, violet and pink magenta.\n"
          "4 granulate make 1 plastic block, and blocks make slabs and stairs. Furniture is made directly from granulate: stool 4, chair 6, table 8, bench 8, dresser 12, couch 8 plus 3 cloth. Lamps from 4 granulate and a torch or phantom torch. 1 glass and 1 granulate make coloured glass, such as blue glass, and 4 of it make 8 coloured glass panes. Everything in 14 colours."},
@@ -439,6 +443,24 @@ inline const std::vector<Entry>& basics() {
          "Leaves sometimes drop saplings that grow into new trees.\n"
          "Grass blocks sometimes give grass seeds to turn dirt green again.\n"
          "Sow cotton seeds on grass or dirt: after 5 minutes the cotton is ripe and gives yarn."},
+        // ab 2.03
+        {CRAFTING_TABLE, 0, -1, "MEHRSPIELER IM WLAN", "MULTIPLAYER ON WIFI",
+         "Im Hauptmenue unter MEHRSPIELER spielt ihr zu mehreren im selben WLAN. Beim ersten Mal legst du dort deinen Spielernamen fest, spaeter aenderst du ihn in den Optionen bei SPIELERNAME.\n"
+         "Ein Spieler ist Gastgeber: Er erstellt eine neue Welt oder oeffnet eine seiner Einzelspielerwelten. Die Welt bleibt bei ihm und wird nur bei ihm gespeichert.\n"
+         "Die anderen sehen offene Spiele im WLAN in einer Liste und treten mit einem Tippen bei. Wird ein Spiel nicht gefunden, gibt man die Adresse ein, die beim Gastgeber angezeigt wird. "
+         "Bis zu 7 Mitspieler koennen beitreten, alle brauchen dieselbe Spielversion.\n"
+         "Alle sehen sich gegenseitig mit Skin und Namen. Bloecke, Tageszeit, Wetter und Tiere sind fuer alle gleich, und Gegner greifen jeden Spieler an. Wer ein Tier erlegt, bekommt die Beute.\n"
+         "Truhen, Oefen und die anderen Behaelter teilen sich alle, offen haben kann einen Behaelter aber immer nur einer.\n"
+         "Jeder hat sein eigenes Inventar. Der Gastgeber speichert es zu seiner Welt, beim naechsten Beitreten ist es wieder da.\n"
+         "Der Schwefelbruch ist im Mehrspieler gesperrt. Beendet der Gastgeber das Spiel, kehren alle anderen ins Hauptmenue zurueck.",
+         "In the main menu under MULTIPLAYER several of you play together on the same WiFi. The first time you set your player name there, later you change it in the options at PLAYER NAME.\n"
+         "One player is the host: they create a new world or open one of their singleplayer worlds. The world stays with them and is only saved there.\n"
+         "The others see open games on the WiFi in a list and join with a tap. If a game is not found, enter the address shown on the host. "
+         "Up to 7 players can join, all need the same game version.\n"
+         "Everyone sees each other with skin and name. Blocks, time of day, weather and animals are the same for all, and enemies attack every player. Whoever defeats an animal gets the loot.\n"
+         "Chests, furnaces and the other containers are shared by all, but only one player can have a container open at a time.\n"
+         "Everyone has their own inventory. The host saves it with their world, and it is back the next time you join.\n"
+         "The Sulfur Rift is closed in multiplayer. When the host ends the game, everyone else returns to the main menu."},
     };
     return E;
 }
@@ -668,8 +690,8 @@ inline void xitemDesc(int k, const char*& de, const char*& en) {
                                  en = "Dropped when breaking grass in the rustwood and rust grass blocks, like the other grass seeds. Sow on dirt: becomes a rust grass block. With 4 white granulate it makes orange granulate."; break;
         case XI_RUST_GRASS: de = "Orange-braunes Gras wie im Rosthain. Entsteht aus Rostgrassamen auf Erde. Beim Abbau gibt es Erde und manchmal Rostgrassamen.";
                             en = "Orange-brown grass like in the rustwood. Grows from rust grass seeds on dirt. Breaking it gives dirt and sometimes rust grass seeds."; break;
-        case XI_WHALE_FAT: de = "Vom Orca, 8 bis 16 Stueck. Brennt im Ofen so lange wie Kohle, 80 Sekunden.";
-                           en = "From the orca, 8 to 16 pieces. Burns in the furnace as long as coal, 80 seconds."; break;
+        case XI_WHALE_FAT: de = "Vom Orca, 8 bis 16 Stueck. Brennt im Ofen so lange wie Kohle, 80 Sekunden, und treibt wie Kohle den Polymerisator an.";
+                           en = "From the orca, 8 to 16 pieces. Burns in the furnace as long as coal, 80 seconds, and powers the polymerizer like coal."; break;
         case XI_SULFUR_NECKLACE: de = "Aus dem Schwefelkern und 1 Garn. Als Accessoire getragen schadet dir der Schwefelsud nicht mehr. Unter der Oberflaeche geht trotzdem die Luft aus.";
                                  en = "Made from the sulfur core and 1 yarn. Worn as an accessory, sulfur brew no longer harms you. Below the surface you still run out of air."; break;
         case XI_IRON_BARS: de = "Aus 4 Eisenbarren werden 8 Metallgitter. Gesetzt wie Glasscheiben, man sieht hindurch, kommt aber nicht hindurch.";
@@ -749,7 +771,7 @@ inline bool itemDesc(uint8_t t, const char*& de, const char*& en) {
         case GLOWSTICK: de = "Antippen wirft ihn ein paar Meter weit. Am Boden leuchtet er 5 Minuten hellblau. Aufheben durch Abbauen."; en = "Tap to throw it a few metres. On the ground it glows light blue for 5 minutes. Pick it up by mining."; break;
         case STONE_BRICKS_ITEM: de = "Aus 4 Stein, 4 Stueck. Daraus werden Steinziegeltreppen und Steinziegelstufen."; en = "Made from 4 stone, 4 pieces. Used for stone brick stairs and stone brick slabs."; break;
         case SNOW_BRICKS_ITEM: de = "Aus 4 Schneebaellen, 4 Stueck. Daraus werden Schneeziegeltreppen und Schneeziegelstufen."; en = "Made from 4 snowballs, 4 pieces. Used for snow brick stairs and snow brick slabs."; break;
-        case POLYMERIZER_ITEM: de = "Macht aus einem Erdoeleimer und einer Kohle 16 weisses Kunststoffgranulat. Der leere Eimer bleibt im Feld. Aus 8 Eisenbarren."; en = "Turns an oil bucket and a piece of coal into 16 white plastic granulate. The empty bucket stays in the slot. Made from 8 iron ingots."; break;
+        case POLYMERIZER_ITEM: de = "Macht aus einem Erdoeleimer und einer Kohle oder einem Walfett 16 weisses Kunststoffgranulat. Der leere Eimer bleibt im Feld. Aus 8 Eisenbarren."; en = "Turns an oil bucket and a piece of coal or whale fat into 16 white plastic granulate. The empty bucket stays in the slot. Made from 8 iron ingots."; break;
         case PLASTIC: de = "Kommt aus dem Polymerisator. An der Werkbank faerben und mischen, 14 Farben. Daraus Kunststoffbloecke, Moebel, Lampen und mit Glas farbiges Glas."; en = "Comes from the polymerizer. Dye and mix it at the crafting table, 14 colours. Makes plastic blocks, furniture, lamps and with glass coloured glass."; break;
         case SNOWBALL: de = "Faellt aus Schnee-Erde. Auf einen Erdblock gesetzt wird daraus Schnee-Erde. 4 Schneebaelle ergeben einen Schneeblock oder 4 Schneeziegel."; en = "Drops from snowy dirt. Placed on a dirt block it turns it into snowy dirt. 4 snowballs make a snow block or 4 snow bricks."; break;
         case EMPTY_BUCKET: de = "Aus 5 Eisenbarren. Nimmt eine Quelle aus Wasser, Lava oder Erdoel auf."; en = "Made from 5 iron ingots. Picks up a source of water, lava or crude oil."; break;

@@ -18,6 +18,7 @@ Alle Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Die aktuelle
 - **Tiere und Gegner:** von Wildschwein und Pinguin bis Troll, Yeti, Mumie, Spinnen, der Spinnenkönigin, dem Orca im Ozean sowie Basaltkoloss, Glimmauge und Basaltkönig im Schwefelbruch.
 - **Unterwegs:** Heißluftballon, Floß, Karte mit Wegpunkten, Zauberstäbe, Ketten mit besonderen Fähigkeiten.
 - **Eigene Skins:** ein Skin-Editor im Hauptmenü.
+- **Mehrspieler im WLAN:** bis zu acht Spieler in einer gemeinsamen Welt; ein Gerät ist Gastgeber und speichert die Welt, offene Spiele werden im Netz automatisch gefunden.
 - **Handbuch im Spiel:** erklärt alle Blöcke, Gegenstände, Tiere und Abläufe.
 
 ## Steuerung
@@ -32,7 +33,7 @@ Alle Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Die aktuelle
 - Ein Controller wird ebenfalls unterstützt.
 
 ## Welten und Speichern
-Das Startmenü hat drei Weltplätze. Eine neue Welt bekommt einen zufälligen Seed und eigene Einstellungen (zum Beispiel alle Rohstoffe,
+Unter EINZELSPIELER im Startmenü liegen die Weltplätze. Eine neue Welt bekommt einen zufälligen Seed und eigene Einstellungen (zum Beispiel alle Rohstoffe,
 unsterblich, friedlich, Start-Biom). Gespeichert wird automatisch beim Verlassen, beim Wechsel ins Menü und regelmäßig nach Änderungen,
 je Welt in einer eigenen Datei im internen App-Speicher. Unveränderte Teile der Welt entstehen beim Laden aus dem Seed neu.
 
@@ -41,6 +42,7 @@ je Welt in einer eigenen Datei im internen App-Speicher. Unveränderte Teile der
 - `app/src/main/cpp/core/`: Welt und Erzeugung (`World.h`, `WorldGen.h`, `CaveFeatures.h`), Blöcke und Gegenstände (`Chunk.h`, `Items.h`,
   `Inventory.h`), Meshes und Licht (`Mesher.h`), Texturen (`Atlas.h` und die `*Textures*.h`), Tiere (`Mobs.h`), Geräusche (`Sound.h`),
   Texte und Übersetzungen (`Handbook.h`, `Lang.h`).
+- `app/src/main/cpp/core/Net.h`, `MpGame.h`: Mehrspieler (Verbindungen, Suche im WLAN, Abgleich zwischen Gastgeber und Mitspielern).
 - `app/src/main/assets/`: Musik, aufgenommene Geräusche, Blockdaten.
 - `medien/`: alle Texturen als PNG und Geräusche als WAV zum Ansehen; das Spiel liest diesen Ordner nicht (siehe `medien/LIESMICH.md`).
 - `CHANGELOG.md`: Änderungen je Version.
