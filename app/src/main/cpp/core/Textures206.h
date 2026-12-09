@@ -222,7 +222,45 @@ inline void paint(std::vector<uint8_t>& px, int t, const char* const* G, const P
 }
 }  // namespace tex206
 
+// ab 2.07: Laubkacheln, aus denen die Kacheln ohne Löcher (TILE_SLEAF0..) entstehen
+static const int LEAF_TILES[7] = {TILE_LEAVES, TILE_RUBY_LEAVES, TILE_PALM_LEAVES, TILE_SPRUCE_LEAVES, TILE_AZURE_LEAVES, TILE_GOLD_LEAVES, TILE_RUST_LEAVES};
+inline int solidLeafTile(int t) {
+    for (int k = 0; k < 7; ++k) if (LEAF_TILES[k] == t) return TILE_SLEAF0 + k;
+    return t;
+}
 inline void makeAtlas206(std::vector<uint8_t>& px) {
+    // ab 2.07 Laub ohne Löcher: die Löcher werden mit einem dunklen Ton derselben Blattfarbe gefüllt (wie Schatten zwischen den
+    // Blättern), leicht gesprenkelt; die Blätter selbst bleiben, wie sie sind. So bleibt die Blattstruktur auf den Flächen sichtbar.
+    for (int k = 0; k < 7; ++k) {
+        const int src = LEAF_TILES[k], dst = TILE_SLEAF0 + k;
+        float sum[3] = {0.f, 0.f, 0.f}; int n = 0;
+        for (int y = 0; y < TILE_PX; ++y)
+            for (int x = 0; x < TILE_PX; ++x) {
+                const uint8_t* o = tex189::pxAt(px, src, x, y);
+                if (o[3] < 128) continue;
+                for (int c = 0; c < 3; ++c) sum[c] += o[c];
+                ++n;
+            }
+        for (int c = 0; c < 3; ++c) sum[c] /= float(std::max(1, n));
+        for (int y = 0; y < TILE_PX; ++y)
+            for (int x = 0; x < TILE_PX; ++x) {
+                const uint8_t* o = tex189::pxAt(px, src, x, y);
+                uint8_t* q = tex189::pxAt(px, dst, x, y);
+                if (o[3] >= 128) { q[0] = o[0]; q[1] = o[1]; q[2] = o[2]; q[3] = 255; continue; }
+                // Nachbarn: Löcher am Blattrand etwas heller (weicher Übergang), tief im Loch dunkler
+                int nb = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        if (!dx && !dy) continue;
+                        const int xx = (x + dx + TILE_PX) % TILE_PX, yy = (y + dy + TILE_PX) % TILE_PX;
+                        nb += tex189::pxAt(px, src, xx, yy)[3] >= 128;
+                    }
+                const uint32_t h = uint32_t(x * 73856093) ^ uint32_t(y * 19349663) ^ uint32_t(k * 83492791);
+                const float f = 0.47f + 0.025f * float(nb) + 0.05f * (float(h % 7u) / 6.f - 0.5f);
+                for (int c = 0; c < 3; ++c) q[c] = tex189::clamp8(sum[c] * f);
+                q[3] = 255;
+            }
+    }
     for (int k = 0; k < 9; ++k)
         for (int y = 0; y < TILE_PX; ++y)
             for (int x = 0; x < TILE_PX; ++x) {

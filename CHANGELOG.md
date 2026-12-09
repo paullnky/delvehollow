@@ -2,6 +2,43 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.07 – 09.12.2026
+
+### Leistung
+- **Ein Puffer je Chunk.** Alle acht Höhenabschnitte eines Chunks liegen in einem gemeinsamen Ecken- und Indexpuffer;
+  nebeneinanderliegende sichtbare Abschnitte (leere dazwischen eingeschlossen) gehen in einem Zeichenaufruf. Im
+  Testgelände sinken die Zeichenaufrufe von 358 auf 157 bei gleicher Dreieckszahl. Wird nur ein Abschnitt neu gebaut
+  (Block gesetzt), kopiert die Grafikeinheit die Ecken der übrigen aus dem alten Puffer; die Indizes werden aus einer
+  kompakten 16-Bit-Kopie neu zusammengesetzt.
+- **Strompuffer.** Ecken, die jedes Bild neu entstehen (Tiere, Spieler, Gegenstand in der Hand, Teilchen, Wetter,
+  Geschosse), laufen über einen gemeinsamen Puffer auf der Grafikeinheit statt bei jedem Zeichenaufruf aus dem
+  Arbeitsspeicher übergeben zu werden.
+- **Verdeckte Tiere.** Tiere in Abschnitten, die die Verdeckungsprüfung ausblendet (Höhlen hinter Fels), werden nicht
+  mehr gebaut.
+- **Ferne Jäger.** Jäger, die weiter als 40 Blöcke entfernt sind und nicht jagen, rechnen wie ruhige Tiere nur jeden
+  2. bis 8. Takt (sie bemerken den Spieler höchstens auf 24 Blöcke).
+- **FPS-Limit 60 als Vorgabe** statt 120. Die alte Vorgabe 120 wird einmalig auf 60 gesetzt; ein selbst gewählter
+  anderer Wert bleibt.
+- **30 Bilder pro Sekunde in Menüs**, bei offenem Inventar, Truhe, Werkbank, Ofen, Rucksack und Karte; nicht beim
+  Schlossknacken.
+- **Leistungsmodus mit drei Stufen:** AUS, MITTEL (der bisherige Leistungsmodus) und HOCH. HOCH zeichnet alles Laub
+  ohne Löcher und ohne Alpha-Test: die Lücken sind mit einem dunklen, leicht gesprenkelten Ton der jeweiligen
+  Blattfarbe gefüllt, am Blattrand etwas heller, sodass die Blattstruktur erkennbar bleibt (eigene Kacheln für alle
+  sieben Laubsorten).
+
+### Schlossknacken
+- Schwerer: Ein Stift steht nur noch 0,09 bis 0,20 Sekunden oben (vorher 0,16 bis 0,44), eingerastet wird nur, solange
+  er oben steht, und jeder Fehlgriff zerbricht den Dietrich.
+
+### Behoben
+- **Dunkle Verläufe auf Tieren und Gegenständen in der Hand.** Seit 2.05 bekam alles ohne eigene Ecken-Schatten-Angabe
+  den GL-Vorgabewert (0, 0, 0, 1), sodass eine Ecke jeder Fläche als ganz verschattet galt. Der Wert wird jetzt jedes
+  Bild auf 0 gesetzt.
+
+### Handbuch
+- Grafik: Leistungsmodus mit drei Stufen, FPS-Limit und Bildrate in Menüs, Zeichnen je Chunk. Schlossknacken an die
+  neuen Regeln angepasst.
+
 ## 2.06 – 09.12.2026
 
 ### Schlossknacken

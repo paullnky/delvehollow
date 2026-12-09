@@ -226,6 +226,7 @@ using SkyField = LightFieldT<8>;     // Himmelslicht: seitlich 2 Stufen pro Bloc
 
 // ab 1.67 Leistungsmodus: Laub zeigt keine Flächen zu benachbartem Laub (deutlich weniger Flächen in Baumkronen)
 inline std::atomic<bool> g_simpleLeaves{false};
+inline std::atomic<bool> g_opaqueLeaves{false};  // ab 2.07 Leistungsmodus HOCH: Laub ohne Löcher (deckend, ohne Alpha-Test)
 inline std::atomic<bool> g_xray{false};  // ab 1.70 Welt-Einstellung X-Ray: nur Erze werden gezeichnet (alles andere gilt beim Bauen der Meshes als Luft)
 inline bool isOreB(uint8_t b) {
     return b == COAL_ORE || b == IRON_ORE || b == GOLD_ORE || b == DIAMOND_ORE || b == FIRE_OPAL_ORE || b == GLASIT_ORE || b == FROSTIUM_ORE ||
@@ -699,6 +700,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
             else if (bio == wgen::RUST_WOOD) t = t == TILE_GRASS_TOP ? TILE_RUST_GRASS_TOP : (t == TILE_GRASS_SIDE ? TILE_RUST_GRASS_SIDE : t);  // ab 1.89
         }
         if (b == DIRT && (c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) & DIRT_WET)) t = TILE_WET_DIRT;  // ab 1.80 gegossen oder beregnet
+        if (isLeaves(b) && g_opaqueLeaves.load(std::memory_order_relaxed)) t = solidLeafTile(t);  // ab 2.07
         if (tileOverride >= 0) t = tileOverride;
         float tx = float(t % ATLAS_N), ty = float(t / ATLAS_N);
         // Zufällige Drehung/Spiegelung je Block und Fläche (fest aus der Weltposition), damit große Flächen nicht wie ein Raster

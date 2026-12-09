@@ -446,13 +446,25 @@ GLuint buildProgram(const char* vs, const char* fs) {
 }
 
 // ---------- Typen ----------
-// ab 1.65: je Höhenabschnitt (16 Blöcke) eigene Puffer mit eigenem Vertex Array Object. So lässt sich nach einer Änderung nur
-// der betroffene Abschnitt ersetzen, und beim Zeichnen genügt je Abschnitt ein Bind und ein Zeichenaufruf.
-struct GpuSec {
+// ab 2.07: je Chunk EIN Puffer für alle 8 Höhenabschnitte (vorher je Abschnitt eigene Puffer, ab 1.65). Die Indizes liegen
+// so, dass nebeneinanderliegende sichtbare Abschnitte mit einem einzigen Zeichenaufruf gehen: erst die ganz deckenden
+// Dreiecke aller Abschnitte (0..7), dahinter die mit Alpha-Test (0..7). Ändert sich nur ein Abschnitt (Block gesetzt), wird nur
+// er neu gebaut: die Ecken der anderen kopiert die Grafikeinheit aus dem alten Puffer (glCopyBufferSubData), und die Indizes
+// kommen aus einer kleinen Kopie im Speicher (je Abschnitt, gezählt ab seiner ersten Ecke).
+struct GpuBuf {
     GLuint vao = 0, vbo = 0, ibo = 0;
-    GLsizei n = 0;      // Anzahl Indizes
-    GLsizei nSolid = 0; // ab 1.96: die ersten nSolid Indizes zeigen nur ganz deckende Kacheln (ohne Alpha-Test zeichenbar)
-    bool i16 = true;    // 16-Bit-Indizes (fast immer: ein Abschnitt hat weniger als 65536 Ecken)
+    bool i16 = true;                              // 16-Bit-Indizes (alle Ecken des Chunks < 65536)
+    uint32_t vBase[Mesh::SECTIONS + 1] = {};      // Ecken je Abschnitt: [vBase[s], vBase[s+1])
+    uint32_t sOff[Mesh::SECTIONS + 1] = {};       // ganz deckende Dreiecke je Abschnitt (Indexbereich)
+    uint32_t cOff[Mesh::SECTIONS + 1] = {};       // Dreiecke mit Alpha-Test je Abschnitt (Indexbereich, hinter allen deckenden)
+    uint32_t nV[Mesh::SECTIONS] = {}, nSolid[Mesh::SECTIONS] = {};
+    // Indizes je Abschnitt (deckende zuerst), gezählt ab der ersten Ecke des Abschnitts; 16 Bit (fast immer), sonst loc32
+    std::vector<uint16_t> loc[Mesh::SECTIONS];
+    std::vector<uint32_t> loc32[Mesh::SECTIONS];
+    size_t locN(int s) const { return loc32[s].empty() ? loc[s].size() : loc32[s].size(); }
+    uint32_t locAt(int s, size_t i) const { return loc32[s].empty() ? uint32_t(loc[s][i]) : loc32[s][i]; }
+    GLsizei count() const { return GLsizei(cOff[Mesh::SECTIONS] - sOff[0]); }
+    size_t cpuBytes() const { size_t b = 0; for (int s = 0; s < Mesh::SECTIONS; ++s) b += loc[s].capacity() * 2 + loc32[s].capacity() * 4; return b; }
 };
 // ab 1.96: je Atlaskachel 1, wenn sie durchsichtige Stellen hat (Laub, Glas, Pflanzen); aus den Atlaspixeln bestimmt.
 // Vorbelegt mit 1 (sicher: alles mit Alpha-Test), bis der Atlas da ist.
@@ -469,7 +481,7 @@ inline void computeTileCut(const std::vector<uint8_t>& atlas) {
         }
 }
 struct GpuChunk {
-    GpuSec s[Mesh::SECTIONS], w[Mesh::SECTIONS];  // undurchsichtig / Wasser (und Geleeblöcke)
+    GpuBuf s, w;                                  // undurchsichtig / Wasser (und Geleeblöcke); ab 2.07 je ein Puffer für alle Abschnitte
     uint64_t secSeq[Mesh::SECTIONS] = {};         // Nummer des Meshes je Abschnitt (ältere Ergebnisse werden verworfen)
     uint64_t vis[Mesh::SECTIONS] = {};  // ab 1.64: Sichtgraph je Abschnitt (Verdeckungsprüfung)
     bool hasVis = false;
@@ -1560,7 +1572,7 @@ struct Game {
     float brightGamma() const { const float b = brightPct / 100.f; return b <= 0.5f ? 1.6f - 1.2f * b : 1.f - 1.1f * (b - 0.5f); }
     bool keepInv = false;        // Welt-Einstellung "Inventar behalten": beim Tod bleibt alles im Inventar (samt Rüstung)
     bool legacyKeepInv = false;
-    int fpsLimit = 120;          // ab 1.47: Bildrate begrenzen (30..120)
+    int fpsLimit = 60;           // ab 1.47: Bildrate begrenzen (30..120); ab 2.07 Vorgabe 60 statt 120 (spart Akku und Wärme)
     bool autoJump = false;       // ab 1.47: automatisch über 1 Block hohe Kanten springen
     bool showFps = false;       // ab 1.64: Bilder pro Sekunde in der Ecke anzeigen (Option, standardmäßig aus)
     bool showPerf = false;      // ab 1.96: Leistungsanzeige (Bildzeiten, Rechenzeit, Chunks, Dreiecke, Speicher; Option, standardmäßig aus)
@@ -1568,7 +1580,8 @@ struct Game {
     int lookPct = 50;           // ab 1.67: Blickempfindlichkeit (50 = wie bisher)
     float lookMul() const { return 0.25f + 1.5f * float(lookPct) / 100.f; }
     bool showClock = false;     // ab 1.67: Uhr oben anzeigen
-    bool lowPerf = false;       // ab 1.67: Leistungsmodus (weniger Partikel, keine Wolken, einfachere Blätter)
+    bool lowPerf = false;       // ab 1.67: Leistungsmodus (weniger Partikel, keine Wolken, einfachere Blätter); ab 2.07 = Stufe MITTEL oder HOCH
+    int perfLevel = 0;          // ab 2.07 Leistungsmodus: 0 AUS, 1 MITTEL (wie der bisherige Leistungsmodus), 2 HOCH (dazu Laub ohne Löcher)
     bool texRotate = true;      // ab 1.67: richtungslose Kacheln zufällig drehen (Stein, Erde, Sand ...)
     bool invertLook = false;    // ab 1.68: Blick nach oben/unten umkehren
     int uiTransPct = 0;         // ab 1.69: Transparenz der Oberfläche (0 = deckend wie bisher, 100 = sehr durchsichtig)
@@ -1756,7 +1769,7 @@ struct Game {
                 if (std::sscanf(line, "fov=%d", &v) == 1) fovDeg = std::max(FOV_MIN, std::min(FOV_MAX, v));
                 if (std::sscanf(line, "look=%d", &v) == 1) lookPct = std::max(0, std::min(100, v));
                 if (std::sscanf(line, "clock=%d", &v) == 1) showClock = v != 0;
-                if (std::sscanf(line, "lowperf=%d", &v) == 1) lowPerf = v != 0;
+                if (std::sscanf(line, "lowperf=%d", &v) == 1) { perfLevel = std::max(0, std::min(2, v)); lowPerf = perfLevel > 0; }  // ab 2.07 drei Stufen (alt: 0/1)
                 if (std::sscanf(line, "texrot=%d", &v) == 1) texRotate = v != 0;
                 if (std::sscanf(line, "invert=%d", &v) == 1) invertLook = v != 0;
                 if (std::sscanf(line, "uitrans=%d", &v) == 1) uiTransPct = std::max(0, std::min(100, v));
@@ -1772,6 +1785,7 @@ struct Game {
             // ab 1.61 sind die Koordinaten standardmäßig aus: eine ältere Einstellung (ohne optver) zählt nicht mehr
             if (optVer >= 161 && coordsSaved >= 0) showCoords = coordsSaved != 0;
             // ab 1.82 neue Vorgaben für Musik (30) und Wetter (20): wer die alten Vorgaben (60, 70) nie geändert hat, bekommt die neuen
+            if (optVer < 207 && fpsLimit == FPS_MAX) fpsLimit = 60;  // ab 2.07: die alte Vorgabe 120 einmalig auf die neue Vorgabe 60
             if (optVer < 182) { if (musicPct == 60) musicPct = 30; if (sndPct[SoundSystem::SC_WEATHER] == 70) sndPct[SoundSystem::SC_WEATHER] = 20; }
         }
         applyOptions();
@@ -1779,13 +1793,13 @@ struct Game {
     void saveOptions() {
         FILE* f = fopen(optionsPath().c_str(), "w");
         if (!f) return;
-        std::fprintf(f, "optver=182\nshowfps=%d\nfov=%d\n", showFps ? 1 : 0, fovDeg);
+        std::fprintf(f, "optver=207\nshowfps=%d\nfov=%d\n", showFps ? 1 : 0, fovDeg);  // ab 2.07 (vorher 182)
         std::fprintf(f, "showperf=%d\n", showPerf ? 1 : 0);  // ab 1.96
         std::fprintf(f, "lod=%d\n", lodOn ? 1 : 0);  // ab 1.99
         std::fprintf(f, "contrast=%d\n", contrastHigh ? 1 : 0);  // ab 2.06
         if (!playerName.empty()) std::fprintf(f, "name=%s\n", playerName.c_str());  // ab 2.03
         std::fprintf(f, "mapplayers=%d\n", mapShowPlayers ? 1 : 0);  // ab 2.04
-        std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, lowPerf ? 1 : 0, texRotate ? 1 : 0, invertLook ? 1 : 0);
+        std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, perfLevel, texRotate ? 1 : 0, invertLook ? 1 : 0);
         for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
         std::fprintf(f, "hud=%d\n", hudPct);  // ab 1.91
@@ -1798,7 +1812,9 @@ struct Game {
     }
     void applyOptions() {
         rebuildOffsets();
+        lowPerf = perfLevel > 0;  // ab 2.07
         g_simpleLeaves = lowPerf;  // ab 1.67
+        g_opaqueLeaves = perfLevel >= 2;  // ab 2.07 HOCH: Laub ohne Löcher
         g_texRotate = texRotate;
         sfx.mixer.setVolume(volumePct / 100.f);
         sfx.mixer.setMusicVolume(musicPct / 100.f);
@@ -5739,7 +5755,9 @@ struct Game {
             if (mpRole == MP_HOST) mpNearestPlayer(m.x, m.z, tpx, tpy, tpz, tWho, tDead);
             {
                 const float fdx = m.x - tpx, fdz = m.z - tpz, fd2 = fdx * fdx + fdz * fdz;
-                const bool calm = m.aggroT <= 0.f && m.chaseT <= 0.f && m.hurt <= 0.f && m.panicT <= 0.f && m.poisonLeft <= 0.f && m.onGround && !mobHunts(m.type) &&
+                // ab 2.07 auch Jäger, solange sie weiter als 40 Blöcke weg sind und nicht jagen (sie bemerken einen höchstens auf 24 Blöcke)
+                const bool calm = m.aggroT <= 0.f && m.chaseT <= 0.f && m.hurt <= 0.f && m.panicT <= 0.f && m.poisonLeft <= 0.f && m.onGround &&
+                                  (!mobHunts(m.type) || fd2 > 40.f * 40.f) &&
                                   m.dotT <= 0.f && m.slowT <= 0.f && m.stunT <= 0.f;
                 m.stepN = !calm ? 1 : (fd2 > 64.f * 64.f ? 8 : (fd2 > 40.f * 40.f ? 4 : (fd2 > 24.f * 24.f ? 2 : 1)));
             }
@@ -5754,7 +5772,7 @@ struct Game {
                     const float dx = tpx - m.x, dz = tpz - m.z, dy = tpy - m.y, hd = std::sqrt(dx * dx + dz * dz);
                     m.rage = nightHunter(m.type) ? nightK : 0.f;  // ab 1.73: nachts schneller und aufmerksamer
                     float range = mobClimbs(m.type) ? 20.f : (mobHunts(m.type) || m.type == MOB_GHOST) ? 14.f + 8.f * m.rage : 24.f;  // ab 1.75 Spinnen: 20 Blöcke
-                    if (m.aggroT <= 0.f && m.chaseT <= 0.f) range *= stealthMul();  // ab 1.95 Schattenmantel, ab 2.06 auch Schleiermond  // ab 1.95 Schattenmantel: erst viel näher bemerkt
+                    if (m.aggroT <= 0.f && m.chaseT <= 0.f) range *= stealthMul();  // ab 1.95 Schattenmantel: erst viel näher bemerkt (ab 2.06 auch Schleiermond)
                     if (tDead || hd > 32.f) m.aggroT = 0.f;  // Spieler weg: der Ärger ist vorbei
                     if (!tDead && hd < range && std::fabs(dy) < (mobClimbs(m.type) ? 14.f : 5.f)) {  // Spinnen klettern hinterher
                         m.burrowT = 0.f;  // eine eingegrabene Krabbe kommt heraus
@@ -5947,11 +5965,7 @@ struct Game {
             if (V.empty()) continue;
             for (Vertex& v : V) v.shade = 0.f;
             glUniform1f(uAlpha, hi);
-            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].x);
-            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].u);
-            glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].shade);
-            glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].torch);
-            glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].sky);
+            streamVerts(V.data(), V.size(), false);  // ab 2.07 über den Strompuffer
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)V.size());
         }
         glUniform1f(uAlpha, 1.f);
@@ -8151,6 +8165,13 @@ struct Game {
             if (dx * dx + dz * dz > maxD * maxD) continue;
             if (m.type != MOB_EAGLE && (std::fabs(dx) >= MOB_RANGE || std::fabs(dz) >= MOB_RANGE)) continue;  // ab 1.36: außerhalb von 4 Chunks gar nicht da (Adler ab 1.61 weiter)
             if (fr && !fr->box(m.x - 2.5f, m.y - 1.5f, m.z - 2.5f, m.x + 2.5f, m.y + 3.5f, m.z + 2.5f)) continue;  // ab 1.65: außerhalb des Blickfelds
+            if (fr) {  // ab 2.07: auch nicht, wenn alle Abschnitte, in denen das Tier steckt, verdeckt sind (Höhlen hinter Fels)
+                const uint8_t vm = sectionMask(World::floorDiv(int(std::floor(m.x)), CX), World::floorDiv(int(std::floor(m.z)), CZ));
+                const int s0 = std::max(0, int(std::floor((m.y - 1.5f) / 16.f))), s1 = int(std::floor((m.y + 3.5f) / 16.f));
+                bool seen = s1 >= Mesh::SECTIONS || s1 < 0;
+                for (int sct = s0; sct <= std::min(s1, Mesh::SECTIONS - 1) && !seen; ++sct) seen = (vm >> sct & 1) != 0;
+                if (!seen) continue;
+            }
             float light, torchL, blueL;
             mobLight(m0, m, light, torchL, blueL);
             mobTmp.clear();
@@ -8173,12 +8194,7 @@ struct Game {
             if (V.empty()) continue;
             glUniform3f(uTint, TINT[c][0], TINT[c][1], TINT[c][2]);
             for (int i = 0; i < 6; ++i) glEnableVertexAttribArray(GLuint(i));
-            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].x);
-            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].u);
-            glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].shade);
-            glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].torch);
-            glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].sky);
-            glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].blue);
+            streamVerts(V.data(), V.size(), true);  // ab 2.07 über den Strompuffer
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)V.size());
             glDisableVertexAttribArray(5);
             ++mobDrawCalls;
@@ -8203,12 +8219,7 @@ struct Game {
                 corpsePose(c, CV, alpha);
                 if (CV.empty() || alpha <= 0.01f) continue;
                 glUniform1f(uAlpha, alpha);
-                glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].x);
-                glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].u);
-                glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].shade);
-                glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].torch);
-                glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].sky);
-                glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &CV[0].blue);
+                streamVerts(CV.data(), CV.size(), true);  // ab 2.07 über den Strompuffer
                 glDrawArrays(GL_TRIANGLES, 0, (GLsizei)CV.size());
             }
             glDisableVertexAttribArray(5);
@@ -8297,12 +8308,7 @@ struct Game {
         }
         addMagicMeshes(V);  // ab 1.67: Zaubergeschosse, Blitze, fliegende Leuchtstäbe
         if (!V.empty()) {
-            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].x);
-            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].u);
-            glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].shade);
-            glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].torch);
-            glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].sky);
-            glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].blue);
+            streamVerts(V.data(), V.size(), true);  // ab 2.07 über den Strompuffer
             glEnableVertexAttribArray(5);
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)V.size());
             glDisableVertexAttribArray(5);
@@ -8312,12 +8318,7 @@ struct Game {
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);
             glUniform1f(uAlpha, VEIL_ALPHA);
-            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].x);
-            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].u);
-            glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].shade);
-            glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].torch);
-            glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].sky);
-            glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].blue);
+            streamVerts(veilV.data(), veilV.size(), true);  // ab 2.07 über den Strompuffer
             glEnableVertexAttribArray(5);
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)veilV.size());
             glDisableVertexAttribArray(5);
@@ -8935,30 +8936,30 @@ struct Game {
         glEnableVertexAttribArray(7);
         glVertexAttribPointer(7, 4, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)16);  // ab 2.04 Ecken-Verdunklung (nur im VAO der Chunks)
     }
-    // Einen Abschnitt hochladen: Ecken v[v0..v1), Indizes idx[i0..i1) (die Indizes zählen ab v0)
-    static void uploadSec(GpuSec& g, const std::vector<Vertex>& v, const std::vector<uint32_t>& idx,
-                          uint32_t v0, uint32_t v1, uint32_t i0, uint32_t i1, float ox, float oz, bool split = false) {
-        if (i1 <= i0 || v1 <= v0) { g.n = 0; g.nSolid = 0; return; }
+    // Ecken eines Abschnitts packen: v[v0..v1) -> pv; Indizes idx[i0..i1) -> loc (ab v0 gezählt; mit split erst die ganz
+    // deckenden Dreiecke, dann die mit durchsichtigen Stellen, ab 1.96)
+    static void packSec(const std::vector<Vertex>& v, const std::vector<uint32_t>& idx, uint32_t v0, uint32_t v1, uint32_t i0, uint32_t i1,
+                        float ox, float oz, bool split, std::vector<PackedVertex>& pv, std::vector<uint32_t>& loc, uint32_t& nSolid) {
+        pv.clear(); loc.clear(); nSolid = 0;
+        if (i1 <= i0 || v1 <= v0) return;
         // ab 1.96: Dreiecke ganz deckender Kacheln nach vorn, die mit durchsichtigen Stellen dahinter. Die vorderen zeichnet ein
         // Programm ohne discard: so kann die Grafikeinheit verdeckte Pixel schon vor dem Fragment-Shader verwerfen.
-        static std::vector<uint32_t> sorted, cutTri;
-        GLsizei nSolid = 0;
-        if (split) {
-            sorted.clear(); cutTri.clear();
-            for (uint32_t i = i0; i + 2 < i1; i += 3) {
+        static std::vector<uint32_t> cutTri;
+        cutTri.clear();
+        loc.reserve(i1 - i0);
+        for (uint32_t i = i0; i + 2 < i1; i += 3) {
+            bool cut = false;
+            if (split) {
                 const Vertex &a = v[idx[i]], &b = v[idx[i + 1]], &c = v[idx[i + 2]];
                 const int tx = std::min(ATLAS_N - 1, std::max(0, int((a.u + b.u + c.u) * (ATLAS_N / 3.f))));
                 const int ty = std::min(ATLAS_N - 1, std::max(0, int((a.v + b.v + c.v) * (ATLAS_N / 3.f))));
-                auto& dst = g_tileCut[ty * ATLAS_N + tx] ? cutTri : sorted;
-                dst.push_back(idx[i]); dst.push_back(idx[i + 1]); dst.push_back(idx[i + 2]);
+                cut = g_tileCut[ty * ATLAS_N + tx] != 0;
             }
-            nSolid = GLsizei(sorted.size());
-            sorted.insert(sorted.end(), cutTri.begin(), cutTri.end());
+            auto& dst = cut ? cutTri : loc;
+            dst.push_back(idx[i] - v0); dst.push_back(idx[i + 1] - v0); dst.push_back(idx[i + 2] - v0);
         }
-        const std::vector<uint32_t>& ix = split ? sorted : idx;
-        if (split) { i0 = 0; i1 = uint32_t(sorted.size()); }
-        static std::vector<PackedVertex> pv;
-        static std::vector<uint16_t> i16v;
+        nSolid = uint32_t(loc.size());
+        loc.insert(loc.end(), cutTri.begin(), cutTri.end());
         pv.resize(v1 - v0);
         auto q16 = [](float f) { return uint16_t(std::lround(std::min(1.f, std::max(0.f, f)) * 65535.f)); };
         auto q8 = [](float f) { return uint8_t(std::lround(std::min(1.f, std::max(0.f, f)) * 255.f)); };
@@ -8972,49 +8973,97 @@ struct Game {
                 for (int k = 0; k < 4; ++k) pv[i - v0].ao[k] = aoByte(int((pk >> (4 * k)) & 15u));
             }
         }
+    }
+    // Abschnitte (mask) eines Chunk-Puffers ersetzen: newPv/newLoc/newSolid gelten für die Abschnitte in mask
+    static void rebuildBuf(GpuBuf& g, uint8_t mask, std::vector<PackedVertex>* newPv, std::vector<uint32_t>* newLoc, const uint32_t* newSolid) {
+        constexpr int S = Mesh::SECTIONS;
+        const GLsizei st = sizeof(PackedVertex);
+        uint32_t nV[S], vB[S + 1];
+        vB[0] = 0;
+        for (int s = 0; s < S; ++s) { nV[s] = (mask >> s & 1) ? uint32_t(newPv[s].size()) : g.nV[s]; vB[s + 1] = vB[s] + nV[s]; }
+        const uint32_t totalV = vB[S];
+        for (int s = 0; s < S; ++s) {
+            if (!(mask >> s & 1)) continue;
+            g.nSolid[s] = newSolid[s];
+            g.loc[s].clear(); g.loc32[s].clear();
+            if (nV[s] < 65536) { g.loc[s].assign(newLoc[s].begin(), newLoc[s].end()); g.loc[s].shrink_to_fit(); }
+            else { g.loc32[s].swap(newLoc[s]); g.loc[s].shrink_to_fit(); }
+        }
+        if (totalV == 0) {  // nichts mehr da: Puffer freigeben
+            if (g.vao) { glDeleteVertexArrays(1, &g.vao); glDeleteBuffers(1, &g.vbo); glDeleteBuffers(1, &g.ibo); }
+            g.vao = g.vbo = g.ibo = 0;
+            for (int s = 0; s < S; ++s) { g.nV[s] = 0; std::vector<uint16_t>().swap(g.loc[s]); std::vector<uint32_t>().swap(g.loc32[s]); g.nSolid[s] = 0; }
+            std::fill(std::begin(g.vBase), std::end(g.vBase), 0u); std::fill(std::begin(g.sOff), std::end(g.sOff), 0u); std::fill(std::begin(g.cOff), std::end(g.cOff), 0u);
+            return;
+        }
+        // Ecken: neuer Puffer; unveränderte Abschnitte kopiert die Grafikeinheit aus dem alten
+        GLuint nvbo = 0;
+        glGenBuffers(1, &nvbo);
+        glBindBuffer(GL_COPY_WRITE_BUFFER, nvbo);
+        glBufferData(GL_COPY_WRITE_BUFFER, GLsizeiptr(totalV) * st, nullptr, GL_STATIC_DRAW);
+        if (g.vbo) glBindBuffer(GL_COPY_READ_BUFFER, g.vbo);
+        for (int s = 0; s < S; ++s) {
+            if (!nV[s]) continue;
+            if (mask >> s & 1) glBufferSubData(GL_COPY_WRITE_BUFFER, GLintptr(vB[s]) * st, GLsizeiptr(nV[s]) * st, newPv[s].data());
+            else if (g.vbo) glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, GLintptr(g.vBase[s]) * st, GLintptr(vB[s]) * st, GLsizeiptr(nV[s]) * st);
+        }
+        glBindBuffer(GL_COPY_READ_BUFFER, 0);
+        glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+        if (g.vbo) glDeleteBuffers(1, &g.vbo);
+        g.vbo = nvbo;
+        // Indizes: erst alle deckenden (Abschnitt 0..7), dann alle mit Alpha-Test
+        uint32_t nI = 0;
+        for (int s = 0; s < S; ++s) nI += uint32_t(g.locN(s));
+        g.i16 = totalV < 65536;
+        static std::vector<uint16_t> i16v;
+        static std::vector<uint32_t> i32v;
+        uint32_t k = 0;
+        auto put = [&](uint32_t val) { if (g.i16) i16v[k++] = uint16_t(val); else i32v[k++] = val; };
+        if (g.i16) i16v.resize(nI); else i32v.resize(nI);
+        for (int s = 0; s < S; ++s) { g.sOff[s] = k; for (uint32_t i = 0; i < g.nSolid[s]; ++i) put(g.locAt(s, i) + vB[s]); }
+        g.sOff[S] = k;
+        for (int s = 0; s < S; ++s) { g.cOff[s] = k; for (size_t i = g.nSolid[s]; i < g.locN(s); ++i) put(g.locAt(s, i) + vB[s]); }
+        g.cOff[S] = k;
         const bool fresh = !g.vao;
-        if (fresh) { glGenVertexArrays(1, &g.vao); glGenBuffers(1, &g.vbo); glGenBuffers(1, &g.ibo); }
+        if (fresh) { glGenVertexArrays(1, &g.vao); glGenBuffers(1, &g.ibo); }
         glBindVertexArray(g.vao);
         glBindBuffer(GL_ARRAY_BUFFER, g.vbo);
-        glBufferData(GL_ARRAY_BUFFER, pv.size() * sizeof(PackedVertex), pv.data(), GL_STATIC_DRAW);
+        setChunkAttribs();  // zeigt jetzt auf den neuen Eckenpuffer (im VAO gespeichert)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ibo);
-        g.i16 = (v1 - v0) < 65536;
-        if (g.i16) {
-            i16v.resize(i1 - i0);
-            for (uint32_t i = i0; i < i1; ++i) i16v[i - i0] = uint16_t(ix[i] - v0);
-            glBufferData(GL_ELEMENT_ARRAY_BUFFER, i16v.size() * sizeof(uint16_t), i16v.data(), GL_STATIC_DRAW);
-        } else {
-            static std::vector<uint32_t> i32v;
-            i32v.resize(i1 - i0);
-            for (uint32_t i = i0; i < i1; ++i) i32v[i - i0] = ix[i] - v0;
-            glBufferData(GL_ELEMENT_ARRAY_BUFFER, i32v.size() * sizeof(uint32_t), i32v.data(), GL_STATIC_DRAW);
-        }
-        if (fresh) setChunkAttribs();  // im VAO gespeichert
+        if (g.i16) glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(nI) * 2, i16v.data(), GL_STATIC_DRAW);
+        else glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(nI) * 4, i32v.data(), GL_STATIC_DRAW);
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);          // (gehört nicht zum VAO: sonst lesen spätere Zeichnungen ohne Puffer daraus)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);  // (VAO 0)
-        g.n = GLsizei(i1 - i0);
-        g.nSolid = nSolid;
+        for (int s = 0; s < S; ++s) g.nV[s] = nV[s];
+        std::copy(vB, vB + S + 1, g.vBase);
     }
-    static void freeSec(GpuSec& g) {
+    static void freeBuf(GpuBuf& g) {
         if (g.vao) { glDeleteVertexArrays(1, &g.vao); glDeleteBuffers(1, &g.vbo); glDeleteBuffers(1, &g.ibo); }
-        g = GpuSec();
+        g = GpuBuf();
     }
-    static void freeChunk(GpuChunk& g) { for (int i = 0; i < Mesh::SECTIONS; ++i) { freeSec(g.s[i]); freeSec(g.w[i]); } }
+    static void freeChunk(GpuChunk& g) { freeBuf(g.s); freeBuf(g.w); }
     // Mesh hochladen: nur die gebauten Abschnitte (m.mask), und nur wenn sie neuer sind als das, was schon da ist
     void upload(GpuChunk& g, const Mesh& m, int cx, int cz, uint64_t seq = 0) {
         if (!seq) seq = ++meshSeq;
         const float ox = float(cx * CX), oz = float(cz * CZ);
+        static std::vector<PackedVertex> pvS[Mesh::SECTIONS], pvW[Mesh::SECTIONS];
+        static std::vector<uint32_t> locS[Mesh::SECTIONS], locW[Mesh::SECTIONS];
+        uint32_t solS[Mesh::SECTIONS] = {}, solW[Mesh::SECTIONS] = {};
+        uint8_t mask = 0;
         for (int s = 0; s < Mesh::SECTIONS; ++s) {
             if (!(m.mask >> s & 1) || seq < g.secSeq[s]) continue;
-            uploadSec(g.s[s], m.vertices, m.indices, m.vsec[s], m.vsec[s + 1], m.sec[s], m.sec[s + 1], ox, oz, true);
-            uploadSec(g.w[s], m.wvertices, m.windices, m.wvsec[s], m.wvsec[s + 1], m.wsec[s], m.wsec[s + 1], ox, oz);
+            mask |= uint8_t(1u << s);
+            packSec(m.vertices, m.indices, m.vsec[s], m.vsec[s + 1], m.sec[s], m.sec[s + 1], ox, oz, true, pvS[s], locS[s], solS[s]);
+            packSec(m.wvertices, m.windices, m.wvsec[s], m.wvsec[s + 1], m.wsec[s], m.wsec[s + 1], ox, oz, false, pvW[s], locW[s], solW[s]);
+            solW[s] = uint32_t(locW[s].size());  // Wasser: alles in einem Bereich
             g.secSeq[s] = seq;
             g.vis[s] = m.vis[s];
         }
+        if (mask) { rebuildBuf(g.s, mask, pvS, locS, solS); rebuildBuf(g.w, mask, pvW, locW, solW); }
         g.hasVis = true;
-        g.count = g.wcount = 0;
-        for (int s = 0; s < Mesh::SECTIONS; ++s) { g.count += g.s[s].n; g.wcount += g.w[s].n; }
+        g.count = g.s.count();
+        g.wcount = g.w.count();
         g.seq = std::max(g.seq, seq);
     }
 
@@ -9950,11 +9999,7 @@ struct Game {
             glBindBuffer(GL_ARRAY_BUFFER, 0);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
             for (int i = 0; i < 5; ++i) glEnableVertexAttribArray(i);
-            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &A[0].x);
-            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &A[0].u);
-            glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &A[0].shade);
-            glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &A[0].torch);
-            glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &A[0].sky);
+            streamVerts(A.data(), A.size(), false);  // ab 2.07 über den Strompuffer
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)A.size());
             return;
         }
@@ -10067,11 +10112,7 @@ struct Game {
             glBindBuffer(GL_ARRAY_BUFFER, 0);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
             for (int i = 0; i < 5; ++i) glEnableVertexAttribArray(i);
-            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &A[0].x);
-            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &A[0].u);
-            glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &A[0].shade);
-            glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &A[0].torch);
-            glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &A[0].sky);
+            streamVerts(A.data(), A.size(), false);  // ab 2.07 über den Strompuffer
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)A.size());
         }
         if (V.empty()) return;
@@ -10091,11 +10132,7 @@ struct Game {
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
         for (int i = 0; i < 5; ++i) glEnableVertexAttribArray(i);
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].x);
-        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].u);
-        glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].shade);
-        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].torch);
-        glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &V[0].sky);
+        streamVerts(V.data(), V.size(), false);  // ab 2.07 über den Strompuffer
         glDrawArrays(GL_TRIANGLES, 0, (GLsizei)V.size());
     }
 
@@ -12728,7 +12765,7 @@ struct Game {
         else if (i == 2) { name = "AUTO-SPRINGEN"; value = autoJump ? "AN" : "AUS"; }
         else if (i == 3) { name = "FPS-ANZEIGE"; value = showFps ? "AN" : "AUS"; }
         else if (i == 4) { name = "UHR"; value = showClock ? "AN" : "AUS"; }
-        else if (i == 5) { name = "LEISTUNGSMODUS"; value = lowPerf ? "AN" : "AUS"; }
+        else if (i == 5) { name = "LEISTUNGSMODUS"; value = perfLevel >= 2 ? "HOCH" : perfLevel == 1 ? "MITTEL" : "AUS"; }  // ab 2.07 drei Stufen
         else if (i == 6) { name = "TEXTURDREHUNG"; value = texRotate ? "AN" : "AUS"; }
         else if (i == 8) { name = "MUSIK"; value = musicAlways ? "IMMER" : "NORMAL"; }  // ab 1.85
         else if (i == 9) { name = "LEISTUNGSANZEIGE"; value = showPerf ? "AN" : "AUS"; }  // ab 1.96
@@ -12840,7 +12877,7 @@ struct Game {
                 else if (i == 2) autoJump = !autoJump;
                 else if (i == 3) showFps = !showFps;
                 else if (i == 4) showClock = !showClock;
-                else if (i == 5) { lowPerf = !lowPerf; applyOptions(); world.markAllChunks(); }  // Blätter anders: alles neu bauen
+                else if (i == 5) { perfLevel = (perfLevel + 1) % 3; applyOptions(); world.markAllChunks(); }  // Blätter anders: alles neu bauen (ab 2.07 AUS -> MITTEL -> HOCH)
                 else if (i == 6) { texRotate = !texRotate; applyOptions(); world.markAllChunks(); }  // ab 1.67: Kacheln anders: alles neu bauen
                 else if (i == 8) setMusicAlways(!musicAlways);  // ab 1.85
                 else if (i == 9) showPerf = !showPerf;  // ab 1.96
@@ -14175,7 +14212,8 @@ struct Game {
     // spät: der Stift fällt, und der Dietrich kann brechen (dann fallen auch die eingerasteten Stifte). Sind alle Stifte
     // eingerastet, ist die Truhe offen (der Dietrich ist dabei verbraucht) und bleibt es für immer.
     static constexpr int LOCK_MAX_PINS = 5;
-    static constexpr float LOCK_RISE_T = 0.10f, LOCK_BREAK_P = 0.35f, LOCK_LOW = 0.35f;
+    // ab 2.07 schwerer: der Stift bleibt nur 0,09 bis 0,20 s oben, und jeder Fehlgriff zerbricht den Dietrich
+    static constexpr float LOCK_RISE_T = 0.10f, LOCK_HANG_MIN = 0.09f, LOCK_HANG_RANGE = 0.11f, LOCK_LOW = 0.35f;
     enum : int { PIN_REST = 0, PIN_RISE, PIN_HANG, PIN_FALL, PIN_SET };
     struct LockPin { int st = PIN_REST; float h = 0.f, t = 0.f, hang = 0.3f, fall = 2.f; };
     struct LockGame {
@@ -14235,7 +14273,7 @@ struct Game {
         auto rnd = [&]() { h = h * 1664525u + 1013904223u; return float((h >> 8) & 0xFFFF) / 65535.f; };
         lock.n = 3 + int(rnd() * 2.999f);
         for (int i = 0; i < lock.n; ++i) {
-            lock.pin[i].hang = 0.16f + 0.28f * rnd();   // so lange bleibt der Stift oben stehen
+            lock.pin[i].hang = LOCK_HANG_MIN + LOCK_HANG_RANGE * rnd();  // so lange bleibt der Stift oben stehen
             lock.pin[i].fall = 1.3f + 1.6f * rnd();     // so schnell fällt er zurück (ganze Höhe je Sekunde)
         }
         lock.cur = 0; lock.pickX = 0.f;
@@ -14264,7 +14302,7 @@ struct Game {
     void lockFail(int i) {
         LockPin& p = lock.pin[i];
         p.st = PIN_FALL;
-        if (frand() < LOCK_BREAK_P) {  // der Dietrich bricht: alle eingerasteten Stifte fallen zurück
+        {  // der Dietrich bricht (ab 2.07 bei jedem Fehlgriff): alle eingerasteten Stifte fallen zurück
             useLockpick();
             ++lock.broken;
             lock.brokenT = 0.8f;
@@ -14272,7 +14310,7 @@ struct Game {
             sfx.playRec(REC_BREAK, 0.8f);
             needsSave = true;
             if (lockpickCount() <= 0) lock.outT = 1.6f;
-        } else sfx.play(SM_STONE, SK_STEP, 0.5f);
+        }
     }
     void lockAct(int i) {  // Stift i antippen
         if (lock.doneT >= 0.f || lock.outT >= 0.f || lock.brokenT > 0.f || i < 0 || i >= lock.n) return;
@@ -14280,7 +14318,7 @@ struct Game {
         LockPin& p = lock.pin[i];
         if (p.st == PIN_SET) return;
         if (p.st == PIN_REST || (p.st == PIN_FALL && p.h < LOCK_LOW)) { lockPush(i); return; }
-        if (p.st == PIN_HANG || (p.st == PIN_RISE && p.h > 0.9f)) {  // genau richtig: einrasten
+        if (p.st == PIN_HANG) {  // genau richtig: einrasten (ab 2.07 nur, solange er oben steht)
             p.st = PIN_SET; p.h = 1.f;
             lock.flashPin = i; lock.flashT = 0.35f;
             sfx.playFx(FX_CLICK, 0.9f);
@@ -14926,29 +14964,74 @@ struct Game {
     // ab 1.65: ein Chunk, Abschnitt für Abschnitt (je ein VAO-Bind und ein Zeichenaufruf); water = Wasser-Puffer
     // ab 1.96 part: 0 = ganz deckende Dreiecke (Programm ohne discard), 1 = Dreiecke mit durchsichtigen Stellen, 2 = Wasser
     GLint dcPosOff = -1, dcFade = -1;  // Uniform-Orte im gerade benutzten Programm
+    // ab 2.07: nebeneinanderliegende sichtbare Abschnitte (leere dazwischen zählen mit) in einem Zeichenaufruf
     int drawChunk(const Frustum& fr, int cx, int cz, const GpuChunk& g, uint8_t secMask, int part) {
+        const GpuBuf& b = part == 2 ? g.w : g.s;
+        if (!b.vao) return 0;
+        const uint32_t* off = part == 1 ? b.cOff : b.sOff;
         const float x0 = cx * 16.f, z0 = cz * 16.f;
-        int drawn = 0;
+        const size_t isz = b.i16 ? 2 : 4;
+        int drawn = 0, run = -1;
         bool first = true;
-        for (int s = 0; s < Mesh::SECTIONS; ++s) {
-            const GpuSec& q = part == 2 ? g.w[s] : g.s[s];
-            const GLsizei cnt = part == 0 ? q.nSolid : part == 1 ? q.n - q.nSolid : q.n;
-            if (cnt <= 0 || !(secMask >> s & 1) || !fr.box(x0, s * 16.f - 0.5f, z0, x0 + 16.f, s * 16.f + 16.5f, z0 + 16.f)) continue;
-            if (first) {
-                first = false;
-                glUniform3f(dcPosOff, x0 - rOrg[0] - PV_OFF, -PV_OFF, z0 - rOrg[2] - PV_OFF);
-                // ab 1.55: neuer Chunk blendet in 0,7 s aus der Himmelsfarbe ein, statt hart aufzuploppen (ab 1.99 mit LOD
-                // stattdessen die Überblendung mit dem LOD)
-                const float fade = (g.born < 0 || (lodWasActive && !g.skyFade)) ? 1.f : float(std::min(1.0, (now() - g.born) / 0.7));
-                glUniform1f(dcFade, fade * fade * (3.f - 2.f * fade));
+        for (int s = 0; s <= Mesh::SECTIONS; ++s) {
+            bool vis = false, empty = false;
+            if (s < Mesh::SECTIONS) {
+                const uint32_t cnt = off[s + 1] - off[s];
+                empty = cnt == 0;
+                vis = !empty && (secMask >> s & 1) && fr.box(x0, s * 16.f - 0.5f, z0, x0 + 16.f, s * 16.f + 16.5f, z0 + 16.f);
             }
-            glBindVertexArray(q.vao);
-            const size_t off = part == 1 ? size_t(q.nSolid) * (q.i16 ? 2 : 4) : 0;
-            glDrawElements(GL_TRIANGLES, cnt, q.i16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, (void*)off);
-            drawn += cnt;
-            ++statDraws;
+            if (vis && run < 0) run = s;
+            if (run >= 0 && !vis && !empty) {  // Lauf endet (an einem unsichtbaren Abschnitt oder am Ende)
+                if (first) {
+                    first = false;
+                    glUniform3f(dcPosOff, x0 - rOrg[0] - PV_OFF, -PV_OFF, z0 - rOrg[2] - PV_OFF);
+                    // ab 1.55: neuer Chunk blendet in 0,7 s aus der Himmelsfarbe ein, statt hart aufzuploppen (ab 1.99 mit LOD
+                    // stattdessen die Überblendung mit dem LOD)
+                    const float fade = (g.born < 0 || (lodWasActive && !g.skyFade)) ? 1.f : float(std::min(1.0, (now() - g.born) / 0.7));
+                    glUniform1f(dcFade, fade * fade * (3.f - 2.f * fade));
+                    glBindVertexArray(b.vao);
+                }
+                int e = s;  // leere Abschnitte am Ende des Laufs nicht mitzählen (ändert nichts, nur sauber)
+                const GLsizei cnt = GLsizei(off[e] - off[run]);
+                if (cnt > 0) {
+                    glDrawElements(GL_TRIANGLES, cnt, b.i16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, (void*)(size_t(off[run]) * isz));
+                    drawn += cnt;
+                    ++statDraws;
+                }
+                run = -1;
+            }
         }
         return drawn;
+    }
+    // ab 2.07 Strompuffer: Ecken, die jedes Bild neu entstehen (Tiere, Spieler, Hand, Teilchen, Wetter, Geschosse), kommen in
+    // einen Puffer auf der Grafikeinheit, hintereinander. Zu Beginn jedes Bilds und wenn er voll ist, bekommt er neuen Speicher
+    // (der Treiber gibt den alten frei, sobald die Grafikeinheit damit fertig ist): kein Warten, kein Kopieren je Zeichenaufruf.
+    GLuint streamVbo = 0;
+    size_t streamCap = 0, streamOff = 0;
+    bool streamFresh = true;
+    int streamUploads = 0;  // (für Tests und die Leistungsanzeige)
+    void streamVerts(const Vertex* v, size_t n, bool blue) {
+        const size_t bytes = n * sizeof(Vertex);
+        if (!streamVbo) glGenBuffers(1, &streamVbo);
+        glBindBuffer(GL_ARRAY_BUFFER, streamVbo);
+        if (streamFresh || streamOff + bytes > streamCap) {
+            streamCap = std::max({streamCap, bytes * 2, size_t(1) << 20});
+            glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(streamCap), nullptr, GL_STREAM_DRAW);
+            streamOff = 0;
+            streamFresh = false;
+        }
+        if (bytes) glBufferSubData(GL_ARRAY_BUFFER, GLintptr(streamOff), GLsizeiptr(bytes), v);
+        const char* b = reinterpret_cast<const char*>(streamOff);
+        const GLsizei st = sizeof(Vertex);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, st, b + offsetof(Vertex, x));
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, st, b + offsetof(Vertex, u));
+        glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, st, b + offsetof(Vertex, shade));
+        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, st, b + offsetof(Vertex, torch));
+        glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, st, b + offsetof(Vertex, sky));
+        if (blue) glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, st, b + offsetof(Vertex, blue));
+        streamOff += (bytes + 15) & ~size_t(15);
+        ++streamUploads;
+        glBindBuffer(GL_ARRAY_BUFFER, 0);  // spätere Zeichnungen aus dem Speicher dürfen keinen Puffer gebunden finden
     }
     void beginChunks() { glUniform1f(uPosScale, 1.f / PV_SCALE); dcPosOff = uPosOff; dcFade = uFade; }
     void endChunks() {  // zurück zu Ecken in Weltkoordinaten (Tiere, Teilchen, Hand) ohne VAO
@@ -15293,11 +15376,7 @@ struct Game {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &wxV[0].x);
-        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &wxV[0].u);
-        glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &wxV[0].shade);
-        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &wxV[0].torch);
-        glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &wxV[0].sky);
+        streamVerts(wxV.data(), wxV.size(), false);  // ab 2.07 über den Strompuffer
         for (int k = 0; k < weather::KINDS; ++k) {
             if (cnt[k] == 0) continue;
             glUniform1f(uAlpha, WX_ALPHA[k] * std::min(1.f, wx.local[k] * 1.5f));
@@ -15312,6 +15391,10 @@ struct Game {
         statDraws = 0; statTris = 0; statChunksDrawn = 0;  // ab 1.96 (Leistungsanzeige)
         glViewport(insL, insB, W, H);  // ab 1.73 sicherer Bereich
         beginWorldTarget();  // ab 1.79 Renderqualität
+        // ab 2.07: Ecken ohne eigenes Ecken-Schatten-Attribut (Tiere, Spieler, Gegenstand in der Hand, Partikel) bekommen 0 = kein
+        // Schatten. Ohne diese Zeile gilt der GL-Vorgabewert (0, 0, 0, 1): eine Ecke jeder Fläche wurde dunkel (Verläufe auf Tieren).
+        glVertexAttrib4f(7, 0.f, 0.f, 0.f, 0.f);
+        streamFresh = true; streamUploads = 0;  // ab 2.07 Strompuffer: neues Bild
         daynight::State ds = daynight::state(worldTime);
         sulfurView = inSulfurNow();
         if (sulfurView) sulfurSky(ds);  // ab 1.81 Schwefeltiefe: grüner Himmel, kein Tag und keine Nacht
@@ -15508,11 +15591,7 @@ struct Game {
                 pv.insert(pv.end(), {q0, q1, q2, q0, q2, q3});
             }
             glBindBuffer(GL_ARRAY_BUFFER, 0);
-            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &pv[0].x);
-            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &pv[0].u);
-            glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &pv[0].shade);
-            glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &pv[0].torch);
-            glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &pv[0].sky);
+            streamVerts(pv.data(), pv.size(), false);  // ab 2.07 über den Strompuffer
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)pv.size());
         }
 
@@ -15526,11 +15605,7 @@ struct Game {
                 glBindBuffer(GL_ARRAY_BUFFER, 0);
                 for (int i = 0; i < 5; ++i) glEnableVertexAttribArray(GLuint(i));
                 glDisableVertexAttribArray(5); glDisableVertexAttribArray(6);
-                glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &critterV[0].x);
-                glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &critterV[0].u);
-                glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &critterV[0].shade);
-                glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &critterV[0].torch);
-                glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &critterV[0].sky);
+                streamVerts(critterV.data(), critterV.size(), false);  // ab 2.07 über den Strompuffer
                 glDrawArrays(GL_TRIANGLES, 0, (GLsizei)critterV.size());
             }
             if (!puffV.empty()) {  // ab 1.81 Nebel über dem Sud: weich überblendet, ohne Tiefe zu schreiben
@@ -15544,11 +15619,7 @@ struct Game {
                 glDepthMask(GL_FALSE);
                 glUniform1f(uCut, 0.01f);
                 glUniform1f(uAlpha, 0.45f);
-                glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &puffV[0].x);
-                glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &puffV[0].u);
-                glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &puffV[0].shade);
-                glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &puffV[0].torch);
-                glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &puffV[0].sky);
+                streamVerts(puffV.data(), puffV.size(), false);  // ab 2.07 über den Strompuffer
                 glDrawArrays(GL_TRIANGLES, 0, (GLsizei)puffV.size());
                 glUniform1f(uAlpha, 1.f);
                 glUniform1f(uCut, 0.5f);
@@ -15588,11 +15659,7 @@ struct Game {
             glDepthMask(GL_FALSE);
             glUniform1f(uAlpha, 0.8f);
             glBindBuffer(GL_ARRAY_BUFFER, 0);
-            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &pv[0].x);
-            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &pv[0].u);
-            glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &pv[0].shade);
-            glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &pv[0].torch);
-            glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &pv[0].sky);
+            streamVerts(pv.data(), pv.size(), false);  // ab 2.07 über den Strompuffer
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)pv.size());
             glUniform1f(uAlpha, 1.f);
             glDepthMask(GL_TRUE);
@@ -15829,9 +15896,15 @@ struct Game {
     // ab 1.47: FPS-Limit (30..120). Nach dem Bild so lange warten, bis die Bildzeit erreicht ist;
     // bei 120 bestimmt wie bisher nur das Display (VSync) die Rate.
     double nextFrameT = 0.0;
+    // ab 2.07: in Menüs und bei offenem Inventar (Truhe, Ofen, Werkbank, Rucksack ...) reichen 30 Bilder je Sekunde; die Welt
+    // dahinter bewegt sich dort kaum. Nicht beim Schlossknacken (dort zählt jede Hundertstelsekunde).
+    static constexpr int MENU_FPS = 30;
+    bool menuFps() const { return mode != Mode::PLAY || (invOpen && screenMode != 10) || mapOpen; }
+    int effectiveFps() const { return menuFps() ? std::min(fpsLimit, MENU_FPS) : fpsLimit; }
     void limitFps() {
-        if (fpsLimit >= FPS_MAX) { nextFrameT = 0.0; return; }
-        const double period = 1.0 / double(std::max(FPS_MIN, fpsLimit));
+        const int lim = effectiveFps();
+        if (lim >= FPS_MAX) { nextFrameT = 0.0; return; }
+        const double period = 1.0 / double(std::max(FPS_MIN, lim));
         double t = now();
         if (nextFrameT <= 0.0 || t - nextFrameT > period * 2.0) nextFrameT = t;  // Neustart oder weit zurück: nicht nachholen
         nextFrameT += period;

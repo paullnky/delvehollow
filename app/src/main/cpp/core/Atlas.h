@@ -1583,6 +1583,9 @@ constexpr int TILE_MP_SKIN0 = TILE_C195_END, TILE_C203_END = TILE_MP_SKIN0 + MP_
 static_assert(TILE_C203_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // ab 2.06: Dietrich, Schneefuchs (9 Kacheln wie TILE_FX_FACE..TILE_FX_TIP)
 constexpr int TILE_LOCKPICK = TILE_C203_END, TILE_SFX0 = TILE_LOCKPICK + 1, TILE_LK0 = TILE_SFX0 + 9, TILE_C206_END = TILE_LK0 + 9;
+// ab 2.07: Laub ohne Löcher für den Leistungsmodus HOCH (7 Kacheln in der Reihenfolge von LEAF_TILES)
+constexpr int TILE_SLEAF0 = TILE_C206_END, TILE_C207_END = TILE_SLEAF0 + 7;
+static_assert(TILE_C207_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // Kacheln des Schlossknackens (Reihenfolge wie tex206::LOCK_PX)
 enum : int { LK_IRON = 0, LK_BRASS, LK_SPRING, LK_KEYPIN, LK_DRIVER, LK_HANDLE, LK_SHAFT, LK_HOOK, LK_SCREW };
 static_assert(TILE_C206_END <= ATLAS_N * ATLAS_N, "Atlas voll");
