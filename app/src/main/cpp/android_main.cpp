@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <sys/stat.h>  // ab 2.09 (Zeit der letzten Speicherung)
 #include <unistd.h>
 #include <dlfcn.h>
 #include <sys/resource.h>  // ab 2.00 Priorität der LOD-Threads
@@ -193,6 +194,10 @@ out float v_fog;
 // Faktor für die Deckkraft (tiefes Wasser dichter, 1 = unverändert), zw = Lage für die Lichtflecken unter Wasser
 out vec4 v_ext;
 flat out vec4 v_ao;   // ab 2.04 (gleich für alle vier Ecken einer Fläche)
+// ab 2.09 zusammengefasste Flächen (a_ao.w >= 128/255): v_rep = Lage in der Ebene in Blöcken, v_mrg = Ebene, Flags,
+// Chunk-Ursprung in der Welt (x, z); sonst v_mrg.y = -1
+out vec2 v_rep;
+flat out vec4 v_mrg;
 out float v_sk;       // ab 2.04 Anteil des Himmelslichts am Licht (Fackellicht wird von den Ecken-Schatten nur leicht gedämpft)
 out vec3 v_fogC;      // ab 2.05 Nebelfarbe = Himmelsfarbe in Blickrichtung, je Ecke berechnet
 // ab 2.04/2.05: Himmelsfarbe in einer Richtung, dieselbe Formel wie SKY_FS (u_fogDir 0, z. B. in Vorschaubildern: u_sky wie bisher)
@@ -212,7 +217,13 @@ vec3 skyDir(vec3 d) {
 }
 void main() {
     vec3 p = a_pos * u_posScale + u_posOff;
-    v_ao = a_ao;
+    vec4 a4 = floor(a_ao * 255.0 + 0.5);
+    if (a4.w > 127.5) {
+        v_ao = vec4(0.0); v_rep = a4.xy;
+        v_mrg = vec4(a4.z, a4.w - 128.0, floor(u_posOff.xz + u_org.xz + 32.5));  // 32 = PV_OFF
+    } else {
+        v_ao = a_ao; v_rep = vec2(0.0); v_mrg = vec4(-1.0);
+    }
     gl_Position = u_mvp * vec4(p, 1.0);
     v_uv = a_uv;
     float flag = floor(a_lamp.y / 32.0 + 0.01);
@@ -251,9 +262,11 @@ void main() {
 })";
 
 static_assert(ATLAS_N == 64, "WORLD_FS rechnet mit 64 Kacheln je Atlaszeile (u_flowCells)");
+static_assert(CY == 128 && PV_OFF == 32.f, "WORLD_VS/WORLD_FS rechnen bei zusammengefassten Flächen mit Welthöhe 128 und Rand 32");
 // ab 1.66 schlank: nur noch Textur x Licht (aus dem Vertex-Shader), Färbung und Nebel
 const char* WORLD_FS = R"(#version 300 es
 precision highp float;
+precision highp int;
 in vec2 v_uv;
 in mediump vec3 v_light;
 in mediump float v_fog;
@@ -286,10 +299,39 @@ uniform sampler2D u_lodMask;
 flat in vec4 v_ao;
 in float v_sk;
 in vec3 v_fogC;
+in vec2 v_rep;
+flat in vec4 v_mrg;
 out vec4 o_color;
+// ab 2.09: dieselbe Zufallsdrehung je Block und Fläche wie beim Bauen der Flächen (texHash in Mesher.h)
+// (u32: negative Zahlen ohne uint(negativ), das ist in GLSL ES nicht festgelegt; vorzeichenlose Rechnung läuft sicher um)
+uint u32(int v) { return uint(v + 0x40000000) - 0x40000000u; }
+uint texHash(ivec3 p, int f) {
+    uint h = u32(p.x) * 73856093u ^ u32(p.y) * 19349663u ^ u32(p.z) * 83492791u ^ uint(f) * 2654435761u;
+    h ^= h >> 13u; h *= 0x5bd1e995u; h ^= h >> 15u;
+    return h;
+}
 void main() {
     vec4 t;
     vec2 cell = floor(v_uv * 64.0);
+    // ab 2.09 zusammengefasste Flächen: je Block wieder eine ganze Kachel (l = Lage in der Kachel, 0..1)
+    bool mrg = v_mrg.y >= 0.0;
+    vec2 rx = dFdx(v_rep) * (0.96 / 64.0), ry = dFdy(v_rep) * (0.96 / 64.0);
+    vec2 gx = mrg ? rx : dFdx(v_uv), gy = mrg ? ry : dFdy(v_uv);
+    vec2 l = v_uv * 64.0 - cell;
+    if (mrg) {
+        l = fract(v_rep);
+        int fl = int(v_mrg.y + 0.5);
+        if ((fl & 8) != 0) {
+            ivec2 ce = ivec2(floor(v_rep));
+            int f = fl & 7, pl = int(v_mrg.x + 0.5);
+            ivec2 o = ivec2(v_mrg.zw);
+            ivec3 b = f < 2 ? ivec3(o.x + pl, 127 - ce.y, o.y + ce.x) : (f >= 4 ? ivec3(o.x + ce.x, 127 - ce.y, o.y + pl) : ivec3(o.x + ce.x, pl, o.y + ce.y));
+            uint h = texHash(b, f);
+            int r = int(h & 3u);
+            for (int i = 0; i < 3; ++i) if (i < r) l = vec2(1.0 - l.y, l.x);
+            if ((h & 4u) != 0u) l.x = 1.0 - l.x;
+        }
+    }
     float sp = 0.0;
     bool mist = false;
     if (u_water > 0.5) {
@@ -297,11 +339,11 @@ void main() {
         else if (all(equal(cell, u_flowCells.zw)) || all(equal(cell, u_flowCells2.zw))) sp = 0.6;
     } else if (all(equal(cell, u_mistCell))) { sp = 0.25; mist = true; }
     if (sp > 0.0) {  // ab 1.80 fließendes Wasser: Bild innerhalb der Kachel in Fließrichtung (Bild-unten) verschieben
-        vec2 l = v_uv * 64.0 - cell;
         if (mist) l.x = fract(l.x + 0.12 * sin(u_time * 0.9 + l.y * 6.2831853));  // ab 1.81 Nebel wirbelt
         l.y = fract(l.y - u_time * sp);
-        t = textureGrad(u_tex, (cell + clamp(l, 0.004, 0.996)) / 64.0, dFdx(v_uv), dFdy(v_uv));
-    } else t = texture(u_tex, v_uv);
+        t = textureGrad(u_tex, (cell + clamp(l, 0.004, 0.996)) / 64.0, gx, gy);
+    } else if (mrg) t = textureGrad(u_tex, (cell + 0.02 + l * 0.96) / 64.0, gx, gy);
+    else t = texture(u_tex, v_uv);
     /*CUT*/if (t.a < u_cut) discard;  // durchsichtige Stellen (Laub)
     if (u_dith > 0.5) {
         float n = texture(u_noise, gl_FragCoord.xy / 64.0).r * (255.0 / 256.0) + 0.5 / 256.0;
@@ -897,7 +939,7 @@ struct Game {
     Mode mode = Mode::MENU;
     static constexpr int NUM_WORLDS = 3;      // ab 1.69 wieder drei Welten (1.68: fünf)
     int curSlot = -1;                         // aktuell gespielte Welt (0..NUM_WORLDS-1)
-    struct SlotInfo { bool exists = false; uint32_t seed = 0; std::string name; };  // name ab 1.68 (leer = "WELT n")
+    struct SlotInfo { bool exists = false; uint32_t seed = 0; std::string name; long long lastPlayed = 0; double playSec = 0.0; };  // name ab 1.68 (leer = "WELT n"); ab 2.09 zuletzt gespielt, Spielzeit
     SlotInfo slotInfo[NUM_WORLDS];
     int armedSlot = -1;                       // Welt, deren Löschen gerade bestätigt werden muss
     double armedT = 0;
@@ -1145,6 +1187,7 @@ struct Game {
                 for (int i = 0; i < int(mpFound.size()) && i < g.rows; ++i) add(g.x, g.listY + float(i) * (g.rowH + H * 0.012f), g.w, g.rowH);
             }
         } else if (mode == Mode::WORLDS) {
+            if (kbOpen && kbFor == 5) { for (const Key& k : keyboardKeys()) add(k.x, k.y, k.w, k.h); return; }  // ab 2.09 umbenennen
             add(ax, ay, as, as);
             { float ix, iy, iw, ih; importBtnRect(ix, iy, iw, ih); add(ix, iy, iw, ih); }  // ab 2.06
             const MenuGeo m = menuGeo();
@@ -1157,6 +1200,9 @@ struct Game {
                     gearRect(m, i, gx, gy);
                     add(dx, dy, m.ds, m.ds);
                     add(gx, gy, m.ds, m.ds);
+                    float kx, ky, nx, ny, nw, nh;  // ab 2.09 kopieren, Name (umbenennen)
+                    copyRect(m, i, kx, ky); add(kx, ky, m.ds, m.ds);
+                    nameRect(m, i, nx, ny, nw, nh); add(nx, ny, nw, nh);
                 }
             }
         } else if (mode == Mode::STATS) {
@@ -1222,10 +1268,6 @@ struct Game {
                 for (int w = 0; w < WOOD_TYPES; ++w) add(b.x0 + w * b.step, b.top + r * b.step, b.s, b.s);
             add(b.detX, b.btnY, b.detW, b.btnH);
             add(b.closeX, b.top, b.closeS, b.closeS);
-        } else if (mode == Mode::PLAY && invOpen && screenMode == 10) {  // ab 2.06 Schloss: je Stift ein Ziel
-            const LockGeo g = lockGeo();
-            for (int i = 0; i < lock.n; ++i) add(lockPinX(g, float(i)) - g.colW * 0.4f, g.ly + g.lh * 0.2f, g.colW * 0.8f, g.lh * 0.5f);
-            add(g.closeX, g.py + H * 0.015f, g.closeS, g.closeS);
         }
     }
     std::vector<PadT> padT;
@@ -1259,7 +1301,6 @@ struct Game {
             else if (mode == Mode::CREATE) createTap(t.tx, t.ty);
             else if (mode == Mode::PLAY && invOpen && screenMode == 4) bookTap(t.tx, t.ty);
             else if (mode == Mode::PLAY && invOpen && screenMode == 9) sawTap(t.tx, t.ty);  // ab 1.69
-            else if (mode == Mode::PLAY && invOpen && screenMode == 10) lockTap(t.tx, t.ty);  // ab 2.06
             optDrag = -1;
             return;
         }
@@ -1604,7 +1645,8 @@ struct Game {
     bool createExisting = false;               // true = Einstellungen einer vorhandenen Welt (Zahnrad), false = neue Welt
     // ab 1.47: peaceful = Schwierigkeit "friedlich" (Tiere greifen nicht an); biome = beim Erstellen gewähltes Start-Biom (-1 = zufällig)
     struct WorldCfg { bool craft = false, immortal = false, keep = false, peaceful = false, noclip = false, xray = false; int dayMode = 0; int weather = 0; int biome = -1;  // noclip/xray ab 1.70, dayMode ab 1.71, weather ab 1.72
-                       int terrain = -1; std::string name; };  // name ab 1.68  // terrain (ab 1.63 als mountains=1): Geländestand der Welt, -1/0 = wie bis 1.62
+                       int terrain = -1; std::string name;
+                       long long lastPlayed = 0; double playSec = 0.0; };  // name ab 1.68; lastPlayed (Unix-Zeit) und playSec ab 2.09  // terrain (ab 1.63 als mountains=1): Geländestand der Welt, -1/0 = wie bis 1.62
     WorldCfg newCfg;
     // Einstellungen je Welt in worldN.cfg (neben worldN.sav), damit das Startmenü sie ohne Laden der Welt ändern kann
     static constexpr int WORLD_NAME_MAX = 16;
@@ -1635,6 +1677,9 @@ struct Game {
                 if (std::sscanf(line, "biome=%d", &v) == 1) c.biome = v;
                 if (std::sscanf(line, "mountains=%d", &v) == 1 && v == 1) c.terrain = std::max(c.terrain, 1);  // 1.63
                 if (std::sscanf(line, "terrain=%d", &v) == 1) c.terrain = v;
+                { long long ll; double dd;  // ab 2.09
+                  if (std::sscanf(line, "lastplayed=%lld", &ll) == 1) c.lastPlayed = ll;
+                  if (std::sscanf(line, "playtime=%lf", &dd) == 1) c.playSec = std::max(0.0, dd); }
                 if (std::strncmp(line, "name=", 5) == 0) {  // ab 1.68: eigener Name der Welt
                     c.name = line + 5;
                     while (!c.name.empty() && (c.name.back() == '\n' || c.name.back() == '\r')) c.name.pop_back();
@@ -1662,6 +1707,8 @@ struct Game {
                      c.peaceful ? 1 : 0, c.biome, c.terrain >= 1 ? 1 : 0, std::max(0, c.terrain));
         std::fprintf(f, "noclip=%d\nxray=%d\ndaymode=%d\nweather=%d\n", c.noclip ? 1 : 0, c.xray ? 1 : 0, c.dayMode, c.weather);  // ab 1.70, daymode ab 1.71, weather ab 1.72
         if (!c.name.empty()) std::fprintf(f, "name=%s\n", c.name.c_str());  // ab 1.68
+        if (c.lastPlayed > 0) std::fprintf(f, "lastplayed=%lld\n", c.lastPlayed);  // ab 2.09
+        if (c.playSec > 0.0) std::fprintf(f, "playtime=%.0f\n", c.playSec);
         fclose(f);
     }
     static constexpr int FPS_MIN = 30, FPS_MAX = 120;
@@ -2065,6 +2112,7 @@ struct Game {
     SaveWriter saver;  // ab 1.66: schreibt Spielstände im Hintergrund
     double saveBuildMs = 0.0;  // (Anzeige/Tests: Zeit im Hauptthread fürs Zusammenstellen)
     // sync = warten, bis die Datei geschrieben ist (App geht in den Hintergrund, wird beendet, Hauptmenü)
+    double worldPlayAcc = 0.0;  // ab 2.09 Spielzeit seit dem letzten Speichern
     void saveGame(bool sync = false) {
         if ((mode != Mode::PLAY && !gameOverlay()) || !worldInit || curSlot < 0) { if (sync) saver.wait(); return; }  // ab 1.73 auch aus Handbuch/Einstellungen im Spiel
         const double t0 = now();
@@ -2074,6 +2122,12 @@ struct Game {
         saveBuildMs = (now() - t0) * 1000.0;
         if (saver.takeFailure()) LOGE("Speichern fehlgeschlagen (Hintergrund)");
         saver.submit(slotPath(curSlot), std::move(buf));  // ab 1.66: Schreiben im Hintergrund
+        {   // ab 2.09: zuletzt gespielt und Spielzeit der Welt
+            WorldCfg c = readWorldCfg(curSlot);
+            c.playSec += worldPlayAcc; worldPlayAcc = 0.0;
+            c.lastPlayed = (long long)std::time(nullptr);
+            writeWorldCfg(curSlot, c);
+        }
         needsSave = false;
         lastSaveT = now();
         if (sync) {
@@ -2196,7 +2250,7 @@ struct Game {
     int wpEdit = -1;
     bool kbOpen = false;
     std::string kbText;
-    int kbFor = 0;  // ab 1.68: wofür die Tastatur schreibt: 0 Wegpunkt, 1 Name einer Welt, ab 1.95 2 Suche im Rezeptbuch
+    int kbFor = 0;  // ab 1.68: wofür die Tastatur schreibt: 0 Wegpunkt, 1 Name einer Welt, ab 1.95 2 Suche im Rezeptbuch, ab 2.03 3/4 Mehrspieler, ab 2.09 5 Welt umbenennen
     static constexpr int WP_NAME_MAX = 16;
     static void wpColor(int c, float& r, float& g, float& b) {
         static const float C[8][3] = {{0.95f, 0.30f, 0.30f}, {0.30f, 0.85f, 0.35f}, {0.35f, 0.60f, 1.f}, {1.f, 0.85f, 0.25f},
@@ -2355,12 +2409,13 @@ struct Game {
                 while (!kbText.empty() && kbText.back() == ' ') kbText.pop_back();
                 if (kbFor == 1) newCfg.name = kbText;  // ab 1.68: Name einer Welt (leer = "WELT n")
                 else if (kbFor == 2) setBookSearch(kbText);  // ab 1.95 Rezeptsuche
+                else if (kbFor == 5) { if (renameSlot >= 0) renameWorld(renameSlot, kbText); renameSlot = -1; }  // ab 2.09 Welt umbenennen
                 else if (kbFor == 3 || kbFor == 4) { const int fw = kbFor; kbOpen = false; kbFor = 0; mpKeyboardDone(fw, kbText); return; }  // ab 2.03 Name, Adresse
                 else if (wpEdit >= 0 && wpEdit < int(waypoints.size()) && !kbText.empty()) waypoints[size_t(wpEdit)].name = kbText;
                 kbOpen = false;
                 if (kbFor == 0) needsSave = true;
                 kbFor = 0;
-            } else if (int(kbText.size()) < (kbFor == 1 ? WORLD_NAME_MAX : kbFor == 3 ? PLAYER_NAME_MAX : kbFor == 4 ? 15 : WP_NAME_MAX) && !(k.ch == ' ' && kbText.empty()) &&
+            } else if (int(kbText.size()) < (kbFor == 1 || kbFor == 5 ? WORLD_NAME_MAX : kbFor == 3 ? PLAYER_NAME_MAX : kbFor == 4 ? 15 : WP_NAME_MAX) && !(k.ch == ' ' && kbText.empty()) &&
                        !(kbFor == 4 && !(std::isdigit(uint8_t(k.ch)) || k.ch == '.'))) kbText.push_back(k.ch);  // ab 2.03 Adresse: nur Ziffern und Punkte
             if (kbFor == 2 && kbOpen) setBookSearch(kbText);  // ab 1.95: die Liste filtert schon beim Tippen
             return;
@@ -3113,7 +3168,7 @@ struct Game {
         saver.wait();
         for (int i = 0; i < NUM_WORLDS; ++i) {
             slotInfo[i] = SlotInfo();
-            slotInfo[i].name = readWorldCfg(i).name;  // ab 1.68
+            { const WorldCfg wc = readWorldCfg(i); slotInfo[i].name = wc.name; slotInfo[i].lastPlayed = wc.lastPlayed; slotInfo[i].playSec = wc.playSec; }  // ab 1.68 (ab 2.09 mit Zeiten)
             loadThumb(i);  // ab 1.70
             FILE* f = fopen(slotPath(i).c_str(), "rb");
             if (!f) continue;
@@ -3126,6 +3181,10 @@ struct Game {
             if (!getU32(q, h + sizeof h, seed)) continue;
             slotInfo[i].exists = true;
             slotInfo[i].seed = seed;
+            if (slotInfo[i].lastPlayed <= 0) {  // ab 2.09 ältere Welten: Zeit der letzten Speicherung
+                struct stat st{};
+                if (stat(slotPath(i).c_str(), &st) == 0) slotInfo[i].lastPlayed = (long long)st.st_mtime;
+            }
         }
     }
 
@@ -3903,8 +3962,8 @@ struct Game {
         updateMistOrbs(dt);
         updateSudMist(dt);
         updateAurora(dt);  // ab 1.69 Polarlichter im Winterwald
-        updateLock(dt);    // ab 2.06 Schlossknacken
         updateRefill();    // ab 2.06 Nachrücken
+        updateBookHold();  // ab 2.09 langes Drücken im Rezeptbuch
         updateFishing();
         tickAcc += dt;
         int ticks = 0;
@@ -4108,6 +4167,7 @@ struct Game {
         if (steps == 16) physAcc = 0.f;
         {   // ab 1.60 Statistik: Spielzeit, gelaufene und geschwommene Strecke (Sprünge über 3 Blöcke = Teleport, zählt nicht)
             stats.playTime += dt;
+            worldPlayAcc += dt;  // ab 2.09 Spielzeit dieser Welt (beim Speichern in die .cfg)
             const float ddx = pos.x - statPX, ddz = pos.z - statPZ, dd = std::sqrt(ddx * ddx + ddz * ddz);
             if (statPrevOk && dd < 3.f && riding < 0) {  // im Ballon zählt nichts als gelaufen
                 if (world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.5f), (int)std::floor(pos.z)) == WATER) stats.swum += dd;
@@ -5978,7 +6038,10 @@ struct Game {
             for (int k = 0; k < n; ++k) spawnDrop(CHITIN, m.x, y, m.z);
             if (m.type == MOB_SCORPION) spawnDrop(POISON_BOTTLE, m.x, y, m.z);
         }
-        else if (m.type == MOB_CRYPT) { if (mrnd() < 0.25f) spawnDrop(IRON_SWORD, m.x, y + 0.5f, m.z); }
+        else if (m.type == MOB_CRYPT) {
+            if (mrnd() < 0.25f) spawnDrop(IRON_SWORD, m.x, y + 0.5f, m.z);
+            if (mrnd() < CRYPT_KEY_P) spawnDropStack(Stack{XITEM, 1, XI_SILVER_KEY}, m.x, y + 0.6f, m.z);  // ab 2.09 Silberschlüssel
+        }
         else if (m.type == MOB_MUMMY) { const int n = int(mrnd() * 4.f) % 4; for (int k = 0; k < n; ++k) spawnDrop(CLOTH, m.x, y + 0.4f, m.z); }  // ab 1.72: 0-3 Stoff
         else if (m.type == MOB_TROLL) { const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(LEATHER, m.x, y + 0.4f, m.z); }  // ab 1.73: 1-3 Leder
         else if (m.type == MOB_YETI) {  // ab 1.73: 1-3 Schneebälle und 1-2 Leder
@@ -8604,7 +8667,7 @@ struct Game {
         if (!placeTarget(h, bx, by, bz)) return;
         uint8_t target = h.hit ? world.get(h.x, h.y, h.z) : uint8_t(AIR);
         if (isCraftTable(target)) { openScreen(1); gatherTableChests(h.x, h.y, h.z); openBook(); return; }  // ab 1.71 gleich die Liste (kein Gitter mehr)
-        if (isChest(target) && roomChestLocked(h.x, h.y, h.z)) { openLock(h.x, h.y, h.z); return; }  // ab 2.06 verschlossen: erst knacken
+        if (isChest(target) && roomChestLocked(h.x, h.y, h.z)) { openLock(h.x, h.y, h.z); return; }  // ab 2.06 verschlossen (ab 2.09 Silberschlüssel)
         if (const int mk = mpContKindAt(target); mk && mk != MC_GRAVE && mpBeforeOpen(mk, {h.x, h.y, h.z})) return;  // ab 2.03 Mehrspieler: erst fragen
         if (target == GRAVE && mpBeforeOpen(MC_GRAVE, {h.x, h.y, h.z})) return;
         if (isRecycler(target)) {
@@ -10654,7 +10717,6 @@ struct Game {
 
     void drawInventory() {
         if (screenMode == 9) { drawSawTable(); return; }  // ab 1.69 Sägetisch
-        if (screenMode == 10) { drawLock(); return; }  // ab 2.06 Schlossknacken
         if (screenMode == 4) {  // Rezeptbuch; ab 1.48 steht der Name des gewählten Rezepts darüber
             drawBook();
             const auto& R = bookRecipes();
@@ -10972,6 +11034,57 @@ struct Game {
         float fps = 0.f, avgMs = 0.f, maxMs = 0.f, updMs = 0.f, strMs = 0.f, renMs = 0.f, lodMs = 0.f; long rssMb = 0;
     } perf;
     double perfLodAcc = 0.0;  // ab 2.00: Zeit der LOD-Verwaltung in diesem Bild (steckt im Nachladen)
+    // ab 2.09 Zeit auf dem Grafikchip je Bild (GL_EXT_disjoint_timer_query): eine Messung je Bild, ausgewertet ein paar Bilder
+    // später (die Grafikeinheit hängt hinterher), je halbe Sekunde gemittelt. Ohne die Erweiterung: -1 (nicht messbar).
+    static constexpr GLenum GL_TIME_ELAPSED_X = 0x88BF, GL_QUERY_RESULT_X = 0x8866, GL_QUERY_RESULT_AVAILABLE_X = 0x8867, GL_GPU_DISJOINT_X = 0x8FBB;
+    typedef void (*PfnGetQueryObjectui64v)(GLuint, GLenum, uint64_t*);
+    struct GpuTimer {
+        int state = 0;  // 0 noch nicht geprüft, 1 geht, 2 nicht vorhanden
+        PfnGetQueryObjectui64v get64 = nullptr;
+        GLuint q[4] = {0, 0, 0, 0};
+        bool busy[4] = {false, false, false, false};
+        int next = 0, open = -1;
+        double sumMs = 0.0, t0 = 0.0; int n = 0;
+        float ms = -1.f;  // Mittel der letzten halben Sekunde, -1 = nicht messbar / noch nichts
+    } gpuT;
+    void gpuTimerBegin() {
+        if (!showPerf) { gpuT.open = -1; return; }
+        if (gpuT.state == 0) {
+            const char* ext = (const char*)glGetString(GL_EXTENSIONS);
+            gpuT.get64 = (ext && std::strstr(ext, "GL_EXT_disjoint_timer_query")) ? (PfnGetQueryObjectui64v)eglGetProcAddress("glGetQueryObjectui64vEXT") : nullptr;
+            gpuT.state = gpuT.get64 ? 1 : 2;
+            if (gpuT.state == 1) glGenQueries(4, gpuT.q);
+        }
+        if (gpuT.state != 1) return;
+        // fertige Messungen abholen
+        GLint disjoint = 0;
+        glGetIntegerv(GL_GPU_DISJOINT_X, &disjoint);  // (Takt gesprungen: Ergebnisse unbrauchbar)
+        for (int i = 0; i < 4; ++i) {
+            if (!gpuT.busy[i]) continue;
+            GLuint avail = 0;
+            glGetQueryObjectuiv(gpuT.q[i], GL_QUERY_RESULT_AVAILABLE_X, &avail);
+            if (!avail) continue;
+            uint64_t ns = 0;
+            gpuT.get64(gpuT.q[i], GL_QUERY_RESULT_X, &ns);
+            gpuT.busy[i] = false;
+            if (!disjoint) { gpuT.sumMs += double(ns) * 1e-6; ++gpuT.n; }
+        }
+        const double t = now();
+        if (gpuT.t0 <= 0.0) gpuT.t0 = t;
+        if (t - gpuT.t0 >= 0.5) { if (gpuT.n > 0) gpuT.ms = float(gpuT.sumMs / gpuT.n); gpuT.sumMs = 0.0; gpuT.n = 0; gpuT.t0 = t; }
+        // neue Messung, wenn ein Platz frei ist
+        const int i = gpuT.next;
+        if (gpuT.busy[i]) { gpuT.open = -1; return; }
+        glBeginQuery(GL_TIME_ELAPSED_X, gpuT.q[i]);
+        gpuT.open = i;
+    }
+    void gpuTimerEnd() {
+        if (gpuT.open < 0) return;
+        glEndQuery(GL_TIME_ELAPSED_X);
+        gpuT.busy[gpuT.open] = true;
+        gpuT.next = (gpuT.open + 1) % 4;
+        gpuT.open = -1;
+    }
     static long readRssMb() {
         long pages = 0, rss = 0;
         if (FILE* f = std::fopen("/proc/self/statm", "r")) { if (std::fscanf(f, "%ld %ld", &pages, &rss) != 2) rss = 0; std::fclose(f); }
@@ -11079,10 +11192,18 @@ struct Game {
         const float loadMs = std::max(0.f, perf.strMs - perf.lodMs);
         std::snprintf(l4, sizeof l4, en ? "MS: GAME %s  LOADING %s  LOD %s  DRAWING %s  PEAK %d" : "MS: SPIEL %s  LADEN %s  LOD %s  ZEICHNEN %s  SPITZE %d",
                       ms(perf.updMs).c_str(), ms(loadMs).c_str(), ms(perf.lodMs).c_str(), ms(perf.renMs).c_str(), int(perf.maxMs + 0.5f));
+        // ab 2.09 Grafikchip: Zeit je Bild, und wer bremst (braucht der Grafikchip länger als der Prozessor, ist er es)
+        char l5[96];
+        if (gpuT.ms >= 0.f) {
+            const float cpuMs = perf.updMs + perf.strMs + perf.renMs;
+            const char* who = gpuT.ms > cpuMs * 1.15f ? (en ? "  (GRAPHICS CHIP LIMITS)" : "  (GRAFIKCHIP BREMST)") : (cpuMs > gpuT.ms * 1.15f ? (en ? "  (PROCESSOR LIMITS)" : "  (PROZESSOR BREMST)") : "");
+            std::snprintf(l5, sizeof l5, en ? "GRAPHICS CHIP: %s MS PER FRAME%s" : "GRAFIKCHIP: %s MS JE BILD%s", ms(gpuT.ms).c_str(), who);
+        } else std::snprintf(l5, sizeof l5, "%s", gpuT.state == 2 ? (en ? "GRAPHICS CHIP: NOT MEASURABLE" : "GRAFIKCHIP: NICHT MESSBAR") : (en ? "GRAPHICS CHIP: ..." : "GRAFIKCHIP: ..."));
         const int L[3] = {lf, ll, lr};
         std::vector<const char*> lines = {l0, l1, l2};
         if (l3[0]) lines.push_back(l3);
         lines.push_back(l4);
+        lines.push_back(l5);
 
         const int n = int(lines.size());
         const float lh = 10.f * px;
@@ -11380,6 +11501,62 @@ struct Game {
         deleteRect(m, i, x, y);
         y += m.ds + H * 0.014f;
     }
+    void copyRect(const MenuGeo& m, int i, float& x, float& y) const {  // ab 2.09 Kopieren unter dem Zahnrad
+        gearRect(m, i, x, y);
+        y += m.ds + H * 0.014f;
+    }
+    // ab 2.09 Name auf der Karte: Antippen öffnet die Tastatur zum Umbenennen
+    void nameRect(const MenuGeo& m, int i, float& x, float& y, float& w, float& h) const {
+        x = cardX(m, i); y = m.y0; w = m.cw - m.ds - H * 0.03f; h = m.ch * 0.17f;
+    }
+    int renameSlot = -1;
+    // ab 2.09 Welt in den ersten freien Platz kopieren (Spielstand, Einstellungen, Vorschaubild); Name + " KOPIE"
+    bool copyWorld(int from) {
+        const int to = freeWorldSlot();
+        if (to < 0) { mpNote(lang::tr("KEIN FREIER WELTPLATZ - ERST EINE WELT LOESCHEN")); return false; }
+        saver.wait();
+        std::vector<uint8_t> d;
+        if (!readFileAll(slotPath(from), d) || !writeFileAll(slotPath(to), d)) { std::remove(slotPath(to).c_str()); mpNote(lang::tr("KOPIEREN FEHLGESCHLAGEN")); return false; }
+        if (readFileAll(thumbPath(from), d)) writeFileAll(thumbPath(to), d); else std::remove(thumbPath(to).c_str());
+        WorldCfg c = readWorldCfg(from);
+        std::string nm = worldName(from);
+        const std::string suf = lang::tr(" KOPIE");
+        if (nm.size() + suf.size() > size_t(WORLD_NAME_MAX)) nm.resize(size_t(WORLD_NAME_MAX) - std::min(suf.size(), size_t(WORLD_NAME_MAX)));
+        while (!nm.empty() && nm.back() == ' ') nm.pop_back();
+        c.name = nm + suf;
+        writeWorldCfg(to, c);
+        thumbPix[to].clear();
+        refreshSlots();
+        char b[96];
+        std::snprintf(b, sizeof b, lang::tr("WELT KOPIERT IN PLATZ %d"), to + 1);
+        mpNote(b);
+        return true;
+    }
+    void renameWorld(int slot, const std::string& name) {  // ab 2.09 (leer = "WELT n")
+        WorldCfg c = readWorldCfg(slot);
+        c.name = name;
+        if (c.name.size() > size_t(WORLD_NAME_MAX)) c.name.resize(size_t(WORLD_NAME_MAX));
+        writeWorldCfg(slot, c);
+        refreshSlots();
+    }
+    // ab 2.09 "09.12.2026" bzw. Spielzeit "3 STD 20 MIN" / "45 MIN"
+    static std::string dateText(long long t) {
+        if (t <= 0) return "-";
+        const time_t tt = time_t(t);
+        struct tm lt{};
+        localtime_r(&tt, &lt);
+        char b[24];
+        std::snprintf(b, sizeof b, "%02d.%02d.%04d", lt.tm_mday, lt.tm_mon + 1, lt.tm_year + 1900);
+        return b;
+    }
+    static std::string playText(double sec) {
+        if (sec < 60.0) return sec > 0.0 ? "< 1 MIN" : "-";
+        const long m = long(sec / 60.0), h = m / 60;
+        char b[32];
+        if (h > 0) std::snprintf(b, sizeof b, lang::tr("%ld STD %ld MIN"), h, m % 60);
+        else std::snprintf(b, sizeof b, lang::tr("%ld MIN"), m);
+        return b;
+    }
 
     // ----- ab 1.68: Pfeil nach links oben links (zurück zur vorherigen Seite), im Stil der übrigen Knöpfe -----
     void backArrowRect(float& x, float& y, float& s) const { s = H * 0.10f; x = H * 0.035f; y = H * 0.035f; }
@@ -11463,6 +11640,14 @@ struct Game {
         // alle Namen gleich groß (der längste bestimmt die Größe); ab 1.94 höchstens so hoch, dass sie über dem Vorschaubild enden
         float namePx = std::max(1.f, std::min(lp, std::floor(m.ch * 0.105f / 7.f)));
         for (int i = 0; i < NUM_WORLDS; ++i) namePx = std::min(namePx, fitPx(worldName(i).c_str(), slotInfo[i].exists ? m.cw - m.ds - H * 0.04f - m.cw * 0.07f : m.cw * 0.86f, lp));
+        float infoPx = std::max(1.f, std::floor(lp * 0.55f));  // ab 2.09 Zeilen unter dem Bild: auf allen Karten gleich groß
+        for (int i = 0; i < NUM_WORLDS; ++i) {
+            if (!slotInfo[i].exists) continue;
+            char sb[24]; std::snprintf(sb, sizeof sb, "%u", slotInfo[i].seed);
+            const std::string rows[3] = {std::string(lang::tr("ZULETZT")) + "  " + dateText(slotInfo[i].lastPlayed),
+                                         std::string(lang::tr("SPIELZEIT")) + "  " + playText(slotInfo[i].playSec), std::string("SEED  ") + sb};
+            for (const auto& r : rows) infoPx = std::min(infoPx, fitPx(r.c_str(), m.cw * 0.88f, infoPx));
+        }
         for (int i = 0; i < NUM_WORLDS; ++i) {
             const SlotInfo& si = slotInfo[i];
             const float x = cardX(m, i), y = m.y0, w = m.cw, h = m.ch, cx = x + w * 0.5f;
@@ -11485,11 +11670,18 @@ struct Game {
                 if (armed) {
                     drawTextC("LOESCHEN?", cx, y + h * 0.58f, fitPx("LOESCHEN?", w * 0.86f, lp), 1.f, 0.40f, 0.35f, 1.f);
                     drawTextC("NOCHMAL TIPPEN", cx, y + h * 0.67f, fitPx("NOCHMAL TIPPEN", w * 0.86f, lp * 0.6f), 0.85f, 0.85f, 0.87f, 1.f);
-                } else {
-                    drawTextC("SEED", cx, y + h * 0.575f, fitPx("SEED", w * 0.5f, lp * 0.55f), 0.65f, 0.65f, 0.70f, 1.f);
-                    char buf[24];
-                    std::snprintf(buf, sizeof buf, "%u", si.seed);
-                    drawTextC(buf, cx, y + h * 0.655f, fitPx(buf, w * 0.86f, lp * 0.7f), 0.92f, 0.92f, 0.94f, 1.f);
+                } else {  // ab 2.09: zuletzt gespielt, Spielzeit, Seed (je Zeile Bezeichnung grau, Wert hell)
+                    char seedB[24];
+                    std::snprintf(seedB, sizeof seedB, "%u", si.seed);
+                    const std::string vals[3] = {dateText(si.lastPlayed), playText(si.playSec), seedB};
+                    const char* labs[3] = {"ZULETZT", "SPIELZEIT", "SEED"};
+                    const float ip = infoPx;
+                    for (int r = 0; r < 3; ++r) {
+                        const std::string lab = std::string(lang::tr(labs[r])) + "  ";
+                        const float tw = textW(lab.c_str(), ip) + textW(vals[r].c_str(), ip), tx = cx - tw * 0.5f, ty = y + h * (0.565f + 0.072f * float(r));
+                        drawText(labs[r], tx, ty, ip, 0.62f, 0.62f, 0.68f, 1.f);
+                        drawText(vals[r].c_str(), tx + textW(lab.c_str(), ip), ty, ip, 0.92f, 0.92f, 0.94f, 1.f);
+                    }
                 }
             } else {
                 const float ps = std::min(h * 0.10f, w * 0.18f), th = std::max(2.f, ps * 0.30f), py = y + h * 0.36f;
@@ -11519,8 +11711,20 @@ struct Game {
                 }
                 circle(gcx, gcy, m.ds * 0.24f, 1, 1, 1, 0.95f);
                 circle(gcx, gcy, m.ds * 0.10f, 0.42f, 0.42f, 0.45f, 1.f);  // Loch in der Mitte
+                float kx, ky;  // ab 2.09 Kopieren: zwei versetzte Blätter
+                copyRect(m, i, kx, ky);
+                bevel(kx, ky, m.ds, m.ds, 0.42f, 0.42f, 0.45f, 1.f);
+                const float pw = m.ds * 0.36f, ph = m.ds * 0.44f, lt = std::max(2.f, m.ds * 0.07f);
+                auto sheet = [&](float sx, float sy, bool fill) {
+                    if (fill) rect(sx, sy, pw, ph, 0.42f, 0.42f, 0.45f, 1.f);
+                    line(sx, sy, sx + pw, sy, lt, 1, 1, 1, 0.95f); line(sx + pw, sy, sx + pw, sy + ph, lt, 1, 1, 1, 0.95f);
+                    line(sx + pw, sy + ph, sx, sy + ph, lt, 1, 1, 1, 0.95f); line(sx, sy + ph, sx, sy, lt, 1, 1, 1, 0.95f);
+                };
+                sheet(kx + m.ds * 0.22f, ky + m.ds * 0.18f, false);
+                sheet(kx + m.ds * 0.40f, ky + m.ds * 0.36f, true);
             }
         }
+        if (kbOpen && kbFor == 5) { rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.55f); drawKeyboard(); }  // ab 2.09 umbenennen
         mpDrawNote();  // ab 2.06 (Import/Export)
     }
     // ----- ab 2.06 Welt exportieren und importieren -----
@@ -11680,6 +11884,7 @@ struct Game {
         drawTextShadowC(lb, tx0 + tw * 0.5f, y + (h - 7 * tp) * 0.5f, tp, c, c, c);
     }
     void worldsTap(float x, float y) {
+        if (kbOpen && kbFor == 5) { keyboardTap(x, y); return; }  // ab 2.09 umbenennen
         if (backArrowHit(x, y)) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; mode = Mode::MENU; return; }
         {   // ab 2.06 Welt importieren
             float ix, iy, iw, ih; importBtnRect(ix, iy, iw, ih);
@@ -11694,10 +11899,25 @@ struct Game {
             const float pad = H * 0.015f;
             float gx, gy;
             gearRect(m, i, gx, gy);
-            if (slotInfo[i].exists && x >= gx - pad && x <= gx + m.ds + pad && y >= gy - pad * 0.5f && y <= gy + m.ds + pad) {  // Zahnrad: Einstellungen
+            if (slotInfo[i].exists && x >= gx - pad && x <= gx + m.ds + pad && y >= gy - pad * 0.5f && y <= gy + m.ds + pad * 0.5f) {  // Zahnrad: Einstellungen
                 sfx.playFx(FX_CLICK, 0.6f);
                 openCreate(i, true);
                 return;
+            }
+            float kx, ky;
+            copyRect(m, i, kx, ky);
+            if (slotInfo[i].exists && x >= kx - pad && x <= kx + m.ds + pad && y >= ky - pad * 0.5f && y <= ky + m.ds + pad) {  // ab 2.09 kopieren
+                sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1;
+                if (copyWorld(i)) sfx.playFx(FX_POP, 0.6f);
+                return;
+            }
+            {   // ab 2.09 Name antippen: umbenennen
+                float nx, ny, nw, nh; nameRect(m, i, nx, ny, nw, nh);
+                if (slotInfo[i].exists && x >= nx && x <= nx + nw && y >= ny && y <= ny + nh) {
+                    sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1;
+                    renameSlot = i; kbText = slotInfo[i].name; kbFor = 5; kbOpen = true;
+                    return;
+                }
             }
             if (slotInfo[i].exists && x >= dx - pad && x <= dx + m.ds + pad && y >= dy - pad && y <= dy + m.ds + pad * 0.5f) {
                 if (armedSlot == i) {  // zweiter Tipp: Welt wirklich löschen
@@ -12356,6 +12576,7 @@ struct Game {
                 if (t == XITEM) {  // ab 1.75 Höhlenfunde: je Sorte ein Eintrag
                     for (int k = XI_HEART; k < XI_END; ++k) {  // ab 1.76 ohne Spinnenseide
                         if (k == XI_SALT) continue;  // ab 1.82: wird beim Laden zu Salz
+                        if (k == XI_LOCKPICK_REMOVED) continue;  // ab 2.09: den Dietrich gibt es nicht mehr
                         if (isGlassShapeX(uint16_t(k)) && glassShapeColor(uint16_t(k)) >= 0) continue;  // ab 1.93: je ein Eintrag für Glastreppe und Glasstufe
                         HbItem h;
                         h.item = t; h.dmg = uint16_t(k);
@@ -13876,7 +14097,7 @@ struct Game {
         if (t == XITEM && d >= XI_VEG0 && d < XI_VEG0 + VEG_KINDS) return 950005 + (d - XI_VEG0);   // ab 1.78 beim Essen
         if (t == XITEM && d == XI_SOUP) return 950010;
         if (t == XITEM && d == XI_CAN) return 600510;      // ab 1.80 Gießkanne: bei den Werkzeugen, hinter Angel, Schleuder und Zauberstäben
-        if (t == XITEM && d == XI_LOCKPICK) return 600511;  // ab 2.06 Dietrich: bei den Werkzeugen, hinter der Gießkanne
+        if (t == XITEM && d == XI_SILVER_KEY) return 600511;  // ab 2.09 Silberschlüssel: bei den Werkzeugen, hinter der Gießkanne
         if (t == XITEM && d == XI_BASALT) return 200020;          // ab 1.81 Basalt: beim Gestein, hinter dem Grundgestein
         if (t == XITEM && d == XI_BASALT_BRICKS) return 301009;   // Basaltziegel: hinter den übrigen Ziegeln
         if (t == XITEM && d == XI_SUD_BUCKET) return 100145;      // Schwefelsudeimer: bei den Eimern
@@ -14159,28 +14380,9 @@ struct Game {
 
     // ----- ab 1.69 Sägetisch: links alle Möbel (Zeilen: Stuhl, Hocker, Tisch, Kommode, Bank, Couch; Spalten: Holzarten),
     // rechts nur die Kosten und der Knopf zum Herstellen. Kein Crafting-Gitter.
-    // ----- ab 2.06 Schlossknacken: die Truhen der unterirdischen Räume sind verschlossen (Zustand ROOM_CHEST_META, solange
-    // sie nie geöffnet wurden). Mit einem Dietrich im Inventar oder Rucksack öffnet sich das Schloss als kleines Spiel: Stifte
-    // antippen hebt sie an; oben bleiben sie kurz stehen, wer sie dann noch einmal antippt, lässt sie einrasten. Zu früh oder zu
-    // spät: der Stift fällt, und der Dietrich kann brechen (dann fallen auch die eingerasteten Stifte). Sind alle Stifte
-    // eingerastet, ist die Truhe offen (der Dietrich ist dabei verbraucht) und bleibt es für immer.
-    static constexpr int LOCK_MAX_PINS = 5;
-    // ab 2.07 schwerer: der Stift bleibt nur 0,09 bis 0,20 s oben, und jeder Fehlgriff zerbricht den Dietrich
-    static constexpr float LOCK_RISE_T = 0.10f, LOCK_HANG_MIN = 0.09f, LOCK_HANG_RANGE = 0.11f, LOCK_LOW = 0.35f;
-    enum : int { PIN_REST = 0, PIN_RISE, PIN_HANG, PIN_FALL, PIN_SET };
-    struct LockPin { int st = PIN_REST; float h = 0.f, t = 0.f, hang = 0.3f, fall = 2.f; };
-    struct LockGame {
-        std::array<int, 3> key{0, 0, 0};
-        int n = 3, cur = 0;
-        LockPin pin[LOCK_MAX_PINS];
-        float pickX = 0.f;        // Lage des Dietrichs (Stiftnummer, gleitet)
-        float brokenT = 0.f;      // > 0: Dietrich ist gerade zerbrochen (Bruchstück fällt)
-        float doneT = -1.f;       // >= 0: alle Stifte sitzen, gleich öffnet sich die Truhe
-        float outT = -1.f;        // >= 0: keine Dietriche mehr, gleich schließt sich das Spiel
-        float flashT = 0.f;       // kurzes Aufleuchten eines Stifts nach dem Einrasten
-        int flashPin = -1;
-        int broken = 0;           // so viele Dietriche sind bei diesem Schloss zerbrochen
-    } lock;
+    // ----- Verschlossene Truhen: die Truhen der unterirdischen Räume sind verschlossen (Zustand ROOM_CHEST_META, solange sie nie
+    // geöffnet wurden; ab 2.06). Ab 2.09 öffnet sie ein Silberschlüssel aus dem Inventar oder Rucksack (Beute der Gruftschreiter,
+    // 5 Prozent); er wird dabei verbraucht, die Truhe bleibt danach für immer offen. (2.06 bis 2.08: Dietrich und Schlossknacken.)
     // ab 2.06 Nachrücken: ist der Stapel in der Hand aufgebraucht (letzter Block gesetzt, letztes Essen gegessen, letzter Stein
     // geschossen) oder das Werkzeug zerbrochen, rückt dasselbe aus dem Inventar nach, sonst aus dem Rucksack. Werkzeuge, Waffen und
     // Rüstung zählen als gleich, wenn die Sorte stimmt (die Abnutzung darf anders sein). Die Hotbar selbst bleibt, wie sie ist.
@@ -14205,274 +14407,31 @@ struct Game {
         }
         refillSlot = selected; refillLast = cur;
     }
-    static bool isLockpick(const Stack& s) { return !s.empty() && s.type == XITEM && s.dmg == XI_LOCKPICK; }
-    int lockpickCount() const {
+    static constexpr float CRYPT_KEY_P = 0.05f;  // ab 2.09 so oft lässt ein Gruftschreiter einen Silberschlüssel fallen
+    static bool isSilverKey(const Stack& s) { return !s.empty() && s.type == XITEM && s.dmg == XI_SILVER_KEY; }
+    int silverKeyCount() const {
         int n = 0;
-        for (const Stack& s : inv.slots) if (isLockpick(s)) n += s.count;
-        if (inv.hasBag()) for (const Stack& s : inv.bag) if (isLockpick(s)) n += s.count;
+        for (const Stack& s : inv.slots) if (isSilverKey(s)) n += s.count;
+        if (inv.hasBag()) for (const Stack& s : inv.bag) if (isSilverKey(s)) n += s.count;
         return n;
     }
-    bool useLockpick() {  // erst aus dem Inventar, dann aus dem Rucksack
-        auto take = [](Stack* a, int n) { for (int i = n - 1; i >= 0; --i) if (isLockpick(a[i])) { if (--a[i].count == 0) a[i] = Stack(); return true; } return false; };
+    bool useSilverKey() {  // erst aus dem Inventar, dann aus dem Rucksack
+        auto take = [](Stack* a, int n) { for (int i = n - 1; i >= 0; --i) if (isSilverKey(a[i])) { if (--a[i].count == 0) a[i] = Stack(); return true; } return false; };
         if (take(inv.slots, INV_SLOTS)) return true;
         return inv.hasBag() && take(inv.bag, Inventory::BAG_SLOTS);
     }
     bool roomChestLocked(int x, int y, int z) const { return isChest(world.get(x, y, z)) && world.getMeta(x, y, z) == wgen::Gen::ROOM_CHEST_META; }
-    // Schloss einer Truhe: 3 bis 5 Stifte, jeder mit eigener Zeit oben und eigenem Fallen (fest je Truhe)
-    void lockSetup(int x, int y, int z) {
-        lock = LockGame();
-        lock.key = {x, y, z};
-        uint32_t h = hash2(x * 31 + y, z * 17 - y) ^ world.seed();
-        auto rnd = [&]() { h = h * 1664525u + 1013904223u; return float((h >> 8) & 0xFFFF) / 65535.f; };
-        lock.n = 3 + int(rnd() * 2.999f);
-        for (int i = 0; i < lock.n; ++i) {
-            lock.pin[i].hang = LOCK_HANG_MIN + LOCK_HANG_RANGE * rnd();  // so lange bleibt der Stift oben stehen
-            lock.pin[i].fall = 1.3f + 1.6f * rnd();     // so schnell fällt er zurück (ganze Höhe je Sekunde)
-        }
-        lock.cur = 0; lock.pickX = 0.f;
-    }
     void openLock(int x, int y, int z) {
-        if (lockpickCount() <= 0) { mpNote(lang::tr("VERSCHLOSSEN - DU BRAUCHST EINEN DIETRICH"), 3.0); sfx.playFx(FX_CLICK, 0.3f); return; }
-        lockSetup(x, y, z);
-        openScreen(10);
-        sfx.play(SM_STONE, SK_PLACE, 0.35f);
-    }
-    // nach dem Knacken: wie das normale Öffnen (im Mehrspieler fragt der Mitspieler erst den Gastgeber, der dann die Beute legt)
-    void lockOpened() {
-        const std::array<int, 3> k = lock.key;
-        invOpen = false; screenMode = 0;
-        if (!isChest(world.get(k[0], k[1], k[2]))) return;
+        if (!useSilverKey()) { mpNote(lang::tr("VERSCHLOSSEN - DU BRAUCHST EINEN SILBERSCHLUESSEL"), 3.0); sfx.playFx(FX_CLICK, 0.3f); return; }
+        needsSave = true;
+        sfx.playRec(REC_DOOR_OPEN, 0.8f);
+        mpNote(lang::tr("MIT DEM SILBERSCHLUESSEL GEOEFFNET"), 2.0);
+        // wie das normale Öffnen (im Mehrspieler fragt der Mitspieler erst den Gastgeber, der dann die Beute legt)
+        const std::array<int, 3> k{x, y, z};
         if (mpBeforeOpen(MC_CHEST, k)) return;
-        ensureRoomLoot(k[0], k[1], k[2]);
+        ensureRoomLoot(x, y, z);
         chestKey = k; chests[chestKey]; phantomOpen = false;
         openScreen(3);
-    }
-    void lockPush(int i) {
-        LockPin& p = lock.pin[i];
-        p.st = PIN_RISE; p.t = 0.f;
-        sfx.play(SM_STONE, SK_STEP, 0.25f);
-    }
-    void lockFail(int i) {
-        LockPin& p = lock.pin[i];
-        p.st = PIN_FALL;
-        {  // der Dietrich bricht (ab 2.07 bei jedem Fehlgriff): alle eingerasteten Stifte fallen zurück
-            useLockpick();
-            ++lock.broken;
-            lock.brokenT = 0.8f;
-            for (int k = 0; k < lock.n; ++k) if (lock.pin[k].st == PIN_SET) { lock.pin[k].st = PIN_FALL; }
-            sfx.playRec(REC_BREAK, 0.8f);
-            needsSave = true;
-            if (lockpickCount() <= 0) lock.outT = 1.6f;
-        }
-    }
-    void lockAct(int i) {  // Stift i antippen
-        if (lock.doneT >= 0.f || lock.outT >= 0.f || lock.brokenT > 0.f || i < 0 || i >= lock.n) return;
-        lock.cur = i;
-        LockPin& p = lock.pin[i];
-        if (p.st == PIN_SET) return;
-        if (p.st == PIN_REST || (p.st == PIN_FALL && p.h < LOCK_LOW)) { lockPush(i); return; }
-        if (p.st == PIN_HANG) {  // genau richtig: einrasten (ab 2.07 nur, solange er oben steht)
-            p.st = PIN_SET; p.h = 1.f;
-            lock.flashPin = i; lock.flashT = 0.35f;
-            sfx.playFx(FX_CLICK, 0.9f);
-            bool all = true;
-            for (int k = 0; k < lock.n; ++k) all = all && lock.pin[k].st == PIN_SET;
-            if (all) { useLockpick(); lock.doneT = 0.7f; sfx.playRec(REC_DOOR_OPEN, 0.8f); needsSave = true; }
-            return;
-        }
-        lockFail(i);  // noch unterwegs nach oben oder schon am Fallen
-    }
-    void updateLock(float dt) {
-        if (!(invOpen && screenMode == 10)) return;
-        lock.pickX += (float(lock.cur) - lock.pickX) * std::min(1.f, dt * 30.f);
-        if (lock.flashT > 0.f) lock.flashT -= dt;
-        if (lock.brokenT > 0.f) lock.brokenT = std::max(0.f, lock.brokenT - dt);
-        for (int i = 0; i < lock.n; ++i) {
-            LockPin& p = lock.pin[i];
-            switch (p.st) {
-                case PIN_RISE: p.h += dt / LOCK_RISE_T; if (p.h >= 1.f) { p.h = 1.f; p.st = PIN_HANG; p.t = p.hang; } break;
-                case PIN_HANG: p.t -= dt; if (p.t <= 0.f) p.st = PIN_FALL; break;
-                case PIN_FALL: p.h -= dt * p.fall; if (p.h <= 0.f) { p.h = 0.f; p.st = PIN_REST; } break;
-                case PIN_SET: p.h = 1.f; break;
-                default: p.h = 0.f; break;
-            }
-        }
-        if (lock.doneT >= 0.f) { lock.doneT -= dt; if (lock.doneT < 0.f) lockOpened(); return; }
-        if (lock.outT >= 0.f) { lock.outT -= dt; if (lock.outT < 0.f) closeInventory(); }
-    }
-    // Geometrie in ganzen "Texeln" (T Bildpunkte je Pixel der Kacheln), damit alles scharf auf dem Pixelraster liegt
-    struct LockGeo { float T, px, py, pw, ph, lx, ly, lw, lh, colW, x0, shear, keyTop, keyBot, chamTop, cylBot, cw, sideX, sideW, closeX, closeS; };
-    LockGeo lockGeo() const {
-        LockGeo g;
-        const float T = g.T = std::max(2.f, std::floor(H * 0.0058f));
-        auto snap = [&](float v) { return std::floor(v / T) * T; };
-        g.pw = snap(std::min(W * 0.88f, H * 1.36f)); g.ph = snap(H * 0.66f);
-        g.px = snap((W - g.pw) * 0.5f); g.py = snap(H * 0.19f);
-        g.lx = snap(g.px + g.pw * 0.06f); g.lw = snap(g.pw * 0.58f); g.ly = snap(g.py + g.ph * 0.07f); g.lh = snap(g.ph * 0.86f);
-        g.x0 = snap(g.lx + g.lw * 0.20f);
-        g.colW = snap((g.lx + g.lw - 6.f * T - g.x0) / float(LOCK_MAX_PINS));
-        g.cw = std::max(6.f, std::floor(g.colW * 0.55f / T)) * T;
-        g.chamTop = g.ly + 6.f * T;
-        g.shear = snap(g.ly + g.lh * 0.50f);
-        g.keyTop = snap(g.ly + g.lh * 0.76f); g.keyBot = g.keyTop + 8.f * T;
-        g.cylBot = g.ly + g.lh - 11.f * T;
-        g.sideX = snap(g.lx + g.lw + g.pw * 0.045f); g.sideW = g.px + g.pw - g.sideX - g.pw * 0.04f;
-        g.closeS = H * 0.055f; g.closeX = g.px + g.pw - g.closeS - H * 0.015f;
-        return g;
-    }
-    float lockPinX(const LockGeo& g, float i) const {  // Mitte des Stifts i (die Stifte stehen rechts im Schloss, der Dietrich kommt von links)
-        const float off = float(LOCK_MAX_PINS - lock.n) * 0.5f;
-        return std::floor((g.x0 + (i + off + 0.5f) * g.colW) / g.T) * g.T;
-    }
-    // Fläche mit einer Kachel auslegen (Kachelgröße cell; am Rand angeschnitten)
-    void lockFill(float x, float y, float w, float h, int tile, float cell, float alpha = 1.f) {
-        for (float yy = 0.f; yy < h; yy += cell)
-            for (float xx = 0.f; xx < w; xx += cell) {
-                const float cw = std::min(cell, w - xx), ch = std::min(cell, h - yy);
-                texRectSub(x + xx, y + yy, cw, ch, tile, 0.f, 0.f, cw / cell, ch / cell, alpha);
-            }
-    }
-    void drawLock() {
-        rect(0, 0, (float)W, (float)H, 0, 0, 0, 0.6f);
-        const LockGeo g = lockGeo();
-        const float T = g.T;
-        const int tIron = TILE_LK0 + LK_IRON, tBrass = TILE_LK0 + LK_BRASS;
-        panelBox(g.px, g.py, g.pw, g.ph);
-        // --- Gehäuse: Eisenplatte mit Rahmen und vier Schrauben ---
-        rect(g.lx - 2 * T, g.ly - 2 * T, g.lw + 4 * T, g.lh + 4 * T, 0.03f, 0.03f, 0.04f, 1.f);
-        lockFill(g.lx, g.ly, g.lw, g.lh, tIron, 16.f * T);
-        rect(g.lx, g.ly, g.lw, T, 1.f, 1.f, 1.f, 0.16f);
-        rect(g.lx, g.ly, T, g.lh, 1.f, 1.f, 1.f, 0.10f);
-        rect(g.lx, g.ly + g.lh - T, g.lw, T, 0.f, 0.f, 0.f, 0.45f);
-        rect(g.lx + g.lw - T, g.ly, T, g.lh, 0.f, 0.f, 0.f, 0.40f);
-        {
-            const float ss = 7.f * T, m = 2.f * T;
-            const float sx[2] = {g.lx + m, g.lx + g.lw - m - ss}, sy[2] = {g.ly + m, g.ly + g.lh - m - ss};
-            for (float x : sx) for (float y : sy) texRect(x, y, ss, ss, TILE_LK0 + LK_SCREW);
-        }
-        // --- Zylinder (Messing) unter der Scherlinie, darin der Schlüsselkanal ---
-        const float cylX = g.x0 - 6.f * T, cylW = g.lx + g.lw - 11.f * T - cylX;
-        rect(cylX - T, g.shear - T, cylW + 2 * T, g.cylBot - g.shear + 2 * T, 0.05f, 0.04f, 0.02f, 1.f);
-        lockFill(cylX, g.shear, cylW, g.cylBot - g.shear, tBrass, 16.f * T);
-        rect(cylX, g.shear, cylW, T, 1.f, 0.93f, 0.62f, 0.55f);                       // Lichtkante = Scherlinie
-        rect(cylX, g.shear + T, cylW, T * 2, 0.f, 0.f, 0.f, 0.18f);
-        rect(cylX, g.cylBot - 2 * T, cylW, 2 * T, 0.f, 0.f, 0.f, 0.35f);
-        // Kanal: von links bis rechts durch den Zylinder, oben Schatten, unten eine helle Lippe
-        const float kx = g.lx + 2.f * T;
-        rect(kx, g.keyTop, cylX + cylW - kx, g.keyBot - g.keyTop, 0.05f, 0.04f, 0.04f, 1.f);
-        rect(kx, g.keyTop, cylX + cylW - kx, T, 0.f, 0.f, 0.f, 0.6f);
-        rect(cylX, g.keyBot, cylW, T, 1.f, 0.9f, 0.6f, 0.35f);
-        const float travel = std::floor(g.lh * 0.16f / T) * T;    // so weit hebt der Dietrich einen Stift
-        const float keyLen = std::floor(((g.keyTop - g.shear) - 3.f * T) / T) * T;
-        const float restTop = g.keyTop - keyLen;                   // Oberkante des unteren Stifts in Ruhe (knapp unter der Scherlinie)
-        const float setLift = restTop - g.shear;                   // eingerastet: genau an der Scherlinie
-        const float dLen = std::floor(g.lh * 0.15f / T) * T;
-        for (int i = 0; i < lock.n; ++i) {
-            const LockPin& p = lock.pin[i];
-            const float cx = lockPinX(g, float(i)), x = cx - g.cw * 0.5f;
-            // Bohrung: dunkel, links Schatten, rechts schwacher Glanz
-            rect(x - T, g.chamTop - T, g.cw + 2 * T, g.keyTop - g.chamTop + T, 0.02f, 0.02f, 0.03f, 1.f);
-            rect(x, g.chamTop, g.cw, g.keyTop - g.chamTop, 0.09f, 0.09f, 0.11f, 1.f);
-            rect(x, g.chamTop, T, g.keyTop - g.chamTop, 0.f, 0.f, 0.f, 0.5f);
-            rect(x + g.cw - T, g.chamTop, T, g.keyTop - g.chamTop, 1.f, 1.f, 1.f, 0.06f);
-            const float lift = p.st == PIN_SET ? setLift : std::floor(p.h * travel / T) * T;
-            const float kTop = restTop - lift, kBot = kTop + keyLen;
-            const float dTop = p.st == PIN_SET ? g.shear - dLen - 4.f * T : kTop - dLen;  // eingerastet: der obere Stift bleibt über der Kante
-            // Feder (zwei Kacheln übereinander, wird gestaucht oder gedehnt)
-            {
-                const float y0 = g.chamTop, y1 = dTop, sh = (y1 - y0) * 0.5f;
-                if (sh > T) { texRect(x, y0, g.cw, sh, TILE_LK0 + LK_SPRING); texRect(x, y0 + sh, g.cw, y1 - y0 - sh, TILE_LK0 + LK_SPRING); }
-            }
-            const float pw = g.cw - 2.f * T, pxl = x + T;
-            texRect(pxl, dTop, pw, dLen, TILE_LK0 + LK_DRIVER);                     // oberer Stift (Stahl)
-            texRect(pxl, kTop, pw, kBot - kTop, TILE_LK0 + LK_KEYPIN);              // unterer Stift (Messing, unten spitz)
-            if (p.st == PIN_HANG) {  // steht oben: leuchtet leicht auf (jetzt tippen!)
-                const float pulse = 0.16f + 0.10f * std::sin(float(clockT) * 30.f);
-                rect(pxl, dTop, pw, kBot - dTop, 1.f, 1.f, 0.9f, pulse);
-            }
-            if (p.st == PIN_SET) {
-                const float fl = (lock.flashPin == i && lock.flashT > 0.f) ? lock.flashT / 0.35f : 0.f;
-                rect(pxl, kTop, pw, kBot - kTop, 1.f, 0.85f, 0.25f, 0.22f + 0.5f * fl);
-                rect(x - 2 * T, g.shear - T, g.cw + 4 * T, T, 1.f, 0.92f, 0.5f, 0.9f);  // goldene Linie an der Kante
-                if (fl > 0.f) for (int k = 0; k < 4; ++k) {                              // Funken
-                    const float a = float(k) * 1.57f + 0.4f, r = (1.f - fl) * g.cw * 0.9f + 2 * T;
-                    rect(std::floor(cx + std::cos(a) * r), std::floor(g.shear + std::sin(a) * r * 0.6f), T, T, 1.f, 0.95f, 0.6f, fl);
-                }
-            }
-        }
-        // --- Dietrich: Griff links, Schaft im Kanal, Haken unter dem gewählten Stift ---
-        {
-            const float shaftY = (g.keyTop + g.keyBot) * 0.5f;            // Mitte des Kanals
-            const float tipX = lockPinX(g, lock.pickX);
-            const LockPin& p = lock.pin[std::max(0, std::min(lock.n - 1, lock.cur))];
-            const bool pushing = p.st == PIN_RISE || p.st == PIN_HANG;
-            const float lift = pushing ? std::floor(p.h * travel / T) * T : 0.f;
-            const float hookX = tipX - 10.5f * T;                         // Kachelspalte 10..11 = Steg des Hakens
-            const float hx = g.px + 2.f * T, hw = 24.f * T;
-            const bool broken = lock.brokenT > 0.f;
-            const float shaftEnd = broken ? g.x0 - 2.f * T : hookX + 9.f * T;
-            for (float x = hx + hw - 3.f * T; x < shaftEnd; x += 16.f * T) {  // Schaft (Zeilen 6..9 der Kachel)
-                const float w = std::min(16.f * T, shaftEnd - x);
-                texRectSub(x, shaftY - 2.f * T, w, 4.f * T, TILE_LK0 + LK_SHAFT, 0.f, 6.f / 16.f, w / (16.f * T), 10.f / 16.f);
-            }
-            texRect(hx, shaftY - 12.f * T, hw, 24.f * T, TILE_LK0 + LK_HANDLE);
-            if (!broken) {
-                const float bendTop = shaftY + 2.f * T - 6.f * T;            // Biegung (Zeilen 10..16) in fester Größe
-                texRectSub(hookX, bendTop, 16.f * T, 6.f * T, TILE_LK0 + LK_HOOK, 0.f, 10.f / 16.f, 1.f, 1.f);
-                const float stemTop = g.keyTop - lift;                      // Spitze berührt die Unterseite des Stifts
-                if (bendTop - stemTop > 0.f) texRectSub(hookX, stemTop, 16.f * T, bendTop - stemTop, TILE_LK0 + LK_HOOK, 0.f, 2.f / 16.f, 1.f, 10.f / 16.f);
-                texRectSub(hookX, stemTop - 2.f * T, 16.f * T, 2.f * T, TILE_LK0 + LK_HOOK, 0.f, 0.f, 1.f, 2.f / 16.f);
-            } else {  // abgebrochene Spitze fällt und verblasst
-                const float k = 1.f - lock.brokenT / 0.8f;
-                texRect(shaftEnd - 4.f * T + k * 6.f * T, shaftY - 10.f * T + k * k * g.lh * 0.3f, 16.f * T, 16.f * T, TILE_LK0 + LK_HOOK, 1.f - k);
-            }
-        }
-        // --- rechts: Dietriche, Anleitung, Fortschritt ---
-        {
-            const float tp = std::max(2.f, std::floor(H * 0.0042f));
-            const float ix = g.sideX, iy = g.ly, is = H * 0.085f;
-            slotBox(ix, iy, is);
-            texRect(ix + is * 0.12f, iy + is * 0.12f, is * 0.76f, is * 0.76f, TILE_LOCKPICK);
-            char t[32]; std::snprintf(t, sizeof t, "%d", lockpickCount());
-            drawTextShadowC(t, ix + is + H * 0.02f + textW(t, tp * 1.4f) * 0.5f, iy + is * 0.5f - 3.5f * tp * 1.4f, tp * 1.4f, 1.f, 1.f, 1.f);
-            const char* help[3] = {"STIFT ANTIPPEN:", "ER SPRINGT HOCH.", "OBEN NOCHMAL TIPPEN."};
-            float ty = iy + is + H * 0.045f, hp = tp;
-            for (const char* hl : help) while (hp > 1.f && textW(lang::tr(hl), hp) > g.sideW) hp -= 1.f;
-            for (const char* hl : help) { drawText(hl, ix, ty, hp, 0.82f, 0.82f, 0.90f, 1.f); ty += hp * 10.f; }
-            // Fortschritt: je Stift ein Kästchen, eingerastete golden
-            const float bs = std::floor(H * 0.034f), bg = std::floor(H * 0.012f);
-            float bx = ix;
-            ty += hp * 4.f;
-            for (int i = 0; i < lock.n; ++i, bx += bs + bg) {
-                const bool on = lock.pin[i].st == PIN_SET;
-                bevel(bx, ty, bs, bs, on ? 0.95f : 0.22f, on ? 0.76f : 0.22f, on ? 0.28f : 0.26f, 1.f);
-            }
-            const char* st = nullptr; float r = 1.f, gg = 1.f, b = 1.f;
-            if (lock.doneT >= 0.f) { st = "GEKNACKT!"; r = 0.55f; gg = 1.f; b = 0.55f; }
-            else if (lock.outT >= 0.f) { st = "KEINE DIETRICHE MEHR"; r = 1.f; gg = 0.45f; b = 0.4f; }
-            else if (lock.brokenT > 0.f) { st = "DIETRICH ZERBROCHEN"; r = 1.f; gg = 0.45f; b = 0.4f; }
-            if (st) {
-                float sp = tp * 1.2f;
-                while (sp > 1.f && textW(lang::tr(st), sp) > g.sideW) sp -= 1.f;
-                drawText(st, ix, g.ly + g.lh - 8.f * sp, sp, r, gg, b, 1.f);
-            }
-        }
-        {   // Schließen (X)
-            const float x = g.closeX, y = g.py + H * 0.015f, cs = g.closeS, d = cs * 0.22f, th = cs * 0.1f;
-            slotBox(x, y, cs, false, true);
-            line(x + cs * 0.5f - d, y + cs * 0.5f - d, x + cs * 0.5f + d, y + cs * 0.5f + d, th, 1, 1, 1, 1.f);
-            line(x + cs * 0.5f - d, y + cs * 0.5f + d, x + cs * 0.5f + d, y + cs * 0.5f - d, th, 1, 1, 1, 1.f);
-        }
-        drawItemLabel(lang::tr("VERSCHLOSSENE TRUHE"), g.py - H * 0.02f);
-    }
-    void lockTap(float x, float y) {
-        const LockGeo g = lockGeo();
-        if (x >= g.closeX && x <= g.closeX + g.closeS && y >= g.py + H * 0.015f && y <= g.py + H * 0.015f + g.closeS) { sfx.playFx(FX_CLICK, 0.5f); closeInventory(); return; }
-        if (y < g.ly || y > g.ly + g.lh) return;
-        for (int i = 0; i < lock.n; ++i) {
-            const float cx = lockPinX(g, float(i));
-            if (std::fabs(x - cx) <= g.colW * 0.5f) { lockAct(i); return; }
-        }
     }
 
     struct SawGeo { float s, g, step, x0, top, gridW, gridH, detX, detW, cs, costY, btnY, btnH, closeX, closeS; };
@@ -14555,7 +14514,31 @@ struct Game {
                 if (in(b.x0 + w * b.step, b.top + r * b.step, b.s, b.s)) { sawKind = saw::ORDER[r]; sawWood = w; sfx.playFx(FX_CLICK, 0.4f); return; }
     }
 
-    void bookTap(float x, float y) {
+    // ab 2.09: langes Drücken auf den grünen Haken stellt so viele her, wie die Zutaten reichen (kurz: die gewählte Menge)
+    static constexpr double BOOK_HOLD_S = 0.5;
+    bool bookFillPending = false, bookFillDone = false;
+    double bookFillT = 0.0;
+    void bookDoCraft(int sets) {
+        const auto& R = bookRecipes();
+        if (bookSel < 0 || bookSel >= int(R.size())) return;
+        if (bookCraft(R[bookSel], sets)) {
+            sfx.playFx(FX_POP, 0.7f);
+            needsSave = true;
+            if (!godCraft) bookQty = 1;
+        } else {
+            sfx.playFx(FX_CLICK, 0.25f);  // Zutaten fehlen oder das Inventar ist voll
+        }
+    }
+    void updateBookHold() {
+        if (!bookFillPending || bookFillDone) return;
+        if (!(invOpen && screenMode == 4) || bookSel < 0) { bookFillPending = false; return; }
+        if (now() - bookFillT >= BOOK_HOLD_S) {
+            const auto& R = bookRecipes();
+            bookDoCraft(std::max(1, bookMax(R[bookSel])));
+            bookFillDone = true;  // beim Loslassen nicht noch einmal
+        }
+    }
+    void bookTap(float x, float y, bool fromTouch = false) {
         if (kbOpen && kbFor == 2) { keyboardTap(x, y); return; }  // ab 1.95 Tastatur der Rezeptsuche
         const BookGeo b = bookGeo();
         auto in = [&](float rx, float ry, float rw, float rh) { return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh; };
@@ -14593,14 +14576,10 @@ struct Game {
         if (in(b.prevX, b.navY, b.ns, b.ns)) { bookPage = std::max(0, bookPage - 1); sfx.playFx(FX_CLICK, 0.4f); return; }
         if (in(b.nextX, b.navY, b.ns, b.ns)) { bookPage = std::min(bookPages() - 1, bookPage + 1); sfx.playFx(FX_CLICK, 0.4f); return; }
         if (bookSel >= 0 && in(b.fillX, b.navY, b.fillW, b.ns)) {
-            // Grüner Haken: sofort herstellen (so oft wie gewählt) und ins Inventar legen; das Buch bleibt offen
-            if (bookCraft(R[bookSel], bookQty)) {
-                sfx.playFx(FX_POP, 0.7f);
-                needsSave = true;
-                if (!godCraft) bookQty = 1;
-            } else {
-                sfx.playFx(FX_CLICK, 0.25f);  // Zutaten fehlen oder das Inventar ist voll
-            }
+            // Grüner Haken: herstellen (so oft wie gewählt) und ins Inventar legen; das Buch bleibt offen. Ab 2.09 mit dem Finger
+            // erst beim Loslassen, lange gedrückt: so viele wie möglich (Controller: sofort die gewählte Menge)
+            if (fromTouch) { bookFillPending = true; bookFillDone = false; bookFillT = now(); }
+            else bookDoCraft(bookQty);
             return;
         }
         for (int i = 0; i < BOOK_PER; ++i) {
@@ -14717,7 +14696,7 @@ struct Game {
             for (Stack& st : kv.second.slots) inv.ext.push_back(&st);
         }
     }
-    void openScreen(int mode) {  // 0 Inventar, 1 Werkbank, 2 Ofen, 3 Truhe, 5 Amboss, 6 Grabstein, 7 Rucksack, 8 Recycler, 9 Sägetisch (ab 1.69), 10 Schloss (ab 2.06)
+    void openScreen(int mode) {  // 0 Inventar, 1 Werkbank, 2 Ofen, 3 Truhe, 5 Amboss, 6 Grabstein, 7 Rucksack, 8 Recycler, 9 Sägetisch (ab 1.69)
         screenMode = mode;
         invOpen = true;
         releaseAll();
@@ -15415,6 +15394,7 @@ struct Game {
         glUniform1f(uFade, 1.f);
         glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvpR);
         posOffWorld();
+        glUniform3f(uOrg, rOrg[0], 0.f, rOrg[2]);  // ab 2.09 (war nie gesetzt: die Chunk-Maske der Überblendung lag abseits des Ursprungs daneben)
         glUniform3f(uCam, camR.x, camR.y, camR.z);
         glUniform3f(uTint, 1.f, 1.f, 1.f);
         glUniform4f(uHand, pos.x - rOrg[0], pos.y + 1.2f, pos.z - rOrg[2], !dead ? handLightKind() : 0.f);
@@ -15828,6 +15808,7 @@ struct Game {
             stream();
             const double t3 = now();
             if (mpActive()) mpUploadSkins();
+            gpuTimerBegin();  // ab 2.09 Zeit auf dem Grafikchip (nur mit Leistungsanzeige)
             render();
             perfAdd(t - perfLastFrameT, t2 - t1, t3 - t2, now() - t3);  // ab 1.96 Leistungsanzeige
             perfLastFrameT = t;
@@ -15842,6 +15823,7 @@ struct Game {
             renderMenu();
         }
         uiFlush();  // ab 1.65: Rest der Oberfläche
+        gpuTimerEnd();  // ab 2.09
         eglSwapBuffers(dpy, surf);
         limitFps();
     }
@@ -15850,9 +15832,9 @@ struct Game {
     // bei 120 bestimmt wie bisher nur das Display (VSync) die Rate.
     double nextFrameT = 0.0;
     // ab 2.07: in Menüs und bei offenem Inventar (Truhe, Ofen, Werkbank, Rucksack ...) reichen 30 Bilder je Sekunde; die Welt
-    // dahinter bewegt sich dort kaum. Nicht beim Schlossknacken (dort zählt jede Hundertstelsekunde).
+    // dahinter bewegt sich dort kaum.
     static constexpr int MENU_FPS = 30;
-    bool menuFps() const { return (mode != Mode::PLAY && mode != Mode::LOADING) || (invOpen && screenMode != 10) || mapOpen; }  // ab 2.08 nicht beim Laden einer Welt (sonst lädt sie langsamer)
+    bool menuFps() const { return (mode != Mode::PLAY && mode != Mode::LOADING) || invOpen || mapOpen; }  // ab 2.08 nicht beim Laden einer Welt (sonst lädt sie langsamer)
     int effectiveFps() const { return menuFps() ? std::min(fpsLimit, MENU_FPS) : fpsLimit; }
     void limitFps() {
         const int lim = effectiveFps();
@@ -15970,9 +15952,8 @@ struct Game {
             t->role = Touch::INV;
             invX = x;
             invY = y;
-            if (screenMode == 4) { bookTap(x, y); return; }
+            if (screenMode == 4) { bookTap(x, y, true); return; }
             if (screenMode == 9) { sawTap(x, y); return; }  // ab 1.69
-            if (screenMode == 10) { lockTap(x, y); return; }  // ab 2.06
             layoutScreen(uiSlots, nullptr);
             int hit = -1;
             for (size_t i = 0; i < uiSlots.size(); ++i) {
@@ -16100,6 +16081,10 @@ struct Game {
         Touch* t = findTouch(id);
         if (!t) return;
         if (t->role == Touch::INV && invOpen && screenMode != 4 && screenMode != 9 && t->pressSlot >= 0) finishSlotPress(*t);
+        if (t->role == Touch::INV && bookFillPending) {  // ab 2.09 grüner Haken losgelassen: kurz = gewählte Menge
+            if (!bookFillDone && invOpen && screenMode == 4) bookDoCraft(bookQty);
+            bookFillPending = false; bookFillDone = false;
+        }
         // Kurz angetippt (nicht gewischt, nicht abgebaut): Block setzen bzw. Werkbank/Ofen/Truhe öffnen
         if (t->role == Touch::LOOK && !t->moved && !t->breaking && !invOpen && (now() - t->t0 < HOLD_BREAK_S || t->frames < 3)) doPlace();
         t->active = false;

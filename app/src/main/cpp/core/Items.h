@@ -92,8 +92,9 @@ enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET
                             XI_RUST_GRASS = 33 /* ab 1.90 Rostgrasblock (in der Welt RUST_GRASS) */,
                             XI_GSTAIRS0 = 34 /* ab 1.93 Glastreppe: 34 Glas, 35..48 Buntglas der Farben 0..13 */,
                             XI_GSLAB0 = 49 /* ab 1.93 Glasstufe: 49 Glas, 50..63 Buntglas */,
-                            XI_LOCKPICK = 64 /* ab 2.06 Dietrich (öffnet die verschlossenen Truhen der unterirdischen Räume) */,
-                            XI_END = 65 /* ab 2.06 hat ingKey 7 Bit: höchstens 128 */ };
+                            XI_LOCKPICK_REMOVED = 64 /* Dietrich, nur 2.06 bis 2.08: beim Laden entfernt */,
+                            XI_SILVER_KEY = 65 /* ab 2.09 Silberschlüssel (öffnet eine verschlossene Truhe der unterirdischen Räume) */,
+                            XI_END = 66 /* ab 2.06 hat ingKey 7 Bit: höchstens 128 */ };
 inline bool isGlassStairX(uint16_t d) { return d >= XI_GSTAIRS0 && d < XI_GSTAIRS0 + 15; }
 inline bool isGlassSlabX(uint16_t d) { return d >= XI_GSLAB0 && d < XI_GSLAB0 + 15; }
 inline bool isGlassShapeX(uint16_t d) { return isGlassStairX(d) || isGlassSlabX(d); }
@@ -124,7 +125,7 @@ inline uint16_t xitemOfBlock(uint8_t b) {  // ab 1.82: Gegenstand, den ein Block
     }
 }
 constexpr int VEG_KINDS = 5;
-inline bool validXDmg(uint16_t d) { return d >= XI_HEART && d < XI_END; }
+inline bool validXDmg(uint16_t d) { return d >= XI_HEART && d < XI_END && d != XI_LOCKPICK_REMOVED; }  // ab 2.09 ohne den Dietrich
 // ab 1.67: Voltarit (Edelstein aus dem Voltariterz), Feuer-, Frost- und Blitzkern, Voltaritrüstung. 247..250 sind gedrehte Truhen,
 // die es nur in der Welt gibt (wie die Türzustände 231..246): als Gegenstand frei.
 constexpr uint8_t VOLTARITE = 243, FIRE_CORE = 244, FROST_CORE = 245, BOLT_CORE = 246;
@@ -260,7 +261,7 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == XITEM && dmg == XI_RUST_GRASS_SEED) return TILE_RUST_GRASS_SEED;  // ab 1.90
     if (t == XITEM && dmg == XI_WHALE_FAT) return TILE_WHALE_FAT;
     if (t == XITEM && dmg == XI_RUST_GRASS) return TILE_RUST_GRASS_SIDE;
-    if (t == XITEM && dmg == XI_LOCKPICK) return TILE_LOCKPICK;  // ab 2.06
+    if (t == XITEM && dmg == XI_SILVER_KEY) return TILE_SILVER_KEY;  // ab 2.09
     if (t == XITEM && isGlassShapeX(dmg)) return TILE_GSHAPE_ICON0 + (isGlassSlabX(dmg) ? 15 : 0) + glassShapeColor(dmg) + 1;  // ab 1.93
     if (t == SULFUR_WAND) return TILE_SULFUR_WAND;
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
@@ -476,7 +477,7 @@ inline const char* stackName(const Stack& s) {
                 {"GLASSTUFE", "WEISSE GLASSTUFE", "SCHWARZE GLASSTUFE", "ROTE GLASSTUFE", "GELBE GLASSTUFE", "GRUENE GLASSTUFE", "BLAUE GLASSTUFE", "TUERKISE GLASSTUFE", "PINKE GLASSTUFE", "HELLBLAUE GLASSTUFE", "HELLGRUENE GLASSTUFE", "MINTFARBENE GLASSTUFE", "ORANGE GLASSTUFE", "VIOLETTE GLASSTUFE", "MAGENTAFARBENE GLASSTUFE"}};
             return GS[isGlassSlabX(s.dmg) ? 1 : 0][glassShapeColor(s.dmg) + 1];
         }
-        if (s.dmg == XI_LOCKPICK) return "DIETRICH";  // ab 2.06
+        if (s.dmg == XI_SILVER_KEY) return "SILBERSCHLUESSEL";  // ab 2.09
         return N[s.dmg < XI_RUST_GRASS + 1 ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -885,7 +886,6 @@ inline const std::vector<Recipe>& recipes() {
         add(XITEM, 4, {{GLASS, 6}}, T, glassShapeX(true, -1));   // ab 1.93 Glastreppe und Glasstufe (Buntglas siehe beim Kunststoff)
         add(XITEM, 6, {{GLASS, 3}}, T, glassShapeX(false, -1));
         add(XITEM, 8, {{IRON_INGOT, 4}}, false, XI_IRON_BARS);          // ab 1.87 Metallgitter (wie die Glasscheibe gesetzt)
-        add(XITEM, 4, {{IRON_INGOT, 1}}, false, XI_LOCKPICK);           // ab 2.06 Dietriche
         tools(FIRE_OPAL, FIRE_OPAL_PICK, FIRE_OPAL_AXE, FIRE_OPAL_SHOVEL);
         tools(GLASIT, GLASIT_PICK, GLASIT_AXE, GLASIT_SHOVEL);
         tools(FROSTIUM, FROSTIUM_PICK, FROSTIUM_AXE, FROSTIUM_SHOVEL);
@@ -1238,6 +1238,7 @@ inline const std::vector<Recipe>& creativeRecipes() {
         v.erase(std::remove_if(v.begin(), v.end(), [](const Recipe& r) { return r.out == XITEM && r.outDmg == 0; }), v.end());  // ab 1.75 Höhlenfunde: alle Sorten
         for (int k = XI_HEART; k < XI_END; ++k) {
             if (k == XI_SALT) continue;  // ab 1.98: das Bleichsalz aus 1.81 wird beim Laden zum Salzblock (der steht bei den Blöcken)
+            if (k == XI_LOCKPICK_REMOVED) continue;  // ab 2.09: den Dietrich gibt es nicht mehr
             Recipe r; r.out = XITEM; r.n = 1; r.outDmg = uint16_t(k); v.push_back(r);
         }
         return v;

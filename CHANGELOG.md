@@ -2,6 +2,46 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.09 – 09.12.2026
+
+### Leistung
+- **Gleiche Flächen zusammengefasst.** Volle Blockflächen mit derselben Kachel und überall gleichem Licht werden je
+  Höhenabschnitt, Richtung und Ebene gesammelt und zu möglichst großen Rechtecken vereint, ebenso stille
+  Wasseroberflächen gleicher Tiefe. Der Welt-Shader kachelt das Bild über das Rechteck: Jeder Block behält seine Kachel
+  und dieselbe zufällige Drehung wie vorher (gleiche Rechnung wie beim Bauen der Flächen), das Bild bleibt unverändert.
+  Die Angaben dazu reisen in den vier Bytes der Ecken-Schatten, die solche Flächen nicht brauchen; das Eckenformat bleibt
+  bei 20 Byte. Ausgenommen sind Flächen mit Ecken-Schatten, Leuchtkacheln, Glas, Laub, gerichtete Blöcke, Stämme sowie
+  Chunks mit Lampen- oder Phantomlicht. Im Testgelände: 12 bis 17 Prozent weniger Ecken auf der Grafikeinheit an Land,
+  über dem Meer 41 Prozent weniger Ecken und 54 Prozent weniger gezeichnete Dreiecke.
+- **Grafikchip-Zeit in der Leistungsanzeige.** Die aufgeklappte Anzeige misst mit einer Zeitabfrage der Grafikeinheit,
+  wie lange ein Bild dort braucht (Mittel über eine halbe Sekunde), und nennt, ob Grafikchip oder Prozessor bremst. Wo
+  die Zeitabfrage fehlt, steht „nicht messbar“.
+
+### Weltenauswahl
+- Jede Welt zeigt, wann sie zuletzt gespielt wurde und die gesamte Spielzeit (in der Welt-Einstellungsdatei gespeichert;
+  ältere Welten nehmen als Datum die letzte Speicherung).
+- Den Namen antippen benennt die Welt direkt um.
+- Neuer Knopf zum Kopieren: Spielstand, Einstellungen und Vorschaubild kommen in den ersten freien Platz, der Name
+  bekommt „KOPIE“ angehängt.
+
+### Rezeptbuch
+- Den grünen Haken eine halbe Sekunde gedrückt halten stellt so viele her, wie die Zutaten reichen.
+
+### Verschlossene Truhen
+- **Silberschlüssel statt Dietrich.** Gruftschreiter lassen mit 5 Prozent einen Silberschlüssel fallen. Er öffnet eine
+  verschlossene Truhe der unterirdischen Räume und wird dabei verbraucht; danach bleibt die Truhe offen. Ein Schlüssel im
+  Inventar oder Rucksack genügt.
+- Das Schlossknacken-Minispiel und der Dietrich sind entfernt, ebenso sein Rezept und seine Bilder. Dietriche aus älteren
+  Spielständen verschwinden beim Laden.
+
+### Behoben
+- Schnee, Regen und Asche sprangen beim Springen mit, weil ihre Höhe an der Kamera hing. Die Teilchen liegen jetzt fest in
+  der Welt und fallen in festem Takt; die Kamera wählt nur aus, welche Wiederholung um sie herum gezeichnet wird. Der
+  Sandsturm weht an der Bodenhöhe statt an der Augenhöhe.
+- Die Chunk-Maske der Überblendung zwischen Fernansicht und echten Chunks wurde abseits des Weltursprungs an falscher
+  Stelle gelesen, weil der Ursprung der Zeichenkoordinaten im Shader nie gesetzt wurde.
+- Der Handbuchtext zum FPS-Limit nannte noch das Schlossknacken als Ausnahme von den 30 Bildern pro Sekunde in Menüs.
+
 ## 2.08 – 09.12.2026
 
 ### Leistung beim Laufen durch neues Gelände

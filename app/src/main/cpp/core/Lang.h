@@ -15,13 +15,14 @@ inline int& current() { static int l = DE; return l; }
 
 inline const std::unordered_map<std::string, const char*>& table() {
     static const std::unordered_map<std::string, const char*> t = {
-        // ab 2.06 Schlossknacken, Dietrich, Schleiermond, Kontrast
-        {"DIETRICH", "LOCKPICK"}, {"SCHLEIERMOND", "VEIL MOON"}, {"VERSCHLOSSENE TRUHE", "LOCKED CHEST"},
-        {"VERSCHLOSSEN - DU BRAUCHST EINEN DIETRICH", "LOCKED - YOU NEED A LOCKPICK"}, {"STIFT ANTIPPEN:", "TAP A PIN:"},
-        {"ER SPRINGT HOCH.", "IT JUMPS UP."}, {"OBEN NOCHMAL TIPPEN.", "TAP AGAIN AT THE TOP."}, {"GEKNACKT!", "UNLOCKED!"},
-        {"KEINE DIETRICHE MEHR", "NO LOCKPICKS LEFT"}, {"DIETRICH ZERBROCHEN", "LOCKPICK BROKEN"},
+        // ab 2.06 Schleiermond, Kontrast; ab 2.09 Silberschlüssel
+        {"SCHLEIERMOND", "VEIL MOON"},
+        {"SILBERSCHLUESSEL", "SILVER KEY"}, {"VERSCHLOSSEN - DU BRAUCHST EINEN SILBERSCHLUESSEL", "LOCKED - YOU NEED A SILVER KEY"},  // ab 2.09
+        {"MIT DEM SILBERSCHLUESSEL GEOEFFNET", "OPENED WITH THE SILVER KEY"},
         {"KONTRAST", "CONTRAST"}, {"HOCH", "HIGH"},
         {"MITTEL", "MEDIUM"},  // ab 2.07 Leistungsmodus
+        {"ZULETZT", "LAST PLAYED"}, {"%ld STD %ld MIN", "%ld H %ld MIN"}, {"%ld MIN", "%ld MIN"},  // ab 2.09 Weltenauswahl
+        {" KOPIE", " COPY"}, {"KOPIEREN FEHLGESCHLAGEN", "COPY FAILED"}, {"WELT KOPIERT IN PLATZ %d", "WORLD COPIED INTO SLOT %d"},
         {"SCHNEEFUCHS", "SNOW FOX"}, {"VOM SCHNEEFUCHS GEBISSEN", "BITTEN BY A SNOW FOX"},
         {"IMPORTIEREN", "IMPORT"}, {"EXPORTIEREN", "EXPORT"}, {"WELT EXPORTIERT", "WORLD EXPORTED"}, {"EXPORT FEHLGESCHLAGEN", "EXPORT FAILED"},
         {"IMPORT FEHLGESCHLAGEN", "IMPORT FAILED"}, {"KEIN FREIER WELTPLATZ - ERST EINE WELT LOESCHEN", "NO FREE WORLD SLOT - DELETE A WORLD FIRST"},

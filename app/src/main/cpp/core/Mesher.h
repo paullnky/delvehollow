@@ -6,13 +6,16 @@
 #include <algorithm>
 #include <vector>
 
-struct Vertex { float x, y, z; float u, v; float shade; float torch; float sky = 1.f; float blue = 0.f; float lamp = 0.f; float lampC = 0.f; float ao = 0.f; };  // blue (ab 1.54): hellblaues Phantomlicht 0..1
+struct Vertex { float x, y, z; float u, v; float shade; float torch; float sky = 1.f; float blue = 0.f; float lamp = 0.f; float lampC = 0.f; float ao = 0.f; uint32_t rep = 0; };  // blue (ab 1.54): hellblaues Phantomlicht 0..1
 // lamp/lampC (ab 1.74): Licht der Kunststofflampen 0..1 und Lichtfarbe der stärksten Lampe (0..27, siehe lampLightIndex)
 // shade: Helligkeit (Flächenrichtung, Ecken-Verdunklung, Himmelslicht); torch: Fackel-/Lavalicht 0..1 (warm getönt);
 // sky: nur das Himmelslicht (1 = unter freiem Himmel, klein = tief in einer Höhle). Davon hängt ab, ob Tag/Nacht wirkt.
 // ao (ab 2.04): Ecken-Verdunklung der vier Kachelecken einer vollen Blockfläche, je 4 Bit (Dunkelheit in halben Stufen 0..6,
 // Ecke = (u > 0,5) + 2 (v > 0,5) innerhalb der Kachel); der Fragment-Shader verläuft sie gleichmäßig über die Fläche.
 // 0 = keine (dann steckt eine eventuelle Verdunklung schon in shade).
+// rep (ab 2.09): bei zusammengefassten Flächen (sonst 0) je ein Byte: Lage in der Ebene u, v (in Blöcken, ganzzahlig an den Ecken),
+// Ebene (x, y bzw. z des Blocks im Chunk) und Flags (128 = zusammengefasst, Bit 0-2 Flächenrichtung, 8 = zufällig drehen).
+// Es ersetzt beim Packen die Ecken-Schatten (die solche Flächen nicht haben); u/v zeigen dann auf die Mitte der Kachel.
 struct Mesh {
     std::vector<Vertex> vertices;   // undurchsichtig (inkl. Laub mit Alpha-Test)
     std::vector<uint32_t> indices;
@@ -244,6 +247,7 @@ inline bool xrayVisible(uint8_t b) {
 }
 // ab 1.67: zufällige Drehung/Spiegelung der richtungslosen Kacheln (Einstellung "Texturdrehung", Vorgabe an)
 inline std::atomic<bool> g_texRotate{true};
+inline std::atomic<bool> g_greedyMesh{true};  // ab 2.09 gleiche Flächen zusammenfassen (abschaltbar für Vergleiche)
 // Block-Eigenschaften als Tabellen (ab 1.36, Leistung): beim Meshen werden sie hunderte Millionen Mal abgefragt
 struct BlockTables {
     uint8_t opaque[256];  // fest und undurchsichtig (hält Licht auf, verdeckt Nachbarflächen)
@@ -660,13 +664,10 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     // ab 1.80 fließendes Wasser: eigene Kachel (die der Shader in Fließrichtung verschiebt); auf der Oberfläche zeigt das Bild
     // nach unten in Fließrichtung (1 +X, 2 -X, 3 +Z, 4 -Z)
     int tileOverride = -1, flowDir = 0;
-    auto emit = [&](std::vector<Vertex>& V, std::vector<uint32_t>& I, int f, uint8_t b,
-                    int wx, int y, int wz, float drop, const float* sl, const int* ao, const float* tl) {
-        // ao: Dunkelheit je Ecke in halben Stufen (0 = frei .. 6 = ganz in der Ecke); ab 2.04 verläuft sie der Shader bilinear
-        uint32_t aoPack = 0;
-        uint32_t base = (uint32_t)V.size();
+    // ab 2.09 eigene Funktion: Kachel einer Blockfläche (auch für das Zusammenfassen gleicher Flächen gebraucht)
+    auto faceTile = [&](int f, uint8_t b, int wx, int y, int wz, bool& logTurn) -> int {
         int t = tileFor(b, f, (isOriented(b) || b == PLASTIC_B || b == POLY_B || b == CRUSHER_B || b == PLAMP_B || b == DGLASS_B || b == BASALT_B) ? c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) : 0);  // ab 1.60 Richtung im Zustand, ab 1.73 Farbe
-        bool logTurn = false;  // ab 1.56 liegende Stämme: Achse im Blockzustand (0 senkrecht, 1 entlang X, 2 entlang Z)
+        logTurn = false;  // ab 1.56 liegende Stämme: Achse im Blockzustand (0 senkrecht, 1 entlang X, 2 entlang Z)
         if (isLog(b)) {
             const int ax = (c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) & 3) % 3;  // (Bit 4: vom Spieler gesetzt)
             const int faceAx = f < 2 ? 1 : (f < 4 ? 0 : 2);  // Achse der Flächennormale im selben Schema
@@ -702,6 +703,15 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
         if (b == DIRT && (c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) & DIRT_WET)) t = TILE_WET_DIRT;  // ab 1.80 gegossen oder beregnet
         if (isLeaves(b) && g_opaqueLeaves.load(std::memory_order_relaxed)) t = solidLeafTile(t);  // ab 2.07
         if (tileOverride >= 0) t = tileOverride;
+        return t;
+    };
+    auto emit = [&](std::vector<Vertex>& V, std::vector<uint32_t>& I, int f, uint8_t b,
+                    int wx, int y, int wz, float drop, const float* sl, const int* ao, const float* tl) {
+        // ao: Dunkelheit je Ecke in halben Stufen (0 = frei .. 6 = ganz in der Ecke); ab 2.04 verläuft sie der Shader bilinear
+        uint32_t aoPack = 0;
+        uint32_t base = (uint32_t)V.size();
+        bool logTurn = false;
+        const int t = faceTile(f, b, wx, y, wz, logTurn);
         float tx = float(t % ATLAS_N), ty = float(t / ATLAS_N);
         // Zufällige Drehung/Spiegelung je Block und Fläche (fest aus der Weltposition), damit große Flächen nicht wie ein Raster
         // aussehen. Nur bei Kacheln ohne Richtung (Stein, Erde, Sand, Erze ...), nicht bei Grasseiten, Holz, Brettern, Öfen usw.
@@ -778,10 +788,89 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     m.clear();
     const int ox = c.cx * CX, oz = c.cz * CZ;
     static_assert(CY == Mesh::SECTIONS * 16, "Abschnitte passen nicht zur Welthöhe");
-    m.mask = secMask;
     std::vector<uint8_t> wdep;  // ab 1.79: Wassertiefe je Wasser-Ecke (0 = kein Wasser, 1..7 = 0..6 Blöcke Wasser darunter), in Bit 5-7 der Lichtfarbe
+    // ab 2.09 gleiche Flächen zusammenfassen: volle Blockflächen mit derselben Kachel und überall gleichem Licht (keine
+    // Ecken-Schatten, kein Lampen- oder Phantomlicht im Chunk) werden je Abschnitt, Richtung und Ebene erst gesammelt und dann
+    // zu möglichst großen Rechtecken vereint; ebenso stille Wasseroberflächen gleicher Tiefe. Der Shader kachelt das Bild über
+    // das Rechteck (je Block wieder eine Kachel, samt derselben zufälligen Drehung wie vorher).
+    const bool merge = g_greedyMesh.load(std::memory_order_relaxed) && !blueLit && !lampLit;
+    struct MCell { int16_t tile = -1; uint8_t rot = 0, dep = 0; float sl = 0.f, tl = 0.f, drop = 0.f;
+                   bool same(const MCell& o) const { return tile == o.tile && rot == o.rot && dep == o.dep && sl == o.sl && tl == o.tl && drop == o.drop; } };
+    constexpr int MSLOTS = 7;  // 6 Richtungen fester Blöcke, 7. = Wasseroberfläche
+    thread_local std::vector<MCell> mg;
+    thread_local std::vector<uint8_t> mgUsed;
+    if (mg.empty()) { mg.assign(size_t(MSLOTS) * 16 * 16 * 16, MCell{}); mgUsed.assign(size_t(MSLOTS) * 16, 0); }  // bleibt leer: mergeFlush räumt alles ab
+    auto mIdx = [](int slot, int plane, int a, int bb) { return ((size_t(slot) * 16 + size_t(plane)) * 16 + size_t(bb)) * 16 + size_t(a); };
+    // Fläche f des Blocks (lx, y, lz) vormerken; a/bb = Lage in der Ebene (siehe mergeFlush)
+    auto mAdd = [&](int slot, int f, int lx, int y, int lz, const MCell& mc) {
+        const int ly = y & 15;
+        int plane, a, bb;
+        if (f < 2)       { plane = lx; a = lz; bb = ly; }
+        else if (f >= 4) { plane = lz; a = lx; bb = ly; }
+        else             { plane = ly; a = lx; bb = lz; }
+        mg[mIdx(slot, plane, a, bb)] = mc;
+        mgUsed[size_t(slot) * 16 + size_t(plane)] = 1;
+    };
+    auto mergeFlush = [&](int sec) {
+        const int ys = sec * 16;
+        for (int slot = 0; slot < MSLOTS; ++slot) {
+            const int f = slot < 6 ? slot : 2;
+            const bool water = slot == 6;
+            std::vector<Vertex>& V = water ? m.wvertices : m.vertices;
+            std::vector<uint32_t>& I = water ? m.windices : m.indices;
+            for (int plane = 0; plane < 16; ++plane) {
+                if (!mgUsed[size_t(slot) * 16 + size_t(plane)]) continue;
+                mgUsed[size_t(slot) * 16 + size_t(plane)] = 0;
+                for (int bb = 0; bb < 16; ++bb)
+                    for (int a = 0; a < 16; ++a) {
+                        MCell& c0 = mg[mIdx(slot, plane, a, bb)];
+                        if (c0.tile < 0) continue;
+                        const MCell mc = c0;
+                        int wA = 1;
+                        while (a + wA < 16 && mg[mIdx(slot, plane, a + wA, bb)].same(mc)) ++wA;
+                        int hB = 1;
+                        for (bool ok = true; ok && bb + hB < 16; ) {
+                            for (int k = 0; k < wA; ++k) if (!mg[mIdx(slot, plane, a + k, bb + hB)].same(mc)) { ok = false; break; }
+                            if (ok) ++hB;
+                        }
+                        for (int q = 0; q < hB; ++q)
+                            for (int k = 0; k < wA; ++k) mg[mIdx(slot, plane, a + k, bb + q)].tile = -1;
+                        const float tu = (float(mc.tile % ATLAS_N) + 0.5f) * inv, tv = (float(mc.tile / ATLAS_N) + 0.5f) * inv;
+                        const uint32_t base = uint32_t(V.size());
+                        const uint32_t flags = 128u | uint32_t(f) | (mc.rot ? 8u : 0u);
+                        for (int k = 0; k < 4; ++k) {
+                            const float fx = F[f][k][0], fy = F[f][k][1], fz = F[f][k][2];
+                            float px, py, pz;
+                            int ru, rv, pl;
+                            if (f < 2) {
+                                px = float(plane) + fx; py = float(ys + bb) + fy * float(hB); pz = float(a) + fz * float(wA);
+                                ru = a + int(fz) * wA; rv = CY - int(py); pl = plane;
+                            } else if (f >= 4) {
+                                px = float(a) + fx * float(wA); py = float(ys + bb) + fy * float(hB); pz = float(plane) + fz;
+                                ru = a + int(fx) * wA; rv = CY - int(py); pl = plane;
+                            } else {
+                                px = float(a) + fx * float(wA); py = float(ys + plane) + (fy > 0.5f ? 1.f - mc.drop : 0.f); pz = float(bb) + fz * float(hB);
+                                ru = a + int(fx) * wA; rv = bb + int(fz) * hB; pl = ys + plane;
+                            }
+                            Vertex vx{float(ox) + px, py, float(oz) + pz, tu, tv, shade[f] * mc.sl, mc.tl};
+                            vx.sky = mc.sl;
+                            vx.rep = uint32_t(ru) | uint32_t(rv) << 8 | uint32_t(pl) << 16 | flags << 24;
+                            V.push_back(vx);
+                        }
+                        I.insert(I.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+                        if (water) {
+                            addBack(I);
+                            wdep.resize(base, 0);
+                            wdep.resize(V.size(), mc.dep);
+                        }
+                    }
+            }
+        }
+    };
+    m.mask = secMask;
     for (int y = 0; y < CY; ++y) {
         if (y % 16 == 0) {
+            if (y > 0 && merge) mergeFlush(y / 16 - 1);  // ab 2.09 gesammelte Flächen des vorigen Abschnitts ausgeben
             m.sec[y / 16] = uint32_t(m.indices.size()); m.wsec[y / 16] = uint32_t(m.windices.size());
             m.vsec[y / 16] = uint32_t(m.vertices.size()); m.wvsec[y / 16] = uint32_t(m.wvertices.size());
             if (!(secMask >> (y / 16) & 1)) { y += 15; continue; }  // ab 1.65: Abschnitt wird nicht gebaut
@@ -1281,6 +1370,30 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                                 if (flowDir) tileOverride = b == SUD ? TILE_SUD_FLOW : TILE_WATER_FLOW;
                             }
                         }
+                        if (merge && b == WATER && f == 2 && tileOverride < 0 && !flowDir && P(x, y + 1, z) != b) {
+                            // ab 2.09 stille Wasseroberfläche: zusammenfassen, wenn die Tiefe an allen vier Ecken gleich ist
+                            int cd[4];
+                            for (int k = 0; k < 4; ++k) {
+                                const int ox2 = F[2][k][0] > 0.5f ? 0 : -1, oz2 = F[2][k][2] > 0.5f ? 0 : -1;
+                                int sum = 0, n = 0;
+                                for (int a = 0; a <= 1; ++a)
+                                    for (int c2 = 0; c2 <= 1; ++c2) {
+                                        const int xx = x + ox2 + a, zz = z + oz2 + c2;
+                                        if (P(xx, y, zz) != b || P(xx, y + 1, zz) == b) continue;
+                                        sum += colDep(xx, zz); ++n;
+                                    }
+                                cd[k] = n > 0 ? std::max(1, std::min(7, (sum + n / 2) / n)) : dep;
+                            }
+                            if (cd[0] == cd[1] && cd[0] == cd[2] && cd[0] == cd[3]) {
+                                bool lt = false;
+                                MCell mc;
+                                mc.tile = int16_t(faceTile(f, b, wx, y, wz, lt));
+                                mc.sl = dark; mc.tl = tv; mc.drop = drop; mc.dep = uint8_t(cd[0]);
+                                mc.rot = uint8_t(rotatableTile(mc.tile) && g_texRotate.load(std::memory_order_relaxed));
+                                mAdd(6, f, x, y, z, mc);
+                                continue;
+                            }
+                        }
                         const size_t sv0 = m.wvertices.size();
                         emitFlat(m.wvertices, m.windices, f, b, wx, y, wz, drop, dark, tv);
                         tileOverride = -1; flowDir = 0;
@@ -1327,12 +1440,26 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         sl[k] = skyBrightness(ss / float(n));
                         tl[k] = lit ? torchBrightness(ts / float(n)) : 0.f;
                     }
+                    if (merge && (ao[0] | ao[1] | ao[2] | ao[3]) == 0 && sl[0] == sl[1] && sl[0] == sl[2] && sl[0] == sl[3] &&
+                        tl[0] == tl[1] && tl[0] == tl[2] && tl[0] == tl[3] && !(b == MUSH_CAP_B && f == 3) && tileOverride < 0 && !flowDir &&
+                        !isOriented(b) && !isLog(b) && !isLeaves(b) && b != GLASS && b != DGLASS_B && b != PHANTOM_CHEST) {
+                        bool lt = false;
+                        const int t = faceTile(f, b, wx, y, wz, lt);
+                        if (!lt && !tileMayGlow(t)) {  // ab 2.09 vormerken statt gleich ausgeben
+                            MCell mc;
+                            mc.tile = int16_t(t); mc.sl = sl[0]; mc.tl = tl[0];
+                            mc.rot = uint8_t(rotatableTile(t) && g_texRotate.load(std::memory_order_relaxed));
+                            mAdd(f, f, x, y, z, mc);
+                            continue;
+                        }
+                    }
                     emit(m.vertices, m.indices, f, b, wx, y, wz, 0.f, sl, ao, tl);
                     if (b == MUSH_CAP_B && f == 3)  // ab 1.75: die Unterseite des Pilzhuts leuchtet violett
                         for (size_t k = m.vertices.size() - 4; k < m.vertices.size(); ++k) { m.vertices[k].lamp = 0.80f; m.vertices[k].lampC = 14.f; }
                 }
             }
     }
+    if (merge) mergeFlush(Mesh::SECTIONS - 1);
     m.sec[Mesh::SECTIONS] = uint32_t(m.indices.size());
     m.wsec[Mesh::SECTIONS] = uint32_t(m.windices.size());
     m.vsec[Mesh::SECTIONS] = uint32_t(m.vertices.size());

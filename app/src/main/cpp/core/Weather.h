@@ -204,6 +204,8 @@ inline int build(std::vector<V>& out, int kind, float amt, double t, float camX,
     }
     const int x0 = int(std::floor(camX)), z0 = int(std::floor(camZ));
     const float base = camY - H * 0.42f;
+    // ab 2.09: Sand am Boden um den Spieler festgemacht (vorher an der Augenhöhe: beim Springen flogen die Streifen mit hoch)
+    const float groundY = std::min(float(hts.at(x0, z0)) + 1.f, camY);
     int n = 0;
     for (int dz = -R; dz <= R; ++dz)
         for (int dx = -R; dx <= R; ++dx) {
@@ -220,7 +222,7 @@ inline int build(std::vector<V>& out, int kind, float amt, double t, float camX,
                     const float span = float(2 * R);
                     float off = std::fmod(float(t) * 14.f * sv + ph * span, span);
                     px = float(x0 - R) + std::fmod(float(x - (x0 - R)) + off + span * 4.f, span) + jx;  // in X umlaufend
-                    py = std::max(top, camY - 2.5f) + h01(h * 69069u) * 5.f;
+                    py = std::max(top, groundY - 1.f) + h01(h * 69069u) * 5.f;
                     const float tp = float(hts.at(int(std::floor(px)), z)) + 1.f;
                     if (py < tp) continue;
                     const float L = wid * (0.6f + 0.8f * h01(h * 362437u));
@@ -228,7 +230,12 @@ inline int build(std::vector<V>& out, int kind, float amt, double t, float camX,
                     ++n;
                     continue;
                 }
-                py = base + H - std::fmod(float(t) * speed * sv + ph * H, H);
+                // ab 2.09: Lage in der Welt (fällt mit festem Takt, wiederholt sich alle H Blöcke); die Kamera wählt nur, welche
+                // Wiederholung im Fenster um sie herum liegt. Vorher hing die Höhe an der Kamera: beim Springen sprang alles mit.
+                {
+                    const float yw = -std::fmod(float(t) * speed * sv + ph * H, H);
+                    py = yw + H * std::ceil((base - yw) / H);
+                }
                 if (py < top) continue;  // unter dem Dach bzw. im Boden
                 {   // direkt vor dem Auge nichts (wäre riesig groß)
                     const float ex = px - camX, ey = py - camY, ez = pz - camZ;
