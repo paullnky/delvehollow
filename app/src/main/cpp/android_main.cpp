@@ -194,10 +194,6 @@ out float v_fog;
 // Faktor für die Deckkraft (tiefes Wasser dichter, 1 = unverändert), zw = Lage für die Lichtflecken unter Wasser
 out vec4 v_ext;
 flat out vec4 v_ao;   // ab 2.04 (gleich für alle vier Ecken einer Fläche)
-// ab 2.09 zusammengefasste Flächen (a_ao.w >= 128/255): v_rep = Lage in der Ebene in Blöcken, v_mrg = Ebene, Flags,
-// Chunk-Ursprung in der Welt (x, z); sonst v_mrg.y = -1
-out vec2 v_rep;
-flat out vec4 v_mrg;
 out float v_sk;       // ab 2.04 Anteil des Himmelslichts am Licht (Fackellicht wird von den Ecken-Schatten nur leicht gedämpft)
 out vec3 v_fogC;      // ab 2.05 Nebelfarbe = Himmelsfarbe in Blickrichtung, je Ecke berechnet
 // ab 2.04/2.05: Himmelsfarbe in einer Richtung, dieselbe Formel wie SKY_FS (u_fogDir 0, z. B. in Vorschaubildern: u_sky wie bisher)
@@ -217,13 +213,7 @@ vec3 skyDir(vec3 d) {
 }
 void main() {
     vec3 p = a_pos * u_posScale + u_posOff;
-    vec4 a4 = floor(a_ao * 255.0 + 0.5);
-    if (a4.w > 127.5) {
-        v_ao = vec4(0.0); v_rep = a4.xy;
-        v_mrg = vec4(a4.z, a4.w - 128.0, floor(u_posOff.xz + u_org.xz + 32.5));  // 32 = PV_OFF
-    } else {
-        v_ao = a_ao; v_rep = vec2(0.0); v_mrg = vec4(-1.0);
-    }
+    v_ao = a_ao;
     gl_Position = u_mvp * vec4(p, 1.0);
     v_uv = a_uv;
     float flag = floor(a_lamp.y / 32.0 + 0.01);
@@ -262,11 +252,9 @@ void main() {
 })";
 
 static_assert(ATLAS_N == 64, "WORLD_FS rechnet mit 64 Kacheln je Atlaszeile (u_flowCells)");
-static_assert(CY == 128 && PV_OFF == 32.f, "WORLD_VS/WORLD_FS rechnen bei zusammengefassten Flächen mit Welthöhe 128 und Rand 32");
 // ab 1.66 schlank: nur noch Textur x Licht (aus dem Vertex-Shader), Färbung und Nebel
 const char* WORLD_FS = R"(#version 300 es
 precision highp float;
-precision highp int;
 in vec2 v_uv;
 in mediump vec3 v_light;
 in mediump float v_fog;
@@ -299,39 +287,10 @@ uniform sampler2D u_lodMask;
 flat in vec4 v_ao;
 in float v_sk;
 in vec3 v_fogC;
-in vec2 v_rep;
-flat in vec4 v_mrg;
 out vec4 o_color;
-// ab 2.09: dieselbe Zufallsdrehung je Block und Fläche wie beim Bauen der Flächen (texHash in Mesher.h)
-// (u32: negative Zahlen ohne uint(negativ), das ist in GLSL ES nicht festgelegt; vorzeichenlose Rechnung läuft sicher um)
-uint u32(int v) { return uint(v + 0x40000000) - 0x40000000u; }
-uint texHash(ivec3 p, int f) {
-    uint h = u32(p.x) * 73856093u ^ u32(p.y) * 19349663u ^ u32(p.z) * 83492791u ^ uint(f) * 2654435761u;
-    h ^= h >> 13u; h *= 0x5bd1e995u; h ^= h >> 15u;
-    return h;
-}
 void main() {
     vec4 t;
     vec2 cell = floor(v_uv * 64.0);
-    // ab 2.09 zusammengefasste Flächen: je Block wieder eine ganze Kachel (l = Lage in der Kachel, 0..1)
-    bool mrg = v_mrg.y >= 0.0;
-    vec2 rx = dFdx(v_rep) * (0.96 / 64.0), ry = dFdy(v_rep) * (0.96 / 64.0);
-    vec2 gx = mrg ? rx : dFdx(v_uv), gy = mrg ? ry : dFdy(v_uv);
-    vec2 l = v_uv * 64.0 - cell;
-    if (mrg) {
-        l = fract(v_rep);
-        int fl = int(v_mrg.y + 0.5);
-        if ((fl & 8) != 0) {
-            ivec2 ce = ivec2(floor(v_rep));
-            int f = fl & 7, pl = int(v_mrg.x + 0.5);
-            ivec2 o = ivec2(v_mrg.zw);
-            ivec3 b = f < 2 ? ivec3(o.x + pl, 127 - ce.y, o.y + ce.x) : (f >= 4 ? ivec3(o.x + ce.x, 127 - ce.y, o.y + pl) : ivec3(o.x + ce.x, pl, o.y + ce.y));
-            uint h = texHash(b, f);
-            int r = int(h & 3u);
-            for (int i = 0; i < 3; ++i) if (i < r) l = vec2(1.0 - l.y, l.x);
-            if ((h & 4u) != 0u) l.x = 1.0 - l.x;
-        }
-    }
     float sp = 0.0;
     bool mist = false;
     if (u_water > 0.5) {
@@ -339,11 +298,11 @@ void main() {
         else if (all(equal(cell, u_flowCells.zw)) || all(equal(cell, u_flowCells2.zw))) sp = 0.6;
     } else if (all(equal(cell, u_mistCell))) { sp = 0.25; mist = true; }
     if (sp > 0.0) {  // ab 1.80 fließendes Wasser: Bild innerhalb der Kachel in Fließrichtung (Bild-unten) verschieben
+        vec2 l = v_uv * 64.0 - cell;
         if (mist) l.x = fract(l.x + 0.12 * sin(u_time * 0.9 + l.y * 6.2831853));  // ab 1.81 Nebel wirbelt
         l.y = fract(l.y - u_time * sp);
-        t = textureGrad(u_tex, (cell + clamp(l, 0.004, 0.996)) / 64.0, gx, gy);
-    } else if (mrg) t = textureGrad(u_tex, (cell + 0.02 + l * 0.96) / 64.0, gx, gy);
-    else t = texture(u_tex, v_uv);
+        t = textureGrad(u_tex, (cell + clamp(l, 0.004, 0.996)) / 64.0, dFdx(v_uv), dFdy(v_uv));
+    } else t = texture(u_tex, v_uv);
     /*CUT*/if (t.a < u_cut) discard;  // durchsichtige Stellen (Laub)
     if (u_dith > 0.5) {
         float n = texture(u_noise, gl_FragCoord.xy / 64.0).r * (255.0 / 256.0) + 0.5 / 256.0;
@@ -367,6 +326,52 @@ void main() {
         fogC = u_waterFog; fg = v_fog;
     }
     o_color = vec4(mix(c, fogC, max(fg, 1.0 - u_fade)), a);
+})";
+
+// ab 2.10 ferne Landschaft (LOD): eigener, schlanker Fragment-Shader. Farbe aus der Palette, Licht und Nebelfarbe wie im
+// Welt-Shader (gleicher Vertex-Shader, dazu die Weltlage v_wpos), dazu ein leichtes Hell-Dunkel je Block, damit die Ferne
+// nicht glatt wie Plastik wirkt und zu den Texturen in der Nähe passt. /*DITH*/../*DITH_END*/ = Überblendung (nur im zweiten Programm).
+const char* LOD_FS = R"(#version 300 es
+precision highp float;
+precision highp int;
+in vec2 v_uv;
+in mediump vec3 v_light;
+in mediump float v_fog;
+in vec4 v_ext;
+in vec3 v_fogC;
+in vec3 v_wpos;
+uniform sampler2D u_tex;
+uniform float u_fade;
+uniform float u_under;
+uniform vec3 u_caveFog;
+uniform vec3 u_waterFog;
+uniform float u_dith;
+uniform float u_dLo;
+uniform float u_dHi;
+uniform float u_lodMaskOn;
+uniform sampler2D u_noise;
+uniform sampler2D u_lodMask;
+out vec4 o_color;
+void main() {
+    /*DITH*/if (u_dith > 0.5) {
+        float n = texture(u_noise, gl_FragCoord.xy / 64.0).r * (255.0 / 256.0) + 0.5 / 256.0;
+        float lo = u_dLo;
+        if (u_lodMaskOn > 0.5) lo = max(lo, texture(u_lodMask, (mod(floor(v_ext.zw / 16.0), 128.0) + 0.5) / 128.0).r);
+        if (n < lo || n >= u_dHi) discard;
+    }/*DITH_END*/
+    vec3 c = texture(u_tex, v_uv).rgb;
+    // Block hinter der Fläche: Flächenrichtung aus den Ableitungen der Weltlage, dann eine halbe Einheit in den Block hinein
+    vec3 nr = cross(dFdx(v_wpos), dFdy(v_wpos));
+    vec3 an = abs(nr);
+    vec3 off = (an.x >= an.y && an.x >= an.z) ? vec3(sign(nr.x), 0.0, 0.0) : (an.y >= an.z ? vec3(0.0, sign(nr.y), 0.0) : vec3(0.0, 0.0, sign(nr.z)));
+    ivec3 q = ivec3(mod(floor(v_wpos - off * 0.5), 1024.0));
+    uint h = uint(q.x) * 73856093u ^ uint(q.y) * 19349663u ^ uint(q.z) * 83492791u;
+    h ^= h >> 13u; h *= 0x5bd1e995u; h ^= h >> 15u;
+    c *= 0.94 + 0.12 * (float(h & 255u) / 255.0);
+    vec3 fogC = mix(u_caveFog, v_fogC, v_ext.x);
+    float fg = v_fog * v_fog;
+    if (u_under > 0.5) { fogC = u_waterFog; fg = v_fog; }
+    o_color = vec4(mix(c * v_light, fogC, max(fg, 1.0 - u_fade)), 1.0);
 })";
 
 // ab 1.79 Renderqualität: das kleinere Zwischenbild der Welt bildschirmfüllend und weich vergrößert zeichnen
@@ -653,6 +658,11 @@ struct Game {
         uSolidPosOff = glGetUniformLocation(progSolid, "u_posOff");
         uSolidFade = glGetUniformLocation(progSolid, "u_fade");
         uSolidPosScale = glGetUniformLocation(progSolid, "u_posScale");
+        buildSync(progSolid, uSync);
+    }
+    // Uniforms, die progWorld und prog gemeinsam haben (ihre Werte werden vor dem Zeichnen von progWorld übernommen)
+    void buildSync(GLuint prog, std::vector<USync>& out) const {
+        out.clear();
         GLint cnt = 0;
         glGetProgramiv(progWorld, GL_ACTIVE_UNIFORMS, &cnt);
         for (GLint i = 0; i < cnt; ++i) {
@@ -662,14 +672,50 @@ struct Game {
             if (base.size() > 3 && base.compare(base.size() - 3, 3, "[0]") == 0) base.resize(base.size() - 3);
             for (GLint k = 0; k < size; ++k) {
                 const std::string nm = size > 1 ? base + "[" + std::to_string(k) + "]" : base;
-                const GLint a = glGetUniformLocation(progWorld, nm.c_str()), b = glGetUniformLocation(progSolid, nm.c_str());
-                if (a >= 0 && b >= 0) uSync.push_back(USync{a, b, type});
+                const GLint a = glGetUniformLocation(progWorld, nm.c_str()), b = glGetUniformLocation(prog, nm.c_str());
+                if (a >= 0 && b >= 0) out.push_back(USync{a, b, type});
             }
         }
     }
-    void syncSolidUniforms() {  // progSolid muss gerade benutzt werden
+    // ab 2.10 eigene, schlanke Programme für die ferne Landschaft (ohne und mit Überblendung): Palettenfarbe, Licht, Nebel und
+    // ein leichtes Hell-Dunkel je Block (statt des großen Welt-Shaders mit Fließwasser, Ecken-Schatten und Leuchtmaske)
+    struct LodProg { GLuint prog = 0; GLint posOff = -1, posScale = -1, fade = -1, dith = -1, dLo = -1, dHi = -1, maskOn = -1; std::vector<USync> sync; };
+    LodProg lodProg[2];
+    static std::string lodVertexShader() {
+        std::string vs = WORLD_VS;
+        const size_t o = vs.find("out vec3 v_fogC;");
+        const size_t e = vs.rfind('}');
+        if (o == std::string::npos || e == std::string::npos || e < o) return std::string();
+        vs.insert(e, "    v_wpos = p + u_org;  // Weltlage (ab 2.10 für das Muster je Block der fernen Landschaft)\n");
+        vs.insert(o, "out vec3 v_wpos;\n");
+        return vs;
+    }
+    void initLodPrograms() {
+        const std::string vs = lodVertexShader();
+        for (int d = 0; d < 2; ++d) {
+            LodProg& L = lodProg[d];
+            L = LodProg();  // (nach einem neuen GL-Kontext sind die alten Namen ohnehin ungültig)
+            if (vs.empty()) continue;
+            std::string fs = LOD_FS;
+            if (!d) {
+                const size_t at = fs.find("/*DITH*/"), end = fs.find("/*DITH_END*/");
+                if (at == std::string::npos || end == std::string::npos || end < at) continue;
+                fs.erase(at, end + 12 - at);
+            }
+            L.prog = buildProgram(vs.c_str(), fs.c_str());
+            GLint ok = 0;
+            if (L.prog) glGetProgramiv(L.prog, GL_LINK_STATUS, &ok);
+            if (!ok) { if (L.prog) glDeleteProgram(L.prog); L.prog = 0; continue; }
+            L.posOff = glGetUniformLocation(L.prog, "u_posOff"); L.posScale = glGetUniformLocation(L.prog, "u_posScale");
+            L.fade = glGetUniformLocation(L.prog, "u_fade"); L.dith = glGetUniformLocation(L.prog, "u_dith");
+            L.dLo = glGetUniformLocation(L.prog, "u_dLo"); L.dHi = glGetUniformLocation(L.prog, "u_dHi"); L.maskOn = glGetUniformLocation(L.prog, "u_lodMaskOn");
+            buildSync(L.prog, L.sync);
+        }
+    }
+    void syncSolidUniforms() { syncFromWorld(uSync); }  // progSolid muss gerade benutzt werden
+    void syncFromWorld(const std::vector<USync>& list) {  // das Zielprogramm muss gerade benutzt werden
         GLfloat f[16]; GLint iv[4];
-        for (const USync& u : uSync) {
+        for (const USync& u : list) {
             switch (u.type) {
                 case GL_FLOAT: glGetUniformfv(progWorld, u.a, f); glUniform1fv(u.b, 1, f); break;
                 case GL_FLOAT_VEC2: glGetUniformfv(progWorld, u.a, f); glUniform2fv(u.b, 1, f); break;
@@ -1961,6 +2007,7 @@ struct Game {
 
         progWorld = buildProgram(WORLD_VS, WORLD_FS);
         initSolidProgram();  // ab 1.96
+        initLodPrograms();   // ab 2.10
         uMvp = glGetUniformLocation(progWorld, "u_mvp");
         uPosScale = glGetUniformLocation(progWorld, "u_posScale");
         uPosOff = glGetUniformLocation(progWorld, "u_posOff");
@@ -9351,7 +9398,7 @@ struct Game {
         LodNode& n = lodNodes[lod::tkey(lvl, tx, tz)];
         n.lvl = lvl; n.tx = tx; n.tz = tz; n.seen = t;
         if (lvl > 1) {
-            const float Dk = D1 * float(1 << (lvl - 1));
+            const float Dk = std::max(lod::splitDist(lvl), D1 + 32.f);  // ab 2.10 feste Grenzen (bis 2.09 D1 * 2^(Stufe-1))
             n.split = n.split ? d < Dk * 1.1f : d < Dk * 0.9f;
             if (n.split) {
                 for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) lodCollect(lvl - 1, tx * 2 + a, tz * 2 + b, R, D1, t);
@@ -9534,31 +9581,48 @@ struct Game {
         }
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, lodPalTex);
-        auto drawSet = [&](const std::vector<const LodNode*>& set, GLint locOff, bool dither) {
+        auto drawSet = [&](const std::vector<const LodNode*>& set, GLint locOff, bool dither, GLint locLo, GLint locHi) {
             for (const LodNode* np : set) {
                 const LodNode& n = *np;
                 float x0, z0, x1, z1; lodRect(n.lvl, n.tx, n.tz, x0, z0, x1, z1);
                 glUniform3f(locOff, x0 - rOrg[0], 0.f, z0 - rOrg[2]);
-                if (dither) { glUniform1f(uDLo, n.mode == 3 ? n.f : 0.f); glUniform1f(uDHi, n.mode == 1 ? n.f : 1.f); }
+                if (dither) { glUniform1f(locLo, n.mode == 3 ? n.f : 0.f); glUniform1f(locHi, n.mode == 1 ? n.f : 1.f); }
                 glBindVertexArray(n.vao);
                 glDrawElements(GL_TRIANGLES, n.n, GL_UNSIGNED_INT, (void*)0);
                 lodTris += n.n / 3; ++lodDraws; ++statDraws;
             }
         };
         if (!calm.empty()) {
-            glUseProgram(progSolid);  // (seine Uniform-Werte stammen vom festen Durchgang dieses Bildes)
-            glUniform1f(uSolidPosScale, 1.f); glUniform1f(uSolidFade, 1.f);
-            drawSet(calm, uSolidPosOff, false);
+            const LodProg& L = lodProg[0];
+            if (L.prog) {  // ab 2.10 eigenes Programm
+                glUseProgram(L.prog);
+                syncFromWorld(L.sync);
+                glUniform1f(L.posScale, 1.f); glUniform1f(L.fade, 1.f);
+                drawSet(calm, L.posOff, false, -1, -1);
+            } else {
+                glUseProgram(progSolid);  // (seine Uniform-Werte stammen vom festen Durchgang dieses Bildes)
+                glUniform1f(uSolidPosScale, 1.f); glUniform1f(uSolidFade, 1.f);
+                drawSet(calm, uSolidPosOff, false, -1, -1);
+            }
             lodSolidDraws = int(calm.size());
             glUseProgram(progWorld);
         }
         if (!dith.empty()) {
-            glUniform1f(uPosScale, 1.f);
-            glUniform1f(uFade, 1.f);
-            glUniform1f(uDith, 1.f);
-            glUniform1f(uLodMaskOn, 1.f);
-            drawSet(dith, uPosOff, true);
-            glUniform1f(uDith, 0.f); glUniform1f(uLodMaskOn, 0.f); glUniform1f(uDLo, 0.f); glUniform1f(uDHi, 1.f);
+            const LodProg& L = lodProg[1];
+            if (L.prog) {
+                glUseProgram(L.prog);
+                syncFromWorld(L.sync);
+                glUniform1f(L.posScale, 1.f); glUniform1f(L.fade, 1.f); glUniform1f(L.dith, 1.f); glUniform1f(L.maskOn, 1.f);
+                drawSet(dith, L.posOff, true, L.dLo, L.dHi);
+                glUseProgram(progWorld);
+            } else {
+                glUniform1f(uPosScale, 1.f);
+                glUniform1f(uFade, 1.f);
+                glUniform1f(uDith, 1.f);
+                glUniform1f(uLodMaskOn, 1.f);
+                drawSet(dith, uPosOff, true, uDLo, uDHi);
+                glUniform1f(uDith, 0.f); glUniform1f(uLodMaskOn, 0.f); glUniform1f(uDLo, 0.f); glUniform1f(uDHi, 1.f);
+            }
         }
         glBindVertexArray(0);
         glBindTexture(GL_TEXTURE_2D, tex);
@@ -14795,15 +14859,22 @@ struct Game {
         glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)(5 * sizeof(float)));
         glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)(6 * sizeof(float)));
         glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)(7 * sizeof(float)));
-        // ab 2.01 eine flache Schicht: keine Fläche liegt hinter einer anderen, ein Durchgang genügt (vorher erst nur Tiefe)
+        // ab 2.10 wieder Kästen (wie bis 2.00): 1. nur Tiefe, danach hat jedes Pixel genau die vorderste Wolkenfläche (keine
+        // doppelt überblendeten Flächen)
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        glDrawArrays(GL_TRIANGLES, 0, cloudCount);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        // 2. Farbe, halbdurchsichtig, nur die vorderste Fläche
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthFunc(GL_LEQUAL);
         glDepthMask(GL_FALSE);
         glUniform1f(uAlpha, 0.82f + 0.14f * wxHide);  // ab 1.72 bei Wetter dichter und grauer
         glUniform3f(uTint, wxCloud, wxCloud, wxCloud);
         glDrawArrays(GL_TRIANGLES, 0, cloudCount);
         glUniform3f(uTint, 1.f, 1.f, 1.f);
         glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glUniform1f(uAlpha, 1.f);
         glDisable(GL_BLEND);

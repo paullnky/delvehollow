@@ -23,13 +23,17 @@
 
 namespace lod {
 
-constexpr int LEVELS = 4;          // Stufe k (1..4): 2^k Blöcke je Voxel
+constexpr int LEVELS = 4;          // Stufe k (1..4): ab 2.10 2^(k-1) Blöcke je Voxel (1, 2, 4, 8; bis 2.09 2, 4, 8, 16)
 constexpr int TILE_VOX = 32;       // Voxel je Kachelseite
 constexpr int REAL_CHUNKS = 8;     // so weit (in Chunks) bleiben echte Chunks; dahinter beginnt Stufe 1
 constexpr float FADE_S = 0.4f;     // Dauer jeder Überblendung
 constexpr int PAL = 256;           // Palette PAL x PAL
-inline int voxSize(int level) { return 1 << level; }
-inline int tileBlocks(int level) { return TILE_VOX << level; }
+inline int voxSize(int level) { return 1 << (level - 1); }
+inline int tileBlocks(int level) { return TILE_VOX << (level - 1); }
+// ab 2.10: bis zu dieser Entfernung (Blöcke) wird eine Kachel der Stufe k in vier der Stufe k-1 geteilt. Mit echten Chunks bis
+// 8 Chunks: volle Blöcke (einfarbig) bis 12 Chunks, 2 x 2 bis 20, 4 x 4 bis 32, 8 x 8 erst darüber (bei höchstens 32 Chunks
+// Sichtweite also nie). Jeder Schritt verdoppelt nur, und jeder Wechsel wird überblendet.
+inline float splitDist(int level) { static const float D[LEVELS + 1] = {0.f, 0.f, 12.f * 16.f, 20.f * 16.f, 34.f * 16.f}; return D[std::max(0, std::min(LEVELS, level))]; }
 inline int tileChunks(int level) { return tileBlocks(level) / 16; }
 inline int64_t ckey(int cx, int cz) { return (int64_t(cx) << 32) ^ int64_t(uint32_t(cz)); }
 // Schlüssel einer Kachel: Stufe in den obersten Bits
@@ -83,11 +87,18 @@ struct TileColors {
 struct ColSum {
     uint8_t h = 0;      // oberste sichtbare Zelle des Bodens + 1 (bei Wasser: Wasseroberfläche)
     uint8_t water = 0;  // 1 = Wasser oben
-    uint16_t top = 0, side = 0;  // Farben (5-6-5)
+    uint16_t top = 0, side = 0;  // Farben (5-6-5); side: ab 2.10 nur das oberste Band der Wand (1 Block, etwa die Grasseite)
+    // ab 2.10 Wand darunter in Bändern wie im echten Gelände: midD Blöcke mid (etwa Erde), darunter deep (etwa Stein)
+    uint16_t mid = 0, deep = 0;
+    uint8_t midD = 0;
+    // ab 2.10 Baumkrone über der obersten Schicht (Boden oder Insel): Laub von cBot bis cTop (0 = keine); trunk = Stamm unter
+    // der Krone bis hinunter auf die Schicht. Bis 2.09 zählte die Krone zum Boden und wurde zur Säule bis zum Boden.
+    uint8_t cBot = 0, cTop = 0, trunk = 0, tBot = 0;  // tBot: Fuß des Stamms (Oberkante der Schicht darunter)
+    uint16_t cCol = 0, tCol = 0;
     // schwebende Schicht darüber (Himmelsinseln, weite Überhänge): Unterkante iBot, Oberkante iTop (0 = keine). Ohne sie würde
-    // eine Insel zu einer Säule vom Boden bis zu ihr.
+    // eine Insel zu einer Säule vom Boden bis zu ihr. iSide (ab 2.10): oberstes Band der Wand; iDeep: darunter und Unterseite.
     uint8_t iBot = 0, iTop = 0;
-    uint16_t iCol = 0, iSide = 0;
+    uint16_t iCol = 0, iSide = 0, iDeep = 0;
 };
 constexpr int FLOAT_GAP = 10;  // so viel Luft unter einem Abschnitt macht ihn (ohne Inselangabe) zum schwebenden
 // unterste Inselzelle je Spalte eines Chunks (0 = keine Insel); near(x0, z0, x1, z1, out) liefert die Inseln in der Nähe
@@ -118,6 +129,10 @@ inline int surfaceTile(uint8_t b, int face, uint8_t meta, uint8_t biome) {
     return t;
 }
 
+// ab 2.10: Laub (und Hüte der Großpilze) bilden Kronen, Stämme (und Pilzstiele) tragen sie
+inline bool canopyBlock(uint8_t b) { return isLeaves(b) || b == MUSH_CAP_B; }
+inline bool trunkBlock(uint8_t b) { return isLog(b) || b == MUSH_STEM_B; }
+
 // blocks/meta wie im Chunk ((y*16+z)*16+x), biome je Spalte (z*16+x)
 inline void summarize(const uint8_t* blocks, const uint8_t* meta, const uint8_t* biome, const TileColors& tc, ChunkSum& out,
                       const uint8_t* islLo = nullptr) {
@@ -130,7 +145,41 @@ inline void summarize(const uint8_t* blocks, const uint8_t* meta, const uint8_t*
             int y = CY - 1;
             auto at = [&](int yy) { return blocks[(yy * 16 + z) * 16 + x]; };
             auto mt = [&](int yy) { return meta ? meta[(yy * 16 + z) * 16 + x] : uint8_t(0); };
+            auto col = [&](int yy, int face) { const float* c = tc.of(surfaceTile(at(yy), face, mt(yy), bio)); return to565(c[0], c[1], c[2]); };
+            // Wandfarben unter der Oberkante yt: das zweite Material (mid, wie viele Blöcke) und das dritte (deep); Luft beendet
+            auto bands = [&](int yt, uint16_t& mid, uint16_t& deep, uint8_t& midD) {
+                int yy = yt - 1;
+                if (yy <= 0 || wmap::seeThrough(at(yy)) || at(yy) == WATER) { mid = deep = col(yt, 4); midD = 0; return; }
+                const uint8_t b1 = at(yy);
+                int d = 0;
+                while (yy > 0 && at(yy) == b1 && d < 15) { ++d; --yy; }
+                mid = col(yt - 1, 4); midD = uint8_t(d);
+                deep = (yy > 0 && !wmap::seeThrough(at(yy)) && at(yy) != WATER) ? col(yy, 4) : mid;
+            };
             while (y > 0 && wmap::seeThrough(at(y))) --y;
+            // ab 2.10 Krone oben abschälen: Laub samt Lücken darin; darunter der Stamm (falls einer hier steht) bis auf die Schicht
+            if (canopyBlock(at(y))) {
+                const int ct = y + 1;
+                int cb = y, g = y;
+                const uint16_t cc = col(y, 2);
+                // die Krone ist der oberste zusammenhängende Laubteil (Lücken bis 3 Blöcke); tiefer hängendes Laub, etwa die unteren
+                // Etagen der Rubinbäume, zählt nicht dazu (sonst würde die Krone zur Laubsäule bis zum Boden)
+                bool inCrown = true;
+                int air = 0, maxAir = 0;  // längste Luftlücke zwischen Krone und Stamm
+                while (g > 0 && (canopyBlock(at(g)) || wmap::seeThrough(at(g)))) {
+                    if (canopyBlock(at(g))) { if (inCrown) cb = g; air = 0; }
+                    else { ++air; maxAir = std::max(maxAir, air); if (inCrown && cb - g > 3) inCrown = false; }
+                    --g;
+                }
+                if (g > 0 && trunkBlock(at(g))) {
+                    // nur ein Stamm direkt unter der Krone gehört zu ihr (nicht etwa der Baum am Boden unter einer Inselkrone)
+                    if (maxAir <= 8) { s.trunk = 1; s.tCol = col(g, 4); }
+                    while (g > 0 && (trunkBlock(at(g)) || canopyBlock(at(g)) || wmap::seeThrough(at(g)))) --g;
+                    s.tBot = uint8_t(std::min(CY - 1, g + 1));
+                }
+                s.cTop = uint8_t(std::min(CY, ct)); s.cBot = uint8_t(cb); s.cCol = cc;
+                y = std::max(g, 0);
+            }
             // schwebende Insel: wo sie liegt, sagt der Generator (islLo = unterste mögliche Inselzelle der Spalte, 0 = keine). Ihre
             // Spitzen hängen bis 4 Blöcke über den Boden; an der Luft darunter allein wäre sie nicht sicher zu erkennen, und ohne
             // diese Angabe würde sie zur Säule bis zum Boden.
@@ -141,14 +190,13 @@ inline void summarize(const uint8_t* blocks, const uint8_t* meta, const uint8_t*
                 int g = lo - 1;
                 while (g > 0 && wmap::seeThrough(at(g))) --g;
                 const uint8_t b0 = at(topY);
-                const float* ic = b0 == WATER ? wc : tc.of(surfaceTile(b0, 2, mt(topY), bio));
-                const float* is = tc.of(surfaceTile(at(bot), 4, mt(bot), bio));
                 s.iTop = uint8_t(std::min(CY, topY + 1)); s.iBot = uint8_t(bot);
-                s.iCol = to565(ic[0], ic[1], ic[2]); s.iSide = to565(is[0], is[1], is[2]);
+                s.iCol = b0 == WATER ? to565(wc[0], wc[1], wc[2]) : col(topY, 2);
+                s.iSide = col(topY, 4); s.iDeep = col(bot, 4);
                 y = std::max(g, 0);
             } else {
-                // sonst: Abschnitt (kleine Lücken gehören dazu, etwa unter Baumkronen) mit mindestens FLOAT_GAP Luft darunter, hoch
-                // über dem Meer und höchstens 30 dick: schwebt auch (Kronen der Inselbäume über den Inselrand hinaus, Überhänge)
+                // sonst: Abschnitt (kleine Lücken gehören dazu) mit mindestens FLOAT_GAP Luft darunter, hoch über dem Meer und
+                // höchstens 30 dick: schwebt auch (Überhänge, Inselränder ohne Angabe des Generators)
                 int topY = y, runBot = y;
                 while (runBot > 1) {
                     while (runBot - 1 > 0 && !wmap::seeThrough(at(runBot - 1))) --runBot;
@@ -157,10 +205,9 @@ inline void summarize(const uint8_t* blocks, const uint8_t* meta, const uint8_t*
                     if (g <= 0) break;
                     if ((runBot - 1) - g >= FLOAT_GAP && runBot > SEA_LEVEL + 8 && topY - runBot <= 30) {
                         const uint8_t b0 = at(topY);
-                        const float* ic = b0 == WATER ? wc : tc.of(surfaceTile(b0, 2, mt(topY), bio));
-                        const float* is = tc.of(surfaceTile(at(runBot), 4, mt(runBot), bio));
                         s.iTop = uint8_t(std::min(CY, topY + 1)); s.iBot = uint8_t(runBot);
-                        s.iCol = to565(ic[0], ic[1], ic[2]); s.iSide = to565(is[0], is[1], is[2]);
+                        s.iCol = b0 == WATER ? to565(wc[0], wc[1], wc[2]) : col(topY, 2);
+                        s.iSide = col(topY, 4); s.iDeep = col(runBot, 4);
                         y = g;
                         break;
                     }
@@ -191,16 +238,14 @@ inline void summarize(const uint8_t* blocks, const uint8_t* meta, const uint8_t*
                 s.h = uint8_t(surf + 1); s.water = 1;
                 s.top = to565(c[0], c[1], c[2]);
                 // Seite: der Grund unter dem Wasser (eine Pfütze auf dem Berg färbt sonst die ganze Bergwand blau)
-                const float* gs = tc.of(surfaceTile(g, 4, mt(yy), bio));
-                s.side = to565(gs[0], gs[1], gs[2]);
+                s.side = yy > 0 ? col(yy, 4) : s.top;
+                if (yy > 0) bands(yy, s.mid, s.deep, s.midD); else { s.mid = s.deep = s.side; }
                 continue;
             }
-            const uint8_t m = meta ? meta[(y * 16 + z) * 16 + x] : 0;
-            const float* tcol = tc.of(surfaceTile(b, 2, m, bio));
-            const float* scol = tc.of(surfaceTile(b, 4, m, bio));
             s.h = uint8_t(std::min(CY, y + 1));
-            s.top = to565(tcol[0], tcol[1], tcol[2]);
-            s.side = to565(scol[0], scol[1], scol[2]);
+            s.top = col(y, 2);
+            s.side = col(y, 4);
+            bands(y, s.mid, s.deep, s.midD);
         }
 }
 
@@ -289,21 +334,26 @@ inline void paletteUV(uint16_t c, uint16_t& u, uint16_t& v) {
 template <class SumFn> void buildTile(int level, int tx, int tz, SumFn&& sum, TileMesh& out) {
     out.v.clear(); out.idx.clear();
     const int s = voxSize(level), N = TILE_VOX;
+    const size_t NN = size_t(N) * N;
     const int X0 = tx * tileBlocks(level), Z0 = tz * tileBlocks(level);
-    const int cx0 = X0 >> 4, cz0 = Z0 >> 4, nc = tileChunks(level);
+    const int cx0 = X0 >> 4, cz0 = Z0 >> 4, nc = std::max(1, tileChunks(level));
     std::vector<const ChunkSum*> cs(size_t(nc) * nc, nullptr);
     std::vector<std::shared_ptr<const ChunkSum>> keep;
     keep.reserve(cs.size());
     for (int a = 0; a < nc; ++a)
         for (int b = 0; b < nc; ++b) { auto p = sum(cx0 + a, cz0 + b); cs[size_t(a * nc + b)] = p.get(); keep.push_back(std::move(p)); }
     // Voxel: mittlere Höhe, mittlere Farben
-    std::vector<int> H(size_t(N) * N, 0), IT(size_t(N) * N, 0), IB(size_t(N) * N, 0);
-    std::vector<uint16_t> CT(size_t(N) * N, 0), CS(size_t(N) * N, 0), CI(size_t(N) * N, 0), CIS(size_t(N) * N, 0);
-    std::vector<uint8_t> WV(size_t(N) * N, 0);  // Wasser oben: Oberfläche wie im Mesher 0,1 unter der Blockkante
+    std::vector<int> H(NN, 0), IT(NN, 0), IB(NN, 0), MD(NN, 0), KT(NN, 0), KB(NN, 0), TRo(NN, -1);
+    std::vector<uint16_t> CT(NN, 0), CS(NN, 0), CM(NN, 0), CD(NN, 0), CI(NN, 0), CIS(NN, 0), CID(NN, 0), KC(NN, 0), TC(NN, 0);
+    std::vector<uint8_t> WV(NN, 0);  // Wasser oben: Oberfläche wie im Mesher 0,1 unter der Blockkante
+    struct Acc { double v[3] = {0, 0, 0}; void add(uint16_t c) { float r, g, b; from565(c, r, g, b); v[0] += r; v[1] += g; v[2] += b; }
+                 uint16_t mean(int n) const { return to565(float(v[0] / n), float(v[1] / n), float(v[2] / n)); } };
     for (int i = 0; i < N; ++i)
         for (int j = 0; j < N; ++j) {
-            double hs = 0, t[3] = {0, 0, 0}, sd[3] = {0, 0, 0}, it = 0, ib = 0, ic[3] = {0, 0, 0}, is[3] = {0, 0, 0};
-            int n = 0, water = 0, isl = 0;
+            double hs = 0, it = 0, ib = 0, md = 0, kt = 0, kb = 0;
+            Acc t, sd, mi, dp, ic, is, id, kc;
+            int n = 0, water = 0, isl = 0, can = 0, trunkAt = -1, trunkBot = 0;
+            uint16_t trunkCol = 0;
             int islCount = 0, colCount = 0;
             for (int a = 0; a < s; ++a)
                 for (int b = 0; b < s; ++b) {
@@ -319,25 +369,20 @@ template <class SumFn> void buildTile(int level, int tx, int tz, SumFn&& sum, Ti
                     const ChunkSum* c = cs[size_t((bx >> 4) * nc + (bz >> 4))];
                     if (!c) continue;
                     const ColSum& q = (*c)[size_t((bz & 15) * 16 + (bx & 15))];
-                    float r, g, bb;
+                    if (q.cTop) {  // ab 2.10 Krone
+                        ++can; kt += q.cTop; kb += q.cBot; kc.add(q.cCol);
+                        if (q.trunk && trunkAt < 0) { trunkAt = a * s + b; trunkCol = q.tCol; trunkBot = q.tBot; }
+                    }
                     // schwebende Schicht in der Minderheit (Inselrand, Höhle unter dem Berg): ihre Oberkante zählt als Boden, damit keine
                     // Delle entsteht
                     if (q.iTop && !islVox && !q.water && int(q.iBot) - int(q.h) < 14) {  // (nicht über Wasser und nicht weit oben: Inselränder nicht)
-                        hs += q.iTop;
-                        from565(q.iCol, r, g, bb); t[0] += r; t[1] += g; t[2] += bb;
-                        from565(q.iSide, r, g, bb); sd[0] += r; sd[1] += g; sd[2] += bb;
+                        hs += q.iTop; t.add(q.iCol); sd.add(q.iSide); mi.add(q.iDeep); dp.add(q.iDeep);
                         ++n;
                         continue;
                     }
-                    hs += q.h;
-                    from565(q.top, r, g, bb); t[0] += r; t[1] += g; t[2] += bb;
-                    from565(q.side, r, g, bb); sd[0] += r; sd[1] += g; sd[2] += bb;
+                    hs += q.h; t.add(q.top); sd.add(q.side); mi.add(q.mid); dp.add(q.deep); md += q.midD;
                     water += q.water; ++n;
-                    if (q.iTop) {
-                        ++isl; it += q.iTop; ib += q.iBot;
-                        from565(q.iCol, r, g, bb); ic[0] += r; ic[1] += g; ic[2] += bb;
-                        from565(q.iSide, r, g, bb); is[0] += r; is[1] += g; is[2] += bb;
-                    }
+                    if (q.iTop) { ++isl; it += q.iTop; ib += q.iBot; ic.add(q.iCol); is.add(q.iSide); id.add(q.iDeep); }
                 }
             const size_t k = size_t(i * N + j);
             if (!n) { H[k] = -1; continue; }
@@ -345,12 +390,26 @@ template <class SumFn> void buildTile(int level, int tx, int tz, SumFn&& sum, Ti
             H[k] = int(std::lround(hs / n));
             WV[k] = water * 2 >= n;
             if (WV[k] && H[k] < SEA_LEVEL + 1 && H[k] > SEA_LEVEL - 4) H[k] = SEA_LEVEL + 1;
-            CT[k] = to565(float(t[0] / n), float(t[1] / n), float(t[2] / n));
-            CS[k] = WV[k] ? CT[k] : to565(float(sd[0] / n), float(sd[1] / n), float(sd[2] / n));
+            CT[k] = t.mean(n);
+            CS[k] = WV[k] ? CT[k] : sd.mean(n);
+            CM[k] = WV[k] ? CT[k] : mi.mean(n);
+            CD[k] = WV[k] ? CT[k] : dp.mean(n);
+            MD[k] = int(std::lround(md / n));
             if (islVox && isl > 0) {  // schwebende Schicht, wenn sie mindestens die Hälfte der Spalten bedeckt
                 IT[k] = int(std::lround(it / isl)); IB[k] = std::min(IT[k] - 1, int(std::lround(ib / isl)));
-                CI[k] = to565(float(ic[0] / isl), float(ic[1] / isl), float(ic[2] / isl));
-                CIS[k] = to565(float(is[0] / isl), float(is[1] / isl), float(is[2] / isl));
+                CI[k] = ic.mean(isl); CIS[k] = is.mean(isl); CID[k] = id.mean(isl);
+            }
+            // ab 2.10 Krone, wenn sie mindestens 40 Prozent der Spalten bedeckt (einzelne Bäume verschwinden erst in groben Stufen)
+            if (can * 5 >= n * 2) {
+                const int support = IT[k] ? IT[k] : H[k];
+                const int ktop = int(std::lround(kt / can));
+                const int kbot = std::max(support, int(std::lround(kb / can)));
+                if (ktop > kbot) {
+                    KT[k] = ktop; KB[k] = kbot; KC[k] = kc.mean(can);
+                    // Stamm nur in den feinen Stufen, und nur, wenn er auf dem steht, was hier gezeichnet wird (sonst würde etwa der Baum
+                    // einer Insel, die in diesem Voxel nicht vorkommt, zur Säule bis zum Meer)
+                    if (s <= 2 && trunkAt >= 0 && kbot > support && std::abs(trunkBot - support) <= 2) { TRo[k] = trunkAt; TC[k] = trunkCol; }
+                }
             }
         }
     float minY = 1e9f, maxY = -1e9f;
@@ -371,10 +430,18 @@ template <class SumFn> void buildTile(int level, int tx, int tz, SumFn&& sum, Ti
         }
         for (uint32_t q : {0u, 1u, 2u, 0u, 2u, 3u}) out.idx.push_back(b0 + q);
     };
+    // senkrechte Wand von lo bis hi auf der Seite dir (0 +x, 1 -x, 2 +z, 3 -z) eines Rechtecks [x0,x1] x [z0,z1]
+    auto wallQ = [&](int dir, float x0, float x1, float z0, float z1, float lo, float hi, uint16_t col, float shade, float fm = 1.f) {
+        if (hi <= lo) return;
+        if (dir == 0) quad(x1, lo, z0, x1, hi, z0, x1, hi, z1, x1, lo, z1, col, shade, fm);
+        else if (dir == 1) quad(x0, lo, z1, x0, hi, z1, x0, hi, z0, x0, lo, z0, col, shade, fm);
+        else if (dir == 2) quad(x1, lo, z1, x1, hi, z1, x0, hi, z1, x0, lo, z1, col, shade, fm);
+        else quad(x0, lo, z0, x0, hi, z0, x1, hi, z0, x1, lo, z0, col, shade, fm);
+    };
     // Flächenhelligkeit wie im Mesher (oben 1, x 0,8, z 0,9), dazu im Mittel etwas Ecken-Verdunklung an den Seiten
     const float SH_TOP = 1.0f, SH_X = 0.80f * 0.93f, SH_Z = 0.90f * 0.93f;
     // ab 2.04 grobe Ecken-Verdunklung: Felder, neben denen das Gelände höher ist (Talböden, Fuß von Hängen), sind etwas dunkler
-    std::vector<uint8_t> AL(size_t(N) * N, 0);
+    std::vector<uint8_t> AL(NN, 0);
     for (int i = 0; i < N; ++i)
         for (int j = 0; j < N; ++j) {
             const int h = H[size_t(i * N + j)];
@@ -383,76 +450,92 @@ template <class SumFn> void buildTile(int level, int tx, int tz, SumFn&& sum, Ti
             const int NB[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
             for (const auto& d : NB) {
                 const int a = i + d[0], b = j + d[1];
-                if (a >= 0 && b >= 0 && a < N && b < N && H[size_t(a * N + b)] > h) ++cnt;
+                if (a >= 0 && b >= 0 && a < N && b < N && std::max(H[size_t(a * N + b)], KT[size_t(a * N + b)] ? KB[size_t(a * N + b)] + 2 : 0) > h) ++cnt;
             }
+            if (KT[size_t(i * N + j)]) ++cnt;  // ab 2.10 unter der eigenen Krone schattig
             AL[size_t(i * N + j)] = uint8_t(std::min(3, cnt));
         }
     const float AL_MUL[4] = {1.f, 0.93f, 0.86f, 0.80f};
     const float FOOT = 0.72f;  // untere Kante einer Stufe zum Nachbarn
-    // --- Oberseiten: gleiche Höhe und Farbe zu Rechtecken zusammenfassen ---
-    std::vector<uint8_t> done(size_t(N) * N, 0);
-    for (int j = 0; j < N; ++j)
-        for (int i = 0; i < N; ++i) {
-            const size_t k = size_t(i * N + j);
-            if (done[k] || H[k] < 0) continue;
-            const int h = H[k]; const uint16_t c = CT[k]; const uint8_t wv = WV[k], al = wv ? 0 : AL[k];
-            auto same = [&](int a, int b) { const size_t q = size_t(a * N + b); return !done[q] && H[q] == h && CT[q] == c && WV[q] == wv && (wv ? 0 : AL[q]) == al; };
-            int w = 1;
-            while (i + w < N && same(i + w, j)) ++w;
-            int d = 1;
-            for (bool ok = true; ok && j + d < N; ) {
-                for (int a = 0; a < w; ++a) if (!same(i + a, j + d)) { ok = false; break; }
-                if (ok) ++d;
+    // gleiche waagerechte Felder zu Rechtecken zusammenfassen: has(k), same(k, k2), put(i, j, w, d)
+    auto greedy = [&](auto has, auto same, auto put) {
+        std::vector<uint8_t> done(NN, 0);
+        for (int j = 0; j < N; ++j)
+            for (int i = 0; i < N; ++i) {
+                const size_t k = size_t(i * N + j);
+                if (done[k] || !has(k)) continue;
+                auto ok = [&](int a, int b) { const size_t q = size_t(a * N + b); return !done[q] && has(q) && same(k, q); };
+                int w = 1;
+                while (i + w < N && ok(i + w, j)) ++w;
+                int d = 1;
+                for (bool go = true; go && j + d < N; ) {
+                    for (int a = 0; a < w; ++a) if (!ok(i + a, j + d)) { go = false; break; }
+                    if (go) ++d;
+                }
+                for (int a = 0; a < w; ++a) for (int b = 0; b < d; ++b) done[size_t((i + a) * N + j + b)] = 1;
+                put(i, j, w, d);
             }
-            for (int a = 0; a < w; ++a) for (int b = 0; b < d; ++b) done[size_t((i + a) * N + j + b)] = 1;
-            const float x0 = float(i * s), x1 = float((i + w) * s), z0 = float(j * s), z1 = float((j + d) * s), y = float(h) - (wv ? 0.1f : 0.f);
-            quad(x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0, c, SH_TOP * AL_MUL[al]);  // gegen den Uhrzeigersinn von oben
-        }
+    };
+    // --- Oberseiten: gleiche Höhe und Farbe zu Rechtecken zusammenfassen ---
+    greedy([&](size_t k) { return H[k] >= 0; },
+           [&](size_t k, size_t q) { return H[q] == H[k] && CT[q] == CT[k] && WV[q] == WV[k] && (WV[q] ? 0 : AL[q]) == (WV[k] ? 0 : AL[k]); },
+           [&](int i, int j, int w, int d) {
+               const size_t k = size_t(i * N + j);
+               const uint8_t wv = WV[k], al = wv ? 0 : AL[k];
+               const float x0 = float(i * s), x1 = float((i + w) * s), z0 = float(j * s), z1 = float((j + d) * s), y = float(H[k]) - (wv ? 0.1f : 0.f);
+               quad(x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0, CT[k], SH_TOP * AL_MUL[al]);  // gegen den Uhrzeigersinn von oben
+           });
     // --- Seiten: Wand zum niedrigeren Nachbarn; am Kachelrand eine Schürze nach unten ---
+    // ab 2.10 in Bändern wie im echten Gelände: oben 1 Block der Seite des obersten Blocks (Grasseite), dann das zweite Material
+    // (Erde), darunter das dritte (Stein). Bis 2.09 trug die ganze Wand die Farbe des obersten Blocks.
     const int skirt = 2 * s + 3;
     auto hAt = [&](int i, int j) { return (i < 0 || j < 0 || i >= N || j >= N) ? -1 : H[size_t(i * N + j)]; };
-    // dir: 0 +x, 1 -x, 2 +z, 3 -z
     for (int dir = 0; dir < 4; ++dir) {
         const int di = dir == 0 ? 1 : dir == 1 ? -1 : 0, dj = dir == 2 ? 1 : dir == 3 ? -1 : 0;
         const bool alongZ = dir < 2;  // Wände entlang z zusammenfassen (Richtung x) bzw. entlang x
         for (int line = 0; line < N; ++line) {
-            int runStart = -1, rTop = 0, rBot = 0, rW = 0, rFoot = 0; uint16_t rCol = 0;
+            int runStart = -1, rTop = 0, rBot = 0, rW = 0, rFoot = 0, rMD = 0; uint16_t rCol = 0, rMid = 0, rDeep = 0;
             auto flush = [&](int endExcl) {
                 if (runStart < 0) return;
                 const float yt = float(rTop) - (rW ? 0.1f : 0.f), yb = float(rBot);
                 const float fm = rFoot ? FOOT : 1.f;
-                if (alongZ) {
-                    const int i = line;
-                    const float x = float((dir == 0 ? i + 1 : i) * s), za = float(runStart * s), zb = float(endExcl * s);
-                    if (dir == 0) quad(x, yb, za, x, yt, za, x, yt, zb, x, yb, zb, rCol, SH_X, fm);
-                    else quad(x, yb, zb, x, yt, zb, x, yt, za, x, yb, za, rCol, SH_X, fm);
-                } else {
-                    const int j = line;
-                    const float z = float((dir == 2 ? j + 1 : j) * s), xa = float(runStart * s), xb = float(endExcl * s);
-                    if (dir == 2) quad(xb, yb, z, xb, yt, z, xa, yt, z, xa, yb, z, rCol, SH_Z, fm);
-                    else quad(xa, yb, z, xa, yt, z, xb, yt, z, xb, yb, z, rCol, SH_Z, fm);
+                float x0, x1, z0, z1;
+                if (alongZ) { x0 = float(line * s); x1 = float((line + 1) * s); z0 = float(runStart * s); z1 = float(endExcl * s); }
+                else { z0 = float(line * s); z1 = float((line + 1) * s); x0 = float(runStart * s); x1 = float(endExcl * s); }
+                const float sh = alongZ ? SH_X : SH_Z;
+                if (rW) wallQ(dir, x0, x1, z0, z1, yb, yt, rCol, sh, fm);
+                else {
+                    // (ab Stufe 3 wäre das oberste Band nur noch ein Strich: dort beginnt die Wand gleich mit dem zweiten Material)
+                    const float y1 = float(s >= 4 ? rTop : rTop - 1), y2 = y1 - float(rMD);
+                    const float lo1 = std::max(yb, y1), lo2 = std::max(yb, y2);
+                    wallQ(dir, x0, x1, z0, z1, lo1, yt, rCol, sh, lo1 <= yb ? fm : 1.f);
+                    wallQ(dir, x0, x1, z0, z1, lo2, std::min(yt, y1), rMid, sh, lo2 <= yb ? fm : 1.f);
+                    wallQ(dir, x0, x1, z0, z1, yb, std::min(yt, y2), rDeep, sh, fm);
                 }
                 runStart = -1;
             };
             for (int m = 0; m < N; ++m) {
                 const int i = alongZ ? line : m, j = alongZ ? m : line;
                 const int h = hAt(i, j);
-                int top = -1, bot = -1, wv = 0, foot = 0; uint16_t col = 0;
+                int top = -1, bot = -1, wv = 0, foot = 0, mdd = 0; uint16_t col = 0, cm = 0, cd = 0;
                 if (h >= 0) {
-                    wv = WV[size_t(i * N + j)];
+                    const size_t k = size_t(i * N + j);
+                    wv = WV[k];
                     const int hn = hAt(i + di, j + dj);
                     if (hn < 0) { top = h; bot = std::max(0, h - skirt); }          // Kachelrand: Schürze
                     else if (hn < h) { top = h; bot = hn; foot = 1; }               // Stufe zum Nachbarn (ab 2.04 unten dunkler)
-                    col = CS[size_t(i * N + j)];
+                    col = CS[k]; cm = CM[k]; cd = CD[k]; mdd = MD[k];
                 }
-                if (top >= 0 && runStart >= 0 && top == rTop && bot == rBot && col == rCol && wv == rW && foot == rFoot) continue;
+                if (top >= 0 && runStart >= 0 && top == rTop && bot == rBot && col == rCol && wv == rW && foot == rFoot && cm == rMid && cd == rDeep && mdd == rMD) continue;
                 flush(m);
-                if (top >= 0) { runStart = m; rTop = top; rBot = bot; rCol = col; rW = wv; rFoot = foot; }
+                if (top >= 0) { runStart = m; rTop = top; rBot = bot; rCol = col; rW = wv; rFoot = foot; rMid = cm; rDeep = cd; rMD = mdd; }
             }
             flush(N);
         }
     }
-    // --- schwebende Schichten: oben, unten und Seiten (selten, ohne Zusammenfassen) ---
+    const int D4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    // --- schwebende Schichten: oben, unten und Seiten (ab 2.10 Seiten in Bändern: oben die Seite des obersten Blocks, darunter
+    //     die Farbe der Unterseite) ---
     for (int i = 0; i < N; ++i)
         for (int j = 0; j < N; ++j) {
             const size_t k = size_t(i * N + j);
@@ -460,22 +543,59 @@ template <class SumFn> void buildTile(int level, int tx, int tz, SumFn&& sum, Ti
             const float x0 = float(i * s), x1 = float((i + 1) * s), z0 = float(j * s), z1 = float((j + 1) * s);
             const float yt = float(IT[k]), yb = float(IB[k]);
             quad(x0, yt, z0, x0, yt, z1, x1, yt, z1, x1, yt, z0, CI[k], SH_TOP);
-            quad(x0, yb, z0, x1, yb, z0, x1, yb, z1, x0, yb, z1, CIS[k], 0.60f);
-            const int D[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            quad(x0, yb, z0, x1, yb, z0, x1, yb, z1, x0, yb, z1, CID[k], 0.60f);
             for (int d = 0; d < 4; ++d) {
-                const int ni = i + D[d][0], nj = j + D[d][1];
+                const int ni = i + D4[d][0], nj = j + D4[d][1];
                 const bool in = ni >= 0 && nj >= 0 && ni < N && nj < N;
                 const int nt = in ? IT[size_t(ni * N + nj)] : 0, nb = in ? IB[size_t(ni * N + nj)] : 0;
+                const float sh = d < 2 ? SH_X : SH_Z;
                 auto wall = [&](float lo, float hi) {
                     if (hi <= lo) return;
-                    if (d == 0) quad(x1, lo, z0, x1, hi, z0, x1, hi, z1, x1, lo, z1, CIS[k], SH_X);
-                    else if (d == 1) quad(x0, lo, z1, x0, hi, z1, x0, hi, z0, x0, lo, z0, CIS[k], SH_X);
-                    else if (d == 2) quad(x1, lo, z1, x1, hi, z1, x0, hi, z1, x0, lo, z1, CIS[k], SH_Z);
-                    else quad(x0, lo, z0, x0, hi, z0, x1, hi, z0, x1, lo, z0, CIS[k], SH_Z);
+                    const float y1 = yt - 1.f;
+                    wallQ(d, x0, x1, z0, z1, std::max(lo, y1), hi, CIS[k], sh);
+                    wallQ(d, x0, x1, z0, z1, lo, std::min(hi, y1), CID[k], sh);
                 };
                 if (!nt) { wall(yb, yt); continue; }
                 wall(std::max(yb, float(nt)), yt);   // über dem Nachbarn
                 wall(yb, std::min(yt, float(nb)));   // unter dem Nachbarn
+            }
+        }
+    // --- ab 2.10 Baumkronen: Oberseiten und Unterseiten zusammengefasst, Seiten nur, wo keine Nachbarkrone sie verdeckt ---
+    const float SH_LEAF = 0.92f;
+    greedy([&](size_t k) { return KT[k] > 0; }, [&](size_t k, size_t q) { return KT[q] == KT[k] && KC[q] == KC[k]; },
+           [&](int i, int j, int w, int d) {
+               const size_t k = size_t(i * N + j);
+               const float x0 = float(i * s), x1 = float((i + w) * s), z0 = float(j * s), z1 = float((j + d) * s), y = float(KT[k]);
+               quad(x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0, KC[k], SH_TOP * SH_LEAF);
+           });
+    greedy([&](size_t k) { return KT[k] > 0 && KB[k] > (IT[k] ? IT[k] : H[k]); }, [&](size_t k, size_t q) { return KB[q] == KB[k] && KC[q] == KC[k]; },
+           [&](int i, int j, int w, int d) {
+               const size_t k = size_t(i * N + j);
+               const float x0 = float(i * s), x1 = float((i + w) * s), z0 = float(j * s), z1 = float((j + d) * s), y = float(KB[k]);
+               quad(x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1, KC[k], 0.55f);
+           });
+    for (int i = 0; i < N; ++i)
+        for (int j = 0; j < N; ++j) {
+            const size_t k = size_t(i * N + j);
+            if (!KT[k]) continue;
+            const float x0 = float(i * s), x1 = float((i + 1) * s), z0 = float(j * s), z1 = float((j + 1) * s);
+            const float kt = float(KT[k]), kb = float(KB[k]);
+            for (int d = 0; d < 4; ++d) {
+                const int ni = i + D4[d][0], nj = j + D4[d][1];
+                const bool in = ni >= 0 && nj >= 0 && ni < N && nj < N;
+                const size_t q = in ? size_t(ni * N + nj) : 0;
+                const float ground = in ? float(std::max(H[q], IT[q])) : 0.f;  // dahinter liegendes Gelände verdeckt den unteren Teil
+                const float sh = (d < 2 ? SH_X : SH_Z) * SH_LEAF;
+                const float lo0 = std::max(kb, ground);
+                if (!in || !KT[q]) { wallQ(d, x0, x1, z0, z1, lo0, kt, KC[k], sh); continue; }
+                wallQ(d, x0, x1, z0, z1, std::max(lo0, float(KT[q])), kt, KC[k], sh);   // über der Nachbarkrone
+                wallQ(d, x0, x1, z0, z1, lo0, std::min(kt, float(KB[q])), KC[k], sh);   // unter der Nachbarkrone
+            }
+            // Stamm (nur Stufe 1 und 2): 1 Block breit an der Stelle des echten Stamms, vom Boden bis unter die Krone
+            if (TRo[k] >= 0) {
+                const float bx = float(i * s + TRo[k] / s), bz = float(j * s + TRo[k] % s);
+                const float lo = float(IT[k] ? IT[k] : H[k]);
+                for (int d = 0; d < 4; ++d) wallQ(d, bx, bx + 1.f, bz, bz + 1.f, lo, kb, TC[k], (d < 2 ? SH_X : SH_Z) * 0.85f);
             }
         }
     out.minY = minY < 1e8f ? minY : 0.f; out.maxY = maxY > -1e8f ? maxY : 0.f;

@@ -64,9 +64,7 @@ inline void packSec(const std::vector<Vertex>& v, const std::vector<uint32_t>& i
         const Vertex& a = v[i];
         pv[i - v0] = PackedVertex{qp(a.x - ox), qp(a.y), qp(a.z - oz), q8(a.lamp), uint8_t(std::lround(std::min(255.f, std::max(0.f, a.lampC))))  /* ab 1.79 Bit 5-7: Wassertiefe bzw. Leuchten */,
                                   q16(a.u), q16(a.v), q8(a.shade), q8(a.torch), q8(a.sky), q8(a.blue), {0, 0, 0, 0}};
-        if (a.rep) {  // ab 2.09 zusammengefasste Fläche: Lage in der Ebene, Ebene und Flags statt Ecken-Schatten (Flags >= 128)
-            for (int k = 0; k < 4; ++k) pv[i - v0].ao[k] = uint8_t(a.rep >> (8 * k));
-        } else if (a.ao > 0.f) {  // ab 2.05 entpackt: Dunkelheit je Kachelecke (halbe Stufen zu je 7 Prozent)
+        if (a.ao > 0.f) {  // ab 2.05 entpackt: Dunkelheit je Kachelecke (halbe Stufen zu je 7 Prozent)
             const uint32_t pk = uint32_t(a.ao);
             for (int k = 0; k < 4; ++k) pv[i - v0].ao[k] = aoByte(int((pk >> (4 * k)) & 15u));
         }

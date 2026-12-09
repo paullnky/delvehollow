@@ -2,6 +2,44 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.10 – 10.12.2026
+
+### Leistung
+- **Zusammenfassen gleicher Flächen wieder entfernt.** Die in 2.09 eingeführte Kachelrechnung im Welt-Shader (Block,
+  Zufallsdrehung und Texturzugriff mit eigenen Ableitungen je Pixel) kostete auf Handy-Grafikchips mehr, als die
+  eingesparten Ecken brachten; besonders auf großen Gras- und Sandflächen sank die Bildrate. Mesher, Packen und
+  Welt-Shader entsprechen wieder 2.08. Die Korrektur des Zeichenursprungs aus 2.09 bleibt.
+- **Eigener, schlanker Shader für die ferne Landschaft.** LOD-Kacheln werden mit eigenen Programmen (ohne und mit
+  Überblendung) gezeichnet: Palettenfarbe, Licht und Nebel wie im Welt-Shader, aber ohne Fließwasser, Ecken-Schatten und
+  Leuchtmaske. Die Uniform-Werte werden vor dem Zeichnen aus dem Welt-Programm übernommen.
+
+### Ferne Landschaft (LOD)
+- **Schichten je Spalte.** Die Zusammenfassung einer Spalte kennt jetzt die Wandbänder (oberster Block, das Material
+  darunter samt Dicke, das tiefere Material), eine Baumkrone über der obersten Schicht mit Stamm und Stammfuß sowie bei
+  schwebenden Inseln Oberseite, Rand und Unterseite getrennt. Wände zeigen dadurch Gras, Erde und Stein in der richtigen
+  Höhe statt der Grasseite über die ganze Höhe.
+- **Bäume statt Säulen.** Kronen zählen nicht mehr zum Boden (bisher entstand aus jeder Krone eine Laubsäule bis zum
+  Boden). Sie schweben als eigene Körper über dem Gelände; in den beiden feinsten Stufen steht darunter ein 1 Block breiter
+  Stamm an der Stelle des echten Stamms. Als Krone gilt der oberste zusammenhängende Laubteil; ein Stamm gehört nur dazu,
+  wenn er direkt darunter steht und auf dem gezeichneten Gelände fußt.
+- **Schwebende Inseln** zeigen Wiese, Grasrand und Steinunterseite sowie ihre Bäume statt einer grauen Masse.
+- **Feinere Stufen.** Voxel sind 1, 2, 4 und 8 Blöcke groß (bisher 2, 4, 8, 16). Nach den echten Chunks bis 8 Chunks folgen
+  einfarbige Blöcke voller Größe bis 12 Chunks, 2 × 2 bis 20 Chunks und 4 × 4 bis 32 Chunks; jeder Wechsel wird wie bisher
+  überblendet. Ab der 4 × 4-Stufe entfällt das dünne oberste Wandband.
+- **Hell-Dunkel je Block** im LOD-Shader (aus der Weltlage und der Flächenrichtung), damit die Ferne nicht glatt wirkt.
+- Gelände unter Baumkronen ist etwas dunkler.
+- Mehr Detail kostet Dreiecke: Im Testgelände zeichnet das LOD bei Sichtweite 32 etwa dreimal so viele Dreiecke wie
+  bisher. Die Pixel der Ferne sind dafür mit dem neuen Shader billiger.
+
+### Wolken
+- Die Wolken sind wieder 4 Blöcke hohe, halbdurchsichtige Kästen wie bis 2.00 (erst ein Tiefendurchgang, dann die
+  vorderste Fläche halbdurchsichtig). Ober- und Unterseiten werden zu großen Rechtecken zusammengefasst, Seiten gibt es nur
+  zu wolkenfreien Nachbarzellen.
+
+### Behoben
+- Am Rand der echten Chunks bekam das Meer zum noch nicht geladenen Nachbarn eine Wasserwand bis zum Grund, sichtbar als
+  dunkler Strich auf dem Wasser vor der fernen Landschaft. Wasser setzt sich dort jetzt fort.
+
 ## 2.09 – 09.12.2026
 
 ### Leistung
