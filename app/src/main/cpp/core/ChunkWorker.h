@@ -7,6 +7,7 @@
 // Ergebnisse tragen eine Epoche (neue Welt = neue Epoche, alte Ergebnisse werden verworfen) und beim Meshen eine
 // laufende Nummer (ein älteres Mesh überschreibt nie ein neueres).
 #include "Mesher.h"
+#include "ChunkPack.h"  // ab 2.08 Packen im Mesh-Thread
 #include "Lod.h"  // ab 2.00: Zusammenfassung fürs LOD im Erzeuger-Thread, ausgepackte LOD-Chunks
 #include <condition_variable>
 #include <deque>
@@ -14,6 +15,9 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <unordered_map>
 #include <algorithm>
 
@@ -72,7 +76,8 @@ template <class Job, class Result>
 class BgWorker {
 public:
     using Fn = std::function<bool(Job&, Result&)>;  // false = kein Ergebnis
-    explicit BgWorker(Fn fn) : fn_(std::move(fn)) { th_ = std::thread([this] { run(); }); }
+    // nice ab 2.08: > 0 = niedrigere Priorität als der Haupt-Thread (Laden im Hintergrund soll das Zeichnen nicht verdrängen)
+    explicit BgWorker(Fn fn, int nice = 0) : fn_(std::move(fn)), nice_(nice) { th_ = std::thread([this] { run(); }); }
     ~BgWorker() {
         { std::lock_guard<std::mutex> l(m_); stop_ = true; }
         cv_.notify_all();
@@ -104,6 +109,7 @@ public:
 
 private:
     void run() {
+        if (nice_) setpriority(PRIO_PROCESS, pid_t(syscall(SYS_gettid)), nice_);  // ab 2.08 (gilt nur für diesen Thread)
         for (;;) {
             Job j;
             {
@@ -122,6 +128,7 @@ private:
         }
     }
     Fn fn_;
+    int nice_ = 0;
     std::mutex m_;
     std::condition_variable cv_;
     std::deque<Job> jobs_;
@@ -136,7 +143,7 @@ struct GenJob { int cx = 0, cz = 0; uint32_t seed = 0, epoch = 0; int terrain = 
 };  // sdVer ab 1.85, worldMode ab 1.86 (Oberwelt oder Schwefeltiefe)  // Geländestand ab 1.64 (vorher erzeugte der Thread immer mit Bergen)
 struct GenResult { uint32_t epoch = 0; std::unique_ptr<Chunk> chunk; std::shared_ptr<lod::ChunkSum> sum; bool fromCache = false; };
 struct MeshJob { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; std::unique_ptr<MeshSource> src; uint8_t mask = 0xFF; };  // mask ab 1.65: nur diese Abschnitte
-struct MeshResult { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; Mesh mesh; };
+struct MeshResult { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; Mesh mesh; PackedChunk packed; };  // packed ab 2.08 (mesh behält nur mask und vis)
 
 // Beide Threads zusammen
 class ChunkWorkers {
@@ -147,13 +154,17 @@ class ChunkWorkers {
 
 public:
     ChunkWorkers()
-        : gen([this](GenJob& j, GenResult& r) { return doGen(gs_[0], j, r); }),
-          gen2([this](GenJob& j, GenResult& r) { return doGen(gs_[1], j, r); }),
-          mesh(meshFn), mesh2(meshFn), edit(meshFn) {}
+        : gen([this](GenJob& j, GenResult& r) { return doGen(gs_[0], j, r); }, BG_NICE),
+          gen2([this](GenJob& j, GenResult& r) { return doGen(gs_[1], j, r); }, BG_NICE),
+          mesh(meshFn, BG_NICE), mesh2(meshFn, BG_NICE), edit(meshFn) {}  // ab 2.08: Erzeugen und Meshen mit niedrigerer Priorität; Spieler-Änderungen nicht
+    static constexpr int BG_NICE = 5;
     static bool meshFn(MeshJob& j, MeshResult& r) {
         const Chunk* c = j.src->find(j.cx, j.cz);
         if (!c) return false;
         buildMesh(*j.src, *c, r.mesh, j.mask);
+        packMesh(r.mesh, j.cx, j.cz, r.packed);  // ab 2.08: hier statt im Haupt-Thread
+        std::vector<Vertex>().swap(r.mesh.vertices); std::vector<Vertex>().swap(r.mesh.wvertices);  // nicht mehr gebraucht
+        std::vector<uint32_t>().swap(r.mesh.indices); std::vector<uint32_t>().swap(r.mesh.windices);
         r.cx = j.cx; r.cz = j.cz; r.epoch = j.epoch; r.seq = j.seq;
         return true;
     }

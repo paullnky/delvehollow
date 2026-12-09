@@ -2,6 +2,24 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.08 – 09.12.2026
+
+### Leistung beim Laufen durch neues Gelände
+- **Packen im Mesh-Thread.** Die Ecken neuer Chunks werden jetzt im Mesh-Thread in das kompakte Format der
+  Grafikeinheit gebracht (neu: `core/ChunkPack.h`); vorher geschah das beim Hochladen im Haupt-Thread und machte dort den
+  größten Teil der Ladezeit aus. Der Haupt-Thread füllt nur noch die Puffer.
+- **Hintergrund-Threads mit niedrigerer Priorität.** Erzeuger- und Mesh-Threads laufen mit Nice 5, damit sie den
+  Haupt-Thread beim Aufwecken nicht verdrängen. Der Thread für Änderungen durch den Spieler behält die volle Priorität.
+- **Höchstens zwei neue Chunks je Bild einhängen** (jeder kostet einen Durchgang durch alle Blöcke für fließendes Wasser);
+  beim Laden einer Welt ohne Grenze.
+- Messung beim Sprinten durch neues Gelände (Testrechner, 25 Sekunden): Ladezeit im Haupt-Thread je Bild im Mittel
+  0,43 → 0,21 ms, bei 95 Prozent der Bilder höchstens 3,0 → 1,0 ms, bei 99 Prozent 6,6 → 2,7 ms; alle Chunks im
+  Sichtkreis sind wie vorher rechtzeitig da.
+
+### Behoben
+- Der Ladebildschirm einer Welt lief seit 2.07 mit der Menü-Bildrate von 30 und lud dadurch langsamer; er ist davon
+  jetzt ausgenommen.
+
 ## 2.07 – 09.12.2026
 
 ### Leistung

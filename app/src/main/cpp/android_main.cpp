@@ -466,20 +466,6 @@ struct GpuBuf {
     GLsizei count() const { return GLsizei(cOff[Mesh::SECTIONS] - sOff[0]); }
     size_t cpuBytes() const { size_t b = 0; for (int s = 0; s < Mesh::SECTIONS; ++s) b += loc[s].capacity() * 2 + loc32[s].capacity() * 4; return b; }
 };
-// ab 1.96: je Atlaskachel 1, wenn sie durchsichtige Stellen hat (Laub, Glas, Pflanzen); aus den Atlaspixeln bestimmt.
-// Vorbelegt mit 1 (sicher: alles mit Alpha-Test), bis der Atlas da ist.
-static uint8_t g_tileCut[ATLAS_N * ATLAS_N];
-static bool g_tileCutInit = [] { std::fill(std::begin(g_tileCut), std::end(g_tileCut), uint8_t(1)); return true; }();
-inline void computeTileCut(const std::vector<uint8_t>& atlas) {
-    for (int ty = 0; ty < ATLAS_N; ++ty)
-        for (int tx = 0; tx < ATLAS_N; ++tx) {
-            uint8_t cut = 0;
-            for (int y = 0; y < TILE_PX && !cut; ++y)
-                for (int x = 0; x < TILE_PX; ++x)
-                    if (atlas[(size_t(ty * TILE_PX + y) * ATLAS_PX + size_t(tx * TILE_PX + x)) * 4 + 3] < 128) { cut = 1; break; }
-            g_tileCut[ty * ATLAS_N + tx] = cut;
-        }
-}
 struct GpuChunk {
     GpuBuf s, w;                                  // undurchsichtig / Wasser (und Geleeblöcke); ab 2.07 je ein Puffer für alle Abschnitte
     uint64_t secSeq[Mesh::SECTIONS] = {};         // Nummer des Meshes je Abschnitt (ältere Ergebnisse werden verworfen)
@@ -8916,11 +8902,6 @@ struct Game {
     // Datenmenge, die die Grafikkarte pro Bild lesen muss.
     // ab 1.65 kompakte Ecken (16 statt 20 Byte): Lage relativ zum Chunk in 1/256 Block (mit 32 Blöcken Rand, damit nichts negativ wird)
     // Felder auf 4 Byte ausgerichtet (Texturkoordinaten ab Byte 8): viele Handy-Grafikchips lesen nicht ausgerichtete Attribute falsch
-    struct PackedVertex { uint16_t x, y, z; uint8_t lamp, lampC; uint16_t u, v; uint8_t shade, torch, sky, blue; uint8_t ao[4]; };  // lamp/lampC ab 1.74 (vorher frei); ao ab 2.04 (ab 2.05 je Ecke ein Byte Dunkelheit)
-    static_assert(sizeof(PackedVertex) == 20, "PackedVertex muss 20 Byte groß sein");
-    static_assert(offsetof(PackedVertex, u) == 8 && offsetof(PackedVertex, shade) == 12, "Attribute ausgerichtet");
-    static constexpr float PV_OFF = 32.f, PV_SCALE = 256.f;
-    static uint8_t aoByte(int halfSteps) { return uint8_t(std::lround(std::min(1.f, 0.07f * float(halfSteps)) * 255.f)); }  // ab 2.05
     static void setChunkAttribs() {
         const GLsizei st = sizeof(PackedVertex);
         glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2);
@@ -8935,44 +8916,6 @@ struct Game {
         glVertexAttribPointer(6, 2, GL_UNSIGNED_BYTE, GL_FALSE, st, (void*)6);  // ab 1.74 Lampenlicht
         glEnableVertexAttribArray(7);
         glVertexAttribPointer(7, 4, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)16);  // ab 2.04 Ecken-Verdunklung (nur im VAO der Chunks)
-    }
-    // Ecken eines Abschnitts packen: v[v0..v1) -> pv; Indizes idx[i0..i1) -> loc (ab v0 gezählt; mit split erst die ganz
-    // deckenden Dreiecke, dann die mit durchsichtigen Stellen, ab 1.96)
-    static void packSec(const std::vector<Vertex>& v, const std::vector<uint32_t>& idx, uint32_t v0, uint32_t v1, uint32_t i0, uint32_t i1,
-                        float ox, float oz, bool split, std::vector<PackedVertex>& pv, std::vector<uint32_t>& loc, uint32_t& nSolid) {
-        pv.clear(); loc.clear(); nSolid = 0;
-        if (i1 <= i0 || v1 <= v0) return;
-        // ab 1.96: Dreiecke ganz deckender Kacheln nach vorn, die mit durchsichtigen Stellen dahinter. Die vorderen zeichnet ein
-        // Programm ohne discard: so kann die Grafikeinheit verdeckte Pixel schon vor dem Fragment-Shader verwerfen.
-        static std::vector<uint32_t> cutTri;
-        cutTri.clear();
-        loc.reserve(i1 - i0);
-        for (uint32_t i = i0; i + 2 < i1; i += 3) {
-            bool cut = false;
-            if (split) {
-                const Vertex &a = v[idx[i]], &b = v[idx[i + 1]], &c = v[idx[i + 2]];
-                const int tx = std::min(ATLAS_N - 1, std::max(0, int((a.u + b.u + c.u) * (ATLAS_N / 3.f))));
-                const int ty = std::min(ATLAS_N - 1, std::max(0, int((a.v + b.v + c.v) * (ATLAS_N / 3.f))));
-                cut = g_tileCut[ty * ATLAS_N + tx] != 0;
-            }
-            auto& dst = cut ? cutTri : loc;
-            dst.push_back(idx[i] - v0); dst.push_back(idx[i + 1] - v0); dst.push_back(idx[i + 2] - v0);
-        }
-        nSolid = uint32_t(loc.size());
-        loc.insert(loc.end(), cutTri.begin(), cutTri.end());
-        pv.resize(v1 - v0);
-        auto q16 = [](float f) { return uint16_t(std::lround(std::min(1.f, std::max(0.f, f)) * 65535.f)); };
-        auto q8 = [](float f) { return uint8_t(std::lround(std::min(1.f, std::max(0.f, f)) * 255.f)); };
-        auto qp = [](float f) { return uint16_t(std::lround(std::min(255.99f, std::max(0.f, f + PV_OFF)) * PV_SCALE)); };
-        for (uint32_t i = v0; i < v1; ++i) {
-            const Vertex& a = v[i];
-            pv[i - v0] = PackedVertex{qp(a.x - ox), qp(a.y), qp(a.z - oz), q8(a.lamp), uint8_t(std::lround(std::min(255.f, std::max(0.f, a.lampC))))  /* ab 1.79 Bit 5-7: Wassertiefe bzw. Leuchten */,
-                                      q16(a.u), q16(a.v), q8(a.shade), q8(a.torch), q8(a.sky), q8(a.blue), {0, 0, 0, 0}};
-            if (a.ao > 0.f) {  // ab 2.05 entpackt: Dunkelheit je Kachelecke (halbe Stufen zu je 7 Prozent)
-                const uint32_t pk = uint32_t(a.ao);
-                for (int k = 0; k < 4; ++k) pv[i - v0].ao[k] = aoByte(int((pk >> (4 * k)) & 15u));
-            }
-        }
     }
     // Abschnitte (mask) eines Chunk-Puffers ersetzen: newPv/newLoc/newSolid gelten für die Abschnitte in mask
     static void rebuildBuf(GpuBuf& g, uint8_t mask, std::vector<PackedVertex>* newPv, std::vector<uint32_t>* newLoc, const uint32_t* newSolid) {
@@ -9043,28 +8986,34 @@ struct Game {
         g = GpuBuf();
     }
     static void freeChunk(GpuChunk& g) { freeBuf(g.s); freeBuf(g.w); }
-    // Mesh hochladen: nur die gebauten Abschnitte (m.mask), und nur wenn sie neuer sind als das, was schon da ist
-    void upload(GpuChunk& g, const Mesh& m, int cx, int cz, uint64_t seq = 0) {
+    // Mesh hochladen: nur die gebauten Abschnitte (mask), und nur wenn sie neuer sind als das, was schon da ist.
+    // ab 2.08 kommen die Ecken schon gepackt aus dem Mesh-Thread (packMesh, core/ChunkPack.h): hier nur noch die Puffer.
+    void upload(GpuChunk& g, PackedChunk& pc, const uint64_t* vis, int cx, int cz, uint64_t seq = 0) {
+        (void)cx; (void)cz;
         if (!seq) seq = ++meshSeq;
-        const float ox = float(cx * CX), oz = float(cz * CZ);
-        static std::vector<PackedVertex> pvS[Mesh::SECTIONS], pvW[Mesh::SECTIONS];
-        static std::vector<uint32_t> locS[Mesh::SECTIONS], locW[Mesh::SECTIONS];
-        uint32_t solS[Mesh::SECTIONS] = {}, solW[Mesh::SECTIONS] = {};
         uint8_t mask = 0;
         for (int s = 0; s < Mesh::SECTIONS; ++s) {
-            if (!(m.mask >> s & 1) || seq < g.secSeq[s]) continue;
+            if (!(pc.mask >> s & 1) || seq < g.secSeq[s]) continue;
             mask |= uint8_t(1u << s);
-            packSec(m.vertices, m.indices, m.vsec[s], m.vsec[s + 1], m.sec[s], m.sec[s + 1], ox, oz, true, pvS[s], locS[s], solS[s]);
-            packSec(m.wvertices, m.windices, m.wvsec[s], m.wvsec[s + 1], m.wsec[s], m.wsec[s + 1], ox, oz, false, pvW[s], locW[s], solW[s]);
-            solW[s] = uint32_t(locW[s].size());  // Wasser: alles in einem Bereich
             g.secSeq[s] = seq;
-            g.vis[s] = m.vis[s];
+            g.vis[s] = vis[s];
         }
-        if (mask) { rebuildBuf(g.s, mask, pvS, locS, solS); rebuildBuf(g.w, mask, pvW, locW, solW); }
+        if (mask) {
+            std::vector<PackedVertex>* pvS = pc.s.pv; std::vector<uint32_t>* locS = pc.s.loc;
+            std::vector<PackedVertex>* pvW = pc.w.pv; std::vector<uint32_t>* locW = pc.w.loc;
+            rebuildBuf(g.s, mask, pvS, locS, pc.s.nSolid);
+            rebuildBuf(g.w, mask, pvW, locW, pc.w.nSolid);
+        }
         g.hasVis = true;
         g.count = g.s.count();
         g.wcount = g.w.count();
         g.seq = std::max(g.seq, seq);
+    }
+    // aus einem fertigen Mesh (Tests, Sonderfälle): erst packen, dann hochladen
+    void upload(GpuChunk& g, const Mesh& m, int cx, int cz, uint64_t seq = 0) {
+        static PackedChunk pc;
+        packMesh(m, cx, cz, pc);
+        upload(g, pc, m.vis, cx, cz, seq);
     }
 
     // ab 1.97: Meshes bleiben im Kreis mit Radius Sichtweite + 1 (wie das Laden kreisförmig; vorher ein Quadrat)
@@ -9558,8 +9507,11 @@ struct Game {
     static constexpr size_t GEN_MAX = 6;  // höchstens so viele Chunks gleichzeitig in den Erzeuger-Threads
     // fertig erzeugte Chunks aus den Erzeuger-Threads einhängen (ohne Grafik: geht auch, wenn die App im Hintergrund ist)
     void takeGenerated() {
+        // ab 2.08: höchstens 2 Chunks je Bild einhängen (jeder kostet einen Durchgang durch alle Blöcke, siehe wakeFluids);
+        // beim Sprinten kommen etwa 6 neue Chunks je Sekunde, das reicht bei 30 Bildern noch zehnfach
         GenResult gr;
-        while (workers.popGen(gr)) {
+        int budget = mode == Mode::PLAY ? TAKE_PER_FRAME : 1 << 30;  // beim Laden einer Welt ohne Grenze
+        while (budget-- > 0 && workers.popGen(gr)) {
             if (gr.epoch != genEpoch || !gr.chunk) continue;
             const int gcx = gr.chunk->cx, gcz = gr.chunk->cz;
             pendingGen.erase(ckey(gcx, gcz));
@@ -9599,6 +9551,7 @@ struct Game {
         }
     }
 
+    static constexpr int TAKE_PER_FRAME = 2;  // ab 2.08
     void stream() {
         int pcx, pcz;
         playerChunk(pcx, pcz);
@@ -9619,7 +9572,7 @@ struct Game {
                 auto it = gpu.find(k);
                 if (it == gpu.end() && r.mesh.mask != 0xFF) return;  // Teil-Mesh ohne vorhandenes Mesh: nichts zu ersetzen
                 GpuChunk& g = gpu[k];
-                upload(g, r.mesh, r.cx, r.cz, r.seq);  // je Abschnitt nur, wenn neuer
+                upload(g, r.packed, r.mesh.vis, r.cx, r.cz, r.seq);  // je Abschnitt nur, wenn neuer (ab 2.08 schon gepackt)
                 mapPending.insert(k);  // ab 1.56: erkundet -> auf die Karte (ab 1.66 gesammelt, siehe flushMap)
                 if (g.born < 0) g.born = now();
             };
@@ -15899,7 +15852,7 @@ struct Game {
     // ab 2.07: in Menüs und bei offenem Inventar (Truhe, Ofen, Werkbank, Rucksack ...) reichen 30 Bilder je Sekunde; die Welt
     // dahinter bewegt sich dort kaum. Nicht beim Schlossknacken (dort zählt jede Hundertstelsekunde).
     static constexpr int MENU_FPS = 30;
-    bool menuFps() const { return mode != Mode::PLAY || (invOpen && screenMode != 10) || mapOpen; }
+    bool menuFps() const { return (mode != Mode::PLAY && mode != Mode::LOADING) || (invOpen && screenMode != 10) || mapOpen; }  // ab 2.08 nicht beim Laden einer Welt (sonst lädt sie langsamer)
     int effectiveFps() const { return menuFps() ? std::min(fpsLimit, MENU_FPS) : fpsLimit; }
     void limitFps() {
         const int lim = effectiveFps();
