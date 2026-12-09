@@ -669,7 +669,8 @@ struct Game {
         L.gain[2] = K - 0.08f * gold + 0.04f * cool;
         for (int i = 0; i < 3; ++i) { L.gain[i] = std::max(0.f, L.gain[i]); L.off[i] = 0.5f * K; }
         L.vig = 0.24f + 0.10f * cave;
-        if (lowPerf) { for (int i = 0; i < 3; ++i) L.gain[i] = L.off[i] = 0.f; L.vig = 0.f; }  // Leistungsmodus: beides aus
+        // ab 2.06 nur mit KONTRAST HOCH (Grafik-Optionen, Vorgabe NORMAL = wie bis 2.03); im Leistungsmodus immer aus
+        if (lowPerf || !contrastHigh) { for (int i = 0; i < 3; ++i) L.gain[i] = L.off[i] = 0.f; L.vig = 0.f; }
         frameLook = L;
     }
     void applyLookWorld() {  // progWorld muss gerade benutzt werden
@@ -677,6 +678,7 @@ struct Game {
         glUniform3fv(uWHor, 1, L.hor); glUniform3fv(uWZen, 1, L.zen); glUniform3fv(uWGlow, 1, L.glow); glUniform3fv(uWSunDir, 1, L.sunDir);
         glUniform1f(uWGlowAmt, L.glowAmt); glUniform1f(uFogDir, 1.f);
     }
+    bool contrastHigh = false;  // ab 2.06 Option KONTRAST: HOCH = Farbkurve und Vignette (kostet Leistung), NORMAL = wie bis 2.03
     bool gradeInBlit = false;  // Farbkurve schon beim Vergrößern des Zwischenbilds angewandt
     // Farbkurve über das fertige Weltbild: zwei Flächen über den ganzen Bildschirm, nur Mischen, ohne Textur
     // (1. Farbe * (1 + gain), 2. minus off). Mit Zwischenbild (Renderqualität unter 100) erledigt das der Vergrößerungs-Shader.
@@ -1146,6 +1148,7 @@ struct Game {
             }
         } else if (mode == Mode::WORLDS) {
             add(ax, ay, as, as);
+            { float ix, iy, iw, ih; importBtnRect(ix, iy, iw, ih); add(ix, iy, iw, ih); }  // ab 2.06
             const MenuGeo m = menuGeo();
             for (int i = 0; i < NUM_WORLDS; ++i) {
                 const float x0 = cardX(m, i);
@@ -1201,6 +1204,7 @@ struct Game {
                 for (int c = 0; c < 2; ++c)
                     for (int r = 0; r < CREATE_ROWS; ++r) add(g.colX[c], g.rowY[r], g.colW, g.h);  // ab 1.72 zwei Zellen in Zeile 5
                 add(g.createX, g.btnY, g.btnW, H * 0.085f);
+                if (createExisting) add(g.exportX, g.btnY, g.btnW, H * 0.085f);  // ab 2.06
             }
         } else if (mode == Mode::PLAY && invOpen && screenMode == 4) {
             const BookGeo b = bookGeo();
@@ -1220,6 +1224,10 @@ struct Game {
                 for (int w = 0; w < WOOD_TYPES; ++w) add(b.x0 + w * b.step, b.top + r * b.step, b.s, b.s);
             add(b.detX, b.btnY, b.detW, b.btnH);
             add(b.closeX, b.top, b.closeS, b.closeS);
+        } else if (mode == Mode::PLAY && invOpen && screenMode == 10) {  // ab 2.06 Schloss: je Stift ein Ziel
+            const LockGeo g = lockGeo();
+            for (int i = 0; i < lock.n; ++i) add(lockPinX(g, float(i)) - g.colW * 0.4f, g.ly + g.lh * 0.2f, g.colW * 0.8f, g.lh * 0.5f);
+            add(g.closeX, g.py + H * 0.015f, g.closeS, g.closeS);
         }
     }
     std::vector<PadT> padT;
@@ -1253,6 +1261,7 @@ struct Game {
             else if (mode == Mode::CREATE) createTap(t.tx, t.ty);
             else if (mode == Mode::PLAY && invOpen && screenMode == 4) bookTap(t.tx, t.ty);
             else if (mode == Mode::PLAY && invOpen && screenMode == 9) sawTap(t.tx, t.ty);  // ab 1.69
+            else if (mode == Mode::PLAY && invOpen && screenMode == 10) lockTap(t.tx, t.ty);  // ab 2.06
             optDrag = -1;
             return;
         }
@@ -1737,6 +1746,7 @@ struct Game {
                 if (std::sscanf(line, "showfps=%d", &v) == 1) showFps = v != 0;
                 if (std::sscanf(line, "showperf=%d", &v) == 1) showPerf = v != 0;  // ab 1.96
                 if (std::sscanf(line, "lod=%d", &v) == 1) lodOn = v != 0;  // ab 1.99
+                if (std::sscanf(line, "contrast=%d", &v) == 1) contrastHigh = v != 0;  // ab 2.06
                 if (std::sscanf(line, "mapplayers=%d", &v) == 1) mapShowPlayers = v != 0;  // ab 2.04
                 if (std::strncmp(line, "name=", 5) == 0) {  // ab 2.03 Name im Mehrspieler
                     std::string nm(line + 5);
@@ -1772,6 +1782,7 @@ struct Game {
         std::fprintf(f, "optver=182\nshowfps=%d\nfov=%d\n", showFps ? 1 : 0, fovDeg);
         std::fprintf(f, "showperf=%d\n", showPerf ? 1 : 0);  // ab 1.96
         std::fprintf(f, "lod=%d\n", lodOn ? 1 : 0);  // ab 1.99
+        std::fprintf(f, "contrast=%d\n", contrastHigh ? 1 : 0);  // ab 2.06
         if (!playerName.empty()) std::fprintf(f, "name=%s\n", playerName.c_str());  // ab 2.03
         std::fprintf(f, "mapplayers=%d\n", mapShowPlayers ? 1 : 0);  // ab 2.04
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, lowPerf ? 1 : 0, texRotate ? 1 : 0, invertLook ? 1 : 0);
@@ -2469,6 +2480,7 @@ struct Game {
     }
     // ab 2.03 ausgelagert: Spielstand aus dem Speicher lesen (Datei oder, im Mehrspieler, vom Gastgeber)
     bool loadGameFrom(const std::vector<uint8_t>& buf) {
+        refillSlot = -1;  // ab 2.06 (neues Inventar: nichts nachrücken)
         loadedScaled = false;
         loadedSdVer = false;  // ab 1.85
         loadedWorldX = loadedActiveSulfur = false;
@@ -3889,6 +3901,8 @@ struct Game {
         updateMistOrbs(dt);
         updateSudMist(dt);
         updateAurora(dt);  // ab 1.69 Polarlichter im Winterwald
+        updateLock(dt);    // ab 2.06 Schlossknacken
+        updateRefill();    // ab 2.06 Nachrücken
         updateFishing();
         tickAcc += dt;
         int ticks = 0;
@@ -4036,7 +4050,7 @@ struct Game {
                     mbHitT = 0.27f;
                 }
                 if (balProg >= 1.f) { breakBalloon(bi); balBreak = -1; balProg = 0.f; }
-            } else if (!h.hit || unbreakable(world.get(h.x, h.y, h.z))) {  // Grundgestein lässt sich nicht abbauen
+            } else if (!h.hit || unbreakable(world.get(h.x, h.y, h.z)) || roomChestLocked(h.x, h.y, h.z)) {  // Grundgestein lässt sich nicht abbauen (ab 2.06 auch keine verschlossene Truhe)
                 mbValid = false;
                 mbProg = 0.f;
             } else if (!mbValid || h.x != mbx || h.y != mby || h.z != mbz) {
@@ -4450,7 +4464,7 @@ struct Game {
     static int mobVoice(int type) {
         switch (type) {
             case MOB_EAGLE: return AV_EAGLE;
-            case MOB_FOX: case MOB_RFOX: case MOB_LYNX: return AV_FOX;  // der Luchs bekommt später eigene Stimmen
+            case MOB_FOX: case MOB_RFOX: case MOB_SFOX: case MOB_LYNX: return AV_FOX;  // der Luchs bekommt später eigene Stimmen
             case MOB_BOAR: return AV_BOAR;
             case MOB_CRYPT: case MOB_MUMMY: case MOB_YETI: return AV_CRYPT;  // ab 1.72 die Mumie mit der Stimme des Gruftschreiters, ab 1.73 der Yeti tiefer
             case MOB_TROLL: return AV_BOAR;  // ab 1.73: tiefes Grunzen
@@ -4845,6 +4859,7 @@ struct Game {
         lastEditT = now();
         uint8_t b = world.get(x, y, z);
         if (b == AIR || isLiquid(b) || unbreakable(b)) return;
+        if (roomChestLocked(x, y, z)) return;  // ab 2.06 verschlossene Truhe: erst knacken
         ++stats.mined;
         Stack& held = inv.slots[selected];
         const int bmeta = world.getMeta(x, y, z);
@@ -5094,7 +5109,7 @@ struct Game {
             "VOM GEIST HEIMGESUCHT", "VOM GOLDADLER ERLEGT", "VON DER QUALLE GENESSELT", "VON DER MUMIE ERWUERGT",
             "VOM TROLL ERSCHLAGEN", "VOM YETI ZERMALMT", "VON DER SPINNE GEBISSEN", "VON DER SPINNENKOENIGIN ERLEGT",
             "VOM BASALTKOLOSS ZERSCHMETTERT", "VOM GLIMMAUGE ERLEGT", "VOM BASALTKOENIG BESIEGT", "VON DER SALZKRABBE GEZWICKT",
-            "VOM FUCHS GEBISSEN", "VOM ORCA GEPACKT"};
+            "VOM FUCHS GEBISSEN", "VOM ORCA GEPACKT", "VOM SCHNEEFUCHS GEBISSEN"};
         switch (c) {
             case CAUSE_FALL: return "ZU TIEF GEFALLEN";
             case CAUSE_LAVA: return "IN DER LAVA VERBRANNT";
@@ -5304,7 +5319,7 @@ struct Game {
     // ----- Tiere -----
     // Biom eines Chunks aus der Oberfläche (4x4 Stichproben): Wüste = fast nur Sand, Schnee = viel Schnee, Asche, sonst Gras
     int chunkMobType(int cx, int cz, uint8_t& ground) const {
-        int sand = 0, snow = 0, grass = 0, water = 0, canopy = 0, desert = 0, ruby = 0, azure = 0, rust = 0;
+        int sand = 0, snow = 0, grass = 0, water = 0, canopy = 0, desert = 0, ruby = 0, azure = 0, rust = 0, tundra = 0;
         const Chunk* ch = world.find(cx, cz);
         for (int i = 0; i < 4; ++i)
             for (int j = 0; j < 4; ++j) {
@@ -5327,10 +5342,12 @@ struct Game {
                     if (bio == wgen::RUBY_FOREST) ++ruby;
                     if (bio == wgen::AZURE_FOREST) ++azure;
                     if (bio == wgen::RUST_WOOD) ++rust;  // ab 1.89
+                    if (bio == wgen::TUNDRA) ++tundra;  // ab 2.06 Winterwald
                 }
             }
         if (sand >= 9 && water <= 1 && desert >= 8) { ground = SAND; return MOB_SCORPION; }  // Wüste
         if (sand >= 3 && water >= 2 && desert == 0) { ground = SAND; return MOB_CRAB; }       // Strand (nicht in der Wüste): Krabben
+        if (snow >= 8 && tundra >= 8 && (hash2(cx, cz) & 1u)) { ground = SNOW; return MOB_SFOX; }  // ab 2.06 Winterwald: in der Hälfte der Chunks Schneefüchse statt Pinguine
         if (snow >= 8) { ground = SNOW; return MOB_PENGUIN; }
         (void)canopy;
         if (grass >= 6 && ruby >= 8) { ground = GRASS; return MOB_FOX; }  // Rubinwald: Rubinfuchs
@@ -5362,6 +5379,7 @@ struct Game {
                 if (type == MOB_FOX && bio != wgen::RUBY_FOREST) continue;
                 if (type == MOB_LYNX && bio != wgen::AZURE_FOREST) continue;
                 if (type == MOB_RFOX && bio != wgen::RUST_WOOD) continue;  // ab 1.89
+                if (type == MOB_SFOX && bio != wgen::TUNDRA) continue;     // ab 2.06
             }
             Mob m;
             m.type = uint8_t(type);
@@ -5736,13 +5754,17 @@ struct Game {
                     const float dx = tpx - m.x, dz = tpz - m.z, dy = tpy - m.y, hd = std::sqrt(dx * dx + dz * dz);
                     m.rage = nightHunter(m.type) ? nightK : 0.f;  // ab 1.73: nachts schneller und aufmerksamer
                     float range = mobClimbs(m.type) ? 20.f : (mobHunts(m.type) || m.type == MOB_GHOST) ? 14.f + 8.f * m.rage : 24.f;  // ab 1.75 Spinnen: 20 Blöcke
-                    if (m.aggroT <= 0.f && m.chaseT <= 0.f && wearsAcc(ACC_SHADOW)) range *= ACC_SHADOW_MUL;  // ab 1.95 Schattenmantel: erst viel näher bemerkt
+                    if (m.aggroT <= 0.f && m.chaseT <= 0.f) range *= stealthMul();  // ab 1.95 Schattenmantel, ab 2.06 auch Schleiermond  // ab 1.95 Schattenmantel: erst viel näher bemerkt
                     if (tDead || hd > 32.f) m.aggroT = 0.f;  // Spieler weg: der Ärger ist vorbei
                     if (!tDead && hd < range && std::fabs(dy) < (mobClimbs(m.type) ? 14.f : 5.f)) {  // Spinnen klettern hinterher
                         m.burrowT = 0.f;  // eine eingegrabene Krabbe kommt heraus
                         m.chaseT = 0.25f;
-                        m.targetYaw = std::atan2(dx, -dz);
-                        if (hd < mobInfo(m.type).radius * mobInfo(m.type).scale + BODY_R + 0.35f && dy > -1.2f && dy < 1.0f) {
+                        const float reach = mobInfo(m.type).radius * mobInfo(m.type).scale + BODY_R + 0.35f;
+                        // ab 2.06: der Geist hält beim Angreifen seine Richtung, wenn er schon ganz nah ist (sonst dreht er sich um
+                        // den Spieler herum hin und her) und bleibt vor ihm stehen, statt in ihn hinein- und wieder zurückzuschweben
+                        if (m.type != MOB_GHOST || hd > reach + 0.6f) m.targetYaw = std::atan2(dx, -dz);
+                        if (m.type == MOB_GHOST && hd < reach + 0.25f) m.holdT = 0.15f;
+                        if (hd < reach && dy > -1.2f && dy < 1.0f) {
                             m.speed = std::min(m.speed, 0.3f);  // nicht in den Spieler hineinlaufen
                             if (m.attackCD <= 0.f) {
                                 m.attackCD = m.type == MOB_QUEEN ? 1.3f : 1.f;
@@ -5982,7 +6004,7 @@ struct Game {
         else if (m.type == MOB_WARDEN) wardenDefeated(m, y);  // ab 1.85
         else if (m.type == MOB_EAGLE) { if (mrnd() < 0.5f) spawnDrop(FEATHER, m.x, y + 0.3f, m.z); }  // ab 1.61: 0 oder 1 Feder  // Gruftschreiter: ab 1.50 nur zu 25 % sein Eisenschwert
         else { const int n = 1 + int(mrnd() * 3.f) % 3; for (int k = 0; k < n; ++k) spawnDrop(MEAT, m.x, y, m.z); }  // 1-3 Fleisch
-        if (m.type == MOB_BOAR || m.type == MOB_FOX || m.type == MOB_RFOX || m.type == MOB_LYNX) {  // Wildschwein, Fuchs und Luchs: zusätzlich 1-3 Leder
+        if (m.type == MOB_BOAR || m.type == MOB_FOX || m.type == MOB_RFOX || m.type == MOB_SFOX || m.type == MOB_LYNX) {  // Wildschwein, Fuchs und Luchs: zusätzlich 1-3 Leder
             const int n = 1 + int(mrnd() * 3.f) % 3;
             for (int k = 0; k < n; ++k) spawnDrop(LEATHER, m.x, y, m.z);
         }
@@ -6001,6 +6023,8 @@ struct Game {
     static constexpr float LOOT_SOUND_R = 20.f;  // ab 2.01
     // Treffer auf ein Tier (Schlag oder ab 1.61 Stein der Steinschleuder): Schaden, Rückstoß, Flucht bzw. Gegenwehr
     // ab 1.95 Zornstein: bis zu 30 % mehr Nahkampfschaden, je weniger Leben (linear: volles Leben +0 %, fast tot +30 %)
+    // ab 2.06: Schattenmantel und Schleiermond halbieren je die Entfernung, aus der Gegner einen bemerken (beide zusammen: ein Viertel)
+    float stealthMul() const { return (wearsAcc(ACC_SHADOW) ? ACC_SHADOW_MUL : 1.f) * (wearsAcc(ACC_VEIL) ? ACC_SHADOW_MUL : 1.f); }
     float rageMul() const { return wearsAcc(ACC_RAGE) ? 1.f + ACC_RAGE_MAX * std::max(0.f, std::min(1.f, 1.f - hp / MAX_HP)) : 1.f; }
     static constexpr float ACC_RAGE_MAX = 0.30f, ACC_THORNS_PART = 0.25f, ACC_FIST_KB = 2.6f, ACC_FIST_CD = 0.45f, ACC_SPARK_P = 1.0f,
                            ACC_VENOM_S = 4.f, ACC_MANA_MUL = 1.5f, ACC_SHADOW_MUL = 0.5f, ACC_GILLS_MUL = 4.f, ACC_FALL_MUL = 0.5f, ACC_TIDE_MUL = 2.f;
@@ -7067,7 +7091,7 @@ struct Game {
     template <class S, class L, class Wt, class A>
     void updateWalker(Mob& m, float dt, const S& solidF, const L& liquidF, const Wt& waterF, const A& lavaF) {
         const float dx = pos.x - m.x, dz = pos.z - m.z, dy = pos.y - m.y, hd = std::sqrt(dx * dx + dz * dz);
-        const bool sees = !dead && !calmMobs() && hd < 20.f * (m.chaseT <= 0.f && wearsAcc(ACC_SHADOW) ? ACC_SHADOW_MUL : 1.f) && std::fabs(dy) < 8.f;  // ab 1.95 Schattenmantel
+        const bool sees = !dead && !calmMobs() && hd < 20.f * (m.chaseT <= 0.f ? stealthMul() : 1.f) && std::fabs(dy) < 8.f;  // ab 1.95 Schattenmantel
         m.modeT += dt;
         m.attackCD = std::max(0.f, m.attackCD - dt);
         if (m.mode == 0) {
@@ -7130,7 +7154,7 @@ struct Game {
         m.phase += dt * 0.4f;
         const float dx = pos.x - m.x, dz = pos.z - m.z, hd = std::sqrt(dx * dx + dz * dz);
         const V3 core{m.x, m.y + 0.62f, m.z}, chest{pos.x, pos.y + 1.1f, pos.z};
-        const bool sees = !dead && !calmMobs() && hd < 26.f * (wearsAcc(ACC_SHADOW) ? ACC_SHADOW_MUL : 1.f) && std::fabs(pos.y - m.y) < 18.f && lineOfSight(core, chest);  // ab 1.95 Schattenmantel
+        const bool sees = !dead && !calmMobs() && hd < 26.f * stealthMul() && std::fabs(pos.y - m.y) < 18.f && lineOfSight(core, chest);  // ab 1.95 Schattenmantel
         // Ziel: über dem Boden schweben, beim Spieler auf etwa 9 Blöcke Abstand kreisen, sonst langsam treiben
         int gy = (int)std::floor(m.y);
         while (gy > 1 && !mobSolid((int)std::floor(m.x), gy - 1, (int)std::floor(m.z)) && !isLiquid(world.get((int)std::floor(m.x), gy - 1, (int)std::floor(m.z))) && (int)std::floor(m.y) - gy < 24) --gy;
@@ -8194,6 +8218,8 @@ struct Game {
         }
         // ab 1.61: Heißluftballons und fliegende Steine der Steinschleuder, in der Außenperspektive der Spieler selbst
         V.clear();
+        static std::vector<Vertex> veilV;  // ab 2.06 Schleiermond: der Spieler (mit Rüstung und Gegenstand) halb durchsichtig, zuletzt gezeichnet
+        veilV.clear();
         if (thirdPersonOn() && !dead) {
             float light, torchL, blueL;
             approxLight(pos.x, pos.y + 1.f, pos.z, light, torchL, blueL);
@@ -8239,8 +8265,9 @@ struct Game {
                 playerHeldItem(handMesh(t, held.dmg), t == SLINGSHOT ? 3 : (tool ? 0 : (block ? 1 : 2)), pos.x, pos.y, pos.z, yaw, bobPhase, bobAmp, swingPh, light, tl, V);
             }
             for (size_t k = v0; k < V.size(); ++k) V[k].sky = light;
+            if (wearsAcc(ACC_VEIL)) { veilV.assign(V.begin() + long(v0), V.end()); V.resize(v0); }
         }
-        if (mpActive()) mpPeerMeshes(V, maxD);  // ab 2.03 Mitspieler
+        if (mpActive()) mpPeerMeshes(V, maxD, &veilV);  // ab 2.03 Mitspieler (ab 2.06 mit Schleiermond durchsichtig)
         for (size_t i = 0; i < balloons.size(); ++i) {
             const Balloon& b = balloons[i];
             const float dx = b.x - pos.x, dz = b.z - pos.z;
@@ -8280,8 +8307,27 @@ struct Game {
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)V.size());
             glDisableVertexAttribArray(5);
         }
+        if (!veilV.empty()) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+            glUniform1f(uAlpha, VEIL_ALPHA);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].x);
+            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].u);
+            glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].shade);
+            glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].torch);
+            glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].sky);
+            glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), &veilV[0].blue);
+            glEnableVertexAttribArray(5);
+            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)veilV.size());
+            glDisableVertexAttribArray(5);
+            glUniform1f(uAlpha, 1.f);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+        }
         glEnable(GL_CULL_FACE);
     }
+    static constexpr float VEIL_ALPHA = 0.35f;  // ab 2.06 Schleiermond: so viel sieht man noch vom Spieler
 
     // ----- Angeln -----
     static bool isFishWater(uint8_t b) { return b == WATER; }
@@ -8571,6 +8617,7 @@ struct Game {
         if (!placeTarget(h, bx, by, bz)) return;
         uint8_t target = h.hit ? world.get(h.x, h.y, h.z) : uint8_t(AIR);
         if (isCraftTable(target)) { openScreen(1); gatherTableChests(h.x, h.y, h.z); openBook(); return; }  // ab 1.71 gleich die Liste (kein Gitter mehr)
+        if (isChest(target) && roomChestLocked(h.x, h.y, h.z)) { openLock(h.x, h.y, h.z); return; }  // ab 2.06 verschlossen: erst knacken
         if (const int mk = mpContKindAt(target); mk && mk != MC_GRAVE && mpBeforeOpen(mk, {h.x, h.y, h.z})) return;  // ab 2.03 Mehrspieler: erst fragen
         if (target == GRAVE && mpBeforeOpen(MC_GRAVE, {h.x, h.y, h.z})) return;
         if (isRecycler(target)) {
@@ -10617,6 +10664,7 @@ struct Game {
 
     void drawInventory() {
         if (screenMode == 9) { drawSawTable(); return; }  // ab 1.69 Sägetisch
+        if (screenMode == 10) { drawLock(); return; }  // ab 2.06 Schlossknacken
         if (screenMode == 4) {  // Rezeptbuch; ab 1.48 steht der Name des gewählten Rezepts darüber
             drawBook();
             const auto& R = bookRecipes();
@@ -11418,6 +11466,8 @@ struct Game {
         drawBackArrow();
         const float hp0 = std::floor(H * 0.0085f);
         drawTextShadowC("EINZELSPIELER", W * 0.5f, H * 0.17f, fitPx("EINZELSPIELER", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);  // ab 2.03 (vorher WELTEN)
+        pollWorldXfer();  // ab 2.06
+        drawImportBtn();
         if (armedSlot >= 0 && now() - armedT > 4.0) armedSlot = -1;
         const float lp = std::floor(H * 0.0085f);
         // alle Namen gleich groß (der längste bestimmt die Größe); ab 1.94 höchstens so hoch, dass sie über dem Vorschaubild enden
@@ -11481,9 +11531,170 @@ struct Game {
                 circle(gcx, gcy, m.ds * 0.10f, 0.42f, 0.42f, 0.45f, 1.f);  // Loch in der Mitte
             }
         }
+        mpDrawNote();  // ab 2.06 (Import/Export)
+    }
+    // ----- ab 2.06 Welt exportieren und importieren -----
+    // Eine Welt ist ihr Spielstand (.sav), ihre Einstellungen (.cfg) und ihr Vorschaubild (.thumb). Für den Export kommen die drei
+    // Dateien hintereinander in eine Datei: "DVHW", Formatnummer 1, Spielversion, dann je Teil Länge (4 Bytes) und Inhalt. Die
+    // Dateiauswahl macht Android (WorldFileActivity.java); hier wird nur gepackt, entpackt und auf das Ergebnis gewartet.
+    static bool readFileAll(const std::string& path, std::vector<uint8_t>& out) {
+        out.clear();
+        FILE* f = fopen(path.c_str(), "rb");
+        if (!f) return false;
+        uint8_t buf[65536];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.insert(out.end(), buf, buf + n);
+        fclose(f);
+        return true;
+    }
+    static bool writeFileAll(const std::string& path, const std::vector<uint8_t>& d) {
+        FILE* f = fopen(path.c_str(), "wb");
+        if (!f) return false;
+        const bool ok = d.empty() || fwrite(d.data(), 1, d.size(), f) == d.size();
+        return fclose(f) == 0 && ok;
+    }
+    bool packWorld(int slot, std::vector<uint8_t>& out) {
+        saver.wait();
+        std::vector<uint8_t> part[3];
+        if (!readFileAll(slotPath(slot), part[0]) || part[0].size() < 8 || std::memcmp(part[0].data(), "VXL6", 4) != 0) return false;
+        readFileAll(cfgPath(slot), part[1]);
+        readFileAll(thumbPath(slot), part[2]);
+        out.assign({'D', 'V', 'H', 'W'});
+        putU32(out, 1u);
+        const std::string ver = DELVEHOLLOW_VERSION;
+        putU32(out, uint32_t(ver.size())); out.insert(out.end(), ver.begin(), ver.end());
+        for (const auto& p : part) { putU32(out, uint32_t(p.size())); out.insert(out.end(), p.begin(), p.end()); }
+        return true;
+    }
+    bool unpackWorld(const std::vector<uint8_t>& in, int slot) {
+        if (in.size() < 12 || std::memcmp(in.data(), "DVHW", 4) != 0) return false;
+        const uint8_t* q = in.data() + 4;
+        const uint8_t* e = in.data() + in.size();
+        uint32_t fmt = 0, vlen = 0;
+        if (!getU32(q, e, fmt) || fmt != 1u || !getU32(q, e, vlen) || vlen > 32u || uint32_t(e - q) < vlen) return false;
+        q += vlen;
+        std::vector<uint8_t> part[3];
+        for (auto& p : part) {
+            uint32_t n = 0;
+            if (!getU32(q, e, n) || uint32_t(e - q) < n) return false;
+            p.assign(q, q + n); q += n;
+        }
+        if (part[0].size() < 8 || std::memcmp(part[0].data(), "VXL6", 4) != 0) return false;
+        saver.wait();
+        if (!writeFileAll(slotPath(slot), part[0])) return false;
+        if (part[1].empty()) std::remove(cfgPath(slot).c_str()); else writeFileAll(cfgPath(slot), part[1]);
+        if (part[2].empty()) std::remove(thumbPath(slot).c_str()); else writeFileAll(thumbPath(slot), part[2]);
+        return true;
+    }
+    int freeWorldSlot() const { for (int i = 0; i < NUM_WORLDS; ++i) if (!slotInfo[i].exists) return i; return -1; }
+    int xferMode = 0;  // 1 Export läuft, 2 Import läuft (Android zeigt die Dateiauswahl)
+    std::string xferPath() const { return dataDir() + (xferMode == 1 ? "/export.dvw" : "/import.dvw"); }
+    // Dateiauswahl von Android öffnen (false: geht nicht, z. B. ohne Java-Teil)
+    bool worldXferStart(const char* modeName, const std::string& path, const std::string& name) {
+        if (!app || !app->activity) return false;
+        JNIEnv* env = nullptr;
+        JavaVM* vm = app->activity->vm;
+        if (!vm || vm->AttachCurrentThread(&env, nullptr) != 0 || !env) return false;
+        auto bad = [&]() { if (env->ExceptionCheck()) { env->ExceptionClear(); return true; } return false; };
+        jobject act = app->activity->clazz;
+        jclass ac = env->GetObjectClass(act);
+        jmethodID gcl = ac ? env->GetMethodID(ac, "getClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
+        jobject cl = (!bad() && gcl) ? env->CallObjectMethod(act, gcl) : nullptr;
+        jclass clc = (!bad() && cl) ? env->FindClass("java/lang/ClassLoader") : nullptr;
+        jmethodID lc = (!bad() && clc) ? env->GetMethodID(clc, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;") : nullptr;
+        jstring cn = (!bad() && lc) ? env->NewStringUTF("com.example.delvehollow.WorldFileActivity") : nullptr;
+        jobject cls = (!bad() && cn) ? env->CallObjectMethod(cl, lc, cn) : nullptr;
+        jclass ic = (!bad() && cls) ? env->FindClass("android/content/Intent") : nullptr;
+        jmethodID ictor = (!bad() && ic) ? env->GetMethodID(ic, "<init>", "(Landroid/content/Context;Ljava/lang/Class;)V") : nullptr;
+        jobject intent = (!bad() && ictor) ? env->NewObject(ic, ictor, act, cls) : nullptr;
+        jmethodID put = (!bad() && intent) ? env->GetMethodID(ic, "putExtra", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;") : nullptr;
+        if (bad() || !put) return false;
+        const char* kv[3][2] = {{"mode", modeName}, {"path", path.c_str()}, {"name", name.c_str()}};
+        for (auto& e : kv) { env->CallObjectMethod(intent, put, env->NewStringUTF(e[0]), env->NewStringUTF(e[1])); if (bad()) return false; }
+        jmethodID st = env->GetMethodID(ac, "startActivity", "(Landroid/content/Intent;)V");
+        if (bad() || !st) return false;
+        env->CallVoidMethod(act, st, intent);
+        return !bad();
+    }
+    void exportWorld(int slot) {
+        if (xferMode) return;
+        std::vector<uint8_t> blob;
+        if (!packWorld(slot, blob)) { mpNote(lang::tr("EXPORT FEHLGESCHLAGEN")); return; }
+        xferMode = 1;
+        const std::string path = xferPath();
+        std::remove((path + ".status").c_str());
+        if (!writeFileAll(path, blob)) { xferMode = 0; mpNote(lang::tr("EXPORT FEHLGESCHLAGEN")); return; }
+        std::string nm;
+        for (char c : worldName(slot)) nm += (std::isalnum(uint8_t(c)) || c == '-') ? c : '_';
+        if (nm.empty()) nm = "welt";
+        if (!worldXferStart("export", path, nm + ".dvw")) { xferMode = 0; std::remove(path.c_str()); mpNote(lang::tr("EXPORT FEHLGESCHLAGEN")); }
+    }
+    void importWorld() {
+        if (xferMode) return;
+        if (freeWorldSlot() < 0) { mpNote(lang::tr("KEIN FREIER WELTPLATZ - ERST EINE WELT LOESCHEN")); sfx.playFx(FX_CLICK, 0.3f); return; }
+        xferMode = 2;
+        const std::string path = xferPath();
+        std::remove(path.c_str()); std::remove((path + ".status").c_str());
+        if (!worldXferStart("import", path, "")) { xferMode = 0; mpNote(lang::tr("IMPORT FEHLGESCHLAGEN")); }
+    }
+    // jedes Bild im Menü: ist die Dateiauswahl fertig?
+    void pollWorldXfer() {
+        if (!xferMode) return;
+        const std::string path = xferPath();
+        std::vector<uint8_t> st;
+        if (!readFileAll(path + ".status", st)) return;
+        const std::string res(st.begin(), st.end());
+        std::remove((path + ".status").c_str());
+        const int m = xferMode;
+        xferMode = 0;
+        if (m == 1) {
+            std::remove(path.c_str());
+            if (res == "ok") mpNote(lang::tr("WELT EXPORTIERT"));
+            else if (res != "cancel") mpNote(lang::tr("EXPORT FEHLGESCHLAGEN"));
+            return;
+        }
+        std::vector<uint8_t> blob;
+        const bool got = res == "ok" && readFileAll(path, blob);
+        std::remove(path.c_str());
+        if (res == "cancel") return;
+        refreshSlots();
+        const int slot = freeWorldSlot();
+        if (!got || slot < 0) { mpNote(lang::tr(slot < 0 ? "KEIN FREIER WELTPLATZ - ERST EINE WELT LOESCHEN" : "IMPORT FEHLGESCHLAGEN")); return; }
+        if (!unpackWorld(blob, slot)) { mpNote(lang::tr("DIE DATEI IST KEINE DELVEHOLLOW-WELT")); return; }
+        thumbPix[slot].clear();
+        refreshSlots();
+        char b[96];
+        std::snprintf(b, sizeof b, lang::tr("WELT IMPORTIERT IN PLATZ %d"), slot + 1);
+        mpNote(b);
+        sfx.playFx(FX_POP, 0.6f);
+    }
+    // Knopf IMPORTIEREN oben rechts in der Weltenauswahl (wie der Pfeil oben links)
+    void importBtnRect(float& x, float& y, float& w, float& h) const {
+        float ax, ay, as; backArrowRect(ax, ay, as);
+        h = as; w = std::min(H * 0.50f, W * 0.30f); x = W - ax - w; y = ay;
+    }
+    void drawImportBtn() {
+        float x, y, w, h; importBtnRect(x, y, w, h);
+        const bool can = freeWorldSlot() >= 0 && !xferMode;
+        if (can) bevel(x, y, w, h, 0.42f, 0.42f, 0.45f, 1.f); else bevel(x, y, w, h, 0.28f, 0.28f, 0.30f, 1.f);
+        const float c = can ? 1.f : 0.6f;
+        const float ah = h * 0.42f, ax = x + h * 0.32f, ay = y + (h - ah) * 0.5f, th = std::max(2.f, h * 0.07f);
+        // Pfeil nach unten in eine Schale (hereinholen)
+        line(ax + ah * 0.5f, ay, ax + ah * 0.5f, ay + ah * 0.72f, th, c, c, c, 1.f);
+        line(ax + ah * 0.2f, ay + ah * 0.45f, ax + ah * 0.5f, ay + ah * 0.75f, th, c, c, c, 1.f);
+        line(ax + ah * 0.8f, ay + ah * 0.45f, ax + ah * 0.5f, ay + ah * 0.75f, th, c, c, c, 1.f);
+        line(ax, ay + ah, ax + ah, ay + ah, th, c, c, c, 1.f);
+        const char* lb = "IMPORTIEREN";
+        const float tx0 = ax + ah + h * 0.18f, tw = x + w - tx0 - h * 0.18f;
+        const float tp = fitPx(lb, tw, std::floor(H * 0.0072f));
+        drawTextShadowC(lb, tx0 + tw * 0.5f, y + (h - 7 * tp) * 0.5f, tp, c, c, c);
     }
     void worldsTap(float x, float y) {
         if (backArrowHit(x, y)) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; mode = Mode::MENU; return; }
+        {   // ab 2.06 Welt importieren
+            float ix, iy, iw, ih; importBtnRect(ix, iy, iw, ih);
+            if (x >= ix && x <= ix + iw && y >= iy && y <= iy + ih) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; importWorld(); return; }
+        }
         const MenuGeo m = menuGeo();
         for (int i = 0; i < NUM_WORLDS; ++i) {
             const float x0 = cardX(m, i);
@@ -11531,7 +11742,7 @@ struct Game {
         drawTitle(H * 0.035f, std::max(2.f, std::floor(m.titlePx * 0.55f)));
         const float hp0 = std::floor(H * 0.0085f);
         drawTextShadowC("STATISTIKEN", W * 0.5f, H * 0.125f, fitPx("STATISTIKEN", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);
-        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN", "BASALTKOLOSS", "GLIMMAUGE", "BASALTKOENIG", "SALZKRABBE", "FUCHS", "ORCA"};
+        static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN", "BASALTKOLOSS", "GLIMMAUGE", "BASALTKOENIG", "SALZKRABBE", "FUCHS", "ORCA", "SCHNEEFUCHS"};
         struct Row { std::string k, v; };
         std::vector<Row> L, R;
         char b[48];
@@ -12414,7 +12625,7 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 12, OPT_TABS = 3;  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 13, OPT_TABS = 3;  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
@@ -12422,7 +12633,7 @@ struct Game {
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 9, 11}, {3, 5, 6, 10}, {8}};
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 9, 11}, {3, 5, 6, 10, 12}, {8}};
         return T[t];
     }
     struct OptGeo {
@@ -12523,12 +12734,13 @@ struct Game {
         else if (i == 9) { name = "LEISTUNGSANZEIGE"; value = showPerf ? "AN" : "AUS"; }  // ab 1.96
         else if (i == 10) { name = "LOD"; value = lodOn ? "AN" : "AUS"; }  // ab 1.99
         else if (i == 11) { name = "SPIELERNAME"; value = playerName.empty() ? "-" : playerName.c_str(); }  // ab 2.03
+        else if (i == 12) { name = "KONTRAST"; value = contrastHigh ? "HOCH" : "NORMAL"; }  // ab 2.06
         else { name = "BLICK UMKEHREN"; value = invertLook ? "AN" : "AUS"; }
     }
     bool optToggleOn(int i) const {
         switch (i) {
             case 0: return showCoords; case 1: return true; case 2: return autoJump; case 3: return showFps;
-            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; default: return invertLook;
+            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; default: return invertLook;
         }
     }
     // ab 1.48: feste Schriftgröße für eine Gruppe von Knöpfen. gen(out) liefert alle Texte, die dort je stehen können
@@ -12633,6 +12845,7 @@ struct Game {
                 else if (i == 8) setMusicAlways(!musicAlways);  // ab 1.85
                 else if (i == 9) showPerf = !showPerf;  // ab 1.96
                 else if (i == 10) lodOn = !lodOn;  // ab 1.99 (umgestellt wird im nächsten Bild, siehe lodUpdate)
+                else if (i == 12) contrastHigh = !contrastHigh;  // ab 2.06
                 else if (i == 11) { kbFor = 3; kbText = playerName; kbOpen = true; pad.fsel = -1; sfx.playFx(FX_CLICK, 0.6f); return; }  // ab 2.03 Name
                 else invertLook = !invertLook;  // ab 1.68
                 saveOptions();
@@ -12825,7 +13038,7 @@ struct Game {
     std::string seedText;      // eingegebener Seed (nur Ziffern), leer = zufällig
     bool seedPad = false;      // Ziffernblock für den Seed ist offen
     uint32_t createSeedShown = 0;  // Seed der vorhandenen Welt (Zahnrad), nur zur Anzeige
-    struct CreateGeo { float x, w, colW, colX[2], h, rowY[CREATE_ROWS], btnY, btnW, createX, nameY; };
+    struct CreateGeo { float x, w, colW, colX[2], h, rowY[CREATE_ROWS], btnY, btnW, createX, exportX, nameY; };
     CreateGeo createGeo() const {  // ab 1.68 mit Namensfeld oben; ZURÜCK ist der Pfeil oben links
         CreateGeo g;
         g.w = std::min(W * 0.92f, H * 1.75f); g.x = (W - g.w) * 0.5f; g.h = H * 0.072f;  // ab 1.97 ohne Hinweise darunter: etwas höher, enger gesetzt
@@ -12835,6 +13048,8 @@ struct Game {
         for (int r = 0; r < CREATE_ROWS; ++r) g.rowY[r] = H * (0.33f + 0.095f * float(r));
         g.btnW = H * 0.50f; g.btnY = H * 0.885f;
         g.createX = (W - g.btnW) * 0.5f;
+        g.exportX = -1.f;
+        if (createExisting) { const float gp = H * 0.04f; g.createX = W * 0.5f - g.btnW - gp * 0.5f; g.exportX = W * 0.5f + gp * 0.5f; }  // ab 2.06 daneben EXPORTIEREN
         return g;
     }
     // Feld (Spalte c, Zeile r): Text auf dem Knopf, an/aus und ob es antippbar ist (ab 1.97 ohne Hinweis darunter)
@@ -12924,8 +13139,17 @@ struct Game {
             }
         const char* ok = createExisting ? "SPEICHERN" : "ERSTELLEN";
         bevel(g.createX, g.btnY, g.btnW, H * 0.085f, 0.42f, 0.42f, 0.45f, 1.f);  // ab 1.97 grau wie alle Knöpfe (vorher grün)
-        const float bp = std::min(fitPx("SPEICHERN", g.btnW * 0.8f, std::floor(H * 0.0080f)), fitPx("ERSTELLEN", g.btnW * 0.8f, std::floor(H * 0.0080f)));
+        const float bp = std::min({fitPx("SPEICHERN", g.btnW * 0.8f, std::floor(H * 0.0080f)), fitPx("ERSTELLEN", g.btnW * 0.8f, std::floor(H * 0.0080f)),
+                                   fitPx(lang::tr("EXPORTIEREN"), g.btnW * 0.8f, std::floor(H * 0.0080f))});
         drawTextShadowC(ok, g.createX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
+        if (createExisting) {  // ab 2.06 Welt exportieren (rechts neben SPEICHERN)
+            const bool can = !xferMode;
+            if (can) bevel(g.exportX, g.btnY, g.btnW, H * 0.085f, 0.42f, 0.42f, 0.45f, 1.f); else bevel(g.exportX, g.btnY, g.btnW, H * 0.085f, 0.28f, 0.28f, 0.30f, 1.f);
+            const float c = can ? 1.f : 0.6f;
+            drawTextShadowC("EXPORTIEREN", g.exportX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, c, c, c);
+        }
+        pollWorldXfer();
+        mpDrawNote();
         if (seedPad) drawSeedPad();
         if (kbOpen) { rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.55f); drawKeyboard(); }  // ab 1.68 Name eingeben
     }
@@ -12957,6 +13181,7 @@ struct Game {
                 sfx.playFx(FX_CLICK, 0.6f);
                 return;
             }
+        if (createExisting && createSlot >= 0 && in(g.exportX, g.btnY, g.btnW, H * 0.085f)) { sfx.playFx(FX_CLICK, 0.6f); exportWorld(createSlot); return; }  // ab 2.06
         if (in(g.createX, g.btnY, g.btnW, H * 0.085f) && createSlot >= 0) {
             sfx.playFx(FX_CLICK, 0.6f);
             const int sl = createSlot;
@@ -13661,6 +13886,7 @@ struct Game {
         if (t == XITEM && d >= XI_VEG0 && d < XI_VEG0 + VEG_KINDS) return 950005 + (d - XI_VEG0);   // ab 1.78 beim Essen
         if (t == XITEM && d == XI_SOUP) return 950010;
         if (t == XITEM && d == XI_CAN) return 600510;      // ab 1.80 Gießkanne: bei den Werkzeugen, hinter Angel, Schleuder und Zauberstäben
+        if (t == XITEM && d == XI_LOCKPICK) return 600511;  // ab 2.06 Dietrich: bei den Werkzeugen, hinter der Gießkanne
         if (t == XITEM && d == XI_BASALT) return 200020;          // ab 1.81 Basalt: beim Gestein, hinter dem Grundgestein
         if (t == XITEM && d == XI_BASALT_BRICKS) return 301009;   // Basaltziegel: hinter den übrigen Ziegeln
         if (t == XITEM && d == XI_SUD_BUCKET) return 100145;      // Schwefelsudeimer: bei den Eimern
@@ -13943,6 +14169,321 @@ struct Game {
 
     // ----- ab 1.69 Sägetisch: links alle Möbel (Zeilen: Stuhl, Hocker, Tisch, Kommode, Bank, Couch; Spalten: Holzarten),
     // rechts nur die Kosten und der Knopf zum Herstellen. Kein Crafting-Gitter.
+    // ----- ab 2.06 Schlossknacken: die Truhen der unterirdischen Räume sind verschlossen (Zustand ROOM_CHEST_META, solange
+    // sie nie geöffnet wurden). Mit einem Dietrich im Inventar oder Rucksack öffnet sich das Schloss als kleines Spiel: Stifte
+    // antippen hebt sie an; oben bleiben sie kurz stehen, wer sie dann noch einmal antippt, lässt sie einrasten. Zu früh oder zu
+    // spät: der Stift fällt, und der Dietrich kann brechen (dann fallen auch die eingerasteten Stifte). Sind alle Stifte
+    // eingerastet, ist die Truhe offen (der Dietrich ist dabei verbraucht) und bleibt es für immer.
+    static constexpr int LOCK_MAX_PINS = 5;
+    static constexpr float LOCK_RISE_T = 0.10f, LOCK_BREAK_P = 0.35f, LOCK_LOW = 0.35f;
+    enum : int { PIN_REST = 0, PIN_RISE, PIN_HANG, PIN_FALL, PIN_SET };
+    struct LockPin { int st = PIN_REST; float h = 0.f, t = 0.f, hang = 0.3f, fall = 2.f; };
+    struct LockGame {
+        std::array<int, 3> key{0, 0, 0};
+        int n = 3, cur = 0;
+        LockPin pin[LOCK_MAX_PINS];
+        float pickX = 0.f;        // Lage des Dietrichs (Stiftnummer, gleitet)
+        float brokenT = 0.f;      // > 0: Dietrich ist gerade zerbrochen (Bruchstück fällt)
+        float doneT = -1.f;       // >= 0: alle Stifte sitzen, gleich öffnet sich die Truhe
+        float outT = -1.f;        // >= 0: keine Dietriche mehr, gleich schließt sich das Spiel
+        float flashT = 0.f;       // kurzes Aufleuchten eines Stifts nach dem Einrasten
+        int flashPin = -1;
+        int broken = 0;           // so viele Dietriche sind bei diesem Schloss zerbrochen
+    } lock;
+    // ab 2.06 Nachrücken: ist der Stapel in der Hand aufgebraucht (letzter Block gesetzt, letztes Essen gegessen, letzter Stein
+    // geschossen) oder das Werkzeug zerbrochen, rückt dasselbe aus dem Inventar nach, sonst aus dem Rucksack. Werkzeuge, Waffen und
+    // Rüstung zählen als gleich, wenn die Sorte stimmt (die Abnutzung darf anders sein). Die Hotbar selbst bleibt, wie sie ist.
+    int refillSlot = -1;
+    Stack refillLast;
+    static bool refillSame(const Stack& a, const Stack& b) {
+        if (a.empty() || b.empty() || a.type != b.type) return false;
+        return maxDurability(a.type) > 0 || a.dmg == b.dmg;
+    }
+    void updateRefill() {
+        if (invOpen || dead || mode != Mode::PLAY) { refillSlot = -1; return; }
+        Stack& cur = inv.slots[selected];
+        if (refillSlot == selected && !refillLast.empty() && cur.empty()) {
+            auto pull = [&](Stack* a, int n) {
+                for (int i = 0; i < n; ++i) if (refillSame(a[i], refillLast)) { cur = a[i]; a[i] = Stack(); return true; }
+                return false;
+            };
+            if (pull(inv.slots + HOTBAR_N, INV_SLOTS - HOTBAR_N) || (inv.hasBag() && pull(inv.bag, Inventory::BAG_SLOTS))) {
+                sfx.playFx(FX_POP, 0.25f);
+                needsSave = true;
+            }
+        }
+        refillSlot = selected; refillLast = cur;
+    }
+    static bool isLockpick(const Stack& s) { return !s.empty() && s.type == XITEM && s.dmg == XI_LOCKPICK; }
+    int lockpickCount() const {
+        int n = 0;
+        for (const Stack& s : inv.slots) if (isLockpick(s)) n += s.count;
+        if (inv.hasBag()) for (const Stack& s : inv.bag) if (isLockpick(s)) n += s.count;
+        return n;
+    }
+    bool useLockpick() {  // erst aus dem Inventar, dann aus dem Rucksack
+        auto take = [](Stack* a, int n) { for (int i = n - 1; i >= 0; --i) if (isLockpick(a[i])) { if (--a[i].count == 0) a[i] = Stack(); return true; } return false; };
+        if (take(inv.slots, INV_SLOTS)) return true;
+        return inv.hasBag() && take(inv.bag, Inventory::BAG_SLOTS);
+    }
+    bool roomChestLocked(int x, int y, int z) const { return isChest(world.get(x, y, z)) && world.getMeta(x, y, z) == wgen::Gen::ROOM_CHEST_META; }
+    // Schloss einer Truhe: 3 bis 5 Stifte, jeder mit eigener Zeit oben und eigenem Fallen (fest je Truhe)
+    void lockSetup(int x, int y, int z) {
+        lock = LockGame();
+        lock.key = {x, y, z};
+        uint32_t h = hash2(x * 31 + y, z * 17 - y) ^ world.seed();
+        auto rnd = [&]() { h = h * 1664525u + 1013904223u; return float((h >> 8) & 0xFFFF) / 65535.f; };
+        lock.n = 3 + int(rnd() * 2.999f);
+        for (int i = 0; i < lock.n; ++i) {
+            lock.pin[i].hang = 0.16f + 0.28f * rnd();   // so lange bleibt der Stift oben stehen
+            lock.pin[i].fall = 1.3f + 1.6f * rnd();     // so schnell fällt er zurück (ganze Höhe je Sekunde)
+        }
+        lock.cur = 0; lock.pickX = 0.f;
+    }
+    void openLock(int x, int y, int z) {
+        if (lockpickCount() <= 0) { mpNote(lang::tr("VERSCHLOSSEN - DU BRAUCHST EINEN DIETRICH"), 3.0); sfx.playFx(FX_CLICK, 0.3f); return; }
+        lockSetup(x, y, z);
+        openScreen(10);
+        sfx.play(SM_STONE, SK_PLACE, 0.35f);
+    }
+    // nach dem Knacken: wie das normale Öffnen (im Mehrspieler fragt der Mitspieler erst den Gastgeber, der dann die Beute legt)
+    void lockOpened() {
+        const std::array<int, 3> k = lock.key;
+        invOpen = false; screenMode = 0;
+        if (!isChest(world.get(k[0], k[1], k[2]))) return;
+        if (mpBeforeOpen(MC_CHEST, k)) return;
+        ensureRoomLoot(k[0], k[1], k[2]);
+        chestKey = k; chests[chestKey]; phantomOpen = false;
+        openScreen(3);
+    }
+    void lockPush(int i) {
+        LockPin& p = lock.pin[i];
+        p.st = PIN_RISE; p.t = 0.f;
+        sfx.play(SM_STONE, SK_STEP, 0.25f);
+    }
+    void lockFail(int i) {
+        LockPin& p = lock.pin[i];
+        p.st = PIN_FALL;
+        if (frand() < LOCK_BREAK_P) {  // der Dietrich bricht: alle eingerasteten Stifte fallen zurück
+            useLockpick();
+            ++lock.broken;
+            lock.brokenT = 0.8f;
+            for (int k = 0; k < lock.n; ++k) if (lock.pin[k].st == PIN_SET) { lock.pin[k].st = PIN_FALL; }
+            sfx.playRec(REC_BREAK, 0.8f);
+            needsSave = true;
+            if (lockpickCount() <= 0) lock.outT = 1.6f;
+        } else sfx.play(SM_STONE, SK_STEP, 0.5f);
+    }
+    void lockAct(int i) {  // Stift i antippen
+        if (lock.doneT >= 0.f || lock.outT >= 0.f || lock.brokenT > 0.f || i < 0 || i >= lock.n) return;
+        lock.cur = i;
+        LockPin& p = lock.pin[i];
+        if (p.st == PIN_SET) return;
+        if (p.st == PIN_REST || (p.st == PIN_FALL && p.h < LOCK_LOW)) { lockPush(i); return; }
+        if (p.st == PIN_HANG || (p.st == PIN_RISE && p.h > 0.9f)) {  // genau richtig: einrasten
+            p.st = PIN_SET; p.h = 1.f;
+            lock.flashPin = i; lock.flashT = 0.35f;
+            sfx.playFx(FX_CLICK, 0.9f);
+            bool all = true;
+            for (int k = 0; k < lock.n; ++k) all = all && lock.pin[k].st == PIN_SET;
+            if (all) { useLockpick(); lock.doneT = 0.7f; sfx.playRec(REC_DOOR_OPEN, 0.8f); needsSave = true; }
+            return;
+        }
+        lockFail(i);  // noch unterwegs nach oben oder schon am Fallen
+    }
+    void updateLock(float dt) {
+        if (!(invOpen && screenMode == 10)) return;
+        lock.pickX += (float(lock.cur) - lock.pickX) * std::min(1.f, dt * 30.f);
+        if (lock.flashT > 0.f) lock.flashT -= dt;
+        if (lock.brokenT > 0.f) lock.brokenT = std::max(0.f, lock.brokenT - dt);
+        for (int i = 0; i < lock.n; ++i) {
+            LockPin& p = lock.pin[i];
+            switch (p.st) {
+                case PIN_RISE: p.h += dt / LOCK_RISE_T; if (p.h >= 1.f) { p.h = 1.f; p.st = PIN_HANG; p.t = p.hang; } break;
+                case PIN_HANG: p.t -= dt; if (p.t <= 0.f) p.st = PIN_FALL; break;
+                case PIN_FALL: p.h -= dt * p.fall; if (p.h <= 0.f) { p.h = 0.f; p.st = PIN_REST; } break;
+                case PIN_SET: p.h = 1.f; break;
+                default: p.h = 0.f; break;
+            }
+        }
+        if (lock.doneT >= 0.f) { lock.doneT -= dt; if (lock.doneT < 0.f) lockOpened(); return; }
+        if (lock.outT >= 0.f) { lock.outT -= dt; if (lock.outT < 0.f) closeInventory(); }
+    }
+    // Geometrie in ganzen "Texeln" (T Bildpunkte je Pixel der Kacheln), damit alles scharf auf dem Pixelraster liegt
+    struct LockGeo { float T, px, py, pw, ph, lx, ly, lw, lh, colW, x0, shear, keyTop, keyBot, chamTop, cylBot, cw, sideX, sideW, closeX, closeS; };
+    LockGeo lockGeo() const {
+        LockGeo g;
+        const float T = g.T = std::max(2.f, std::floor(H * 0.0058f));
+        auto snap = [&](float v) { return std::floor(v / T) * T; };
+        g.pw = snap(std::min(W * 0.88f, H * 1.36f)); g.ph = snap(H * 0.66f);
+        g.px = snap((W - g.pw) * 0.5f); g.py = snap(H * 0.19f);
+        g.lx = snap(g.px + g.pw * 0.06f); g.lw = snap(g.pw * 0.58f); g.ly = snap(g.py + g.ph * 0.07f); g.lh = snap(g.ph * 0.86f);
+        g.x0 = snap(g.lx + g.lw * 0.20f);
+        g.colW = snap((g.lx + g.lw - 6.f * T - g.x0) / float(LOCK_MAX_PINS));
+        g.cw = std::max(6.f, std::floor(g.colW * 0.55f / T)) * T;
+        g.chamTop = g.ly + 6.f * T;
+        g.shear = snap(g.ly + g.lh * 0.50f);
+        g.keyTop = snap(g.ly + g.lh * 0.76f); g.keyBot = g.keyTop + 8.f * T;
+        g.cylBot = g.ly + g.lh - 11.f * T;
+        g.sideX = snap(g.lx + g.lw + g.pw * 0.045f); g.sideW = g.px + g.pw - g.sideX - g.pw * 0.04f;
+        g.closeS = H * 0.055f; g.closeX = g.px + g.pw - g.closeS - H * 0.015f;
+        return g;
+    }
+    float lockPinX(const LockGeo& g, float i) const {  // Mitte des Stifts i (die Stifte stehen rechts im Schloss, der Dietrich kommt von links)
+        const float off = float(LOCK_MAX_PINS - lock.n) * 0.5f;
+        return std::floor((g.x0 + (i + off + 0.5f) * g.colW) / g.T) * g.T;
+    }
+    // Fläche mit einer Kachel auslegen (Kachelgröße cell; am Rand angeschnitten)
+    void lockFill(float x, float y, float w, float h, int tile, float cell, float alpha = 1.f) {
+        for (float yy = 0.f; yy < h; yy += cell)
+            for (float xx = 0.f; xx < w; xx += cell) {
+                const float cw = std::min(cell, w - xx), ch = std::min(cell, h - yy);
+                texRectSub(x + xx, y + yy, cw, ch, tile, 0.f, 0.f, cw / cell, ch / cell, alpha);
+            }
+    }
+    void drawLock() {
+        rect(0, 0, (float)W, (float)H, 0, 0, 0, 0.6f);
+        const LockGeo g = lockGeo();
+        const float T = g.T;
+        const int tIron = TILE_LK0 + LK_IRON, tBrass = TILE_LK0 + LK_BRASS;
+        panelBox(g.px, g.py, g.pw, g.ph);
+        // --- Gehäuse: Eisenplatte mit Rahmen und vier Schrauben ---
+        rect(g.lx - 2 * T, g.ly - 2 * T, g.lw + 4 * T, g.lh + 4 * T, 0.03f, 0.03f, 0.04f, 1.f);
+        lockFill(g.lx, g.ly, g.lw, g.lh, tIron, 16.f * T);
+        rect(g.lx, g.ly, g.lw, T, 1.f, 1.f, 1.f, 0.16f);
+        rect(g.lx, g.ly, T, g.lh, 1.f, 1.f, 1.f, 0.10f);
+        rect(g.lx, g.ly + g.lh - T, g.lw, T, 0.f, 0.f, 0.f, 0.45f);
+        rect(g.lx + g.lw - T, g.ly, T, g.lh, 0.f, 0.f, 0.f, 0.40f);
+        {
+            const float ss = 7.f * T, m = 2.f * T;
+            const float sx[2] = {g.lx + m, g.lx + g.lw - m - ss}, sy[2] = {g.ly + m, g.ly + g.lh - m - ss};
+            for (float x : sx) for (float y : sy) texRect(x, y, ss, ss, TILE_LK0 + LK_SCREW);
+        }
+        // --- Zylinder (Messing) unter der Scherlinie, darin der Schlüsselkanal ---
+        const float cylX = g.x0 - 6.f * T, cylW = g.lx + g.lw - 11.f * T - cylX;
+        rect(cylX - T, g.shear - T, cylW + 2 * T, g.cylBot - g.shear + 2 * T, 0.05f, 0.04f, 0.02f, 1.f);
+        lockFill(cylX, g.shear, cylW, g.cylBot - g.shear, tBrass, 16.f * T);
+        rect(cylX, g.shear, cylW, T, 1.f, 0.93f, 0.62f, 0.55f);                       // Lichtkante = Scherlinie
+        rect(cylX, g.shear + T, cylW, T * 2, 0.f, 0.f, 0.f, 0.18f);
+        rect(cylX, g.cylBot - 2 * T, cylW, 2 * T, 0.f, 0.f, 0.f, 0.35f);
+        // Kanal: von links bis rechts durch den Zylinder, oben Schatten, unten eine helle Lippe
+        const float kx = g.lx + 2.f * T;
+        rect(kx, g.keyTop, cylX + cylW - kx, g.keyBot - g.keyTop, 0.05f, 0.04f, 0.04f, 1.f);
+        rect(kx, g.keyTop, cylX + cylW - kx, T, 0.f, 0.f, 0.f, 0.6f);
+        rect(cylX, g.keyBot, cylW, T, 1.f, 0.9f, 0.6f, 0.35f);
+        const float travel = std::floor(g.lh * 0.16f / T) * T;    // so weit hebt der Dietrich einen Stift
+        const float keyLen = std::floor(((g.keyTop - g.shear) - 3.f * T) / T) * T;
+        const float restTop = g.keyTop - keyLen;                   // Oberkante des unteren Stifts in Ruhe (knapp unter der Scherlinie)
+        const float setLift = restTop - g.shear;                   // eingerastet: genau an der Scherlinie
+        const float dLen = std::floor(g.lh * 0.15f / T) * T;
+        for (int i = 0; i < lock.n; ++i) {
+            const LockPin& p = lock.pin[i];
+            const float cx = lockPinX(g, float(i)), x = cx - g.cw * 0.5f;
+            // Bohrung: dunkel, links Schatten, rechts schwacher Glanz
+            rect(x - T, g.chamTop - T, g.cw + 2 * T, g.keyTop - g.chamTop + T, 0.02f, 0.02f, 0.03f, 1.f);
+            rect(x, g.chamTop, g.cw, g.keyTop - g.chamTop, 0.09f, 0.09f, 0.11f, 1.f);
+            rect(x, g.chamTop, T, g.keyTop - g.chamTop, 0.f, 0.f, 0.f, 0.5f);
+            rect(x + g.cw - T, g.chamTop, T, g.keyTop - g.chamTop, 1.f, 1.f, 1.f, 0.06f);
+            const float lift = p.st == PIN_SET ? setLift : std::floor(p.h * travel / T) * T;
+            const float kTop = restTop - lift, kBot = kTop + keyLen;
+            const float dTop = p.st == PIN_SET ? g.shear - dLen - 4.f * T : kTop - dLen;  // eingerastet: der obere Stift bleibt über der Kante
+            // Feder (zwei Kacheln übereinander, wird gestaucht oder gedehnt)
+            {
+                const float y0 = g.chamTop, y1 = dTop, sh = (y1 - y0) * 0.5f;
+                if (sh > T) { texRect(x, y0, g.cw, sh, TILE_LK0 + LK_SPRING); texRect(x, y0 + sh, g.cw, y1 - y0 - sh, TILE_LK0 + LK_SPRING); }
+            }
+            const float pw = g.cw - 2.f * T, pxl = x + T;
+            texRect(pxl, dTop, pw, dLen, TILE_LK0 + LK_DRIVER);                     // oberer Stift (Stahl)
+            texRect(pxl, kTop, pw, kBot - kTop, TILE_LK0 + LK_KEYPIN);              // unterer Stift (Messing, unten spitz)
+            if (p.st == PIN_HANG) {  // steht oben: leuchtet leicht auf (jetzt tippen!)
+                const float pulse = 0.16f + 0.10f * std::sin(float(clockT) * 30.f);
+                rect(pxl, dTop, pw, kBot - dTop, 1.f, 1.f, 0.9f, pulse);
+            }
+            if (p.st == PIN_SET) {
+                const float fl = (lock.flashPin == i && lock.flashT > 0.f) ? lock.flashT / 0.35f : 0.f;
+                rect(pxl, kTop, pw, kBot - kTop, 1.f, 0.85f, 0.25f, 0.22f + 0.5f * fl);
+                rect(x - 2 * T, g.shear - T, g.cw + 4 * T, T, 1.f, 0.92f, 0.5f, 0.9f);  // goldene Linie an der Kante
+                if (fl > 0.f) for (int k = 0; k < 4; ++k) {                              // Funken
+                    const float a = float(k) * 1.57f + 0.4f, r = (1.f - fl) * g.cw * 0.9f + 2 * T;
+                    rect(std::floor(cx + std::cos(a) * r), std::floor(g.shear + std::sin(a) * r * 0.6f), T, T, 1.f, 0.95f, 0.6f, fl);
+                }
+            }
+        }
+        // --- Dietrich: Griff links, Schaft im Kanal, Haken unter dem gewählten Stift ---
+        {
+            const float shaftY = (g.keyTop + g.keyBot) * 0.5f;            // Mitte des Kanals
+            const float tipX = lockPinX(g, lock.pickX);
+            const LockPin& p = lock.pin[std::max(0, std::min(lock.n - 1, lock.cur))];
+            const bool pushing = p.st == PIN_RISE || p.st == PIN_HANG;
+            const float lift = pushing ? std::floor(p.h * travel / T) * T : 0.f;
+            const float hookX = tipX - 10.5f * T;                         // Kachelspalte 10..11 = Steg des Hakens
+            const float hx = g.px + 2.f * T, hw = 24.f * T;
+            const bool broken = lock.brokenT > 0.f;
+            const float shaftEnd = broken ? g.x0 - 2.f * T : hookX + 9.f * T;
+            for (float x = hx + hw - 3.f * T; x < shaftEnd; x += 16.f * T) {  // Schaft (Zeilen 6..9 der Kachel)
+                const float w = std::min(16.f * T, shaftEnd - x);
+                texRectSub(x, shaftY - 2.f * T, w, 4.f * T, TILE_LK0 + LK_SHAFT, 0.f, 6.f / 16.f, w / (16.f * T), 10.f / 16.f);
+            }
+            texRect(hx, shaftY - 12.f * T, hw, 24.f * T, TILE_LK0 + LK_HANDLE);
+            if (!broken) {
+                const float bendTop = shaftY + 2.f * T - 6.f * T;            // Biegung (Zeilen 10..16) in fester Größe
+                texRectSub(hookX, bendTop, 16.f * T, 6.f * T, TILE_LK0 + LK_HOOK, 0.f, 10.f / 16.f, 1.f, 1.f);
+                const float stemTop = g.keyTop - lift;                      // Spitze berührt die Unterseite des Stifts
+                if (bendTop - stemTop > 0.f) texRectSub(hookX, stemTop, 16.f * T, bendTop - stemTop, TILE_LK0 + LK_HOOK, 0.f, 2.f / 16.f, 1.f, 10.f / 16.f);
+                texRectSub(hookX, stemTop - 2.f * T, 16.f * T, 2.f * T, TILE_LK0 + LK_HOOK, 0.f, 0.f, 1.f, 2.f / 16.f);
+            } else {  // abgebrochene Spitze fällt und verblasst
+                const float k = 1.f - lock.brokenT / 0.8f;
+                texRect(shaftEnd - 4.f * T + k * 6.f * T, shaftY - 10.f * T + k * k * g.lh * 0.3f, 16.f * T, 16.f * T, TILE_LK0 + LK_HOOK, 1.f - k);
+            }
+        }
+        // --- rechts: Dietriche, Anleitung, Fortschritt ---
+        {
+            const float tp = std::max(2.f, std::floor(H * 0.0042f));
+            const float ix = g.sideX, iy = g.ly, is = H * 0.085f;
+            slotBox(ix, iy, is);
+            texRect(ix + is * 0.12f, iy + is * 0.12f, is * 0.76f, is * 0.76f, TILE_LOCKPICK);
+            char t[32]; std::snprintf(t, sizeof t, "%d", lockpickCount());
+            drawTextShadowC(t, ix + is + H * 0.02f + textW(t, tp * 1.4f) * 0.5f, iy + is * 0.5f - 3.5f * tp * 1.4f, tp * 1.4f, 1.f, 1.f, 1.f);
+            const char* help[3] = {"STIFT ANTIPPEN:", "ER SPRINGT HOCH.", "OBEN NOCHMAL TIPPEN."};
+            float ty = iy + is + H * 0.045f, hp = tp;
+            for (const char* hl : help) while (hp > 1.f && textW(lang::tr(hl), hp) > g.sideW) hp -= 1.f;
+            for (const char* hl : help) { drawText(hl, ix, ty, hp, 0.82f, 0.82f, 0.90f, 1.f); ty += hp * 10.f; }
+            // Fortschritt: je Stift ein Kästchen, eingerastete golden
+            const float bs = std::floor(H * 0.034f), bg = std::floor(H * 0.012f);
+            float bx = ix;
+            ty += hp * 4.f;
+            for (int i = 0; i < lock.n; ++i, bx += bs + bg) {
+                const bool on = lock.pin[i].st == PIN_SET;
+                bevel(bx, ty, bs, bs, on ? 0.95f : 0.22f, on ? 0.76f : 0.22f, on ? 0.28f : 0.26f, 1.f);
+            }
+            const char* st = nullptr; float r = 1.f, gg = 1.f, b = 1.f;
+            if (lock.doneT >= 0.f) { st = "GEKNACKT!"; r = 0.55f; gg = 1.f; b = 0.55f; }
+            else if (lock.outT >= 0.f) { st = "KEINE DIETRICHE MEHR"; r = 1.f; gg = 0.45f; b = 0.4f; }
+            else if (lock.brokenT > 0.f) { st = "DIETRICH ZERBROCHEN"; r = 1.f; gg = 0.45f; b = 0.4f; }
+            if (st) {
+                float sp = tp * 1.2f;
+                while (sp > 1.f && textW(lang::tr(st), sp) > g.sideW) sp -= 1.f;
+                drawText(st, ix, g.ly + g.lh - 8.f * sp, sp, r, gg, b, 1.f);
+            }
+        }
+        {   // Schließen (X)
+            const float x = g.closeX, y = g.py + H * 0.015f, cs = g.closeS, d = cs * 0.22f, th = cs * 0.1f;
+            slotBox(x, y, cs, false, true);
+            line(x + cs * 0.5f - d, y + cs * 0.5f - d, x + cs * 0.5f + d, y + cs * 0.5f + d, th, 1, 1, 1, 1.f);
+            line(x + cs * 0.5f - d, y + cs * 0.5f + d, x + cs * 0.5f + d, y + cs * 0.5f - d, th, 1, 1, 1, 1.f);
+        }
+        drawItemLabel(lang::tr("VERSCHLOSSENE TRUHE"), g.py - H * 0.02f);
+    }
+    void lockTap(float x, float y) {
+        const LockGeo g = lockGeo();
+        if (x >= g.closeX && x <= g.closeX + g.closeS && y >= g.py + H * 0.015f && y <= g.py + H * 0.015f + g.closeS) { sfx.playFx(FX_CLICK, 0.5f); closeInventory(); return; }
+        if (y < g.ly || y > g.ly + g.lh) return;
+        for (int i = 0; i < lock.n; ++i) {
+            const float cx = lockPinX(g, float(i));
+            if (std::fabs(x - cx) <= g.colW * 0.5f) { lockAct(i); return; }
+        }
+    }
+
     struct SawGeo { float s, g, step, x0, top, gridW, gridH, detX, detW, cs, costY, btnY, btnH, closeX, closeS; };
     SawGeo sawGeo() const {
         SawGeo b;
@@ -14185,7 +14726,7 @@ struct Game {
             for (Stack& st : kv.second.slots) inv.ext.push_back(&st);
         }
     }
-    void openScreen(int mode) {  // 0 Inventar, 1 Werkbank, 2 Ofen, 3 Truhe, 5 Amboss, 6 Grabstein, 7 Rucksack, 8 Recycler, 9 Sägetisch (ab 1.69)
+    void openScreen(int mode) {  // 0 Inventar, 1 Werkbank, 2 Ofen, 3 Truhe, 5 Amboss, 6 Grabstein, 7 Rucksack, 8 Recycler, 9 Sägetisch (ab 1.69), 10 Schloss (ab 2.06)
         screenMode = mode;
         invOpen = true;
         releaseAll();
@@ -14484,6 +15025,7 @@ struct Game {
                 rect(std::floor(sx), std::floor(sy), sz, sz, 1.f, 1.f, 0.95f, starA * tw * std::min(1.f, d[1] * 6.f));
             }
         }
+        if (starA > 0.01f) drawMeteors(project, starA);  // ab 2.06 Sternschnuppen
         if (aurora * starA > 0.01f && ashSky < 0.98f && wxHide < 0.98f) drawAurora(project, aurora * starA * (1.f - ashSky) * (1.f - wxHide), ds.night);  // Polarlichter (ab 1.71 überall außer in der Ascheöde)
         // ab 1.47: Sonne und Mond sind feste Flächen am Himmel (vier Ecken in Weltrichtungen projiziert),
         // sie drehen sich also nicht mehr mit dem Blick mit; der quadratische Schein um die Sonne ist weg.
@@ -14520,6 +15062,43 @@ struct Game {
     // Wehende Vorhänge am Nordhimmel. Ab 1.71 sieht jede Nacht anders aus: zu Beginn der Nacht wird eine Spielart gewürfelt
     // (Farben aus 6 Paletten, grün, violett, blau, blaugrün, grün-violett, grün-rosa, dazu Zahl, Lage, Höhe und Tempo der Bänder
     // und wo im Vorhang die Farben ineinander übergehen).
+    // ab 2.06 Sternschnuppen: in klaren Nächten alle 6 bis 24 Sekunden eine, irgendwo am Himmel; sie zieht schräg nach unten,
+    // mit einem Schweif, der hinter dem hellen Kopf verblasst, und ist nach knapp einer Sekunde wieder weg
+    struct Meteor { float az, el, daz, del, t0, dur; };
+    std::vector<Meteor> meteors;
+    double meteorNext = 8.0;
+    template <class Proj> void drawMeteors(Proj&& project, float starA) {
+        if (starA < 0.5f) { meteorNext = std::max(meteorNext, clockT + 3.0); }
+        else if (clockT >= meteorNext && meteors.size() < 3) {
+            Meteor m;
+            m.az = frand() * 6.2832f; m.el = 0.45f + 0.65f * frand();
+            m.daz = (0.40f + 0.35f * frand()) * (frand() < 0.5f ? -1.f : 1.f); m.del = -(0.15f + 0.25f * frand());
+            m.t0 = float(clockT); m.dur = 0.55f + 0.5f * frand();
+            meteors.push_back(m);
+            meteorNext = clockT + 6.0 + 18.0 * frand();
+        }
+        auto dir = [](float az, float el, float o[3]) { o[0] = std::cos(el) * std::cos(az); o[1] = std::sin(el); o[2] = std::cos(el) * std::sin(az); };
+        const float th = std::max(2.f, std::floor(H * 0.0034f));
+        for (size_t i = 0; i < meteors.size();) {
+            const Meteor& m = meteors[i];
+            const float k = (float(clockT) - m.t0) / m.dur;
+            if (k >= 1.f || k < 0.f) { meteors.erase(meteors.begin() + long(i)); continue; }
+            const float fade = std::sin(k * 3.14159265f) * starA;
+            const int SEG = 7;
+            for (int sgi = 0; sgi < SEG; ++sgi) {  // Schweif in Stücken: hinten blass und dünn, vorn hell
+                const float a0 = std::max(0.f, k - 0.40f * float(SEG - sgi) / SEG), a1 = std::max(0.f, k - 0.40f * float(SEG - sgi - 1) / SEG);
+                float d0[3], d1[3], x0, y0, x1, y1;
+                dir(m.az + m.daz * a0, m.el + m.del * a0, d0); dir(m.az + m.daz * a1, m.el + m.del * a1, d1);
+                if (d0[1] < 0.03f || !project(d0, x0, y0) || !project(d1, x1, y1)) continue;
+                const float w = float(sgi + 1) / SEG;
+                line(x0, y0, x1, y1, th * (0.5f + 0.7f * w), 1.f, 0.97f, 0.88f, fade * w * w);
+            }
+            float dh[3], hx, hy;
+            dir(m.az + m.daz * k, m.el + m.del * k, dh);
+            if (dh[1] > 0.03f && project(dh, hx, hy)) rect(std::floor(hx - th), std::floor(hy - th), th * 2.f, th * 2.f, 1.f, 1.f, 0.95f, fade);
+            ++i;
+        }
+    }
     float aurora = 0.f;
     bool auroraInit = false;
     void updateAurora(float dt) {
@@ -14527,7 +15106,7 @@ struct Game {
         aurora += (1.f - aurora) * std::min(1.f, dt * 0.4f);  // (die Ascheöde blendet sie in drawSky aus)
     }
     struct AurBand { float az0, span, elev, height, speed, ph, freq; };
-    struct AurVariant { int n = 3; AurBand b[4]; float lo[3], mid[3], hi[3]; float split = 0.5f, amp = 1.f, hueJ = 0.f; };
+    struct AurVariant { int n = 3; AurBand b[6]; float lo[3], mid[3], hi[3]; float split = 0.5f, amp = 1.f, hueJ = 0.f; };
     AurVariant aurVar;
     bool aurValid = false;
     float aurPrevNight = 0.f;
@@ -14543,12 +15122,15 @@ struct Game {
         aurPalette = palette >= 0 ? palette % 6 : int(frand() * 6.f) % 6;
         AurVariant& v = aurVar;
         for (int c = 0; c < 3; ++c) { v.lo[c] = PAL[aurPalette][0][c]; v.mid[c] = PAL[aurPalette][1][c]; v.hi[c] = PAL[aurPalette][2][c]; }
-        v.n = 2 + int(frand() * 3.f) % 3;
+        // ab 2.06 nicht mehr nur im Norden: 3 bis 6 Vorhänge, verstreut über den ganzen Himmel (jeder in seinem Abschnitt,
+        // dort zufällig verschoben, verschieden lang und hoch)
+        v.n = 3 + int(frand() * 4.f) % 4;
+        const float base = frand() * 6.2832f, sector = 6.2832f / float(v.n);
         for (int i = 0; i < v.n; ++i) {
             AurBand& b = v.b[i];
-            b.span = 1.0f + 1.2f * frand();
-            b.az0 = -1.5708f - b.span * 0.5f + (frand() - 0.5f) * 1.6f;  // um Norden herum
-            b.elev = 0.20f + 0.30f * frand();
+            b.span = 0.7f + 0.9f * frand();
+            b.az0 = base + sector * (float(i) + 0.5f + (frand() - 0.5f) * 0.5f) - b.span * 0.5f;
+            b.elev = 0.16f + 0.36f * frand();
             b.height = 0.18f + 0.24f * frand();
             b.speed = (0.12f + 0.20f * frand()) * (frand() < 0.5f ? -1.f : 1.f);
             b.ph = frand() * 6.2832f;
@@ -15364,6 +15946,7 @@ struct Game {
             invY = y;
             if (screenMode == 4) { bookTap(x, y); return; }
             if (screenMode == 9) { sawTap(x, y); return; }  // ab 1.69
+            if (screenMode == 10) { lockTap(x, y); return; }  // ab 2.06
             layoutScreen(uiSlots, nullptr);
             int hit = -1;
             for (size_t i = 0; i < uiSlots.size(); ++i) {

@@ -278,12 +278,14 @@ inline const std::vector<Entry>& basics() {
          "Waende und Decke sind aus einer Ziegelart, der Boden aus einer Holzart und alle Moebel aus einer anderen. An den Waenden stehen ein Tisch mit Fackel und Stuehlen, "
          "eine Werkbank, ein Ofen und eine Truhe, manchmal auch Kommode, Bank oder Couch.\n"
          "Die Truhe enthaelt 1 bis 3 Diamanten, 5 bis 10 Eisenbarren, 3 bis 5 Goldbarren, 5 bis 15 Kohle, bis zu 5 Stoff und 1 bis 3 Chitinverbaende, "
-         "mit je 10 Prozent eine Kette mit Bonus und einen Feuer-, Frost- oder Blitzkern.",
+         "mit je 10 Prozent eine Kette mit Bonus und einen Feuer-, Frost- oder Blitzkern.\n"
+         "Die Truhe ist verschlossen, bis man sie zum ersten Mal mit einem Dietrich knackt, siehe SCHLOSSKNACKEN. Danach bleibt sie offen und ist eine ganz normale Truhe. Verschlossen laesst sie sich auch nicht abbauen.",
          "Rarely, about as rare as the floating islands, there are small rooms deep underground. They are built entirely into the rock and never block a cave, and a short passage leads in from a cave.\n"
          "Walls and ceiling are made of one kind of brick, the floor of one kind of wood and all furniture of another. Along the walls stand a table with a torch and chairs, "
          "a crafting table, a furnace and a chest, sometimes also a dresser, bench or couch.\n"
          "The chest holds 1 to 3 diamonds, 5 to 10 iron ingots, 3 to 5 gold ingots, 5 to 15 coal, up to 5 cloth and 1 to 3 chitin bandages, "
-         "and with 10 percent each a bonus necklace and a fire, frost or lightning core."},
+         "and with 10 percent each a bonus necklace and a fire, frost or lightning core.\n"
+         "The chest is locked until you pick it open for the first time with a lockpick, see LOCKPICKING. After that it stays open and is a normal chest. While locked it cannot be mined either."},
         {GLASS, 0, -1, "WELT-EINSTELLUNGEN ZUM TESTEN", "WORLD SETTINGS FOR TESTING",
          "Einstellungen je Welt, unter EINZELSPIELER beim Zahnrad.\n"
          "NOCLIP: keine Schwerkraft, man fliegt durch alle Bloecke. Der Joystick bewegt in Blickrichtung, die Hoehensteuerung wie im Ballon hebt und senkt. "
@@ -320,7 +322,7 @@ inline const std::vector<Entry>& basics() {
          "Tiere, Gegner und Gegenstaende werfen einen weichen runden Schatten, besiegte Tiere kippen um und verblassen.\n"
          "RENDERQUALITAET in den Optionen unter GRAFIK: 100 zeichnet die Welt in voller Aufloesung, kleinere Werte bis 50 zeichnen sie mit so viel Prozent der Aufloesung und vergroessern sie dann auf den ganzen Bildschirm. Das spart auf hochaufloesenden Handys viel Leistung, die Bedienelemente bleiben scharf.\n"
          "Die Wolken sind flache Scheiben an der obersten Baugrenze und ziehen langsam mit dem Wind.\n"
-         "Farbe und Nebel: Der Nebel nimmt die Farbe des Himmels in Blickrichtung an, so gluehen ferne Berge Richtung Sonnenuntergang orange. Dazu kommen etwas mehr Kontrast, eine leichte goldene Toenung am Morgen und Abend, eine kuehle in der Nacht und ein sanft dunklerer Bildrand.\n"
+         "Farbe und Nebel: Der Nebel nimmt die Farbe des Himmels in Blickrichtung an, so gluehen ferne Berge Richtung Sonnenuntergang orange. Mit KONTRAST unter GRAFIK auf HOCH kommen dazu etwas mehr Kontrast, eine leichte goldene Toenung am Morgen und Abend, eine kuehle in der Nacht und ein sanft dunklerer Bildrand. Auf NORMAL, der Vorgabe, bleiben die Farben ohne diese Abstimmung, das spart auch etwas Leistung.\n"
          "Ecken-Schatten: In Ecken und an Kanten wird es weich dunkler, gleichmaessig ueber die ganze Flaeche verlaufend. Laub, Stufen, Treppen, Moebel und Zaeune werfen halb so starke Schatten. Moebel, Zaeune und Stufen sind unten am Boden dunkler, Gras und Pflanzen am Fuss. Auch die ferne Landschaft hat dunklere Talboeden und Felsfuesse.\n"
          "Deine Bewegung, die der Tiere und die von Gegenstaenden wird in festen kleinen Teilschritten berechnet. So bleibt alles gleich schnell, auch wenn das Handy kurz weniger Bilder schafft, und nichts faellt durch den Boden.\n"
          "Der LEISTUNGSMODUS spart zusaetzlich: weniger Partikel und Tiere der Umgebung, keine Wolken und keine Schatten, einfachere Baumkronen, keine Farbabstimmung und kein dunkler Bildrand.\n"
@@ -332,7 +334,7 @@ inline const std::vector<Entry>& basics() {
          "Animals, enemies and items cast a soft round shadow, defeated animals topple over and fade.\n"
          "RENDER QUALITY in the options under GRAPHICS: 100 draws the world at full resolution, lower values down to 50 draw it at that percentage of the resolution and then enlarge it to the whole screen. This saves a lot of power on high-resolution phones while the controls stay sharp.\n"
          "The clouds are flat sheets at the top build limit and drift slowly with the wind.\n"
-         "Colour and fog: the fog takes on the sky colour in the direction you look, so distant mountains towards the sunset glow orange. On top come a bit more contrast, a slight golden tint in the morning and evening, a cool one at night and a softly darker image edge.\n"
+         "Colour and fog: the fog takes on the sky colour in the direction you look, so distant mountains towards the sunset glow orange. With CONTRAST under GRAPHICS set to HIGH, you also get a bit more contrast, a slight golden tint in the morning and evening, a cool one at night and a softly darker image edge. On NORMAL, the default, the colours stay without this grading, which also saves some power.\n"
          "Corner shadows: corners and edges get softly darker, blending evenly across the whole face. Leaves, slabs, stairs, furniture and fences cast half as strong shadows. Furniture, fences and slabs are darker at the bottom near the ground, grass and plants at their base. The distant landscape also has darker valley floors and cliff bases.\n"
          "Your movement, that of animals and that of items is calculated in small fixed steps. Everything keeps the same speed even when the phone briefly manages fewer frames, and nothing falls through the ground.\n"
          "PERFORMANCE MODE saves even more: fewer particles and less wildlife, no clouds and no shadows, simpler tree tops, no colour adjustment and no darker image edge.\n"
@@ -424,13 +426,35 @@ inline const std::vector<Entry>& basics() {
          "Treppen nebeneinander verbinden sich um die Ecke zu Innen- und Aussenecken, so entstehen schoene Daecher.",
          "Stairs face their high side in the direction you look. Placed against the underside of a block or the upper half of a side face, they hang upside down.\n"
          "Stairs next to each other join around corners into inner and outer corners, which makes nice roofs."},
-        {SNOW, 0, -1, "POLARLICHTER", "NORTHERN LIGHTS",
-         "Nachts wehen Polarlichter am Nordhimmel, in allen Biomen.\n"
-         "Jede Nacht sehen sie anders aus: mal gruen, mal violett, blau, blaugruen oder mit rosa Spitzen, mit zwei bis vier Baendern, "
-         "anderer Hoehe und anderen Uebergaengen.",
-         "At night northern lights wave across the northern sky, in all biomes.\n"
-         "Every night they look different: green, violet, blue, blue-green or with pink tips, with two to four bands, "
-         "different heights and different transitions."},
+        {SNOW, 0, -1, "POLARLICHTER UND STERNSCHNUPPEN", "NORTHERN LIGHTS AND SHOOTING STARS",
+         "Nachts wehen Polarlichter am Himmel, in allen Biomen. Sie stehen nicht nur im Norden, sondern verstreut in allen Richtungen: drei bis sechs Vorhaenge, jeder an einer anderen Stelle, verschieden lang und verschieden hoch.\n"
+         "Jede Nacht sehen sie anders aus: mal gruen, mal violett, blau, blaugruen oder mit rosa Spitzen, mit anderen Uebergaengen.\n"
+         "In klaren Naechten zieht etwa alle 6 bis 24 Sekunden eine Sternschnuppe ueber den Himmel: ein heller Punkt mit einem Schweif, der nach knapp einer Sekunde verglueht.",
+         "At night northern lights wave across the sky, in all biomes. They are not only in the north but scattered in all directions: three to six curtains, each in a different place, of different length and height.\n"
+         "Every night they look different: green, violet, blue, blue-green or with pink tips, with different transitions.\n"
+         "On clear nights a shooting star crosses the sky about every 6 to 24 seconds: a bright point with a tail that burns out after almost a second."},
+        // ab 2.06
+        {XITEM, XI_LOCKPICK, -1, "SCHLOSSKNACKEN", "LOCKPICKING",
+         "Die Truhen der unterirdischen Raeume sind verschlossen. Zum Oeffnen braucht man einen Dietrich: An der Werkbank werden aus 1 Eisenbarren 4 Dietriche. Er muss nicht in der Hand liegen, es reicht ein Dietrich irgendwo im Inventar oder im Rucksack.\n"
+         "Tippt man die Truhe an, erscheint das Schloss: drei bis fuenf Stifte mit Federn, jede Truhe mit ihrem eigenen Schloss. Einen Stift antippen: Der Dietrich drueckt ihn hoch, dort bleibt er einen kurzen Moment stehen und leuchtet auf. Genau dann noch einmal antippen, und er rastet ein und wird golden.\n"
+         "Zu frueh oder zu spaet getippt, faellt der Stift zurueck. Dabei bricht der Dietrich manchmal ab, etwa jedes dritte Mal. Dann fallen auch alle schon eingerasteten Stifte zurueck, und es geht mit dem naechsten Dietrich weiter.\n"
+         "Jeder Stift bleibt verschieden lange oben und faellt verschieden schnell. Sind alle eingerastet, ist das Schloss geknackt, der Dietrich wird dabei verbraucht. Die Truhe oeffnet sich und bleibt von da an offen.\n"
+         "Das X oben rechts bricht ab, eingerastete Stifte gehen dabei verloren. Mit Controller waehlt das Steuerkreuz den Stift, A tippt ihn an.",
+         "The chests of the underground rooms are locked. To open one you need a lockpick: at the crafting table 1 iron ingot makes 4 lockpicks. It does not have to be in your hand, a lockpick anywhere in the inventory or the backpack is enough.\n"
+         "Tap the chest and the lock appears: three to five pins with springs, each chest with its own lock. Tap a pin: the lockpick pushes it up, it stays there for a short moment and lights up. Tap it again right then and it clicks into place and turns golden.\n"
+         "Tap too early or too late and the pin drops back. Sometimes the lockpick breaks, about every third time. Then all pins already set drop back as well, and you continue with the next lockpick.\n"
+         "Every pin stays up for a different time and drops at a different speed. Once all are set, the lock is picked and the lockpick is used up. The chest opens and stays open from then on.\n"
+         "The X at the top right gives up, set pins are lost. With a controller the d-pad picks the pin and A taps it."},
+        {COBBLE, 0, -1, "NACHRUECKEN", "AUTO REFILL",
+         "Ist der Stapel in der Hand aufgebraucht, etwa der letzte Block gesetzt, das letzte Essen gegessen oder der letzte Stein geschossen, oder zerbricht ein Werkzeug, rueckt dasselbe von selbst nach.\n"
+         "Zuerst aus dem Inventar, dann aus dem Rucksack. Bei Werkzeugen, Waffen und Ruestung reicht dieselbe Sorte, die Abnutzung darf anders sein. Die anderen Plaetze der Schnellleiste bleiben, wie sie sind.",
+         "When the stack in your hand runs out, for example the last block placed, the last food eaten or the last stone shot, or a tool breaks, the same item moves up by itself.\n"
+         "First from the inventory, then from the backpack. For tools, weapons and armour the same kind is enough, the wear may differ. The other hotbar slots stay as they are."},
+        {GRASS, 0, -1, "WELTEN EXPORTIEREN UND IMPORTIEREN", "EXPORTING AND IMPORTING WORLDS",
+         "Eine Welt laesst sich als Datei sichern oder weitergeben. Unter EINZELSPIELER beim Zahnrad einer Welt steht neben SPEICHERN der Knopf EXPORTIEREN. Android fragt dann, wo die Datei hin soll, etwa in die Downloads oder in einen Cloud-Ordner. Die Datei endet auf .dvw und enthaelt die ganze Welt mit Einstellungen und Vorschaubild.\n"
+         "Oben rechts in der Weltenauswahl holt IMPORTIEREN eine solche Datei wieder herein. Das geht nur, wenn einer der drei Weltplaetze frei ist, sonst ist der Knopf grau. Die Welt kommt in den ersten freien Platz.",
+         "A world can be saved as a file or passed on. Under SINGLEPLAYER at the gear of a world there is the EXPORT button next to SAVE. Android then asks where the file should go, for example into downloads or a cloud folder. The file ends in .dvw and contains the whole world with settings and preview image.\n"
+         "At the top right of the world selection, IMPORT brings such a file back in. This only works if one of the three world slots is free, otherwise the button is grey. The world goes into the first free slot."},
         {GLASS_PANE, 0, -1, "GLASSCHEIBEN", "GLASS PANES",
          "Eine Glasscheibe steht quer zur Blickrichtung, am nahen Rand, in der Mitte oder am fernen Rand des Blocks.\n"
          "Auf den Boden zielen: sie kommt genau dorthin. Auf eine Wand zielen: sie kommt direkt an die Wand.\n"
@@ -604,6 +628,7 @@ inline int mobIconTile(int m) {
         case MOB_WARDEN: return TILE_EYE0; case MOB_SALTCRAB: return TILE_SALC_FRONT;  // ab 1.85
         case MOB_RFOX: return TILE_RFX0;  // ab 1.89
         case MOB_ORCA: return TILE_ORCA0;  // ab 1.90 (Kopfabschnitt der Seite)
+        case MOB_SFOX: return TILE_SFX0;  // ab 2.06
         default: return TILE_JF_SIDE;  // ab 1.75
     }
 }
@@ -654,6 +679,8 @@ inline const MobText& mobText(int m) {
          "Lives only in the rustwood: a fox in fox colours, red-orange with a light chest, dark paws and a white tail tip. Fights back when attacked. Health: 200 HP. Damage: 40 HP per hit without armour. Drops: 1 to 3 meat and 1 to 3 leather."},
         {"ORCA", "ORCA", "Lebt im Ozean, in tiefem Wasser: schwarz mit weissem Bauch und weissem Fleck hinter dem Auge, eine hohe Rueckenflosse, etwa vier Bloecke lang. Schwimmt in allen Tiefen umher, taucht ab und zu auf und ruft leise, was man nur in seiner Naehe im Wasser hoert. Wehrt sich, wenn man ihn angreift: Dann verfolgt er dich eine halbe Minute lang im Wasser. An Land kann er nicht. Leben: 500 HP. Schaden: 60 HP je Biss ohne Ruestung. Beute: 8 bis 16 Walfett.",
          "Lives in the ocean, in deep water: black with a white belly and a white patch behind the eye, a tall dorsal fin, about four blocks long. Swims around at all depths, surfaces now and then and calls softly, which you only hear in the water close to it. Fights back when attacked: then it chases you through the water for half a minute. It cannot go on land. Health: 500 HP. Damage: 60 HP per bite without armour. Drops: 8 to 16 whale blubber."},
+        {"SCHNEEFUCHS", "SNOW FOX", "Lebt im Winterwald, oft neben Pinguinen: ein kleiner Fuchs mit weissem Fell, das im Schnee kaum auffaellt, grauen Pfoten und dunkler Nase. Wehrt sich, wenn man ihn angreift. Leben: 200 HP. Schaden: 40 HP je Treffer ohne Ruestung. Beute: 1 bis 3 Fleisch und 1 bis 3 Leder.",
+         "Lives in the winter forest, often next to penguins: a small fox with white fur that barely stands out in the snow, grey paws and a dark nose. Fights back when attacked. Health: 200 HP. Damage: 40 HP per hit without armour. Drops: 1 to 3 meat and 1 to 3 leather."},
     };
     return T[std::max(0, std::min(MOB_COUNT - 1, m))];
 }
@@ -702,6 +729,8 @@ inline void xitemDesc(int k, const char*& de, const char*& en) {
                                  en = "Dropped when breaking grass in the rustwood and rust grass blocks, like the other grass seeds. Sow on dirt: becomes a rust grass block. With 4 white granulate it makes orange granulate."; break;
         case XI_RUST_GRASS: de = "Orange-braunes Gras wie im Rosthain. Entsteht aus Rostgrassamen auf Erde. Beim Abbau gibt es Erde und manchmal Rostgrassamen.";
                             en = "Orange-brown grass like in the rustwood. Grows from rust grass seeds on dirt. Breaking it gives dirt and sometimes rust grass seeds."; break;
+        case XI_LOCKPICK: de = "An der Werkbank werden aus 1 Eisenbarren 4 Dietriche. Damit knackt man die verschlossenen Truhen der unterirdischen Raeume, siehe SCHLOSSKNACKEN. Er wird beim Knacken verbraucht und kann vorher abbrechen.";
+                          en = "At the crafting table 1 iron ingot makes 4 lockpicks. They pick the locked chests of the underground rooms, see LOCKPICKING. One is used up per lock and can break before that."; break;
         case XI_WHALE_FAT: de = "Vom Orca, 8 bis 16 Stueck. Brennt im Ofen so lange wie Kohle, 80 Sekunden, und treibt wie Kohle den Polymerisator an.";
                            en = "From the orca, 8 to 16 pieces. Burns in the furnace as long as coal, 80 seconds, and powers the polymerizer like coal."; break;
         case XI_SULFUR_NECKLACE: de = "Aus dem Schwefelkern und 1 Garn. Als Accessoire getragen schadet dir der Schwefelsud nicht mehr. Unter der Oberflaeche geht trotzdem die Luft aus.";

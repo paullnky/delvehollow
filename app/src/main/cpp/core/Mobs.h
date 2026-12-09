@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_SPIDER = 14 /* ab 1.75 Spinne (Spinnenhöhle) */, MOB_QUEEN = 15 /* ab 1.75 Spinnenkönigin */, MOB_WALKER = 16 /* ab 1.81 Basaltkoloss */, MOB_EYE = 17 /* ab 1.81 Glimmauge */, MOB_WARDEN = 18 /* ab 1.85 Basaltkönig (Endgegner der Basaltfestung) */, MOB_SALTCRAB = 19 /* ab 1.85 Salzkrabbe */, MOB_RFOX = 20 /* ab 1.89 Fuchs im Rosthain */, MOB_ORCA = 21 /* ab 1.90 Orca (Ozean) */, MOB_COUNT };
+enum MobType : uint8_t { MOB_SCORPION = 0, MOB_PENGUIN = 1, MOB_BOAR = 2 /* bis 1.30 Reh: alte Rehe werden beim Laden zu Wildschweinen */, MOB_CROC = 3, MOB_CRYPT = 4 /* bis 1.43 Grottenratte: alte Ratten werden beim Laden zu Gruftschreitern */, MOB_FOX = 5, MOB_CRAB = 6, MOB_LYNX = 7 /* ab 1.52 Azurluchs (Azurwald) */, MOB_GHOST = 8 /* ab 1.53 Geist (nachts im Dunkeln) */, MOB_EAGLE = 9 /* ab 1.61 Goldadler (fliegende Inseln) */, MOB_JELLY = 10 /* ab 1.62 Qualle (Seen und Flüsse) */, MOB_MUMMY = 11 /* ab 1.72 Mumie (nachts in der Wüste) */, MOB_TROLL = 12 /* ab 1.73 Troll (nachts in den Wäldern) */, MOB_YETI = 13 /* ab 1.73 Yeti (nachts im Winterwald) */, MOB_SPIDER = 14 /* ab 1.75 Spinne (Spinnenhöhle) */, MOB_QUEEN = 15 /* ab 1.75 Spinnenkönigin */, MOB_WALKER = 16 /* ab 1.81 Basaltkoloss */, MOB_EYE = 17 /* ab 1.81 Glimmauge */, MOB_WARDEN = 18 /* ab 1.85 Basaltkönig (Endgegner der Basaltfestung) */, MOB_SALTCRAB = 19 /* ab 1.85 Salzkrabbe */, MOB_RFOX = 20 /* ab 1.89 Fuchs im Rosthain */, MOB_ORCA = 21 /* ab 1.90 Orca (Ozean) */, MOB_SFOX = 22 /* ab 2.06 Schneefuchs (Winterwald) */, MOB_COUNT };
 // ab 1.81 Wesen der Schwefeltiefe (eigenes Verhalten im Spiel: Ausholen und Seitschlag bzw. Schweben und Nebelkugeln)
 inline bool sulfurMob(int t) { return t == 16 || t == 17 || t == 18; }  // ab 1.85 auch der Basaltkönig
 // ab 1.72: Gruftschreiter und Mumie jagen den Spieler von sich aus und verhalten sich gleich; ab 1.73 auch Troll und Yeti
@@ -21,7 +21,7 @@ inline bool nightHunter(int t) { return t == 8 /* MOB_GHOST */ || t == 11 || t =
 inline bool skinHumanoid(int t) { return t == 11 || t == 12 || t == 13; }
 // Verhalten bei einem Treffer: der Gruftschreiter greift ohnehin an; diese Tiere wehren sich (verfolgen und beißen wie die Ratte),
 // die übrigen (Pinguin) laufen weg.
-inline bool mobDefends(int t) { return t == MOB_ORCA /* ab 1.90 */ || t == MOB_FOX || t == MOB_RFOX || t == MOB_LYNX || t == MOB_CRAB || t == MOB_SALTCRAB || t == MOB_BOAR || t == MOB_SCORPION || t == MOB_EAGLE; }
+inline bool mobDefends(int t) { return t == MOB_ORCA /* ab 1.90 */ || t == MOB_FOX || t == MOB_RFOX || t == MOB_SFOX || t == MOB_LYNX || t == MOB_CRAB || t == MOB_SALTCRAB || t == MOB_BOAR || t == MOB_SCORPION || t == MOB_EAGLE; }
 
 struct MobInfo {
     float radius, height;  // Kollision und Treffer: halbe Breite, Höhe
@@ -54,6 +54,7 @@ inline const MobInfo& mobInfo(int t) {
         {0.50f, 0.50f, 0.70f, 14.f, 1.3f},    // Salzkrabbe (ab 1.85): wie die Krabbe
         {0.30f, 0.95f, 1.15f, 9.f, 1.0f},     // Fuchs (ab 1.89, Rosthain): wie der Rubinfuchs
         {0.75f, 0.90f, 2.4f, 0.f, 1.0f},      // Orca (ab 1.90): etwa 4 Blöcke lang, schwimmt (eigenes Verhalten)
+        {0.28f, 0.88f, 1.15f, 9.f, 0.92f},    // Schneefuchs (ab 2.06, Winterwald): wie der Rubinfuchs, etwas kleiner
     };
     return I[t];
 }
@@ -79,6 +80,7 @@ struct Mob {
     float climb = 0;       // ab 1.75 Spinne: > 0 = klettert gerade eine Wand hoch
     float sink = 0;        // Krabbe: 0 = oben, 1 = halb im Sand (nur fürs Aussehen)
     float vanish = -1.f;   // Geist (ab 1.53): >= 0 = versinkt gerade im Boden (so viele Blöcke tief)
+    float holdT = 0.f;     // ab 2.06 Geist: steht so lange still vor dem Spieler (statt hinein- und zurückzuschweben)
     bool onGround = false;
     // ab 1.61 Goldadler: 0 = sitzt, 1 = fliegt zu einer Insel, 2 = greift an; Ziel (Landeplatz), Flügelschlag, Neigung des Körpers
     uint8_t mode = 0;
@@ -166,9 +168,11 @@ inline void mobUpdateStep(Mob& m, float dt, const S& solid, const L& liquid, con
     float d = m.targetYaw - m.yaw;
     while (d > PI) d -= 2 * PI;
     while (d < -PI) d += 2 * PI;
-    const float turn = (m.chaseT > 0.f ? 7.f : 3.f) * dt;
+    // ab 2.06 der Geist dreht sich ruhig (er schwebt; schnelles Herumdrehen um den nahen Spieler sah wie Flackern aus)
+    const float turn = (m.type == MOB_GHOST ? 2.2f : m.chaseT > 0.f ? 7.f : 3.f) * dt;
     m.yaw += std::max(-turn, std::min(turn, d));
     float want = walking ? mi.speed * (m.chaseT > 0.f ? 2.6f + 0.6f * m.rage : (m.panicT > 0.f ? 2.2f : 1.f)) : 0.f;  // jagende Ratte: ~3,2 Blöcke/s
+    if (m.holdT > 0.f) { m.holdT -= dt; want = 0.f; }
     // ab 1.73 schwimmen: im Wasser langsamer, der Kopf bleibt über Wasser (ab 1.89 das Magmakrokodil ebenso in Lava)
     const bool ls = lavaSwimmer(m.type);
     auto swimIn = [&](int x, int y, int z) { return water(x, y, z) || (ls && lava(x, y, z)); };
@@ -551,7 +555,7 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
         }
         P.push_back(limb({-0.50f, 0.75f, -0.125f, -0.25f, 1.50f, 0.125f}, T0 + SKN_ARM_F, T0 + SKN_ARM_B, T0 + SKN_ARM_S, -0.375f, 1.40f, 0.f, armL));
         P.push_back(limb({0.25f, 0.75f, -0.125f, 0.50f, 1.50f, 0.125f}, T0 + SKN_ARM_F, T0 + SKN_ARM_B, T0 + SKN_ARM_S, 0.375f, 1.40f, 0.f, armR));
-    } else if (m.type == MOB_FOX || m.type == MOB_RFOX) {  // Rubinfuchs nach der Vorlage: rotes Fell, helle Brust und Schnauze, dunkle Pfoten, Schwanz mit heller Spitze
+    } else if (m.type == MOB_FOX || m.type == MOB_RFOX || m.type == MOB_SFOX) {  // ab 2.06 auch der Schneefuchs (weißes Fell)  // Rubinfuchs nach der Vorlage: rotes Fell, helle Brust und Schnauze, dunkle Pfoten, Schwanz mit heller Spitze
         const size_t foxFirst = P.size();  // ab 1.89: der Fuchs im Rosthain bekommt dieselben Teile in Fuchsfarben
         MobPart body = part({-0.17f, 0.38f, -0.44f, 0.17f, 0.70f, 0.42f}, TILE_FX_SIDE);
         body.tile[2] = TILE_FX_TOP;
@@ -587,6 +591,9 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
         if (m.type == MOB_RFOX)
             for (size_t k = foxFirst; k < P.size(); ++k)
                 for (int& t : P[k].tile) if (t >= TILE_FX_FACE && t <= TILE_FX_TIP) t += TILE_RFX0 - TILE_FX_FACE;
+        if (m.type == MOB_SFOX)
+            for (size_t k = foxFirst; k < P.size(); ++k)
+                for (int& t : P[k].tile) if (t >= TILE_FX_FACE && t <= TILE_FX_TIP) t += TILE_SFX0 - TILE_FX_FACE;
     } else if (m.type == MOB_LYNX) {  // Azurluchs nach der Vorlage (ab 1.52): blaugrau gesprenkelt, helle Brust, Pinselohren, kurzer Stummelschwanz
         MobPart body = part({-0.18f, 0.46f, -0.44f, 0.18f, 0.80f, 0.42f}, TILE_LX_SIDE);
         body.tile[2] = TILE_LX_TOP;
@@ -628,7 +635,10 @@ inline void mobParts(const Mob& m, float time, std::vector<MobPart>& P, float& r
         for (int k = 0; k < 4; ++k) {  // kleine Fetzen, die um den Körper nach unten treiben
             const float ph = std::fmod(time * 0.35f + float(k) * 0.25f + float(m.rng % 17) * 0.05f, 1.f);
             const float a = float(k) * 1.7f + float(m.rng % 5), r = 0.34f + 0.06f * float(k % 2);
-            const float cx = std::cos(a) * r, cz = std::sin(a) * r, cy = hover + 1.0f - ph * 1.0f, s = 0.045f + 0.015f * float(k % 2);
+            // ab 2.06: wachsen oben aus dem Nichts und schrumpfen unten wieder weg, statt am Ende des Wegs zurückzuspringen
+            const float grow = std::sin(ph * 3.14159265f);
+            const float cx = std::cos(a) * r, cz = std::sin(a) * r, cy = hover + 1.0f - ph * 1.0f, s = (0.045f + 0.015f * float(k % 2)) * grow;
+            if (s < 0.008f) continue;
             P.push_back(part({cx - s, cy - s, cz - s, cx + s, cy + s, cz + s}, TILE_GH_BT));
         }
     } else if (m.type == MOB_CRAB || m.type == MOB_SALTCRAB) {  // Krabbe nach der Vorlage: flacher Panzer, Stielaugen, zwei große Scheren, je Seite drei Beine

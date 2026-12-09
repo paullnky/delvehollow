@@ -74,7 +74,8 @@ constexpr uint8_t JELLY_GOO = 241;  // ab 1.63: Quallengelee (lässt die Qualle 
 constexpr uint8_t ACCESSORY = 232;
 // ACC_LIGHT_REMOVED: das Grubenlicht (bis 1.95), ab 1.96 entfernt; die Nummer bleibt frei, damit gespeicherte Sorten stimmen
 enum AccKind : uint16_t { ACC_THORNS = 1, ACC_FIST, ACC_MANA, ACC_SHADOW, ACC_LIGHT_REMOVED, ACC_HEART, ACC_GILLS, ACC_FEATHERFALL,
-                          ACC_ROOT, ACC_GUST_REMOVED /* Böenkristall, ab 1.99 entfernt */, ACC_RAGE, ACC_TIDE, ACC_SPARK, ACC_VENOM, ACC_END };
+                          ACC_ROOT, ACC_GUST_REMOVED /* Böenkristall, ab 1.99 entfernt */, ACC_RAGE, ACC_TIDE, ACC_SPARK, ACC_VENOM,
+                          ACC_VEIL /* ab 2.06 Schleiermond */, ACC_END };
 constexpr uint8_t WILD_GRASS_SEED = 240;  // ab 1.62: Wildgrassamen (auf jedem Grasblock säen)
 // ab 1.75 Höhlenfunde auf der früheren ID der Kletterkrallen (1.66-1.74): die Sorte steht im dmg (wie beim Kunststoff).
 // dmg 0 sind die alten Kletterkrallen; sie gibt es nicht mehr und sie verschwinden beim Laden (siehe getStack).
@@ -90,7 +91,9 @@ enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET
                             XI_RUST_GRASS_SEED = 31 /* ab 1.90 Rostgrassamen */, XI_WHALE_FAT = 32 /* ab 1.90 Walfett (Brennstoff wie Kohle) */,
                             XI_RUST_GRASS = 33 /* ab 1.90 Rostgrasblock (in der Welt RUST_GRASS) */,
                             XI_GSTAIRS0 = 34 /* ab 1.93 Glastreppe: 34 Glas, 35..48 Buntglas der Farben 0..13 */,
-                            XI_GSLAB0 = 49 /* ab 1.93 Glasstufe: 49 Glas, 50..63 Buntglas */, XI_END = 64 /* ingKey hat 6 Bit: höchstens 64 */ };
+                            XI_GSLAB0 = 49 /* ab 1.93 Glasstufe: 49 Glas, 50..63 Buntglas */,
+                            XI_LOCKPICK = 64 /* ab 2.06 Dietrich (öffnet die verschlossenen Truhen der unterirdischen Räume) */,
+                            XI_END = 65 /* ab 2.06 hat ingKey 7 Bit: höchstens 128 */ };
 inline bool isGlassStairX(uint16_t d) { return d >= XI_GSTAIRS0 && d < XI_GSTAIRS0 + 15; }
 inline bool isGlassSlabX(uint16_t d) { return d >= XI_GSLAB0 && d < XI_GSLAB0 + 15; }
 inline bool isGlassShapeX(uint16_t d) { return isGlassStairX(d) || isGlassSlabX(d); }
@@ -257,6 +260,7 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == XITEM && dmg == XI_RUST_GRASS_SEED) return TILE_RUST_GRASS_SEED;  // ab 1.90
     if (t == XITEM && dmg == XI_WHALE_FAT) return TILE_WHALE_FAT;
     if (t == XITEM && dmg == XI_RUST_GRASS) return TILE_RUST_GRASS_SIDE;
+    if (t == XITEM && dmg == XI_LOCKPICK) return TILE_LOCKPICK;  // ab 2.06
     if (t == XITEM && isGlassShapeX(dmg)) return TILE_GSHAPE_ICON0 + (isGlassSlabX(dmg) ? 15 : 0) + glassShapeColor(dmg) + 1;  // ab 1.93
     if (t == SULFUR_WAND) return TILE_SULFUR_WAND;
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
@@ -449,7 +453,7 @@ static_assert(WOOD_DOOR - ITEM_BASE == 61, "Türsymbol (TILE_DOOR_ICON_OAK)");
 inline const char* accName(uint16_t k) {  // ab 1.95
     static const char* N[ACC_END] = {"ACCESSOIRE", "DORNENREIF", "KRAFTFAUST", "MANAQUARZ-RING", "SCHATTENMANTEL", "ACCESSOIRE",
                                      "HERZSCHLAG-ANHAENGER", "KIEMENMUSCHEL", "STURZFEDER", "WURZELSCHILD", "ACCESSOIRE", "ZORNSTEIN",
-                                     "GEZEITENPERLE", "FUNKENFEUERSTEIN", "GIFTZAHN-AMULETT"};
+                                     "GEZEITENPERLE", "FUNKENFEUERSTEIN", "GIFTZAHN-AMULETT", "SCHLEIERMOND"};
     return N[k < ACC_END ? k : 0];
 }
 inline const char* stackName(const Stack& s) {
@@ -472,6 +476,7 @@ inline const char* stackName(const Stack& s) {
                 {"GLASSTUFE", "WEISSE GLASSTUFE", "SCHWARZE GLASSTUFE", "ROTE GLASSTUFE", "GELBE GLASSTUFE", "GRUENE GLASSTUFE", "BLAUE GLASSTUFE", "TUERKISE GLASSTUFE", "PINKE GLASSTUFE", "HELLBLAUE GLASSTUFE", "HELLGRUENE GLASSTUFE", "MINTFARBENE GLASSTUFE", "ORANGE GLASSTUFE", "VIOLETTE GLASSTUFE", "MAGENTAFARBENE GLASSTUFE"}};
             return GS[isGlassSlabX(s.dmg) ? 1 : 0][glassShapeColor(s.dmg) + 1];
         }
+        if (s.dmg == XI_LOCKPICK) return "DIETRICH";  // ab 2.06
         return N[s.dmg < XI_RUST_GRASS + 1 ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -613,6 +618,7 @@ inline const std::vector<AccDef>& accessoryDefs() {
         {Stack{ACCESSORY, 1, ACC_TIDE}, "Du schwimmst doppelt so schnell.", "You swim twice as fast."},
         {Stack{ACCESSORY, 1, ACC_SPARK}, "Jeder Nahkampftreffer setzt Gegner in Brand.", "Every melee hit sets enemies on fire."},
         {Stack{ACCESSORY, 1, ACC_VENOM}, "Nahkampftreffer vergiften Gegner 4 Sekunden lang.", "Melee hits poison enemies for 4 seconds."},
+        {Stack{ACCESSORY, 1, ACC_VEIL}, "Du wirst halb durchsichtig, und Gegner bemerken dich erst aus halber Entfernung.", "You turn half transparent, and enemies only notice you from half the distance."},
     };
     return D;
 }
@@ -623,6 +629,7 @@ inline const AccDef* accDef(const Stack& s) {
     return nullptr;
 }
 inline bool isAccessory(const Stack& s) { return accDef(s) != nullptr; }
+static_assert(ACC_VEIL == 15, "Symbol des Schleiermonds liegt auf TILE_ACC0 + 14 (Textures206.h)");
 inline bool accKindValid(uint16_t k) { return k >= ACC_THORNS && k < ACC_END && k != ACC_LIGHT_REMOVED && k != ACC_GUST_REMOVED; }  // ab 1.96, ab 1.99 ohne Böenkristall
 constexpr int STACK_MAX = 128;  // ab 1.61 (vorher 64)
 inline int stackMax(uint8_t t, uint16_t d = 0) {  // ab 1.75 mit dmg: die Spinnenkette einzeln
@@ -782,7 +789,7 @@ struct Recipe {
 // ab 1.75 auch die Höhlenfunde (XITEM) nach ihrer Sorte
 constexpr int ING_KEYS = 256 + 256 + 64;
 inline bool dmgKeyed(uint8_t t) { return t == PLASTIC || t == XITEM; }
-inline int ingKey(uint8_t t, uint16_t dmg) { return t == PLASTIC ? 256 + (dmg & 255) : (t == XITEM ? 512 + (dmg & 63) : t); }
+inline int ingKey(uint8_t t, uint16_t dmg) { return t == PLASTIC ? 256 + (dmg & 255) : (t == XITEM ? 512 + (dmg & 127) : t); }
 inline uint8_t ingType(int k) { return k >= 512 ? uint8_t(XITEM) : (k >= 256 ? uint8_t(PLASTIC) : uint8_t(k)); }
 inline uint16_t ingDmg(int k) { return k >= 512 ? uint16_t(k - 512) : (k >= 256 ? uint16_t(k - 256) : uint16_t(0)); }
 inline bool recipeUsesDmg(const Recipe& r) { for (const Ing& i : r.ing) if (dmgKeyed(i.t)) return true; return false; }
@@ -878,6 +885,7 @@ inline const std::vector<Recipe>& recipes() {
         add(XITEM, 4, {{GLASS, 6}}, T, glassShapeX(true, -1));   // ab 1.93 Glastreppe und Glasstufe (Buntglas siehe beim Kunststoff)
         add(XITEM, 6, {{GLASS, 3}}, T, glassShapeX(false, -1));
         add(XITEM, 8, {{IRON_INGOT, 4}}, false, XI_IRON_BARS);          // ab 1.87 Metallgitter (wie die Glasscheibe gesetzt)
+        add(XITEM, 4, {{IRON_INGOT, 1}}, false, XI_LOCKPICK);           // ab 2.06 Dietriche
         tools(FIRE_OPAL, FIRE_OPAL_PICK, FIRE_OPAL_AXE, FIRE_OPAL_SHOVEL);
         tools(GLASIT, GLASIT_PICK, GLASIT_AXE, GLASIT_SHOVEL);
         tools(FROSTIUM, FROSTIUM_PICK, FROSTIUM_AXE, FROSTIUM_SHOVEL);

@@ -2,6 +2,61 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.06 – 09.12.2026
+
+### Schlossknacken
+- **Verschlossene Truhen.** Die Truhen der unterirdischen Räume sind verschlossen, bis sie zum ersten Mal geknackt
+  werden. Danach bleiben sie offen und sind normale Truhen. Verschlossen lassen sie sich nicht abbauen.
+- **Dietrich.** Neuer Gegenstand: An der Werkbank werden aus 1 Eisenbarren 4 Dietriche. Er muss nicht in der Hand
+  liegen, ein Dietrich im Inventar oder im Rucksack genügt. Eigenes Pixelbild, im Rezeptbuch bei den Werkzeugen.
+- **Minispiel.** Beim Antippen einer verschlossenen Truhe öffnet sich das Schloss: drei bis fünf Stifte mit Federn in
+  einem Gehäuse aus Eisen und Messing, jede Truhe mit festem eigenem Schloss. Ein angetippter Stift wird vom Dietrich
+  hochgedrückt, bleibt kurz oben stehen und leuchtet auf; wird er genau dann noch einmal angetippt, rastet er ein.
+  Zu früh oder zu spät fällt er zurück, und mit etwa einem Drittel Wahrscheinlichkeit bricht der Dietrich, wobei alle
+  eingerasteten Stifte zurückfallen. Sind alle Stifte eingerastet, ist das Schloss geknackt, ein Dietrich wird
+  verbraucht und die Truhe öffnet sich. Mit Controller wählt das Steuerkreuz den Stift. Im Mehrspieler legt wie bisher
+  der Gastgeber die Beute.
+
+### Neues Accessoire: Schleiermond
+- Violette Mondsichel an einer Kette wie beim Herzschlag-Anhänger. Liegt mit derselben Wahrscheinlichkeit wie die
+  anderen Accessoires in den Truhen der unterirdischen Räume.
+- Macht den Spieler samt Rüstung und Gegenstand in der Hand halb durchsichtig (Außenansicht und für Mitspieler) und
+  halbiert die Entfernung, aus der Gegner einen bemerken. Mit dem Schattenmantel zusammen ein Viertel.
+
+### Neues Tier: Schneefuchs
+- Lebt im Winterwald, in der Hälfte der Chunks statt der Pinguine. Kleiner Fuchs mit weißem Fell, grauen Pfoten und
+  dunkler Nase. Wehrt sich wie der Rubinfuchs, Beute Fleisch und Leder. Mit Handbuchseite, Statistik und Todesursache.
+
+### Nachrücken
+- Ist der Stapel in der Hand aufgebraucht oder zerbricht ein Werkzeug, rückt dasselbe aus dem Inventar nach, sonst aus
+  dem Rucksack. Bei Werkzeugen, Waffen und Rüstung genügt dieselbe Sorte. Die übrige Schnellleiste bleibt unverändert.
+
+### Welten exportieren und importieren
+- **Exportieren** in den Einstellungen einer Welt (Zahnrad), neben SPEICHERN. Spielstand, Einstellungen und
+  Vorschaubild kommen in eine `.dvw`-Datei, deren Ort Android abfragt.
+- **Importieren** oben rechts in der Weltenauswahl, nur wenn einer der drei Plätze frei ist. Die Welt kommt in den
+  ersten freien Platz; fremde oder beschädigte Dateien werden abgelehnt.
+- Dafür kommt eine unsichtbare Zwischen-Activity für die Dateiauswahl dazu (`WorldFileActivity`).
+
+### Himmel
+- **Sternschnuppen.** In klaren Nächten zieht etwa alle 6 bis 24 Sekunden eine Sternschnuppe mit verglühendem Schweif
+  über den Himmel.
+- **Polarlichter in allen Richtungen.** Statt zwei bis vier Bändern im Norden drei bis sechs Vorhänge, verstreut über
+  den ganzen Himmel, verschieden lang und hoch.
+
+### Grafik
+- **Option KONTRAST** unter GRAFIK: NORMAL (Vorgabe) zeigt die Farben ohne Farbkurve und dunkleren Bildrand, HOCH
+  schaltet die Abstimmung aus 2.05 ein.
+
+### Behoben
+- **Geist flackerte.** Nah am Spieler drehte er sich ständig hin und her und schwebte in den Spieler hinein und zurück;
+  die kleinen Fetzen sprangen am Ende ihres Wegs nach oben. Jetzt dreht er sich ruhig, hält ganz nah seine Richtung,
+  bleibt vor dem Spieler stehen, und die Fetzen wachsen oben aus dem Nichts und schrumpfen unten wieder weg.
+
+### Handbuch
+- Neue Seiten SCHLOSSKNACKEN, NACHRÜCKEN sowie WELTEN EXPORTIEREN UND IMPORTIEREN; Schneefuchs, Dietrich und
+  Schleiermond eingetragen; unterirdische Räume, Polarlichter mit Sternschnuppen und Grafik (Kontrast) ergänzt.
+
 ## 2.05 – 08.12.2026
 
 ### Leistung

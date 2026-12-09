@@ -36,6 +36,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- ab 2.06: Welt exportieren und importieren (Dateiauswahl von Android, unsichtbar dazwischen) -->
+        <activity
+            android:name=".WorldFileActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:screenOrientation="landscape" />
         <service
             android:name=".HostService"
             android:exported="false"

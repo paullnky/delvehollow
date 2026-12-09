@@ -106,11 +106,12 @@ inline void makeAtlas190(std::vector<uint8_t>& px);
 inline void makeAtlas193(std::vector<uint8_t>& px);
 inline void makeAtlas194(std::vector<uint8_t>& px);
 inline void makeAtlas195(std::vector<uint8_t>& px);
+inline void makeAtlas206(std::vector<uint8_t>& px);
 inline void makeAtlas181Mobs(std::vector<uint8_t>& px);
 inline void makeAtlas(std::vector<uint8_t>& px) {
     using namespace atlas_detail;
     px.assign(size_t(ATLAS_PX) * ATLAS_PX * 4, 255);
-    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); makeAtlas189(p); makeAtlas190(p); makeAtlas193(p); makeAtlas194(p); makeAtlas195(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
+    struct Extras { std::vector<uint8_t>& p; ~Extras() { makeAtlasExtras169(p); makeAtlasCave175(p); makeAtlas176(p); makeAtlas178(p); makeAtlas179(p); makeAtlas180(p); makeAtlas181(p); makeAtlas181Mobs(p); makeAtlas182(p); makeAtlas189(p); makeAtlas190(p); makeAtlas193(p); makeAtlas194(p); makeAtlas195(p); makeAtlas206(p); } } extrasAtEnd{px};  // ab 1.69: zuletzt (nutzt fertige Kacheln); ab 1.75 Höhlen
 
     // Paletten, jeweils dunkel -> hell
     static const Col STONE_P[5] = {{0.38f, 0.39f, 0.42f}, {0.46f, 0.47f, 0.50f}, {0.53f, 0.54f, 0.57f}, {0.60f, 0.61f, 0.64f}, {0.68f, 0.69f, 0.71f}};
@@ -1580,6 +1581,11 @@ static_assert(TILE_C195_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 constexpr int MP_SKIN_SLOTS = 7;
 constexpr int TILE_MP_SKIN0 = TILE_C195_END, TILE_C203_END = TILE_MP_SKIN0 + MP_SKIN_SLOTS * 36;
 static_assert(TILE_C203_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 2.06: Dietrich, Schneefuchs (9 Kacheln wie TILE_FX_FACE..TILE_FX_TIP)
+constexpr int TILE_LOCKPICK = TILE_C203_END, TILE_SFX0 = TILE_LOCKPICK + 1, TILE_LK0 = TILE_SFX0 + 9, TILE_C206_END = TILE_LK0 + 9;
+// Kacheln des Schlossknackens (Reihenfolge wie tex206::LOCK_PX)
+enum : int { LK_IRON = 0, LK_BRASS, LK_SPRING, LK_KEYPIN, LK_DRIVER, LK_HANDLE, LK_SHAFT, LK_HOOK, LK_SCREW };
+static_assert(TILE_C206_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 static_assert(TILE_C190_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 inline int rwDoorTile0() { return TILE_RW_DOOR0; }
 inline int newDoorTile0() { return TILE_DOOR_M0; }
@@ -2048,4 +2054,5 @@ inline void makeAtlasExtras169(std::vector<uint8_t>& px) {
 #include "Textures193.h"  // ab 1.93
 #include "Textures194.h"  // ab 1.94
 #include "Textures195.h"  // ab 1.95
+#include "Textures206.h"  // ab 2.06
 #include "CaveTextures.h"

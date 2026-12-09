@@ -34,6 +34,7 @@ struct MpPeer {
     bool hasPos = false, dead = false;
     Stack held;
     int8_t armorT[4] = {-1, -1, -1, -1};
+    bool veil = false;  // ab 2.06 trägt den Schleiermond (halb durchsichtig)
     std::unique_ptr<net::Conn> conn;   // nur beim Gastgeber
     double lastRecv = 0.0;
     std::vector<uint8_t> invBlob;      // beim Gastgeber: zuletzt gemeldetes Inventar (wird gespeichert)
@@ -408,15 +409,15 @@ void mpReadState(MpPeer& p, net::In& in) {
     p.walk = in.f32(); p.walkAmt = in.f32(); p.swing = in.f32();
     p.held.type = in.u8(); p.held.dmg = in.u16(); p.held.count = p.held.type ? 1 : 0;
     for (int8_t& a : p.armorT) a = int8_t(in.u8());
-    p.dead = in.u8() != 0;
+    { const uint8_t f = in.u8(); p.dead = (f & 1) != 0; p.veil = (f & 2) != 0; }  // ab 2.06 Bit 2: Schleiermond
     if (!in.ok) return;
     if (!p.hasPos) { p.x = p.tx; p.y = p.ty; p.z = p.tz; p.yaw = p.tyaw; p.pitch = p.tpitch; p.hasPos = true; }
 }
-void mpWriteState(net::Out& o, float x, float y, float z, float yw, float pt, float wk, float wa, float sw, const Stack& held, const Stack armor[4], bool dd) {
+void mpWriteState(net::Out& o, float x, float y, float z, float yw, float pt, float wk, float wa, float sw, const Stack& held, const Stack armor[4], bool dd, bool veil) {
     o.f32(x); o.f32(y); o.f32(z); o.f32(yw); o.f32(pt); o.f32(wk); o.f32(wa); o.f32(sw);
     o.u8(held.empty() ? 0 : held.type); o.u16(held.empty() ? 0 : held.dmg);
     for (int k = 0; k < 4; ++k) { ArmorInfo ai; o.u8(uint8_t((!armor[k].empty() && armorInfo(armor[k].type, ai)) ? ai.tier : -1)); }
-    o.u8(dd ? 1 : 0);
+    o.u8(uint8_t((dd ? 1 : 0) | (veil ? 2 : 0)));
 }
 void mpSendLoot(MpPeer& p, float x, float y, float z, const std::vector<Stack>& items) {
     net::Out o; o.f32(x); o.f32(y); o.f32(z); o.u16(uint16_t(items.size()));
@@ -582,7 +583,7 @@ void mpHostSendWorldState(double t) {
             if (!to.joined) continue;
             net::Out o;
             uint8_t n = 0; o.u8(0);
-            o.u8(0); mpWriteState(o, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, inv.slots[selected], inv.armor, dead); ++n;
+            o.u8(0); mpWriteState(o, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, inv.slots[selected], inv.armor, dead, wearsAcc(ACC_VEIL)); ++n;
             for (const MpPeer& q : mpPeers) {
                 if (!q.joined || q.id == to.id || !q.hasPos) continue;
                 o.u8(q.id);
@@ -591,7 +592,7 @@ void mpHostSendWorldState(double t) {
                 o.f32(q.tx); o.f32(q.ty); o.f32(q.tz); o.f32(q.tyaw); o.f32(q.tpitch); o.f32(q.walk); o.f32(q.walkAmt); o.f32(q.swing);
                 o.u8(q.held.type); o.u16(q.held.dmg);
                 for (int8_t a : q.armorT) o.u8(uint8_t(a));
-                o.u8(q.dead ? 1 : 0);
+                o.u8(uint8_t((q.dead ? 1 : 0) | (q.veil ? 2 : 0)));
                 ++n;
                 (void)ar; (void)tmp;
             }
@@ -680,7 +681,7 @@ void mpClientPoll() {
         }
         if (t - mpStateT >= 0.05) {
             mpStateT = t;
-            net::Out o; mpWriteState(o, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, inv.slots[selected], inv.armor, dead);
+            net::Out o; mpWriteState(o, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, inv.slots[selected], inv.armor, dead, wearsAcc(ACC_VEIL));
             mpServer->send(MM_PSTATE, o);
         }
         if (t - mpInvT >= 10.0) { mpInvT = t; std::vector<uint8_t> rec; mpPlayerBlob(rec); mpServer->send(MM_INV, rec); }
@@ -843,7 +844,7 @@ void mpClientHandle(uint8_t type, const std::vector<uint8_t>& data) {
 V3 mpJoinSpawn{0, 0, 0};
 // nach dem Laden des Spielstands des Gastgebers: eigenes Inventar, eigener Ort; Dinge, die nur der Gastgeber hat, weg
 void mpAfterJoinLoad() {
-    inv = Inventory(); phantomChest = Chest(); hp = MAX_HP; dead = false;
+    inv = Inventory(); phantomChest = Chest(); hp = MAX_HP; dead = false; refillSlot = -1;
     if (!mpMyRecord.empty() && mpApplyPlayerBlob(mpMyRecord)) {}
     else { pos = mpJoinSpawn; pos.x += 1.f; spawnKnown = false; }
     mobs.clear(); drops.clear(); balloons.clear(); riding = -1; seated = false; waypoints.clear(); saplings.clear();
@@ -974,7 +975,7 @@ void mpUploadSkins() {
         if (tex) glGenerateMipmap(GL_TEXTURE_2D);
     }
 }
-void mpPeerMeshes(std::vector<Vertex>& V, float maxD) {
+void mpPeerMeshes(std::vector<Vertex>& V, float maxD, std::vector<Vertex>* veilV = nullptr) {
     for (const MpPeer& p : mpPeers) {
         if (!p.joined || !p.hasPos || p.dead || p.skinSlot < 0) continue;
         const float dx = p.x - pos.x, dz = p.z - pos.z;
@@ -997,6 +998,7 @@ void mpPeerMeshes(std::vector<Vertex>& V, float maxD) {
             playerHeldItem(handMesh(t, p.held.dmg), t == SLINGSHOT ? 3 : (tool ? 0 : (block ? 1 : 2)), p.x, p.y, p.z, p.yaw, p.walk, p.walkAmt, p.swing, light, torchL, V);
         }
         for (size_t k = v0; k < V.size(); ++k) V[k].sky = light;
+        if (p.veil && veilV) { veilV->insert(veilV->end(), V.begin() + long(v0), V.end()); V.resize(v0); }  // ab 2.06
     }
 }
 void mpDrawNames() {
