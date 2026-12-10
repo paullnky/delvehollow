@@ -764,7 +764,7 @@ struct Game {
         glUniform3fv(uWHor, 1, L.hor); glUniform3fv(uWZen, 1, L.zen); glUniform3fv(uWGlow, 1, L.glow); glUniform3fv(uWSunDir, 1, L.sunDir);
         glUniform1f(uWGlowAmt, L.glowAmt); glUniform1f(uFogDir, 1.f);
     }
-    bool contrastHigh = false;  // ab 2.06 Option KONTRAST: HOCH = Farbkurve und Vignette (kostet Leistung), NORMAL = wie bis 2.03
+    bool contrastHigh = true;  // ab 2.06 Option KONTRAST: HOCH = Farbkurve und Vignette (kostet Leistung), NORMAL = wie bis 2.03; ab 2.11 Vorgabe HOCH
     bool gradeInBlit = false;  // Farbkurve schon beim Vergrößern des Zwischenbilds angewandt
     // Farbkurve über das fertige Weltbild: zwei Flächen über den ganzen Bildschirm, nur Mischen, ohne Textur
     // (1. Farbe * (1 + gain), 2. minus off). Mit Zwischenbild (Renderqualität unter 100) erledigt das der Vergrößerungs-Shader.
@@ -1241,10 +1241,8 @@ struct Game {
                 const float x0 = cardX(m, i);
                 T.push_back({x0, m.y0, m.cw, m.ch, x0 + m.cw * 0.4f, m.y0 + m.ch * 0.65f});  // Welt-Karte (nicht auf Kreuz/Zahnrad)
                 if (slotInfo[i].exists) {
-                    float dx, dy, gx, gy;
-                    deleteRect(m, i, dx, dy);
+                    float gx, gy;
                     gearRect(m, i, gx, gy);
-                    add(dx, dy, m.ds, m.ds);
                     add(gx, gy, m.ds, m.ds);
                     float kx, ky, nx, ny, nw, nh;  // ab 2.09 kopieren, Name (umbenennen)
                     copyRect(m, i, kx, ky); add(kx, ky, m.ds, m.ds);
@@ -1281,7 +1279,10 @@ struct Game {
             }
             for (int i = 0; i < OPT_TOGGLES; ++i) if (g.tVis[i]) add(g.togX[i], g.togYs[i], g.togW, g.togH);
         } else if (mode == Mode::CREATE) {
-            if (seedPad) {  // Ziffernblock
+            if (delAsk) {  // ab 2.11 Rückfrage
+                const DelAskGeo d = delAskGeo();
+                add(d.noX, d.btnY, d.btnW, d.btnH); add(d.yesX, d.btnY, d.btnW, d.btnH);
+            } else if (seedPad) {  // Ziffernblock
                 const SeedPadGeo s = seedPadGeo();
                 for (int k = 0; k < 12; ++k) { float x, y; seedKeyRect(s, k, x, y); add(x, y, s.keyW, s.keyH); }
                 add(s.okX, s.okY, s.okW, s.okH);
@@ -1294,7 +1295,7 @@ struct Game {
                 for (int c = 0; c < 2; ++c)
                     for (int r = 0; r < CREATE_ROWS; ++r) add(g.colX[c], g.rowY[r], g.colW, g.h);  // ab 1.72 zwei Zellen in Zeile 5
                 add(g.createX, g.btnY, g.btnW, H * 0.085f);
-                if (createExisting) add(g.exportX, g.btnY, g.btnW, H * 0.085f);  // ab 2.06
+                if (createExisting) { add(g.exportX, g.btnY, g.btnW, H * 0.085f); add(g.deleteX, g.btnY, g.btnW, H * 0.085f); }  // ab 2.06 / 2.11
             }
         } else if (mode == Mode::PLAY && invOpen && screenMode == 4) {
             const BookGeo b = bookGeo();
@@ -1635,7 +1636,7 @@ struct Game {
     int viewR = 8;
     // Radius der geladenen Chunks (= Sichtweite); ab 1.99 mit LOD höchstens 8 Chunks, dahinter die Detailstufen
     int fullR() const { return lodActive() ? std::min(viewR, lod::REAL_CHUNKS) : viewR; }
-    bool lodOn = false;  // ab 1.99 Option LOD (Grafik)
+    bool lodOn = true;  // ab 1.99 Option LOD (Grafik); ab 2.11 Vorgabe AN
     bool lodActive() const { return lodOn && !inSulfurNow(); }
     int volumePct = 80;
     bool musicAlways = false;    // ab 1.85: Musik immer an (nach jedem Stück nur ein paar Sekunden Pause)
@@ -1865,6 +1866,7 @@ struct Game {
             if (optVer >= 161 && coordsSaved >= 0) showCoords = coordsSaved != 0;
             // ab 1.82 neue Vorgaben für Musik (30) und Wetter (20): wer die alten Vorgaben (60, 70) nie geändert hat, bekommt die neuen
             if (optVer < 207 && fpsLimit == FPS_MAX) fpsLimit = 60;  // ab 2.07: die alte Vorgabe 120 einmalig auf die neue Vorgabe 60
+            if (optVer < 211) { lodOn = true; contrastHigh = true; }  // ab 2.11: neue Vorgaben LOD an und Kontrast hoch, einmalig auch für ältere Einstellungen
             if (optVer < 182) { if (musicPct == 60) musicPct = 30; if (sndPct[SoundSystem::SC_WEATHER] == 70) sndPct[SoundSystem::SC_WEATHER] = 20; }
         }
         applyOptions();
@@ -1872,7 +1874,7 @@ struct Game {
     void saveOptions() {
         FILE* f = fopen(optionsPath().c_str(), "w");
         if (!f) return;
-        std::fprintf(f, "optver=207\nshowfps=%d\nfov=%d\n", showFps ? 1 : 0, fovDeg);  // ab 2.07 (vorher 182)
+        std::fprintf(f, "optver=211\nshowfps=%d\nfov=%d\n", showFps ? 1 : 0, fovDeg);  // ab 2.11 (2.07 bis 2.10: 207, vorher 182)
         std::fprintf(f, "showperf=%d\n", showPerf ? 1 : 0);  // ab 1.96
         std::fprintf(f, "lod=%d\n", lodOn ? 1 : 0);  // ab 1.99
         std::fprintf(f, "contrast=%d\n", contrastHigh ? 1 : 0);  // ab 2.06
@@ -2121,6 +2123,7 @@ struct Game {
         lodLoseGL();  // ab 1.99 ebenso die LOD-Kacheln und -Texturen
         fbo = fboColor = fboDepth = 0; fboW = fboH = 0; fboOn = false; fboFailed = false;  // ab 1.79 Zwischenbild neu anlegen
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;  // Wolken neu aufbauen
+        loseStreamGL();  // ab 2.11
         // ab 1.67: auch der UI-Puffer gehört zum alten Kontext. Bis dahin blieb sein Name stehen und fiel nach dem Zurückkehren
         // in die App mit einem neu angelegten Puffer (Wolken, Wasser, Chunks) zusammen: die Oberfläche schrieb dann jedes Bild
         // ihre Ecken hinein -> riesige flackernde Flächen/Dreiecke am Himmel.
@@ -2136,6 +2139,7 @@ struct Game {
         gpu.clear();
         lodLoseGL();
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;
+        loseStreamGL();  // ab 2.11
         uiVbo = 0; uiVboCap = 0; mapTex = 0; mapTexVer = ~0u;
         for (auto& t : thumbTex) t = 0;
         if (dpy != EGL_NO_DISPLAY) {
@@ -3880,7 +3884,7 @@ struct Game {
         if (mode == Mode::STATS || mode == Mode::WORLDS) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; mode = Mode::MENU; return; }
         if (mode == Mode::SKINS) { skinBack(); return; }  // ab 1.74
         if (mode == Mode::HANDBOOK) { handbookBack(); return; }
-        if (mode == Mode::CREATE) { if (seedPad) { closeSeedPad(); return; } if (kbOpen) { kbOpen = false; kbFor = 0; return; } mode = mpCreateBackMode(); createSlot = -1; return; }
+        if (mode == Mode::CREATE) { if (delAsk) { delAsk = false; return; } if (seedPad) { closeSeedPad(); return; } if (kbOpen) { kbOpen = false; kbFor = 0; return; } mode = mpCreateBackMode(); createSlot = -1; return; }
         if (mode != Mode::PLAY) return;
         if (invOpen) {
             if (mapOpen) { mapOpen = false; return; }  // Karte -> Inventar
@@ -9412,6 +9416,7 @@ struct Game {
         const int sh = b.lvl - a.lvl;
         return (a.tx >> sh) == b.tx && (a.tz >> sh) == b.tz;
     }
+    bool lodPinPending = false;  // ab 2.11: veränderte Chunks zusammenfassen, sobald die Kachelfarben bereitstehen
     void lodUpdate() {
         const double t = now();
         const float dt = lodLastT > 0.0 ? float(std::min(0.1, t - lodLastT)) : 0.f;
@@ -9422,11 +9427,12 @@ struct Game {
             lodGenEpochSeen = genEpoch;
             lodClear();
             rebuildOffsets();
-            if (act) { lodEnsure(); int pcx, pcz; playerChunk(pcx, pcz); lodPinEdited(true, pcx, pcz); }
+            if (act) { lodEnsure(); lodPinPending = true; }  // (ab 2.11 erst, wenn die Kachelfarben da sind)
         }
         if (!act) return;
         lodEnsure();
         if (!lodColors->ready) { if (atlasPx.empty()) return; lodColors->build(atlasPx); }
+        if (lodPinPending) { lodPinPending = false; int pcx, pcz; playerChunk(pcx, pcz); lodPinEdited(true, pcx, pcz); }
         int pcx, pcz; playerChunk(pcx, pcz);
         if (t - lodPinT > 0.5) { lodPinT = t; lodPinEdited(false, pcx, pcz); }
         lodPinStep();  // ab 2.01
@@ -11557,13 +11563,12 @@ struct Game {
         return m;
     }
     float cardX(const MenuGeo& m, int i) const { return m.x0 + float(i) * (m.cw + m.gap); }
-    void deleteRect(const MenuGeo& m, int i, float& x, float& y) const {
+    void deleteRect(const MenuGeo& m, int i, float& x, float& y) const {  // (ab 2.11 nur noch die Ecke für das Zahnrad)
         x = cardX(m, i) + m.cw - m.ds - H * 0.012f;
         y = m.y0 + H * 0.012f;
     }
-    void gearRect(const MenuGeo& m, int i, float& x, float& y) const {  // Zahnrad unter dem Löschen-Kreuz
+    void gearRect(const MenuGeo& m, int i, float& x, float& y) const {  // Zahnrad oben rechts (ab 2.11 ohne Löschen-Kreuz darüber)
         deleteRect(m, i, x, y);
-        y += m.ds + H * 0.014f;
     }
     void copyRect(const MenuGeo& m, int i, float& x, float& y) const {  // ab 2.09 Kopieren unter dem Zahnrad
         gearRect(m, i, x, y);
@@ -11758,13 +11763,8 @@ struct Game {
             const char* label = si.exists ? "SPIELEN" : "NEUE WELT";
             const float lpx = std::min(fitPx("NEUE WELT", bw * 0.88f, lp), fitPx("SPIELEN", bw * 0.88f, lp));
             drawTextShadowC(label, cx, by + (bh - 7 * lpx) * 0.5f, lpx, 1.f, 1.f, 1.f);
-            if (si.exists) {  // Löschen: erst antippen, dann bestätigen
-                float dx, dy;
-                deleteRect(m, i, dx, dy);
-                if (armed) bevel(dx, dy, m.ds, m.ds, 0.62f, 0.20f, 0.20f, 1.f); else bevel(dx, dy, m.ds, m.ds, 0.42f, 0.42f, 0.45f, 1.f);
-                const float c = m.ds * 0.5f, d = m.ds * 0.22f, tt = m.ds * 0.10f;
-                line(dx + c - d, dy + c - d, dx + c + d, dy + c + d, tt, 1, 1, 1, 0.95f);
-                line(dx + c - d, dy + c + d, dx + c + d, dy + c - d, tt, 1, 1, 1, 0.95f);
+            if (si.exists) {  // (ab 2.11 ohne Löschen-Kreuz: gelöscht wird in den Einstellungen der Welt)
+                const float c = m.ds * 0.5f;
                 float gx, gy;  // Zahnrad: Einstellungen der Welt
                 gearRect(m, i, gx, gy);
                 bevel(gx, gy, m.ds, m.ds, 0.42f, 0.42f, 0.45f, 1.f);
@@ -11958,8 +11958,6 @@ struct Game {
         for (int i = 0; i < NUM_WORLDS; ++i) {
             const float x0 = cardX(m, i);
             if (x < x0 || x > x0 + m.cw || y < m.y0 || y > m.y0 + m.ch) continue;
-            float dx, dy;
-            deleteRect(m, i, dx, dy);
             const float pad = H * 0.015f;
             float gx, gy;
             gearRect(m, i, gx, gy);
@@ -11982,24 +11980,6 @@ struct Game {
                     renameSlot = i; kbText = slotInfo[i].name; kbFor = 5; kbOpen = true;
                     return;
                 }
-            }
-            if (slotInfo[i].exists && x >= dx - pad && x <= dx + m.ds + pad && y >= dy - pad && y <= dy + m.ds + pad * 0.5f) {
-                if (armedSlot == i) {  // zweiter Tipp: Welt wirklich löschen
-                    saver.wait();
-                    std::remove(slotPath(i).c_str());
-                    std::remove(cfgPath(i).c_str());
-                    std::remove(thumbPath(i).c_str());  // ab 1.70
-                    thumbPix[i].clear();
-                    armedSlot = -1;
-                    if (curSlot == i) { curSlot = -1; worldInit = false; }
-                    refreshSlots();
-                    sfx.playFx(FX_POP, 0.6f);
-                } else {
-                    armedSlot = i;
-                    armedT = now();
-                    sfx.playFx(FX_CLICK, 0.5f);
-                }
-                return;
             }
             sfx.playFx(FX_CLICK, 0.6f);
             if (slotInfo[i].exists) requestStart(i);  // ab 1.88 Ladebildschirm sofort
@@ -12908,7 +12888,7 @@ struct Game {
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 9, 11}, {3, 5, 6, 10, 12}, {8}};
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 11}, {3, 5, 6, 10, 12, 9}, {8}};  // ab 2.11 Leistungsanzeige unter GRAFIK
         return T[t];
     }
     struct OptGeo {
@@ -13313,7 +13293,7 @@ struct Game {
     std::string seedText;      // eingegebener Seed (nur Ziffern), leer = zufällig
     bool seedPad = false;      // Ziffernblock für den Seed ist offen
     uint32_t createSeedShown = 0;  // Seed der vorhandenen Welt (Zahnrad), nur zur Anzeige
-    struct CreateGeo { float x, w, colW, colX[2], h, rowY[CREATE_ROWS], btnY, btnW, createX, exportX, nameY; };
+    struct CreateGeo { float x, w, colW, colX[2], h, rowY[CREATE_ROWS], btnY, btnW, createX, exportX, deleteX, nameY; };
     CreateGeo createGeo() const {  // ab 1.68 mit Namensfeld oben; ZURÜCK ist der Pfeil oben links
         CreateGeo g;
         g.w = std::min(W * 0.92f, H * 1.75f); g.x = (W - g.w) * 0.5f; g.h = H * 0.072f;  // ab 1.97 ohne Hinweise darunter: etwas höher, enger gesetzt
@@ -13323,8 +13303,14 @@ struct Game {
         for (int r = 0; r < CREATE_ROWS; ++r) g.rowY[r] = H * (0.33f + 0.095f * float(r));
         g.btnW = H * 0.50f; g.btnY = H * 0.885f;
         g.createX = (W - g.btnW) * 0.5f;
-        g.exportX = -1.f;
-        if (createExisting) { const float gp = H * 0.04f; g.createX = W * 0.5f - g.btnW - gp * 0.5f; g.exportX = W * 0.5f + gp * 0.5f; }  // ab 2.06 daneben EXPORTIEREN
+        g.exportX = g.deleteX = -1.f;
+        if (createExisting) {  // ab 2.11 drei Knöpfe: links EXPORTIEREN, Mitte LOESCHEN, rechts SPEICHERN
+            const float gp = H * 0.04f;
+            g.btnW = std::min(H * 0.50f, (g.w - 2.f * gp) / 3.f);
+            g.deleteX = (W - g.btnW) * 0.5f;
+            g.exportX = g.deleteX - gp - g.btnW;
+            g.createX = g.deleteX + g.btnW + gp;
+        }
         return g;
     }
     // Feld (Spalte c, Zeile r): Text auf dem Knopf, an/aus und ob es antippbar ist (ab 1.97 ohne Hinweis darunter)
@@ -13415,20 +13401,24 @@ struct Game {
         const char* ok = createExisting ? "SPEICHERN" : "ERSTELLEN";
         bevel(g.createX, g.btnY, g.btnW, H * 0.085f, 0.42f, 0.42f, 0.45f, 1.f);  // ab 1.97 grau wie alle Knöpfe (vorher grün)
         const float bp = std::min({fitPx("SPEICHERN", g.btnW * 0.8f, std::floor(H * 0.0080f)), fitPx("ERSTELLEN", g.btnW * 0.8f, std::floor(H * 0.0080f)),
-                                   fitPx(lang::tr("EXPORTIEREN"), g.btnW * 0.8f, std::floor(H * 0.0080f))});
+                                   fitPx(lang::tr("EXPORTIEREN"), g.btnW * 0.8f, std::floor(H * 0.0080f)), fitPx(lang::tr("LOESCHEN"), g.btnW * 0.8f, std::floor(H * 0.0080f))});
         drawTextShadowC(ok, g.createX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
-        if (createExisting) {  // ab 2.06 Welt exportieren (rechts neben SPEICHERN)
+        if (createExisting) {  // ab 2.06 Welt exportieren (ab 2.11 links), ab 2.11 Löschen in der Mitte (rot)
             const bool can = !xferMode;
             if (can) bevel(g.exportX, g.btnY, g.btnW, H * 0.085f, 0.42f, 0.42f, 0.45f, 1.f); else bevel(g.exportX, g.btnY, g.btnW, H * 0.085f, 0.28f, 0.28f, 0.30f, 1.f);
             const float c = can ? 1.f : 0.6f;
             drawTextShadowC("EXPORTIEREN", g.exportX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, c, c, c);
+            bevel(g.deleteX, g.btnY, g.btnW, H * 0.085f, 0.58f, 0.22f, 0.22f, 1.f);
+            drawTextShadowC("LOESCHEN", g.deleteX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
         }
         pollWorldXfer();
         mpDrawNote();
+        if (delAsk) drawDeleteAsk();  // ab 2.11
         if (seedPad) drawSeedPad();
         if (kbOpen) { rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.55f); drawKeyboard(); }  // ab 1.68 Name eingeben
     }
     void createTap(float x, float y) {
+        if (delAsk) { deleteAskTap(x, y); return; }  // ab 2.11 Rückfrage vor dem Löschen
         if (seedPad) { seedPadTap(x, y); return; }
         if (kbOpen) { keyboardTap(x, y); return; }  // ab 1.68: Name
         const CreateGeo g = createGeo();
@@ -13457,6 +13447,7 @@ struct Game {
                 return;
             }
         if (createExisting && createSlot >= 0 && in(g.exportX, g.btnY, g.btnW, H * 0.085f)) { sfx.playFx(FX_CLICK, 0.6f); exportWorld(createSlot); return; }  // ab 2.06
+        if (createExisting && createSlot >= 0 && in(g.deleteX, g.btnY, g.btnW, H * 0.085f)) { sfx.playFx(FX_CLICK, 0.6f); delAsk = true; return; }  // ab 2.11
         if (in(g.createX, g.btnY, g.btnW, H * 0.085f) && createSlot >= 0) {
             sfx.playFx(FX_CLICK, 0.6f);
             const int sl = createSlot;
@@ -13478,8 +13469,57 @@ struct Game {
             requestStart(sl);  // ab 1.88 Ladebildschirm sofort
         }
     }
+    // ab 2.11 Welt löschen aus ihren Einstellungen, mit kleiner Rückfrage (vorher das Kreuz auf der Karte, zweimal tippen)
+    bool delAsk = false;
+    struct DelAskGeo { float x, y, w, h, btnY, btnW, btnH, noX, yesX; };
+    DelAskGeo delAskGeo() const {
+        DelAskGeo d;
+        d.w = std::min(W * 0.80f, H * 1.05f); d.h = H * 0.40f; d.x = (W - d.w) * 0.5f; d.y = (H - d.h) * 0.5f;
+        d.btnH = H * 0.085f; d.btnW = (d.w - H * 0.12f) * 0.5f; d.btnY = d.y + d.h - d.btnH - H * 0.04f;
+        d.noX = d.x + H * 0.04f; d.yesX = d.x + d.w - H * 0.04f - d.btnW;
+        return d;
+    }
+    void drawDeleteAsk() {
+        rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.55f);
+        const DelAskGeo d = delAskGeo();
+        bevel(d.x, d.y, d.w, d.h, 0.17f, 0.17f, 0.19f, 0.97f);
+        const float cx = d.x + d.w * 0.5f;
+        const char* q = "WELT WIRKLICH LOESCHEN?";
+        drawTextShadowC(q, cx, d.y + d.h * 0.12f, fitPx(q, d.w * 0.86f, std::floor(H * 0.0085f)), 1.f, 0.45f, 0.40f);
+        const std::string nm = createSlot >= 0 ? worldName(createSlot) : std::string();
+        drawTextC(nm.c_str(), cx, d.y + d.h * 0.34f, fitPx(nm.c_str(), d.w * 0.86f, std::floor(H * 0.0070f)), 0.92f, 0.92f, 0.94f, 1.f);
+        const char* hint = "DAS KANN NICHT RUECKGAENGIG GEMACHT WERDEN";
+        drawTextC(hint, cx, d.y + d.h * 0.50f, fitPx(hint, d.w * 0.86f, std::floor(H * 0.0045f)), 0.70f, 0.70f, 0.74f, 1.f);
+        const float bp = std::min(fitPx("ABBRECHEN", d.btnW * 0.8f, std::floor(H * 0.0075f)), fitPx("LOESCHEN", d.btnW * 0.8f, std::floor(H * 0.0075f)));
+        bevel(d.noX, d.btnY, d.btnW, d.btnH, 0.42f, 0.42f, 0.45f, 1.f);
+        drawTextShadowC("ABBRECHEN", d.noX + d.btnW * 0.5f, d.btnY + (d.btnH - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
+        bevel(d.yesX, d.btnY, d.btnW, d.btnH, 0.62f, 0.20f, 0.20f, 1.f);
+        drawTextShadowC("LOESCHEN", d.yesX + d.btnW * 0.5f, d.btnY + (d.btnH - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
+    }
+    void deleteAskTap(float x, float y) {
+        const DelAskGeo d = delAskGeo();
+        auto in = [&](float rx, float ry, float rw, float rh) { return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh; };
+        if (in(d.yesX, d.btnY, d.btnW, d.btnH) && createSlot >= 0) {
+            deleteWorld(createSlot);
+            delAsk = false; createSlot = -1;
+            sfx.playFx(FX_POP, 0.6f);
+            mode = Mode::WORLDS;
+            return;
+        }
+        if (in(d.noX, d.btnY, d.btnW, d.btnH) || !in(d.x, d.y, d.w, d.h)) { sfx.playFx(FX_CLICK, 0.5f); delAsk = false; }
+    }
+    void deleteWorld(int i) {
+        saver.wait();
+        std::remove(slotPath(i).c_str());
+        std::remove(cfgPath(i).c_str());
+        std::remove(thumbPath(i).c_str());  // ab 1.70
+        thumbPix[i].clear();
+        armedSlot = -1;
+        if (curSlot == i) { curSlot = -1; worldInit = false; }
+        refreshSlots();
+    }
     void openCreate(int slot, bool existing) {
-        createSlot = slot; createExisting = existing; armedSlot = -1; seedPad = false; seedText.clear(); kbOpen = false;
+        createSlot = slot; createExisting = existing; armedSlot = -1; seedPad = false; seedText.clear(); kbOpen = false; delAsk = false;
         if (existing) { newCfg = readWorldCfg(slot); createSeedShown = slotInfo[slot].seed; }
         else { newCfg = WorldCfg(); newCfg.keep = legacyKeepInv; createSeedShown = 0; }
         mode = Mode::CREATE;
@@ -15035,6 +15075,14 @@ struct Game {
         streamOff += (bytes + 15) & ~size_t(15);
         ++streamUploads;
         glBindBuffer(GL_ARRAY_BUFFER, 0);  // spätere Zeichnungen aus dem Speicher dürfen keinen Puffer gebunden finden
+    }
+    // ab 2.11: neuer Grafik-Kontext (App war im Hintergrund): auch der Strompuffer (ab 2.07) und die Zeitabfragen der
+    // Leistungsanzeige (ab 2.09) gehören zum alten Kontext. Bis 2.10 blieb der Name des Strompuffers stehen; bekam danach ein
+    // Chunk- oder LOD-Puffer denselben Namen, schrieben Tiere, Hand und Teilchen jedes Bild ihre Ecken hinein -> riesige
+    // verzerrte, bunte Dreiecke über dem ganzen Bild.
+    void loseStreamGL() {
+        streamVbo = 0; streamCap = 0; streamOff = 0; streamFresh = true;
+        gpuT = GpuTimer();
     }
     void beginChunks() { glUniform1f(uPosScale, 1.f / PV_SCALE); dcPosOff = uPosOff; dcFade = uFade; }
     void endChunks() {  // zurück zu Ecken in Weltkoordinaten (Tiere, Teilchen, Hand) ohne VAO

@@ -80,7 +80,11 @@ struct TileColors {
         }
         ready = true;
     }
-    const float* of(int tile) const { return &rgb[size_t(std::max(0, std::min(ATLAS_N * ATLAS_N - 1, tile))) * 3]; }
+    const float* of(int tile) const {
+        static const float grey[3] = {0.5f, 0.5f, 0.5f};
+        if (rgb.empty()) return grey;  // ab 2.11 (noch) ohne Atlas: grau statt Absturz
+        return &rgb[size_t(std::max(0, std::min(ATLAS_N * ATLAS_N - 1, tile))) * 3];
+    }
 };
 
 // Zusammenfassung einer Spalte

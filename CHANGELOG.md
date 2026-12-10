@@ -2,6 +2,27 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.11 – 10.12.2026
+
+### Behoben
+- **Riesige verzerrte, bunte Dreiecke über dem ganzen Bild** nach dem Zurückkehren in die App (etwa nach einem Wechsel in
+  eine andere App oder bei ausgeschaltetem Bildschirm). Der Grafik-Kontext wird dabei neu angelegt; der Name des
+  Strompuffers (seit 2.07) blieb aber stehen. Bekam danach ein Chunk- oder LOD-Puffer denselben Namen, schrieben Tiere,
+  Hand und Teilchen jedes Bild ihre Ecken in diesen Puffer. Strompuffer und die Zeitabfragen der Leistungsanzeige werden
+  jetzt mit dem Kontext verworfen und neu angelegt.
+- Wurde das LOD aktiv, bevor die Kachelfarben bereitstanden (etwa beim Gastgeber ohne geladene Texturen), stürzte das
+  Zusammenfassen veränderter Chunks ab. Es wartet jetzt auf die Farben; ohne Atlas gilt Grau.
+
+### Weltenauswahl
+- Das Löschen-Kreuz auf der Weltkarte ist entfernt; das Zahnrad sitzt jetzt oben rechts in der Ecke.
+- In den Einstellungen einer Welt stehen unten drei Knöpfe: links EXPORTIEREN, in der Mitte LOESCHEN (rot), rechts
+  SPEICHERN. LOESCHEN öffnet eine kleine Rückfrage mit dem Namen der Welt (ABBRECHEN / LOESCHEN); Zurück schließt sie.
+
+### Optionen
+- **LOD ist jetzt standardmäßig an**, **KONTRAST standardmäßig HOCH**. Ältere Einstellungen werden einmalig umgestellt
+  (Kennung der Einstellungsdatei 211); wer danach wieder ausschaltet, behält das.
+- Der Schalter LEISTUNGSANZEIGE steht jetzt unter GRAFIK; dort sind es damit sechs Schalter in zwei vollen Reihen.
+
 ## 2.10 – 10.12.2026
 
 ### Leistung
