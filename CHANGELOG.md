@@ -2,6 +2,18 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.12 – 10.12.2026
+
+### Ferne Landschaft (LOD)
+- **LOD auch im Schwefelbruch.** Bisher war die ferne Landschaft dort grundsätzlich aus, und die ganze Sichtweite bestand
+  aus echten Chunks. Jetzt gilt wie in der Oberwelt: echte Chunks bis 8 Chunks, dahinter die Stufen des LOD. Die Ferne wird
+  mit dem Generator des Schwefelbruchs erzeugt (Weltart der Welt, auch bei älteren Welten mit Schwefelzone).
+- Schwefelsud zählt in der Zusammenfassung wie Wasser (Oberfläche 0,1 unter der Blockkante, Wände in Sudfarbe, Seite
+  darunter aus dem Grund) und leuchtet wie im echten Gelände schwach in Lampenfarbe 15. Anders als Wasser rastet sein
+  Spiegel nicht auf Meereshöhe ein.
+- Im Testgelände bei Sichtweite 32: 225 statt 2629 echte Chunks, etwa 0,64 statt 5,5 Millionen Dreiecke und 364 statt
+  3260 Zeichenaufrufe je Bild.
+
 ## 2.11 – 10.12.2026
 
 ### Behoben

@@ -755,7 +755,7 @@ struct Game {
         L.gain[2] = K - 0.08f * gold + 0.04f * cool;
         for (int i = 0; i < 3; ++i) { L.gain[i] = std::max(0.f, L.gain[i]); L.off[i] = 0.5f * K; }
         L.vig = 0.24f + 0.10f * cave;
-        // ab 2.06 nur mit KONTRAST HOCH (Grafik-Optionen, Vorgabe NORMAL = wie bis 2.03); im Leistungsmodus immer aus
+        // ab 2.06 nur mit KONTRAST HOCH (Grafik-Optionen; ab 2.11 Vorgabe HOCH, NORMAL = wie bis 2.03), auch im Schwefelbruch; im Leistungsmodus immer aus
         if (lowPerf || !contrastHigh) { for (int i = 0; i < 3; ++i) L.gain[i] = L.off[i] = 0.f; L.vig = 0.f; }
         frameLook = L;
     }
@@ -1637,7 +1637,7 @@ struct Game {
     // Radius der geladenen Chunks (= Sichtweite); ab 1.99 mit LOD höchstens 8 Chunks, dahinter die Detailstufen
     int fullR() const { return lodActive() ? std::min(viewR, lod::REAL_CHUNKS) : viewR; }
     bool lodOn = true;  // ab 1.99 Option LOD (Grafik); ab 2.11 Vorgabe AN
-    bool lodActive() const { return lodOn && !inSulfurNow(); }
+    bool lodActive() const { return lodOn; }  // ab 2.12 auch im Schwefelbruch (bis 2.11 dort aus: alles bis zur Sichtweite echt)
     int volumePct = 80;
     bool musicAlways = false;    // ab 1.85: Musik immer an (nach jedem Stück nur ein paar Sekunden Pause)
     int musicPct = 30;           // ab 1.50: Musiklautstärke (eigener Regler); ab 1.82 Vorgabe 30 (vorher 60)
