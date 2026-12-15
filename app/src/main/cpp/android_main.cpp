@@ -54,6 +54,7 @@
 #include "Player.h"
 #include "WorldMap.h"
 #include "Lod.h"  // ab 1.99 Detailstufen ferner Landschaft
+#include "ShadowMap.h"  // ab 2.13 geworfene Schatten über eine Höhenkarte
 #include "Stats.h"
 #include "Clouds.h"
 #include "Handbook.h"
@@ -196,6 +197,7 @@ out vec4 v_ext;
 flat out vec4 v_ao;   // ab 2.04 (gleich für alle vier Ecken einer Fläche)
 out float v_sk;       // ab 2.04 Anteil des Himmelslichts am Licht (Fackellicht wird von den Ecken-Schatten nur leicht gedämpft)
 out vec3 v_fogC;      // ab 2.05 Nebelfarbe = Himmelsfarbe in Blickrichtung, je Ecke berechnet
+out vec3 v_wp;        // ab 2.13 Weltlage (für die geworfenen Schatten)
 // ab 2.04/2.05: Himmelsfarbe in einer Richtung, dieselbe Formel wie SKY_FS (u_fogDir 0, z. B. in Vorschaubildern: u_sky wie bisher)
 uniform vec3 u_sky;
 uniform vec3 u_hor, u_zen, u_glow, u_sunDir;
@@ -249,6 +251,7 @@ void main() {
     v_light = max(v_light, vec3(0.80, 0.78, 0.84) * u_nv * min(1.0, a_shade / max(a_sky, 0.05)));  // Nachtsicht: hell, die Flächen behalten ihre Schattierung
     v_light *= mix(1.0, 0.50, d);  // ab 1.79 tiefes Wasser dunkler
     v_fog = clamp(distance(p, u_cam) / u_fogEnd, 0.0, 1.0);
+    v_wp = p + u_org;
 })";
 
 static_assert(ATLAS_N == 64, "WORLD_FS rechnet mit 64 Kacheln je Atlaszeile (u_flowCells)");
@@ -287,8 +290,45 @@ uniform sampler2D u_lodMask;
 flat in vec4 v_ao;
 in float v_sk;
 in vec3 v_fogC;
+// ab 2.13 geworfene Schatten (Einstellung SCHATTEN): u_shadow = Stärke (0 = aus), u_shL = Richtung zum Licht, u_shMap = Höhe je
+// Spalte (512 x 512, umlaufend), u_shPl = Spieler (xz), u_cam / u_org wie oben
+in vec3 v_wp;
+uniform float u_shadow;
+uniform vec3 u_shL;
+uniform vec2 u_shPl;
+uniform highp sampler2D u_shMap;
+uniform vec3 u_cam;
+uniform vec3 u_org;
 out vec4 o_color;
+// 1 = im Licht, 0 = im Schatten (unter Wasser ab 0,65: das Wasser streut das Licht): vom Pixel aus in wachsenden Schritten Richtung Licht (16 Schritte, gut 35 Blöcke weit)
+// n = Flächenrichtung aus den Ableitungen der Weltlage (die werden am Anfang von main berechnet: vor jeder Verzweigung)
+float sunLit(vec3 wp, vec3 n) {
+    float ln = length(n);
+    if (ln < 1e-6) return 1.0;
+    n /= ln;
+    if (dot(n, u_cam + vec3(u_org.x, 0.0, u_org.z) - wp) < 0.0) n = -n;  // Fläche zeigt immer zur Kamera
+    bool axis = max(abs(n.x), max(abs(n.y), abs(n.z))) > 0.9;
+    float nl = dot(n, u_shL);
+    if (axis && nl <= 0.0) return 0.0;  // Seite, die vom Licht weg zeigt
+    vec3 q = wp + n * (axis ? 0.02 : 0.0) + u_shL * 0.05;
+    float stp = 0.4;
+    for (int i = 0; i < 16; ++i) {
+        q += u_shL * stp;
+        stp *= 1.2;
+        if (q.y >= 128.0) break;
+        vec2 hb = texelFetch(u_shMap, ivec2(mod(floor(q.xz), 512.0)), 0).rg * 255.0;  // oberes und unteres Ende
+        if (q.y + 0.03 < hb.x && q.y > hb.y - 0.03) return 0.0;
+    }
+    return 1.0;
+}
+float shadeAt(vec3 wp, vec3 n) {
+    float s = sunLit(wp, n);
+    if (s < 1.0 && wp.y < texelFetch(u_shMap, ivec2(mod(floor(wp.xz), 512.0)), 0).b * 255.0 - 0.1) s = 0.65;
+    return s;
+}
 void main() {
+    vec3 shN = vec3(0.0);
+    if (u_shadow > 0.0) shN = cross(dFdx(v_wp), dFdy(v_wp));  // (u_shadow ist für alle Pixel gleich)
     vec4 t;
     vec2 cell = floor(v_uv * 64.0);
     float sp = 0.0;
@@ -315,6 +355,10 @@ void main() {
         vec2 l = clamp(v_uv * 64.0 - cell, 0.0, 1.0);
         float d = mix(mix(v_ao.x, v_ao.y, l.x), mix(v_ao.z, v_ao.w, l.x), l.y);
         lit *= 1.0 - d * mix(0.35, 1.0, v_sk);  // Fackellicht nur leicht
+    }
+    if (u_shadow > 0.0 && v_sk > 0.02) {  // ab 2.13 geworfene Schatten: dämpfen nur den Anteil des Himmelslichts
+        float fd = 1.0 - smoothstep(96.0, 120.0, distance(v_wp.xz, u_shPl));
+        if (fd > 0.0) lit *= 1.0 - u_shadow * fd * v_sk * (1.0 - shadeAt(v_wp, shN));
     }
     if (v_ext.y > 1.5) lit = max(lit, vec3(texture(u_emit, v_uv).r));  // leuchtet, ohne Licht auszusenden
     vec3 c = t.rgb * lit * u_tint;
@@ -508,6 +552,10 @@ struct GpuBuf {
     // Indizes je Abschnitt (deckende zuerst), gezählt ab der ersten Ecke des Abschnitts; 16 Bit (fast immer), sonst loc32
     std::vector<uint16_t> loc[Mesh::SECTIONS];
     std::vector<uint32_t> loc32[Mesh::SECTIONS];
+    // ab 2.13 Richtungsgruppen je Abschnitt (wie PackedPart::grp) und welche Gruppen gerade im Indexpuffer stehen (Bit g)
+    uint32_t grp[Mesh::SECTIONS][2 * (FACE_GROUPS + 1)] = {};
+    uint8_t cls = (1u << FACE_GROUPS) - 1;
+    uint32_t fullN = 0;  // Indizes aller Gruppen (0 = nichts da, auch wenn gerade alles weggelassen ist)
     size_t locN(int s) const { return loc32[s].empty() ? loc[s].size() : loc32[s].size(); }
     uint32_t locAt(int s, size_t i) const { return loc32[s].empty() ? uint32_t(loc[s][i]) : loc32[s][i]; }
     GLsizei count() const { return GLsizei(cOff[Mesh::SECTIONS] - sOff[0]); }
@@ -763,6 +811,48 @@ struct Game {
         const Look& L = frameLook;
         glUniform3fv(uWHor, 1, L.hor); glUniform3fv(uWZen, 1, L.zen); glUniform3fv(uWGlow, 1, L.glow); glUniform3fv(uWSunDir, 1, L.sunDir);
         glUniform1f(uWGlowAmt, L.glowAmt); glUniform1f(uFogDir, 1.f);
+    }
+    // ab 2.13 Option SCHATTEN (Vorgabe AUS): geworfene Schatten über eine Höhenkarte (core/ShadowMap.h, Welt-Shader sunLit)
+    bool shadowsOn = false;
+    shadowmap::HeightMap shMap;
+    GLuint shTex = 0;
+    bool shTexFull = true;  // ganze Karte neu hochladen (neuer Kontext, alles geleert)
+    float shStrNow = 0.f;   // Stärke im letzten Bild (für Tests)
+    static constexpr int SHADOW_UNIT = 7;
+    GLint uShadow = -1, uShL = -1, uShPl = -1;
+    void shadowChunk(int cx, int cz) {  // Höhen eines (neu gebauten) Chunks eintragen
+        const Chunk* c = world.find(cx, cz);
+        if (!c) return;
+        uint8_t col[CX * CZ * shadowmap::HeightMap::BPP];
+        shMap.fillChunk(*c, cx, cz, col);
+        if (!shTex || shTexFull) return;
+        glActiveTexture(GL_TEXTURE0 + SHADOW_UNIT);
+        glBindTexture(GL_TEXTURE_2D, shTex);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, (cx * CX) & (shadowmap::N - 1), (cz * CZ) & (shadowmap::N - 1), CX, CZ, GL_RGBA, GL_UNSIGNED_BYTE, col);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    void shadowUnload(int cx, int cz) {
+        if (!shMap.clearChunk(cx, cz) || !shTex || shTexFull) return;
+        static const uint8_t zero[CX * CZ * shadowmap::HeightMap::BPP] = {};
+        glActiveTexture(GL_TEXTURE0 + SHADOW_UNIT);
+        glBindTexture(GL_TEXTURE_2D, shTex);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, (cx * CX) & (shadowmap::N - 1), (cz * CZ) & (shadowmap::N - 1), CX, CZ, GL_RGBA, GL_UNSIGNED_BYTE, zero);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    // Textur anlegen bzw. ganz hochladen und an ihre Einheit binden (nur wenn Schatten gerade gezeichnet werden)
+    void shadowBind() {
+        glActiveTexture(GL_TEXTURE0 + SHADOW_UNIT);
+        if (!shTex) { glGenTextures(1, &shTex); shTexFull = true; }
+        glBindTexture(GL_TEXTURE_2D, shTex);
+        if (shTexFull) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, shadowmap::N, shadowmap::N, 0, GL_RGBA, GL_UNSIGNED_BYTE, shMap.h.data());
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            shTexFull = false;
+        }
+        glActiveTexture(GL_TEXTURE0);
     }
     bool contrastHigh = true;  // ab 2.06 Option KONTRAST: HOCH = Farbkurve und Vignette (kostet Leistung), NORMAL = wie bis 2.03; ab 2.11 Vorgabe HOCH
     bool gradeInBlit = false;  // Farbkurve schon beim Vergrößern des Zwischenbilds angewandt
@@ -1840,6 +1930,7 @@ struct Game {
                 if (std::sscanf(line, "showperf=%d", &v) == 1) showPerf = v != 0;  // ab 1.96
                 if (std::sscanf(line, "lod=%d", &v) == 1) lodOn = v != 0;  // ab 1.99
                 if (std::sscanf(line, "contrast=%d", &v) == 1) contrastHigh = v != 0;  // ab 2.06
+                if (std::sscanf(line, "shadows=%d", &v) == 1) shadowsOn = v != 0;  // ab 2.13
                 if (std::sscanf(line, "mapplayers=%d", &v) == 1) mapShowPlayers = v != 0;  // ab 2.04
                 if (std::strncmp(line, "name=", 5) == 0) {  // ab 2.03 Name im Mehrspieler
                     std::string nm(line + 5);
@@ -1878,6 +1969,7 @@ struct Game {
         std::fprintf(f, "showperf=%d\n", showPerf ? 1 : 0);  // ab 1.96
         std::fprintf(f, "lod=%d\n", lodOn ? 1 : 0);  // ab 1.99
         std::fprintf(f, "contrast=%d\n", contrastHigh ? 1 : 0);  // ab 2.06
+        std::fprintf(f, "shadows=%d\n", shadowsOn ? 1 : 0);  // ab 2.13
         if (!playerName.empty()) std::fprintf(f, "name=%s\n", playerName.c_str());  // ab 2.03
         std::fprintf(f, "mapplayers=%d\n", mapShowPlayers ? 1 : 0);  // ab 2.04
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, perfLevel, texRotate ? 1 : 0, invertLook ? 1 : 0);
@@ -2034,6 +2126,8 @@ struct Game {
         uCut = glGetUniformLocation(progWorld, "u_cut");
         uDith = glGetUniformLocation(progWorld, "u_dith"); uDLo = glGetUniformLocation(progWorld, "u_dLo"); uDHi = glGetUniformLocation(progWorld, "u_dHi");
         uLodMaskOn = glGetUniformLocation(progWorld, "u_lodMaskOn"); uOrg = glGetUniformLocation(progWorld, "u_org");
+        uShadow = glGetUniformLocation(progWorld, "u_shadow"); uShL = glGetUniformLocation(progWorld, "u_shL"); uShPl = glGetUniformLocation(progWorld, "u_shPl");  // ab 2.13
+        glUniform1i(glGetUniformLocation(progWorld, "u_shMap"), SHADOW_UNIT); glUniform1f(uShadow, 0.f);
         glUniform1i(glGetUniformLocation(progWorld, "u_noise"), LOD_NOISE_UNIT); glUniform1i(glGetUniformLocation(progWorld, "u_lodMask"), LOD_MASK_UNIT);
         glUniform1f(uDith, 0.f); glUniform1f(uDLo, 0.f); glUniform1f(uDHi, 1.f); glUniform1f(uLodMaskOn, 0.f);
         glUniform1i(uEmit, 1);
@@ -2120,6 +2214,7 @@ struct Game {
         }
 
         gpu.clear();  // neuer Kontext: alte Buffer sind weg
+        shTex = 0; shTexFull = true;  // ab 2.13 Höhenkarte für die Schatten (die Werte bleiben, sie werden neu hochgeladen)
         lodLoseGL();  // ab 1.99 ebenso die LOD-Kacheln und -Texturen
         fbo = fboColor = fboDepth = 0; fboW = fboH = 0; fboOn = false; fboFailed = false;  // ab 1.79 Zwischenbild neu anlegen
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;  // Wolken neu aufbauen
@@ -2137,6 +2232,7 @@ struct Game {
     void termGL() {
         ready = false;
         gpu.clear();
+        shTex = 0; shTexFull = true;  // ab 2.13
         lodLoseGL();
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;
         loseStreamGL();  // ab 2.11
@@ -3256,6 +3352,7 @@ struct Game {
     void clearGpu() {
         for (auto& kv : gpu) freeChunk(kv.second);
         gpu.clear();
+        shMap.clearAll(); shTexFull = true;  // ab 2.13
         pendingEdit.clear(); heldEdits.clear();
     }
 
@@ -6029,6 +6126,7 @@ struct Game {
             const float dx = m.x - pos.x, dz = m.z - pos.z;
             if (dx * dx + dz * dz > 36.f * 36.f || m.type == MOB_EAGLE || m.type == MOB_JELLY || m.type == MOB_ORCA || m.vanish >= 0.f) continue;
             if (!fr.box(m.x - 2.f, m.y - 6.f, m.z - 2.f, m.x + 2.f, m.y + 1.f, m.z + 2.f)) continue;
+            if (hiddenByTerrain(m.x, m.y - 6.f, m.y + 1.f, m.z, 1.f)) continue;  // ab 2.13 hinter Gelände
             const MobInfo& mi = mobInfo(m.type);
             addShadow(m.x, m.y, m.z, std::max(0.3f, mi.radius * mi.scale * 1.75f), m.type == MOB_GHOST ? 0.25f : 0.62f);
         }
@@ -6036,6 +6134,7 @@ struct Game {
         for (const ItemDrop& dr : drops) {
             const float ta = tickAlpha();
             const V3 dp = dr.hasPrev ? dr.pp + (dr.p - dr.pp) * ta : dr.p;
+            if (hiddenByTerrain(dp.x, dp.y - 6.f, dp.y + 0.5f, dp.z, 0.3f)) continue;  // ab 2.13
             addShadow(dp.x, dp.y, dp.z, 0.2f, 0.5f);
         }
         if (shadowV.empty()) return;
@@ -8265,13 +8364,9 @@ struct Game {
             if (dx * dx + dz * dz > maxD * maxD) continue;
             if (m.type != MOB_EAGLE && (std::fabs(dx) >= MOB_RANGE || std::fabs(dz) >= MOB_RANGE)) continue;  // ab 1.36: außerhalb von 4 Chunks gar nicht da (Adler ab 1.61 weiter)
             if (fr && !fr->box(m.x - 2.5f, m.y - 1.5f, m.z - 2.5f, m.x + 2.5f, m.y + 3.5f, m.z + 2.5f)) continue;  // ab 1.65: außerhalb des Blickfelds
-            if (fr) {  // ab 2.07: auch nicht, wenn alle Abschnitte, in denen das Tier steckt, verdeckt sind (Höhlen hinter Fels)
-                const uint8_t vm = sectionMask(World::floorDiv(int(std::floor(m.x)), CX), World::floorDiv(int(std::floor(m.z)), CZ));
-                const int s0 = std::max(0, int(std::floor((m.y - 1.5f) / 16.f))), s1 = int(std::floor((m.y + 3.5f) / 16.f));
-                bool seen = s1 >= Mesh::SECTIONS || s1 < 0;
-                for (int sct = s0; sct <= std::min(s1, Mesh::SECTIONS - 1) && !seen; ++sct) seen = (vm >> sct & 1) != 0;
-                if (!seen) continue;
-            }
+            // ab 2.07 nicht, wenn alle Abschnitte, in denen das Tier steckt, verdeckt sind (Höhlen hinter Fels); ab 2.13 auch über
+            // Chunkgrenzen hinweg geprüft
+            if (fr && hiddenByTerrain(m.x, m.y - 1.5f, m.y + 3.5f, m.z, 1.f)) continue;
             float light, torchL, blueL;
             mobLight(m0, m, light, torchL, blueL);
             mobTmp.clear();
@@ -8315,6 +8410,7 @@ struct Game {
             glDepthMask(GL_FALSE);
             for (int i = 0; i < 6; ++i) glEnableVertexAttribArray(GLuint(i));
             for (const Corpse& c : corpses) {
+                if (hiddenByTerrain(c.x, c.y - 1.f, c.y + 2.f, c.z, 1.5f)) continue;  // ab 2.13 hinter Gelände
                 float alpha;
                 corpsePose(c, CV, alpha);
                 if (CV.empty() || alpha <= 0.01f) continue;
@@ -8383,6 +8479,7 @@ struct Game {
             const Balloon& b = balloons[i];
             const float dx = b.x - pos.x, dz = b.z - pos.z;
             if (dx * dx + dz * dz > maxD * maxD) continue;
+            if (hiddenByTerrain(b.x, b.y - 1.f, b.y + 6.f, b.z, 3.f)) continue;  // ab 2.13 hinter Gelände
             float light, torchL, blueL;
             approxLight(b.x, b.y + 2.5f, b.z, light, torchL, blueL);
             const size_t v0 = V.size();
@@ -9032,7 +9129,8 @@ struct Game {
         glVertexAttribPointer(7, 4, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)16);  // ab 2.04 Ecken-Verdunklung (nur im VAO der Chunks)
     }
     // Abschnitte (mask) eines Chunk-Puffers ersetzen: newPv/newLoc/newSolid gelten für die Abschnitte in mask
-    static void rebuildBuf(GpuBuf& g, uint8_t mask, std::vector<PackedVertex>* newPv, std::vector<uint32_t>* newLoc, const uint32_t* newSolid) {
+    static void rebuildBuf(GpuBuf& g, uint8_t mask, std::vector<PackedVertex>* newPv, std::vector<uint32_t>* newLoc, const uint32_t* newSolid,
+                           const uint32_t (*newGrp)[2 * (FACE_GROUPS + 1)], uint8_t cls) {
         constexpr int S = Mesh::SECTIONS;
         const GLsizei st = sizeof(PackedVertex);
         uint32_t nV[S], vB[S + 1];
@@ -9042,6 +9140,7 @@ struct Game {
         for (int s = 0; s < S; ++s) {
             if (!(mask >> s & 1)) continue;
             g.nSolid[s] = newSolid[s];
+            std::copy(newGrp[s], newGrp[s] + 2 * (FACE_GROUPS + 1), g.grp[s]);
             g.loc[s].clear(); g.loc32[s].clear();
             if (nV[s] < 65536) { g.loc[s].assign(newLoc[s].begin(), newLoc[s].end()); g.loc[s].shrink_to_fit(); }
             else { g.loc32[s].swap(newLoc[s]); g.loc[s].shrink_to_fit(); }
@@ -9051,6 +9150,8 @@ struct Game {
             g.vao = g.vbo = g.ibo = 0;
             for (int s = 0; s < S; ++s) { g.nV[s] = 0; std::vector<uint16_t>().swap(g.loc[s]); std::vector<uint32_t>().swap(g.loc32[s]); g.nSolid[s] = 0; }
             std::fill(std::begin(g.vBase), std::end(g.vBase), 0u); std::fill(std::begin(g.sOff), std::end(g.sOff), 0u); std::fill(std::begin(g.cOff), std::end(g.cOff), 0u);
+            for (auto& gr : g.grp) std::fill(std::begin(gr), std::end(gr), 0u);  // ab 2.13
+            g.fullN = 0; g.cls = cls;
             return;
         }
         // Ecken: neuer Puffer; unveränderte Abschnitte kopiert die Grafikeinheit aus dem alten
@@ -9068,32 +9169,58 @@ struct Game {
         glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
         if (g.vbo) glDeleteBuffers(1, &g.vbo);
         g.vbo = nvbo;
-        // Indizes: erst alle deckenden (Abschnitt 0..7), dann alle mit Alpha-Test
-        uint32_t nI = 0;
-        for (int s = 0; s < S; ++s) nI += uint32_t(g.locN(s));
+        for (int s = 0; s < S; ++s) g.nV[s] = nV[s];
+        std::copy(vB, vB + S + 1, g.vBase);
         g.i16 = totalV < 65536;
-        static std::vector<uint16_t> i16v;
-        static std::vector<uint32_t> i32v;
-        uint32_t k = 0;
-        auto put = [&](uint32_t val) { if (g.i16) i16v[k++] = uint16_t(val); else i32v[k++] = val; };
-        if (g.i16) i16v.resize(nI); else i32v.resize(nI);
-        for (int s = 0; s < S; ++s) { g.sOff[s] = k; for (uint32_t i = 0; i < g.nSolid[s]; ++i) put(g.locAt(s, i) + vB[s]); }
-        g.sOff[S] = k;
-        for (int s = 0; s < S; ++s) { g.cOff[s] = k; for (size_t i = g.nSolid[s]; i < g.locN(s); ++i) put(g.locAt(s, i) + vB[s]); }
-        g.cOff[S] = k;
         const bool fresh = !g.vao;
         if (fresh) { glGenVertexArrays(1, &g.vao); glGenBuffers(1, &g.ibo); }
         glBindVertexArray(g.vao);
         glBindBuffer(GL_ARRAY_BUFFER, g.vbo);
         setChunkAttribs();  // zeigt jetzt auf den neuen Eckenpuffer (im VAO gespeichert)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ibo);
-        if (g.i16) glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(nI) * 2, i16v.data(), GL_STATIC_DRAW);
-        else glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(nI) * 4, i32v.data(), GL_STATIC_DRAW);
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);          // (gehört nicht zum VAO: sonst lesen spätere Zeichnungen ohne Puffer daraus)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);  // (VAO 0)
-        for (int s = 0; s < S; ++s) g.nV[s] = nV[s];
-        std::copy(vB, vB + S + 1, g.vBase);
+        writeIbo(g, cls);
+    }
+    // ab 2.13 Indexpuffer neu schreiben, nur mit den Richtungsgruppen in cls (Bit g = Gruppe g). Erst alle deckenden Dreiecke
+    // (Abschnitt 0..7), dann alle mit Alpha-Test; je Abschnitt die gewählten Gruppen hintereinander.
+    static void writeIbo(GpuBuf& g, uint8_t cls) {
+        constexpr int S = Mesh::SECTIONS, G = FACE_GROUPS;
+        if (!g.vao) return;
+        g.cls = cls;
+        uint32_t nI = 0;
+        g.fullN = 0;
+        for (int s = 0; s < S; ++s)
+            for (int pi = 0; pi < 2; ++pi)
+                for (int gi = 0; gi < G; ++gi) {
+                    const uint32_t n = g.grp[s][pi * (G + 1) + gi + 1] - g.grp[s][pi * (G + 1) + gi];
+                    g.fullN += n;
+                    if (cls >> gi & 1) nI += n;
+                }
+        static std::vector<uint16_t> i16v;
+        static std::vector<uint32_t> i32v;
+        if (g.i16) i16v.resize(nI); else i32v.resize(nI);
+        uint32_t k = 0;
+        for (int pi = 0; pi < 2; ++pi) {
+            uint32_t* off = pi ? g.cOff : g.sOff;
+            for (int s = 0; s < S; ++s) {
+                off[s] = k;
+                const uint32_t partBase = pi ? g.nSolid[s] : 0u, vb = g.vBase[s];
+                for (int gi = 0; gi < G; ++gi) {
+                    if (!(cls >> gi & 1)) continue;
+                    const uint32_t a = partBase + g.grp[s][pi * (G + 1) + gi], b = partBase + g.grp[s][pi * (G + 1) + gi + 1];
+                    if (g.i16) { for (uint32_t i = a; i < b; ++i) i16v[k++] = uint16_t(g.locAt(s, i) + vb); }
+                    else { for (uint32_t i = a; i < b; ++i) i32v[k++] = g.locAt(s, i) + vb; }
+                }
+            }
+            off[S] = k;
+        }
+        glBindVertexArray(0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ibo);
+        if (g.i16) glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(std::max<uint32_t>(nI, 1)) * 2, nI ? i16v.data() : nullptr, GL_STATIC_DRAW);
+        else glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(std::max<uint32_t>(nI, 1)) * 4, nI ? i32v.data() : nullptr, GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     }
     static void freeBuf(GpuBuf& g) {
         if (g.vao) { glDeleteVertexArrays(1, &g.vao); glDeleteBuffers(1, &g.vbo); glDeleteBuffers(1, &g.ibo); }
@@ -9102,8 +9229,37 @@ struct Game {
     static void freeChunk(GpuChunk& g) { freeBuf(g.s); freeBuf(g.w); }
     // Mesh hochladen: nur die gebauten Abschnitte (mask), und nur wenn sie neuer sind als das, was schon da ist.
     // ab 2.08 kommen die Ecken schon gepackt aus dem Mesh-Thread (packMesh, core/ChunkPack.h): hier nur noch die Puffer.
+    // ab 2.13 welche Richtungsgruppen eines Chunks zur Kamera zeigen können: +x-Flächen nur, wenn die Kamera nicht ganz links
+    // vom Chunk steht, usw. FACE_MARGIN Blöcke Vorlauf, damit der Indexpuffer neu geschrieben ist, bevor eine Fläche sichtbar wird.
+    static constexpr float FACE_MARGIN = 3.f;
+    bool faceCullOn = true;  // (für Vergleiche)
+    V3 faceCam{0.f, 0.f, 0.f};  // Kamera des letzten Bilds
+    uint8_t faceClass(int cx, int cz) const {
+        if (!faceCullOn || noclip) return (1u << FACE_GROUPS) - 1;
+        const float x0 = float(cx * CX), z0 = float(cz * CZ);
+        uint8_t c = 1;  // oben, unten, schräg: immer
+        if (faceCam.x > x0 - FACE_MARGIN) c |= 2;              // +x
+        if (faceCam.x < x0 + float(CX) + FACE_MARGIN) c |= 4;  // -x
+        if (faceCam.z > z0 - FACE_MARGIN) c |= 8;              // +z
+        if (faceCam.z < z0 + float(CZ) + FACE_MARGIN) c |= 16; // -z
+        return c;
+    }
+    int faceRewrites = 0;  // (für Tests und die Leistungsanzeige)
+    // vor dem Zeichnen: fehlt einem Chunk eine nötige Gruppe, sofort neu schreiben; überflüssige Gruppen nach und nach entfernen
+    void updateFaceClasses(const std::vector<std::pair<const GpuChunk*, std::array<int, 3>>>& list, int budget) {
+        for (const auto& t : list) {
+            GpuChunk& g = const_cast<GpuChunk&>(*t.first);
+            if (!g.s.vao) continue;
+            const uint8_t want = faceClass(t.second[0], t.second[1]);
+            if (want == g.s.cls) continue;
+            const bool missing = (want & ~g.s.cls) != 0;
+            if (!missing && budget <= 0) continue;
+            if (!missing) --budget;
+            writeIbo(g.s, want);
+            ++faceRewrites;
+        }
+    }
     void upload(GpuChunk& g, PackedChunk& pc, const uint64_t* vis, int cx, int cz, uint64_t seq = 0) {
-        (void)cx; (void)cz;
         if (!seq) seq = ++meshSeq;
         uint8_t mask = 0;
         for (int s = 0; s < Mesh::SECTIONS; ++s) {
@@ -9115,13 +9271,14 @@ struct Game {
         if (mask) {
             std::vector<PackedVertex>* pvS = pc.s.pv; std::vector<uint32_t>* locS = pc.s.loc;
             std::vector<PackedVertex>* pvW = pc.w.pv; std::vector<uint32_t>* locW = pc.w.loc;
-            rebuildBuf(g.s, mask, pvS, locS, pc.s.nSolid);
-            rebuildBuf(g.w, mask, pvW, locW, pc.w.nSolid);
+            rebuildBuf(g.s, mask, pvS, locS, pc.s.nSolid, pc.s.grp, faceClass(cx, cz));  // ab 2.13 gleich mit den nötigen Richtungen
+            rebuildBuf(g.w, mask, pvW, locW, pc.w.nSolid, pc.w.grp, (1u << FACE_GROUPS) - 1);
         }
         g.hasVis = true;
-        g.count = g.s.count();
+        g.count = GLsizei(g.s.fullN);  // ab 2.13 alle Gruppen (ob gerade welche weggelassen sind, entscheidet erst das Zeichnen)
         g.wcount = g.w.count();
         g.seq = std::max(g.seq, seq);
+        shadowChunk(cx, cz);  // ab 2.13 Höhen für die geworfenen Schatten (bei jedem neuen Mesh, also auch nach Bauen und Abbauen)
     }
     // aus einem fertigen Mesh (Tests, Sonderfälle): erst packen, dann hochladen
     void upload(GpuChunk& g, const Mesh& m, int cx, int cz, uint64_t seq = 0) {
@@ -9825,6 +9982,7 @@ struct Game {
             int cx = (int)(it->first >> 32), cz = (int)(uint32_t)(it->first & 0xffffffffu);
             if (!inMeshRange(cx - pcx, cz - pcz) && (!lodWasActive || it->second.realA <= 0.f)) {  // ab 1.97 kreisförmig; ab 1.99 erst nach dem Überblenden
                 freeChunk(it->second);
+                shadowUnload(cx, cz);  // ab 2.13
                 it = gpu.erase(it);
             } else {
                 ++it;
@@ -12880,7 +13038,7 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 13, OPT_TABS = 3;  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 14, OPT_TABS = 3;  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
@@ -12888,7 +13046,7 @@ struct Game {
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 11}, {3, 5, 6, 10, 12, 9}, {8}};  // ab 2.11 Leistungsanzeige unter GRAFIK
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 11}, {3, 5, 6, 10, 12, 13, 9}, {8}};  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
         return T[t];
     }
     struct OptGeo {
@@ -12909,10 +13067,12 @@ struct Game {
         const auto& S = tabSliders(optTab);
         const auto& T = tabToggles(optTab);
         const float gap = H * 0.022f;
-        g.togW = (g.w - 2.f * gap) / 3.f; g.togH = H * 0.090f;  // Reihen zu je drei Schaltern unter den Reglern
+        // Reihen zu je drei Schaltern unter den Reglern; ab 2.13 bei mehr als sechs zu je vier (eine kürzere letzte Reihe mittig)
+        const size_t perRow = T.size() > 6 ? 4 : 3;
+        g.togW = (g.w - float(perRow - 1) * gap) / float(perRow); g.togH = H * 0.090f;
         // ab 1.85: Platz für die Schalter freihalten (im Sound-Reiter stehen 9 Regler und ein Schalter); werden die Reihen dadurch
         // enger, werden die Regler im selben Verhältnis kleiner
-        const size_t togRows = (T.size() + 2) / 3;
+        const size_t togRows = (T.size() + perRow - 1) / perRow;
         const float togArea = T.empty() ? 0.f : H * 0.035f + float(togRows) * g.togH + float(togRows - 1) * H * 0.025f;
         const float y0 = H * 0.175f, nS = float(std::max<size_t>(1, S.size()));
         const float stepFree = std::min(H * 0.098f, (H * 0.925f - y0) / nS);  // ab 1.73: 9 Regler im Sound-Reiter
@@ -12921,10 +13081,11 @@ struct Game {
         g.trackY *= g.k; g.trackH *= g.k; g.btn *= g.k;
         for (size_t k = 0; k < S.size(); ++k) { g.rowY[S[k]] = y0 + float(k) * step; g.sVis[S[k]] = true; }
         const float ty0 = S.empty() ? y0 : y0 + float(S.size()) * step + H * 0.035f;
-        const float togX0 = T.size() == 1 ? g.x0 + g.togW + gap : g.x0;  // ein einzelner Schalter steht in der Mitte
-        for (size_t k = 0; k < T.size(); ++k) {
-            g.togX[T[k]] = togX0 + float(k % 3) * (g.togW + gap);
-            g.togYs[T[k]] = ty0 + float(k / 3) * (g.togH + H * 0.025f);
+        for (size_t k = 0; k < T.size(); ++k) {  // eine nicht volle Reihe (auch ein einzelner Schalter) steht in der Mitte
+            const size_t row = k / perRow, inRow = std::min(perRow, T.size() - row * perRow);
+            const float rowX0 = g.x0 + float(perRow - inRow) * (g.togW + gap) * 0.5f;
+            g.togX[T[k]] = rowX0 + float(k % perRow) * (g.togW + gap);
+            g.togYs[T[k]] = ty0 + float(row) * (g.togH + H * 0.025f);
             g.tVis[T[k]] = true;
         }
         float ax, ay, as;
@@ -12990,12 +13151,13 @@ struct Game {
         else if (i == 10) { name = "LOD"; value = lodOn ? "AN" : "AUS"; }  // ab 1.99
         else if (i == 11) { name = "SPIELERNAME"; value = playerName.empty() ? "-" : playerName.c_str(); }  // ab 2.03
         else if (i == 12) { name = "KONTRAST"; value = contrastHigh ? "HOCH" : "NORMAL"; }  // ab 2.06
+        else if (i == 13) { name = "SCHATTEN"; value = shadowsOn ? "AN" : "AUS"; }  // ab 2.13
         else { name = "BLICK UMKEHREN"; value = invertLook ? "AN" : "AUS"; }
     }
     bool optToggleOn(int i) const {
         switch (i) {
             case 0: return showCoords; case 1: return true; case 2: return autoJump; case 3: return showFps;
-            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; default: return invertLook;
+            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; case 13: return shadowsOn; default: return invertLook;
         }
     }
     // ab 1.48: feste Schriftgröße für eine Gruppe von Knöpfen. gen(out) liefert alle Texte, die dort je stehen können
@@ -13101,6 +13263,7 @@ struct Game {
                 else if (i == 9) showPerf = !showPerf;  // ab 1.96
                 else if (i == 10) lodOn = !lodOn;  // ab 1.99 (umgestellt wird im nächsten Bild, siehe lodUpdate)
                 else if (i == 12) contrastHigh = !contrastHigh;  // ab 2.06
+                else if (i == 13) shadowsOn = !shadowsOn;  // ab 2.13
                 else if (i == 11) { kbFor = 3; kbText = playerName; kbOpen = true; pad.fsel = -1; sfx.playFx(FX_CLICK, 0.6f); return; }  // ab 2.03 Name
                 else invertLook = !invertLook;  // ab 1.68
                 saveOptions();
@@ -14960,6 +15123,23 @@ struct Game {
         if (!occlusionActive() || dx < 0 || dz < 0 || dx >= n || dz >= n) return 0xFF;
         return visMask[size_t(dx) * n + dz];
     }
+    // ab 2.13 für Tiere, Mitspieler, Gegenstände, Schatten usw.: true, wenn jeder Abschnitt, den der Kasten x-r..x+r, y0..y1,
+    // z-r..z+r berührt, laut Sichtbarkeitsprüfung hinter Gelände liegt. Dann muss das Ding gar nicht erst gebaut werden.
+    int hiddenSkips = 0;  // (für Tests)
+    bool hiddenByTerrain(float x, float y0, float y1, float z, float r) {
+        if (!occlusionActive()) return false;
+        const int s0 = int(std::floor(y0 / 16.f)), s1 = int(std::floor(y1 / 16.f));
+        if (s1 < 0 || s0 >= Mesh::SECTIONS || s1 >= Mesh::SECTIONS) return false;  // über der Bauhöhe: frei
+        const int cx0 = World::floorDiv(int(std::floor(x - r)), CX), cx1 = World::floorDiv(int(std::floor(x + r)), CX);
+        const int cz0 = World::floorDiv(int(std::floor(z - r)), CZ), cz1 = World::floorDiv(int(std::floor(z + r)), CZ);
+        uint8_t bits = 0;
+        for (int s = std::max(0, s0); s <= s1; ++s) bits = uint8_t(bits | (1u << s));
+        for (int cx = cx0; cx <= cx1; ++cx)
+            for (int cz = cz0; cz <= cz1; ++cz)
+                if (sectionMask(cx, cz) & bits) return false;
+        ++hiddenSkips;
+        return true;
+    }
     int visDrawnSections = 0;  // (für Tests)
     void computeVisibleSections(const Frustum& fr, V3 cam, int pcx, int pcz) {
         visR = fullR() + 1; visCX = pcx; visCZ = pcz;
@@ -15574,6 +15754,24 @@ struct Game {
                 fading.push_back({&g, {cx, cz, int(sm)}});
                 ++statChunksDrawn;
             }
+        faceCam = cam;  // ab 2.13 Richtungsgruppen: nötige sofort, überflüssige höchstens 4 Chunks je Bild
+        updateFaceClasses(todo, 4);
+        updateFaceClasses(fading, 0);
+        shStrNow = 0.f;  // ab 2.13 geworfene Schatten (nicht in der Schwefeltiefe: dort gibt es keinen Himmel)
+        if (shadowsOn && !sulfurView && !xray) {
+            float sun[3], L[3];
+            daynight::sunDir(worldTime, sun);
+            shStrNow = shadowmap::lightFor(sun, L);
+            if (shStrNow > 0.f) {
+                shadowBind();
+                glActiveTexture(GL_TEXTURE0 + SHADOW_UNIT);
+                glBindTexture(GL_TEXTURE_2D, shTex);
+                glActiveTexture(GL_TEXTURE0);
+                glUniform3f(uShL, L[0], L[1], L[2]);
+                glUniform2f(uShPl, pos.x, pos.z);
+            }
+        }
+        glUniform1f(uShadow, shStrNow);
         const bool twoPass = progSolid != 0;
         if (twoPass) {
             glUseProgram(progSolid);
@@ -15592,6 +15790,7 @@ struct Game {
             }
             glUniform1f(uDith, 0.f); glUniform1f(uDHi, 1.f);
         }
+        if (shStrNow > 0.f) glUniform1f(uShadow, 0.f);  // ab 2.13 nur für die Chunks (Tiere, Wasser, Teilchen ohne)
         lodDraw(frustum);  // ab 1.99 ferne Landschaft
         endChunks();
         glUniform1f(uEmitAll, 1.f);  // ab 1.79: Tiere, Teilchen, Gegenstände lesen die Leuchtmaske immer (Augen)
@@ -15636,6 +15835,7 @@ struct Game {
                 const float bob = 0.14f + 0.05f * std::sin(float(clockT) * 2.6f + dr.phase), hs = 0.20f;
                 const float ta = tickAlpha();  // ab 1.55 zwischen den Welttakten weich bewegt
                 const V3 dp = dr.hasPrev ? dr.pp + (dr.p - dr.pp) * ta : dr.p;
+                if (hiddenByTerrain(dp.x, dp.y, dp.y + 0.6f, dp.z, 0.3f)) continue;  // ab 2.13 hinter Gelände: weglassen
                 const V3 a = sR * hs, b = uU * hs, ctr = dp + V3{0.f, bob, 0.f};
                 const V3 c0 = ctr - a - b, c1 = ctr + a - b, c2 = ctr + a + b, c3 = ctr - a + b;
                 Vertex q0{c0.x, c0.y, c0.z, tu0, tv1, 1.f, 0.f}, q1{c1.x, c1.y, c1.z, tu1, tv1, 1.f, 0.f},

@@ -2,6 +2,31 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.13 – 15.12.2026
+
+### Leistung
+- **Flächen nach Richtung.** Beim Packen eines Chunks werden die Dreiecke jedes Höhenabschnitts nach ihrer Richtung
+  geordnet: oben, unten und schräg (Gruppe 0) sowie Wände nach +x, -x, +z und -z. Steht die Kamera ganz auf einer Seite
+  eines Chunks (3 Blöcke Vorlauf), kann keine Wand der Gegenrichtung zu ihr zeigen; der Indexpuffer enthält diese Gruppen
+  dann nicht. Fehlt eine nötige Gruppe, wird der Indexpuffer noch vor dem Zeichnen neu geschrieben, überflüssige Gruppen
+  werden nach und nach entfernt (höchstens 4 Chunks je Bild). Wasser bleibt unverändert. An drei Teststellen 19 bis 27
+  Prozent weniger Dreiecke bei pixelgleichem Bild.
+- **Verdecktes wird nicht gebaut.** Die Sichtbarkeitsprüfung der Höhenabschnitte gilt jetzt für alle beweglichen Dinge:
+  Mitspieler, liegende Gegenstände, Ballons und Flöße, umkippende Tiere und die runden Schatten von Tieren und
+  Gegenständen. Liegt jeder Abschnitt, den ein Ding berührt, hinter Gelände, wird es weder gebaut noch gezeichnet. Die
+  Prüfung berücksichtigt jetzt auch Dinge, die über eine Chunkgrenze ragen.
+
+### Grafik
+- **Neue Option SCHATTEN unter GRAFIK** (Vorgabe AUS): geworfene Schatten nach Sonnenstand, nachts schwächer nach dem
+  Mond. Grundlage ist eine Höhenkarte von 512 mal 512 Spalten um den Spieler mit oberem und unterem Ende des obersten
+  lichtundurchlässigen Stücks und der Höhe der obersten Flüssigkeit; sie wird mit jedem neuen Mesh aktualisiert und beim
+  Entladen geleert. Der Welt-Shader geht für jedes Pixel bis 120 Blöcke um den Spieler in 16 wachsenden Schritten
+  Richtung Licht (gut 35 Blöcke weit). Licht fällt unter schwebenden Inseln und Überhängen hindurch, Wände, die vom Licht
+  weg zeigen, liegen im Schatten, unter Wasser sind Schatten schwächer. Gedämpft wird nur der Anteil des Himmelslichts;
+  Fackeln und Lampen bleiben unverändert. Ab 96 Blöcken blenden die Schatten aus, am Horizont ebenso. Im Schwefelbruch
+  und bei X-Ray aus.
+- Bei mehr als sechs Schaltern stehen sie in Reihen zu vier, eine kürzere letzte Reihe mittig (GRAFIK: vier und drei).
+
 ## 2.12 – 10.12.2026
 
 ### Ferne Landschaft (LOD)

@@ -980,6 +980,7 @@ void mpPeerMeshes(std::vector<Vertex>& V, float maxD, std::vector<Vertex>* veilV
         if (!p.joined || !p.hasPos || p.dead || p.skinSlot < 0) continue;
         const float dx = p.x - pos.x, dz = p.z - pos.z;
         if (dx * dx + dz * dz > maxD * maxD) continue;
+        if (hiddenByTerrain(p.x, p.y - 0.2f, p.y + 2.2f, p.z, 1.f)) continue;  // ab 2.13 hinter Gelände (Namensschild bleibt)
         float light, torchL, blueL;
         approxLight(p.x, p.y + 1.f, p.z, light, torchL, blueL);
         const size_t v0 = V.size();
