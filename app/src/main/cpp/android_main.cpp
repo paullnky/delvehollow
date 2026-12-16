@@ -297,31 +297,44 @@ uniform float u_shadow;
 uniform vec3 u_shL;
 uniform vec2 u_shPl;
 uniform highp sampler2D u_shMap;
+uniform float u_shMaxH;  // ab 2.15
 uniform vec3 u_cam;
 uniform vec3 u_org;
 out vec4 o_color;
-// ab 2.14 weiche Schatten: Die Höhenkarte wird weich gefiltert gelesen (r oben, g unten, b Flüssigkeit, a Laub), jeder Schritt
-// trägt nach seinem Abstand zum verdeckenden Stück bei, und der Halbschatten wird mit der Entfernung zum Verdecker breiter.
-// Laub lässt etwas Licht durch. n = Flächenrichtung aus den Ableitungen der Weltlage (am Anfang von main berechnet).
-vec4 shTap(vec2 xz) { return texture(u_shMap, xz * (1.0 / 512.0)) * 255.0; }
-// 1 = im Licht, 0 = im Schatten: vom Pixel aus in 14 wachsenden Schritten Richtung Licht, gut 34 Blöcke weit
+// ab 2.15 Schatten Spalte für Spalte: Der Strahl vom Pixel Richtung Licht geht durch jede Spalte, die er überquert (keine
+// übersprungenen Säulen), und misst, wie lang sein Weg durch lichtundurchlässige Stücke ist (r oben, g unten, a Laub). Ein Strahl,
+// der eine Kante nur streift, hat einen kurzen Weg: so werden die Ränder weich, die Formen bleiben eckig wie die Blöcke. Laub
+// zählt etwa halb. u_shMaxH = höchste Spalte in der Nähe: darüber kann nichts mehr Schatten werfen.
+vec4 shTap(vec2 xz) { return texture(u_shMap, xz * (1.0 / 512.0)) * 255.0; }  // weich gelesen (nur für das Kronendach)
+// 1 = im Licht, 0 = im Schatten
 float sunLit(vec3 wp, vec3 n, bool axis) {
     float nl = dot(n, u_shL);
     float face = axis ? smoothstep(-0.08, 0.3, nl) : 1.0;  // Seiten, die vom Licht weg zeigen, gehen weich in den Schatten
     if (face <= 0.0) return 0.0;
-    vec3 q = wp + n * (axis ? 0.05 : 0.0);
-    float t = 0.0, stp = 0.5, occ = 0.0;
-    for (int i = 0; i < 14; ++i) {
-        t += stp;
-        stp *= 1.22;
-        vec3 p = q + u_shL * t;
-        if (p.y >= 128.0 || occ > 0.99) break;
-        vec4 h = shTap(p.xz);
-        float d = min(h.r - p.y, p.y - h.g);  // > 0: der Strahl steckt im Stück
-        float pw = 0.35 + 0.09 * t;           // Halbschatten
-        occ = max(occ, clamp(d / pw + 0.5, 0.0, 1.0) * (1.0 - 0.3 * h.a / 255.0));
+    vec3 o = wp + n * (axis ? 0.03 : 0.0) + u_shL * 0.02;
+    float hl = length(u_shL.xz);
+    vec2 dir = u_shL.xz / hl;
+    float slope = u_shL.y / hl;  // Anstieg je Block waagerecht
+    vec2 cell = floor(o.xz);
+    vec2 sg = vec2(dir.x >= 0.0 ? 1.0 : -1.0, dir.y >= 0.0 ? 1.0 : -1.0);
+    vec2 inv = 1.0 / max(abs(dir), vec2(1e-4));
+    vec2 tMax = vec2(dir.x >= 0.0 ? cell.x + 1.0 - o.x : o.x - cell.x, dir.y >= 0.0 ? cell.y + 1.0 - o.z : o.z - cell.y) * inv;
+    float tc = 0.0, acc = 0.0;
+    for (int i = 0; i < 30; ++i) {
+        float tn = min(tMax.x, tMax.y);
+        if (o.y + tc * slope > u_shMaxH) break;
+        vec4 h = texelFetch(u_shMap, ivec2(mod(cell, 512.0)), 0) * 255.0;
+        if (h.r > 0.0) {
+            float lo = max(tc, (h.g - o.y) / slope), hi = min(tn, (h.r - o.y) / slope);
+            float seg = max(hi - lo, 0.0) * (h.a > 127.0 ? 0.5 : 1.0);
+            acc += seg / (0.3 + 0.05 * tc) * (1.0 - smoothstep(16.0, 22.0, tc));  // Halbschatten wächst mit der Entfernung
+            if (acc >= 1.0) break;
+        }
+        if (tMax.x < tMax.y) { cell.x += sg.x; tMax.x += inv.x; } else { cell.y += sg.y; tMax.y += inv.y; }
+        tc = tn;
     }
-    return face * (1.0 - occ);
+    float occ = clamp(acc, 0.0, 1.0);
+    return face * (1.0 - occ * occ * (3.0 - 2.0 * occ));
 }
 // wie dunkel ein Pixel wird (0 = gar nicht): Schatten der Sonne und unter Baumkronen und Überhängen ein gedämpftes Licht
 float shadowDark(vec3 wp, vec3 n) {
@@ -841,7 +854,23 @@ struct Game {
     bool shTexFull = true;  // ganze Karte neu hochladen (neuer Kontext, alles geleert)
     float shStrNow = 0.f;   // Stärke im letzten Bild (für Tests)
     static constexpr int SHADOW_UNIT = 7;
-    GLint uShadow = -1, uShL = -1, uShPl = -1;
+    GLint uShadow = -1, uShL = -1, uShPl = -1, uShMaxH = -1;
+    // ab 2.15 höchste Spalte im Schattenbereich (130 Blöcke um den Spieler); neu berechnet, wenn sich die Karte geändert hat
+    // oder der Spieler 8 Blöcke weiter ist
+    float shMaxH = float(CY);
+    uint32_t shMaxVer = ~0u;
+    int shMaxX = INT32_MIN, shMaxZ = INT32_MIN;
+    float shadowMaxHeight(float px, float pz) {
+        const int bx = int(std::floor(px / 8.f)), bz = int(std::floor(pz / 8.f));
+        if (shMaxVer == shMap.version && bx == shMaxX && bz == shMaxZ) return shMaxH;
+        shMaxVer = shMap.version; shMaxX = bx; shMaxZ = bz;
+        int m = 0;
+        const int x0 = int(px) - 130, z0 = int(pz) - 130;
+        for (int z = 0; z <= 260; ++z)
+            for (int x = 0; x <= 260; ++x) m = std::max<int>(m, shMap.at(x0 + x, z0 + z, 0));
+        shMaxH = float(m) + 0.5f;
+        return shMaxH;
+    }
     void shadowChunk(int cx, int cz) {  // Höhen eines (neu gebauten) Chunks eintragen
         const Chunk* c = world.find(cx, cz);
         if (!c) return;
@@ -2149,6 +2178,7 @@ struct Game {
         uDith = glGetUniformLocation(progWorld, "u_dith"); uDLo = glGetUniformLocation(progWorld, "u_dLo"); uDHi = glGetUniformLocation(progWorld, "u_dHi");
         uLodMaskOn = glGetUniformLocation(progWorld, "u_lodMaskOn"); uOrg = glGetUniformLocation(progWorld, "u_org");
         uShadow = glGetUniformLocation(progWorld, "u_shadow"); uShL = glGetUniformLocation(progWorld, "u_shL"); uShPl = glGetUniformLocation(progWorld, "u_shPl");  // ab 2.13
+        uShMaxH = glGetUniformLocation(progWorld, "u_shMaxH");  // ab 2.15
         glUniform1i(glGetUniformLocation(progWorld, "u_shMap"), SHADOW_UNIT); glUniform1f(uShadow, 0.f);
         glUniform1i(glGetUniformLocation(progWorld, "u_noise"), LOD_NOISE_UNIT); glUniform1i(glGetUniformLocation(progWorld, "u_lodMask"), LOD_MASK_UNIT);
         glUniform1f(uDith, 0.f); glUniform1f(uDLo, 0.f); glUniform1f(uDHi, 1.f); glUniform1f(uLodMaskOn, 0.f);
@@ -15791,6 +15821,7 @@ struct Game {
                 glActiveTexture(GL_TEXTURE0);
                 glUniform3f(uShL, L[0], L[1], L[2]);
                 glUniform2f(uShPl, pos.x, pos.z);
+                glUniform1f(uShMaxH, shadowMaxHeight(pos.x, pos.z));
             }
         }
         glUniform1f(uShadow, shStrNow);

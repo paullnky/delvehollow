@@ -2,6 +2,21 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.15 – 16.12.2026
+
+### Grafik
+- **Schatten Spalte für Spalte.** Der Schattenstrahl ging bisher in wachsenden Schritten Richtung Licht und übersprang dabei
+  schmale Säulen und Stämme; zusammen mit der weich gefilterten Höhenkarte entstanden unterbrochene, wellige Schattenbänder.
+  Jetzt durchläuft der Strahl jede Spalte, die er waagerecht überquert (bis zu 30 Spalten), und misst die Länge seines Wegs
+  durch lichtundurchlässige Stücke. Die Höhenkarte wird dafür wieder genau gelesen: Schatten haben die eckige Form der
+  Blöcke und sind durchgehend.
+- Weiche Ränder entstehen aus der Weglänge: Ein Strahl, der eine Kante nur streift, verdeckt nur teilweise. Der Halbschatten
+  wächst mit der Entfernung zum Schattenwerfer (0,3 Blöcke plus 0,05 je Block). Laub zählt zur Hälfte. Schatten, deren
+  Werfer mehr als 16 Blöcke entfernt ist, blenden bis 22 Blöcke aus.
+- Neuer Wert u_shMaxH: höchste Spalte im Umkreis von 130 Blöcken (neu berechnet bei Änderungen der Karte oder alle 8 Blöcke
+  Bewegung). Steigt der Strahl darüber, endet er sofort; bei hoher Sonne sind es meist nur wenige Spalten.
+- Das gedämpfte Licht unter Baumkronen aus 2.14 bleibt.
+
 ## 2.14 – 16.12.2026
 
 ### Grafik
