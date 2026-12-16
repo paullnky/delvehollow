@@ -218,12 +218,12 @@ inline const std::vector<Entry>& basics() {
          "With full voltarite armor you can glide: hold jump in the air. The lightning necklace gives a double jump.\n"
          "You get up there with the hot-air balloon or by building up."},
         {0, 0, TILE_WATER, "WASSER UND LAVA", "WATER AND LAVA",
-         "Wasser und Lava fliessen: sie fallen nach unten und breiten sich auf festem Grund bis zu 3 Bloecke weit aus. Ohne Nachschub weichen sie zurueck. Fliessendes Wasser sieht man stroemen: an Wasserfaellen rinnt es nach unten, auf dem Boden in Richtung des Gefaelles.\n"
+         "Wasser und Lava fliessen: sie fallen nach unten und breiten sich auf festem Grund bis zu 3 Bloecke weit aus. Ohne Nachschub weichen sie zurueck. Fliessendes Wasser sieht man stroemen: an Wasserfaellen rinnt es nach unten, auf dem Boden in Richtung des Gefaelles. Auch stehendes Wasser lebt: Hellere und dunklere Stellen ziehen langsam ueber die Oberflaeche, im Licht blitzen kleine Funken auf. Schaust du flach darueber, spiegelt sich mehr Himmel, von oben siehst du tiefer hinein.\n"
          "Meere, Seen und Quellen liegen schon beim Entstehen der Welt ruhig: Wasser fliesst erst, wenn du in seiner Naehe etwas veraenderst.\n"
          "Treffen Wasser und Lava aufeinander, entsteht Stein.\n"
          "Lava verbrennt, Gegenstaende darin sind verloren. Wer mit dem Kopf in Lava steckt, sieht kaum zwei Bloecke weit.\n"
          "Tief unten liegen sehr viele Lavaseen, jeder in einer eigenen Halle, die mit dem See waechst: meist kleine und mittelgrosse, ab und zu ein riesiger See mit ueber 30 Bloecken Durchmesser und einer Halle bis zu 17 Bloecke hoch. Ueber der Lava steigen Funken auf. Die Lava reicht hoechstens bis Hoehe 6 und ist drei bis vier Bloecke tief. Pilzhoehlen beruehren nie Lava.",
-         "Water and lava flow: they fall down and spread up to 3 blocks on solid ground. Without supply they draw back. Flowing water visibly streams: down waterfalls and downhill along the ground.\n"
+         "Water and lava flow: they fall down and spread up to 3 blocks on solid ground. Without supply they draw back. Flowing water visibly streams: down waterfalls and downhill along the ground. Still water is alive too: lighter and darker patches drift slowly across the surface, small sparkles flash in the light. Looking across it at a low angle reflects more sky, from above you see deeper into it.\n"
          "Seas, lakes and springs are already at rest when the world is created: water only flows once you change something near it.\n"
          "Where water and lava meet, stone appears.\n"
          "Lava burns, items in it are lost. With your head in lava you can barely see two blocks.\n"

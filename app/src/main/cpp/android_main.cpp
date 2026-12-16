@@ -198,6 +198,7 @@ flat out vec4 v_ao;   // ab 2.04 (gleich für alle vier Ecken einer Fläche)
 out float v_sk;       // ab 2.04 Anteil des Himmelslichts am Licht (Fackellicht wird von den Ecken-Schatten nur leicht gedämpft)
 out vec3 v_fogC;      // ab 2.05 Nebelfarbe = Himmelsfarbe in Blickrichtung, je Ecke berechnet
 out vec3 v_wp;        // ab 2.13 Weltlage (für die geworfenen Schatten)
+out vec3 v_rp;        // ab 2.16 Lage zum Zeichen-Ursprung (kleine Zahlen: genaue Flächenrichtung auch weit draußen)
 // ab 2.04/2.05: Himmelsfarbe in einer Richtung, dieselbe Formel wie SKY_FS (u_fogDir 0, z. B. in Vorschaubildern: u_sky wie bisher)
 uniform vec3 u_sky;
 uniform vec3 u_hor, u_zen, u_glow, u_sunDir;
@@ -252,6 +253,7 @@ void main() {
     v_light *= mix(1.0, 0.50, d);  // ab 1.79 tiefes Wasser dunkler
     v_fog = clamp(distance(p, u_cam) / u_fogEnd, 0.0, 1.0);
     v_wp = p + u_org;
+    v_rp = p;
 })";
 
 static_assert(ATLAS_N == 64, "WORLD_FS rechnet mit 64 Kacheln je Atlaszeile (u_flowCells)");
@@ -293,6 +295,8 @@ in vec3 v_fogC;
 // ab 2.13 geworfene Schatten (Einstellung SCHATTEN): u_shadow = Stärke (0 = aus), u_shL = Richtung zum Licht, u_shMap = Höhe je
 // Spalte (512 x 512, umlaufend), u_shPl = Spieler (xz), u_cam / u_org wie oben
 in vec3 v_wp;
+in vec3 v_rp;
+uniform vec2 u_waterCell;  // ab 2.16 Kachel des stehenden Wassers (lebendige Oberfläche)
 uniform float u_shadow;
 uniform vec3 u_shL;
 uniform vec2 u_shPl;
@@ -326,8 +330,13 @@ float sunLit(vec3 wp, vec3 n, bool axis) {
         vec4 h = texelFetch(u_shMap, ivec2(mod(cell, 512.0)), 0) * 255.0;
         if (h.r > 0.0) {
             float lo = max(tc, (h.g - o.y) / slope), hi = min(tn, (h.r - o.y) / slope);
-            float seg = max(hi - lo, 0.0) * (h.a > 127.0 ? 0.5 : 1.0);
-            acc += seg / (0.3 + 0.05 * tc) * (1.0 - smoothstep(16.0, 22.0, tc));  // Halbschatten wächst mit der Entfernung
+            float pw = 0.3 + 0.05 * tc;  // Halbschatten wächst mit der Entfernung
+            // ab 2.16 auch senkrecht weich: wie tief der Strahl unter die Oberkante bzw. über die Unterkante kommt. Bei tiefer
+            // Sonne hing der Rand sonst nur am waagerechten Weg und wurde hart und gezackt.
+            float ya = o.y + tc * slope, yb = o.y + tn * slope;
+            float dv = min(h.r - ya, yb - h.g);
+            float c = min(max(hi - lo, 0.0), max(dv, 0.0)) / pw * (h.a > 127.0 ? 0.5 : 1.0);
+            acc += c * (1.0 - smoothstep(16.0, 22.0, tc));
             if (acc >= 1.0) break;
         }
         if (tMax.x < tMax.y) { cell.x += sg.x; tMax.x += inv.x; } else { cell.y += sg.y; tMax.y += inv.y; }
@@ -336,13 +345,22 @@ float sunLit(vec3 wp, vec3 n, bool axis) {
     float occ = clamp(acc, 0.0, 1.0);
     return face * (1.0 - occ * occ * (3.0 - 2.0 * occ));
 }
+// ab 2.16 lebendiges stehendes Wasser: weiches Rauschen, das sich langsam verschiebt (ohne Wellen, die Fläche bleibt flach).
+// Gerechnet wird je Texel der Oberfläche (16 je Block), damit es zu den Pixel-Texturen passt. per = Wiederholung des Gitters.
+float wHash(vec2 i, float per) { i = mod(i, per); return fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453); }
+float wNoise(vec2 p, float per) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(wHash(i, per), wHash(i + vec2(1.0, 0.0), per), f.x), mix(wHash(i + vec2(0.0, 1.0), per), wHash(i + vec2(1.0, 1.0), per), f.x), f.y);
+}
 // wie dunkel ein Pixel wird (0 = gar nicht): Schatten der Sonne und unter Baumkronen und Überhängen ein gedämpftes Licht
 float shadowDark(vec3 wp, vec3 n) {
     float ln = length(n);
-    if (ln < 1e-6) return 0.0;
+    if (ln < 1e-12) return 0.0;
     n /= ln;
-    if (dot(n, u_cam + vec3(u_org.x, 0.0, u_org.z) - wp) < 0.0) n = -n;  // Fläche zeigt immer zur Kamera
+    if (dot(n, u_cam - v_rp) < 0.0) n = -n;  // Fläche zeigt immer zur Kamera
     bool axis = max(abs(n.x), max(abs(n.y), abs(n.z))) > 0.9;
+    if (axis) n = abs(n.x) > 0.9 ? vec3(sign(n.x), 0.0, 0.0) : abs(n.y) > 0.9 ? vec3(0.0, sign(n.y), 0.0) : vec3(0.0, 0.0, sign(n.z));  // ab 2.16 genau
     float lit = sunLit(wp, n, axis);
     // Kronendach: wie viel über und um das Pixel herum etwas über ihm schwebt (Kronen, Überhänge; ein Hang daneben zählt
     // nicht), fünf Stellen mit 2,5 Blöcken Abstand
@@ -354,13 +372,13 @@ float shadowDark(vec3 wp, vec3 n) {
         cov += smoothstep(c.y + 1.0, c.y + 4.0, h.r) * smoothstep(c.y + 0.5, c.y + 1.5, h.g);
     }
     cov *= 0.2;
-    float dark = 1.0 - lit * (1.0 - 0.55 * cov) + 0.3 * cov;
+    float dark = 1.0 - lit * (1.0 - 0.5 * cov) + 0.2 * cov;  // ab 2.16 etwas heller (Stämme im Schatten wurden fast schwarz)
     if (wp.y < shTap(wp.xz).b - 0.1) dark *= 0.4;  // unter Wasser streut das Licht
-    return clamp(dark, 0.0, 1.3);
+    return clamp(dark, 0.0, 1.0);
 }
 void main() {
     vec3 shN = vec3(0.0);
-    if (u_shadow > 0.0) shN = cross(dFdx(v_wp), dFdy(v_wp));  // (u_shadow ist für alle Pixel gleich)
+    if (u_shadow > 0.0) shN = cross(dFdx(v_rp), dFdy(v_rp));  // (u_shadow ist für alle Pixel gleich; ab 2.16 aus v_rp: genau)
     vec4 t;
     vec2 cell = floor(v_uv * 64.0);
     float sp = 0.0;
@@ -375,6 +393,22 @@ void main() {
         l.y = fract(l.y - u_time * sp);
         t = textureGrad(u_tex, (cell + clamp(l, 0.004, 0.996)) / 64.0, dFdx(v_uv), dFdy(v_uv));
     } else t = texture(u_tex, v_uv);
+    float glint = 0.0, fres = 0.0;
+    if (u_water > 0.5 && sp == 0.0 && all(equal(cell, u_waterCell))) {  // ab 2.16 stehendes Wasser lebendiger
+        vec3 wn = cross(dFdx(v_rp), dFdy(v_rp));
+        if (abs(wn.y) > 0.9 * length(wn)) {  // nur die Oberfläche
+            vec2 tq = mod(floor(v_wp.xz * 16.0), 1600.0) + 0.5;  // Texel; das Rauschgitter wiederholt sich alle 100 Blöcke nahtlos
+            float tm = u_time;
+            float n1 = wNoise(tq * 0.1 + vec2(tm * 0.30, tm * 0.11), 160.0);
+            float n2 = wNoise(tq * 0.15 - vec2(tm * 0.09, tm * 0.27), 240.0);
+            float r = n1 * n2;
+            t.rgb *= 0.9 + 0.22 * smoothstep(0.12, 0.5, r);       // hellere und dunklere Flecken wandern langsam
+            glint = smoothstep(0.58, 0.78, r);                     // kleine Lichtfunken auf den hellsten Stellen
+            vec3 vd = normalize(u_cam - v_rp);
+            fres = pow(1.0 - clamp(abs(vd.y), 0.0, 1.0), 4.0);     // flacher Blick: mehr Himmel, steiler Blick: klarer
+            t.rgb = mix(vec3(dot(t.rgb, vec3(0.299, 0.587, 0.114))), t.rgb, 0.88);  // etwas weniger satt
+        }
+    }
     /*CUT*/if (t.a < u_cut) discard;  // durchsichtige Stellen (Laub)
     if (u_dith > 0.5) {
         float n = texture(u_noise, gl_FragCoord.xy / 64.0).r * (255.0 / 256.0) + 0.5 / 256.0;
@@ -391,7 +425,9 @@ void main() {
     if (u_shadow > 0.0 && v_sk > 0.02) {  // ab 2.13 geworfene Schatten: dämpfen nur den Anteil des Himmelslichts
         float fd = 1.0 - smoothstep(96.0, 120.0, distance(v_wp.xz, u_shPl));
         if (fd > 0.0) {  // ab 2.14 weich; im Schatten etwas kühler, wie vom blauen Himmel beleuchtet
-            float k = u_shadow * fd * v_sk * shadowDark(v_wp, shN);
+            // ab 2.16 Himmelsanteil nur grob: v_sk ändert sich von Ecke zu Ecke, und über die zwei Dreiecke einer Fläche
+            // gemittelt zeichnete das diagonale Muster in die Schatten
+            float k = u_shadow * fd * smoothstep(0.1, 0.5, v_sk) * shadowDark(v_wp, shN);
             lit *= (1.0 - k) * mix(vec3(1.0), vec3(0.93, 0.97, 1.07), min(k * 2.0, 1.0));
         }
     }
@@ -399,6 +435,11 @@ void main() {
     vec3 c = t.rgb * lit * u_tint;
     float ta = t.a > 0.99 ? 1.0 : t.a;  // ab 1.63: halbdurchsichtige Kacheln (Geleeblock) im Wasser-Durchgang
     float a = u_alpha * ta * min(v_ext.y, 1.18);  // ab 1.79 tiefes Wasser dichter
+    if (glint > 0.0 || fres > 0.0) {  // ab 2.16 Wasser: Funken (folgen dem Licht, nachts kaum), Himmel bei flachem Blick
+        c += glint * 0.28 * lit * vec3(0.95, 0.98, 1.0);
+        c = mix(c, v_fogC * max(lit.g, 0.25), fres * 0.4);
+        a = mix(a * 0.92, min(1.0, a + 0.12), fres);
+    }
     vec3 fogC = mix(u_caveFog, v_fogC, v_ext.x);  // ab 2.04 Himmelsfarbe in Blickrichtung (ab 2.05 je Ecke)
     float fg = v_fog * v_fog;
     if (u_under > 0.5) {  // naher blauer Nebel (ab 1.96 ohne Lichtflecken bzw. Lichtnetze: entfernt)
@@ -937,6 +978,7 @@ struct Game {
     GLint uHand = -1, uTexAlpha = -1, uTexTint = -1, uTint = -1, uGhost = -1, uGamma = -1, uFade = -1, uNv = -1;
     GLint uTime = -1, uCaveFog = -1, uWaterFog = -1, uUnder = -1, uWater = -1, uEmit = -1, uEmitAll = -1, uCamOpen = -1, uCut = -1;  // ab 1.79
     GLint uFlowCells = -1;  // ab 1.80
+    GLint uWaterCell = -1;  // ab 2.16
     GLint uFlowCells2 = -1, uMistCell = -1;  // ab 1.81
     GLint uPosScale = -1, uPosOff = -1;  // ab 1.65
     GLint uMvp = -1, uCam = -1, uFog = -1, uSky = -1, uAmb = -1, uRes = -1, uColor = -1;
@@ -2166,6 +2208,7 @@ struct Game {
         uNv = glGetUniformLocation(progWorld, "u_nv");  // ab 1.75
         uTime = glGetUniformLocation(progWorld, "u_time");  // ab 1.79
         uFlowCells = glGetUniformLocation(progWorld, "u_flowCells");  // ab 1.80
+        uWaterCell = glGetUniformLocation(progWorld, "u_waterCell");  // ab 2.16
         uFlowCells2 = glGetUniformLocation(progWorld, "u_flowCells2"); uMistCell = glGetUniformLocation(progWorld, "u_mistCell");  // ab 1.81
         uCaveFog = glGetUniformLocation(progWorld, "u_caveFog");
         uWaterFog = glGetUniformLocation(progWorld, "u_waterFog");
@@ -2186,6 +2229,7 @@ struct Game {
         glUniform1f(uCut, 0.5f); glUniform1f(uEmitAll, 1.f); glUniform1f(uCamOpen, 1.f);
         glUniform1f(uUnder, 0.f); glUniform1f(uWater, 0.f); glUniform1f(uTime, 0.f);
         glUniform4f(uFlowCells, float(TILE_WATER_FALL % ATLAS_N), float(TILE_WATER_FALL / ATLAS_N), float(TILE_WATER_FLOW % ATLAS_N), float(TILE_WATER_FLOW / ATLAS_N));  // ab 1.80
+        glUniform2f(uWaterCell, float(TILE_WATER % ATLAS_N), float(TILE_WATER / ATLAS_N));  // ab 2.16
         glUniform4f(uFlowCells2, float(TILE_SUD_FALL % ATLAS_N), float(TILE_SUD_FALL / ATLAS_N), float(TILE_SUD_FLOW % ATLAS_N), float(TILE_SUD_FLOW / ATLAS_N));  // ab 1.81
         glUniform2f(uMistCell, float(TILE_SULFUR_MIST % ATLAS_N), float(TILE_SULFUR_MIST / ATLAS_N));
         glUniform3f(uCaveFog, 0.032f, 0.027f, 0.024f); glUniform3f(uWaterFog, 0.045f, 0.18f, 0.27f);

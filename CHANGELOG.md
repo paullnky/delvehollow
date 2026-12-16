@@ -2,6 +2,29 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.16 – 16.12.2026
+
+### Fehlerbehebungen Schatten
+- **Falsche Schattenflecken weit draußen.** Die Flächenrichtung für die Schatten wurde aus den Ableitungen der Weltlage
+  berechnet. Bei großen Koordinaten (mehrere tausend Blöcke vom Ursprung) reicht die Genauigkeit dafür nicht: Die Richtung
+  schwankte von Pixel zu Pixel, Startpunkt und Seitenprüfung lagen falsch, und es entstanden blockige Schattenflecken und
+  gezackte Kanten. Die Richtung kommt jetzt aus der Lage relativ zum Zeichen-Ursprung (neues v_rp, kleine Zahlen) und wird
+  auf die nächste Achse gerundet.
+- **Diagonale Muster auf Blockflächen.** Die Schattenstärke hing direkt am Himmelslicht-Anteil je Ecke; über die zwei
+  Dreiecke einer Fläche gemittelt ergab das helle und dunkle Dreiecke. Der Anteil geht jetzt nur noch grob ein
+  (weicher Übergang zwischen 0,1 und 0,5).
+- **Harte Kanten bei tiefer Sonne.** Der weiche Rand hing nur am waagerechten Weg durch eine Spalte. Jetzt zählt auch, wie
+  tief der Strahl unter die Oberkante bzw. über die Unterkante kommt; die Ränder sind auch bei tiefer Sonne weich.
+- Schatten insgesamt etwas heller (Tag 0,40 statt 0,46, Mond 0,22 statt 0,26, höchstens volle statt 1,3-facher Stärke,
+  Kronendach schwächer): Stämme und Wände im Schatten werden nicht mehr fast schwarz.
+
+### Grafik
+- **Stehendes Wasser lebendiger**, ohne Wellen und ohne Bewegung der Fläche: Zwei Rauschschichten je Texel der Oberfläche
+  (16 je Block) ziehen langsam in verschiedene Richtungen; ihr Produkt hellt und dunkelt die Textur leicht ab und setzt auf
+  den hellsten Stellen kleine Lichtfunken, die der Beleuchtung folgen (nachts kaum). Bei flachem Blick spiegelt sich mehr
+  Himmelsfarbe und das Wasser wird dichter, von oben klarer. Die Farbe ist etwas weniger satt. Fließendes Wasser und
+  Wasserfälle bleiben wie bisher.
+
 ## 2.15 – 16.12.2026
 
 ### Grafik

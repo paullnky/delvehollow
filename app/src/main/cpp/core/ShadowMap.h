@@ -80,7 +80,7 @@ inline float lightFor(const float sun[3], float out[3]) {
     for (int i = 0; i < 3; ++i) out[i] = d[i] / l;
     const float e = day ? sun[1] : -sun[1];
     const float s = std::min(1.f, std::max(0.f, (e - 0.03f) / 0.14f));
-    return (day ? 0.46f : 0.26f) * s * s * (3.f - 2.f * s);
+    return (day ? 0.40f : 0.22f) * s * s * (3.f - 2.f * s);  // ab 2.16 etwas schwächer
 }
 
 }  // namespace shadowmap
