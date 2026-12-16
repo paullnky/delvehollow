@@ -300,31 +300,50 @@ uniform highp sampler2D u_shMap;
 uniform vec3 u_cam;
 uniform vec3 u_org;
 out vec4 o_color;
-// 1 = im Licht, 0 = im Schatten (unter Wasser ab 0,65: das Wasser streut das Licht): vom Pixel aus in wachsenden Schritten Richtung Licht (16 Schritte, gut 35 Blöcke weit)
-// n = Flächenrichtung aus den Ableitungen der Weltlage (die werden am Anfang von main berechnet: vor jeder Verzweigung)
-float sunLit(vec3 wp, vec3 n) {
+// ab 2.14 weiche Schatten: Die Höhenkarte wird weich gefiltert gelesen (r oben, g unten, b Flüssigkeit, a Laub), jeder Schritt
+// trägt nach seinem Abstand zum verdeckenden Stück bei, und der Halbschatten wird mit der Entfernung zum Verdecker breiter.
+// Laub lässt etwas Licht durch. n = Flächenrichtung aus den Ableitungen der Weltlage (am Anfang von main berechnet).
+vec4 shTap(vec2 xz) { return texture(u_shMap, xz * (1.0 / 512.0)) * 255.0; }
+// 1 = im Licht, 0 = im Schatten: vom Pixel aus in 14 wachsenden Schritten Richtung Licht, gut 34 Blöcke weit
+float sunLit(vec3 wp, vec3 n, bool axis) {
+    float nl = dot(n, u_shL);
+    float face = axis ? smoothstep(-0.08, 0.3, nl) : 1.0;  // Seiten, die vom Licht weg zeigen, gehen weich in den Schatten
+    if (face <= 0.0) return 0.0;
+    vec3 q = wp + n * (axis ? 0.05 : 0.0);
+    float t = 0.0, stp = 0.5, occ = 0.0;
+    for (int i = 0; i < 14; ++i) {
+        t += stp;
+        stp *= 1.22;
+        vec3 p = q + u_shL * t;
+        if (p.y >= 128.0 || occ > 0.99) break;
+        vec4 h = shTap(p.xz);
+        float d = min(h.r - p.y, p.y - h.g);  // > 0: der Strahl steckt im Stück
+        float pw = 0.35 + 0.09 * t;           // Halbschatten
+        occ = max(occ, clamp(d / pw + 0.5, 0.0, 1.0) * (1.0 - 0.3 * h.a / 255.0));
+    }
+    return face * (1.0 - occ);
+}
+// wie dunkel ein Pixel wird (0 = gar nicht): Schatten der Sonne und unter Baumkronen und Überhängen ein gedämpftes Licht
+float shadowDark(vec3 wp, vec3 n) {
     float ln = length(n);
-    if (ln < 1e-6) return 1.0;
+    if (ln < 1e-6) return 0.0;
     n /= ln;
     if (dot(n, u_cam + vec3(u_org.x, 0.0, u_org.z) - wp) < 0.0) n = -n;  // Fläche zeigt immer zur Kamera
     bool axis = max(abs(n.x), max(abs(n.y), abs(n.z))) > 0.9;
-    float nl = dot(n, u_shL);
-    if (axis && nl <= 0.0) return 0.0;  // Seite, die vom Licht weg zeigt
-    vec3 q = wp + n * (axis ? 0.02 : 0.0) + u_shL * 0.05;
-    float stp = 0.4;
-    for (int i = 0; i < 16; ++i) {
-        q += u_shL * stp;
-        stp *= 1.2;
-        if (q.y >= 128.0) break;
-        vec2 hb = texelFetch(u_shMap, ivec2(mod(floor(q.xz), 512.0)), 0).rg * 255.0;  // oberes und unteres Ende
-        if (q.y + 0.03 < hb.x && q.y > hb.y - 0.03) return 0.0;
+    float lit = sunLit(wp, n, axis);
+    // Kronendach: wie viel über und um das Pixel herum etwas über ihm schwebt (Kronen, Überhänge; ein Hang daneben zählt
+    // nicht), fünf Stellen mit 2,5 Blöcken Abstand
+    vec3 c = wp + n * 0.5;
+    float cov = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        vec2 o = i == 0 ? vec2(0.0) : i == 1 ? vec2(2.5, 0.0) : i == 2 ? vec2(-2.5, 0.0) : i == 3 ? vec2(0.0, 2.5) : vec2(0.0, -2.5);
+        vec4 h = shTap(c.xz + o);
+        cov += smoothstep(c.y + 1.0, c.y + 4.0, h.r) * smoothstep(c.y + 0.5, c.y + 1.5, h.g);
     }
-    return 1.0;
-}
-float shadeAt(vec3 wp, vec3 n) {
-    float s = sunLit(wp, n);
-    if (s < 1.0 && wp.y < texelFetch(u_shMap, ivec2(mod(floor(wp.xz), 512.0)), 0).b * 255.0 - 0.1) s = 0.65;
-    return s;
+    cov *= 0.2;
+    float dark = 1.0 - lit * (1.0 - 0.55 * cov) + 0.3 * cov;
+    if (wp.y < shTap(wp.xz).b - 0.1) dark *= 0.4;  // unter Wasser streut das Licht
+    return clamp(dark, 0.0, 1.3);
 }
 void main() {
     vec3 shN = vec3(0.0);
@@ -358,7 +377,10 @@ void main() {
     }
     if (u_shadow > 0.0 && v_sk > 0.02) {  // ab 2.13 geworfene Schatten: dämpfen nur den Anteil des Himmelslichts
         float fd = 1.0 - smoothstep(96.0, 120.0, distance(v_wp.xz, u_shPl));
-        if (fd > 0.0) lit *= 1.0 - u_shadow * fd * v_sk * (1.0 - shadeAt(v_wp, shN));
+        if (fd > 0.0) {  // ab 2.14 weich; im Schatten etwas kühler, wie vom blauen Himmel beleuchtet
+            float k = u_shadow * fd * v_sk * shadowDark(v_wp, shN);
+            lit *= (1.0 - k) * mix(vec3(1.0), vec3(0.93, 0.97, 1.07), min(k * 2.0, 1.0));
+        }
     }
     if (v_ext.y > 1.5) lit = max(lit, vec3(texture(u_emit, v_uv).r));  // leuchtet, ohne Licht auszusenden
     vec3 c = t.rgb * lit * u_tint;
@@ -846,8 +868,8 @@ struct Game {
         glBindTexture(GL_TEXTURE_2D, shTex);
         if (shTexFull) {
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, shadowmap::N, shadowmap::N, 0, GL_RGBA, GL_UNSIGNED_BYTE, shMap.h.data());
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);  // ab 2.14 weich gefiltert: weiche Schattenränder
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
             shTexFull = false;

@@ -27,7 +27,7 @@ inline bool caster(uint8_t b) {
 }
 
 struct HeightMap {
-    static constexpr int BPP = 4;  // oben, unten, Flüssigkeit, (frei)
+    static constexpr int BPP = 4;  // oben, unten, Flüssigkeit, Laub (ab 2.14: 255 = oberster Block ist Laub)
     std::vector<uint8_t> h = std::vector<uint8_t>(size_t(N) * N * BPP, 0);  // [(z * N + x) * 4 + k], oben 0 = nichts
     std::vector<int64_t> owner = std::vector<int64_t>(size_t(CN) * CN, INT64_MIN);  // welcher Chunk gerade an dieser Stelle steht
     uint32_t version = 0;  // zählt jede Änderung (für Tests)
@@ -49,7 +49,8 @@ struct HeightMap {
                 for (bot = y; bot > 0 && caster(at(bot - 1)); --bot) {}
                 if (!top) bot = 0;
                 uint8_t* d = &h[(size_t(z0 + z) * N + x0 + x) * BPP];
-                d[0] = uint8_t(top); d[1] = uint8_t(std::max(0, bot)); d[2] = uint8_t(liq); d[3] = 0;
+                const uint8_t tb = top ? at(top - 1) : AIR;
+                d[0] = uint8_t(top); d[1] = uint8_t(std::max(0, bot)); d[2] = uint8_t(liq); d[3] = isLeaves(tb) ? 255 : 0;  // ab 2.14 Laub
                 if (out16) std::memcpy(out16 + (z * CX + x) * BPP, d, BPP);
             }
         owner[size_t(slot(cx, cz))] = key(cx, cz);
@@ -66,7 +67,7 @@ struct HeightMap {
         return true;
     }
     void clearAll() { std::fill(h.begin(), h.end(), 0); std::fill(owner.begin(), owner.end(), INT64_MIN); ++version; }
-    // k: 0 oben, 1 unten, 2 Flüssigkeit
+    // k: 0 oben, 1 unten, 2 Flüssigkeit, 3 Laub
     uint8_t at(int x, int z, int k = 0) const { return h[(size_t(z & (N - 1)) * N + (x & (N - 1))) * BPP + k]; }
 };
 

@@ -2,6 +2,21 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.14 – 16.12.2026
+
+### Grafik
+- **Weiche Schatten.** Die Höhenkarte der Schatten wird jetzt bilinear gefiltert gelesen. Statt eines harten Treffers pro
+  Schritt trägt jeder Schritt nach seinem Abstand zum verdeckenden Stück bei; der Halbschatten wird mit der Entfernung zum
+  Schattenwerfer breiter (0,35 Blöcke plus 0,09 je Block Abstand). Die Schattenränder folgen damit nicht mehr dem
+  Blockraster. 14 Schritte statt 16, gleiche Reichweite.
+- **Laub lässt Licht durch.** Die Höhenkarte merkt sich, ob der oberste Block einer Spalte Laub ist; Laub deckt nur 70
+  Prozent ab, unter Baumkronen entstehen weiche Lichtflecken.
+- **Licht unter Baumkronen.** Fünf Proben der Höhenkarte um jedes Pixel messen, wie viel Kronendach oder Überhang darüber
+  schwebt (Hänge und Felswände daneben zählen nicht). Darunter wird das Himmelslicht zusätzlich gedämpft, auch dort, wo die
+  Sonne durch eine Lücke fällt: Wälder wirken geschlossen und schattig.
+- Seiten, die vom Licht weg zeigen, gehen weich in den Schatten über statt hart umzuschalten. Schattige Stellen sind leicht
+  kühler getönt. Unter Wasser bleiben Schatten schwächer.
+
 ## 2.13 – 15.12.2026
 
 ### Leistung
