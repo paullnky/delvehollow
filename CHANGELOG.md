@@ -2,6 +2,78 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.18 – 18.12.2026
+
+### Xbox: Bild und Bildrate
+- Volle Auflösung: Auf der Xbox Series X (und One X) zeichnet das Spiel in 3840 x 2160, auf der Series S in 2560 x 1440,
+  auf Xbox One und One S wie bisher in 1920 x 1080. Bis 2.17 war die Zeichenfläche auf jeder Konsole 1920 x 1080 groß
+  und wurde auf einem 4K-Fernseher hochskaliert. Die Größe kommt über `EGLRenderSurfaceSizeProperty` an ANGLE; klappt
+  die Fläche damit nicht, nimmt das Spiel wie bisher die Größe des Fensters. Bildwiederholrate und Auflösung des
+  Fernsehers stehen im Protokoll.
+- Stabile Bildrate: Die FPS-Grenze wird auf der Xbox über den Takt des Fernsehers eingehalten (jedes Bild bzw. jedes
+  zweite Bild ausgeben) statt durch Warten. Das Warten mit dem groben Zeitgeber von Windows und das Warten auf den
+  Bildwechsel ließen das Spiel oft ein Bild verpassen; es lief mit 40 bis 45 statt 60 Bildern pro Sekunde. Kurze
+  Wartezeiten (`usleep`) nutzen jetzt einen hochauflösenden Zeitgeber.
+- Neue Option AUTO-AUFLÖSUNG unter GRAFIK (auf der Xbox standardmäßig an, auf Android aus): Kommt das Spiel mit der
+  Bildrate nicht hinterher, wird die Welt vorübergehend gröber gezeichnet (bis 50 %), danach schrittweise wieder
+  feiner. Die Renderqualität ist die Obergrenze, die Bedienelemente bleiben in voller Auflösung. Bringt eine Senkung
+  nichts, weil gerade der Prozessor bremst, wird sie zurückgenommen.
+- Neuer Startbildschirm: Schriftzug in der Pixelschrift des Spiels mit warmem Schein auf dunklem Grund, der nahtlos
+  in die Hintergrundfarbe übergeht, in drei Größen bis 2480 x 1200 (vorher ein kleines Steinbild auf grauer Fläche).
+- Hinweis zur Einrichtung: In Dev Home den App-Typ von Delvehollow auf „Spiel“ stellen. Apps bekommen auf der Xbox
+  nur einen Teil von Prozessor und Grafikchip.
+
+### Xbox: Bedienung
+- Die Menü-Taste öffnet im Spiel die Einstellungen (das Spiel hält solange an) und führt mit einem zweiten Druck
+  zurück. Bis 2.17 ging es sofort ins Hauptmenü; dorthin geht es jetzt über MENU im Inventar.
+- Steuerkreuz oben wechselt die Perspektive, die Ansicht-Taste öffnet die Karte. X isst, verbindet oder gießt, B steht
+  auf bzw. steigt aus Ballon und Floß aus. Die Knöpfe auf dem Bildschirm zeigen die Taste (X ESSEN, B).
+- Die Schnellleiste springt mit LB/RB und dem Steuerkreuz immer genau einen Platz weiter. Unter 60 Bildern pro Sekunde
+  rechnet das Spiel in Teilschritten, und ein Tastendruck zählte in jedem davon.
+- Ohne Touchscreen fehlen auf der Xbox die Knöpfe zum Antippen (Springen, Höhensteuerung, Inventar-Knopf im Spiel).
+  Das Handbuch zeigt dort die Controller-Seite zuerst und lässt die Seiten zur Touch-Steuerung und zum Export weg.
+- Welten importieren und exportieren gibt es auf der Xbox nicht mehr (es gibt dort keine Dateiauswahl); in den
+  Einstellungen einer Welt stehen nur LÖSCHEN und SPEICHERN.
+
+### Bedienung mit dem Controller (alle Geräte)
+- Neue Hervorhebung des gewählten Knopfs: Der Knopf wird heller, mit schmalem weißem Rand und weichem, langsam
+  pulsierendem Schein, statt des dicken gelben Rahmens. Gilt auch im Inventar.
+- Die Auswahl bleibt, solange der Controller benutzt wird. Bis 2.17 verschwand sie nach 20 Sekunden ohne Eingabe oder
+  sprang danach auf den ersten Knopf.
+- Regler in den Optionen: Die ganze Zeile ist ein Ziel, links und rechts verstellen den Wert (gehalten läuft er
+  weiter), kleine Pfeile zeigen das an. Vorher waren [-] und [+] einzelne, schwer zu treffende Ziele.
+- Ein gehaltenes Steuerkreuz wiederholt in Menüs wie der Stick.
+- Im Inventar sind MENU, KARTE und die Knöpfe oben rechts (Einstellungen, Handbuch, Perspektive, Inventar)
+  mit dem Stick erreichbar.
+- Weltenliste: A startet die Welt, X öffnet ihre Einstellungen, Y kopiert sie; ein Hinweis unten zeigt die Tasten.
+
+### Welten
+- Zehn Weltplätze statt drei, als Liste in zwei Spalten (links 1 bis 5, rechts 6 bis 10). Jede Welt ist ein flacher
+  Knopf mit Nummer, Name, zuletzt gespielt und Spielzeit, rechts Kopieren und Zahnrad; ohne Vorschaubild. Umbenannt
+  wird in den Einstellungen der Welt. Die Auswahl der Einzelspielerwelt im Mehrspieler-Menü nutzt dieselbe Liste.
+
+### Optionen
+- Neuer Regler GAMMA unter GRAFIK (50 bis 200, Vorgabe 100): Kurve über das fertige Weltbild, wirkt auf die
+  Mitteltöne; anders als HELLIGKEIT, die nur das Licht in der Welt anhebt.
+- GRÖSSE DER ANZEIGE und TRANSPARENZ DER OBERFLÄCHE stehen jetzt unter ALLGEMEIN; der Reiter GRAFIK war zu voll.
+- Die Beschriftung eines Reglers steht immer mit Abstand über dem Schieber (bei 1920 x 1080 ragte sie hinein).
+
+### Wetter
+- Unter Wasser (und in Lava, Erdöl, Sud) sind Regen, Schnee und Sand weder zu sehen noch zu hören. Die Tropfen enden
+  an der Wasseroberfläche statt am Grund. Beim Auftauchen ist das Wetter sofort wieder da.
+
+### Grafik
+- Geworfene Schatten im Shader abgesichert: Ein ungültiger Zwischenwert kann auf Direct3D ganze Flächen schwarz
+  färben; der Schatten wird jetzt geprüft und nie ganz schwarz. Die Richtung zum Licht teilt nicht mehr durch null.
+
+## 2.17.4 – 18.12.2026
+
+### Xbox
+- Das Spiel läuft auf der Konsole mit Bild, Ton und Controller.
+- B schließt das Spiel nicht mehr. Die B-Taste löst auf der Xbox zusätzlich das „Zurück“ des Systems aus; blieb es
+  unbeantwortet, schickte die Xbox die App zurück zum Startbildschirm. `UwpApp.cpp` meldet „Zurück“ jetzt immer als
+  erledigt (SystemNavigationManager.BackRequested), B wirkt nur noch im Spiel: Inventar schließen, in Menüs zurück.
+
 ## 2.17.3 – 18.12.2026
 
 ### Xbox

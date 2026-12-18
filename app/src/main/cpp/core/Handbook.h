@@ -205,15 +205,15 @@ inline const std::vector<Entry>& basics() {
          "DONE saves. USE puts the skin on in the game. It shows in the third-person view and on the arm in first person."},
         {0, 0, -2, "CONTROLLER UND XBOX", "CONTROLLER AND XBOX",
          "Delvehollow laesst sich ganz mit einem Controller spielen: auf dem Handy mit einem gekoppelten Controller, auf der Xbox im Entwicklermodus.\n"
-         "Linker Stick: laufen. Rechter Stick: umsehen. A: springen, im Ballon steigen. X: im Ballon sinken. Rechter Trigger: abbauen und Tiere im Visier angreifen. Linker Trigger: setzen und benutzen. LB und RB oder das Steuerkreuz links und rechts: Platz in der Schnellleiste. Y: Inventar. Menue-Taste: ins Hauptmenue.\n"
-         "Im Inventar springt der Stick von Feld zu Feld. A nimmt einen Stapel auf oder legt ihn ab, X nimmt den halben Stapel oder legt ein einzelnes Stueck ab, Y verschiebt schnell oder zieht an, die Ansicht-Taste oeffnet die Karte, B geht zurueck.\n"
-         "In Menues springt ein gelber Rahmen von Knopf zu Knopf, A drueckt den Knopf, B geht zurueck.\n"
-         "Auf der Xbox liegen die Spielstaende im Speicher der App auf der Konsole. Mehrspieler im Heimnetz funktioniert wie auf dem Handy.",
+         "Linker Stick: laufen. Rechter Stick: umsehen. A: springen, im Ballon steigen. X: essen, verbinden oder giessen, im Ballon sinken. B: aufstehen und aus Ballon oder Floss aussteigen. Rechter Trigger: abbauen und Tiere im Visier angreifen. Linker Trigger: setzen und benutzen. LB und RB oder das Steuerkreuz links und rechts: Platz in der Schnellleiste, immer genau einen weiter. Steuerkreuz oben: Perspektive. Y: Inventar. Ansicht-Taste: Karte. Menue-Taste: Einstellungen, das Spiel haelt solange an. Ins Hauptmenue geht es ueber MENU im Inventar.\n"
+         "Im Inventar springt der Stick von Feld zu Feld, auch zu MENU, KARTE und den Knoepfen oben rechts fuer Einstellungen, Handbuch und Perspektive. A nimmt einen Stapel auf oder legt ihn ab, X nimmt den halben Stapel oder legt ein einzelnes Stueck ab, Y verschiebt schnell oder zieht an, B geht zurueck.\n"
+         "In Menues wird der gewaehlte Knopf hell hervorgehoben, A drueckt ihn, B geht zurueck. Ein Regler ist als ganze Zeile gewaehlt: links und rechts verstellen ihn, gehalten laeuft er weiter. In der Weltenliste startet A die Welt, X oeffnet ihre Einstellungen, Y kopiert sie.\n"
+         "Auf der Xbox liegen die Spielstaende im Speicher der App auf der Konsole. Das Bild wird auf der Xbox Series X in 4K gezeichnet, auf der Series S in 1440p, die Konsole passt es an den Fernseher an. Fuer die volle Leistung in Dev Home bei Delvehollow den App-Typ auf Spiel stellen. Mehrspieler im Heimnetz funktioniert wie auf dem Handy.",
          "Delvehollow can be played entirely with a controller: on the phone with a paired controller, on the Xbox in developer mode.\n"
-         "Left stick: walk. Right stick: look around. A: jump, rise in the balloon. X: sink in the balloon. Right trigger: mine and attack animals in sight. Left trigger: place and use. LB and RB or the d-pad left and right: hotbar slot. Y: inventory. Menu button: to the main menu.\n"
-         "In the inventory the stick jumps from slot to slot. A picks up a stack or puts it down, X takes half a stack or puts down a single piece, Y moves quickly or equips, the View button opens the map, B goes back.\n"
-         "In menus a yellow frame jumps from button to button, A presses the button, B goes back.\n"
-         "On the Xbox the saves are kept in the storage of the app on the console. Multiplayer in the home network works as on the phone."},
+         "Left stick: walk. Right stick: look around. A: jump, rise in the balloon. X: eat, bandage or water, sink in the balloon. B: stand up and get out of the balloon or raft. Right trigger: mine and attack animals in sight. Left trigger: place and use. LB and RB or the d-pad left and right: hotbar slot, always exactly one further. D-pad up: perspective. Y: inventory. View button: map. Menu button: settings, the game pauses meanwhile. The main menu is reached through MENU in the inventory.\n"
+         "In the inventory the stick jumps from slot to slot, also to MENU, MAP and the buttons at the top right for settings, handbook and perspective. A picks up a stack or puts it down, X takes half a stack or puts down a single piece, Y moves quickly or equips, B goes back.\n"
+         "In menus the chosen button is highlighted brightly, A presses it, B goes back. A slider is chosen as a whole row: left and right adjust it, held it keeps going. In the world list A starts the world, X opens its settings, Y copies it.\n"
+         "On the Xbox the saves are kept in the storage of the app on the console. On the Xbox Series X the picture is drawn in 4K, on the Series S in 1440p, the console adapts it to the TV. For full performance set the app type of Delvehollow to game in Dev Home. Multiplayer in the home network works as on the phone."},
         {0, 0, -2, "KARTE UND WEGPUNKTE", "MAP AND WAYPOINTS",
          "Die Karte oeffnet sich im Inventar ueber KARTE. Ziehen verschiebt, zwei Finger oder Plus und Minus zoomen.\n"
          "Der Knopf mit der gelben Raute setzt einen Wegpunkt in der Kartenmitte, danach gibt man einen Namen ein.\n"
@@ -305,9 +305,9 @@ inline const std::vector<Entry>& basics() {
          "Ziegel, Bretter, Moebel, Werkbank, Ofen, Truhen und Fackeln.\n"
          "TAG/NACHT: normaler Wechsel, immer Tag oder immer Nacht. Zurueck auf NORMAL laeuft die Zeit von dort einfach weiter.\n"
          "WETTER: normal, also ab und zu, immer an oder immer aus. Siehe Grundlagen: Wetter.\n"
-         "In der Weltenliste zeigt jede Welt ein Bild vom letzten Moment, darunter wann sie zuletzt gespielt wurde und wie lange insgesamt. "
-         "Den Namen antippen benennt die Welt direkt um. Der Knopf mit den zwei Blaettern kopiert sie in den ersten freien Platz, mit KOPIE hinter dem Namen. "
-         "Geloescht wird eine Welt in ihren Einstellungen beim Zahnrad: Unten stehen EXPORTIEREN, LOESCHEN und SPEICHERN, und vor dem Loeschen fragt das Spiel noch einmal nach.",
+         "Unter EINZELSPIELER gibt es zehn Weltplaetze in zwei Spalten, links 1 bis 5, rechts 6 bis 10. Jede Welt ist ein Knopf mit ihrer Nummer, dem Namen und darunter, wann sie zuletzt gespielt wurde und wie lange insgesamt. "
+         "Umbenannt wird eine Welt in ihren Einstellungen beim Zahnrad. Der Knopf mit den zwei Blaettern kopiert sie in den ersten freien Platz, mit KOPIE hinter dem Namen. "
+         "Geloescht wird eine Welt ebenfalls in ihren Einstellungen: Unten stehen EXPORTIEREN, LOESCHEN und SPEICHERN, auf der Xbox nur LOESCHEN und SPEICHERN, und vor dem Loeschen fragt das Spiel noch einmal nach.",
          "Settings per world, under SINGLEPLAYER at the gear.\n"
          "NOCLIP: no gravity, you fly through all blocks. The joystick moves in your view direction, the height control like in the balloon goes up and down. "
          "No fall damage, no drowning.\n"
@@ -315,20 +315,20 @@ inline const std::vector<Entry>& basics() {
          "bricks, planks, furniture, crafting table, furnace, chests and torches.\n"
          "DAY/NIGHT: normal cycle, always day or always night. Back on NORMAL the time simply goes on from there.\n"
          "WEATHER: normal, that is now and then, always on or always off. See basics: weather.\n"
-         "In the world list every world shows a picture of the last moment, below it when it was last played and for how long in total. "
-         "Tap the name to rename the world right there. The button with the two sheets copies it into the first free slot, with COPY after the name. "
-         "A world is deleted in its settings at the gear: at the bottom are EXPORT, DELETE and SAVE, and the game asks once more before deleting."},
+         "Under SINGLEPLAYER there are ten world slots in two columns, 1 to 5 on the left, 6 to 10 on the right. Every world is a button with its number, the name and below it when it was last played and for how long in total. "
+         "A world is renamed in its settings at the gear. The button with the two sheets copies it into the first free slot, with COPY after the name. "
+         "A world is also deleted in its settings: at the bottom are EXPORT, DELETE and SAVE, on the Xbox only DELETE and SAVE, and the game asks once more before deleting."},
         {SNOWBALL, 0, -1, "WETTER", "WEATHER",
          "Ab und zu zieht Wetter auf, jedes Biom hat sein eigenes: Regen in Wald, Sonnenheide, Rubinwald, Azurwald und Rosthain, Schneefall im Winterwald "
          "und Sandstuerme in der Wueste. Ein Wetter dauert einige Minuten und zieht langsam auf und wieder ab.\n"
-         "Der Himmel wird grauer, die Sicht kuerzer, im Sandsturm sieht man nur etwa 45 Bloecke weit. Sandstuerme gibt es nur tagsueber. Unter Daechern, Baeumen und in Hoehlen bleibt es trocken.\n"
+         "Der Himmel wird grauer, die Sicht kuerzer, im Sandsturm sieht man nur etwa 45 Bloecke weit. Sandstuerme gibt es nur tagsueber. Unter Daechern, Baeumen und in Hoehlen bleibt es trocken. Unter Wasser sieht und hoert man vom Wetter nichts, die Tropfen enden an der Wasseroberflaeche, und beim Auftauchen ist das Wetter sofort wieder da.\n"
          "Regen und Sandsturm hoert man, Schnee faellt lautlos. Die Lautstaerke regelt der Regler WETTER in den Optionen unter SOUND.\n"
          "Tropfen und Flocken haengen fest in der Welt: Springt man, bleiben sie an ihrem Platz, und der Sand weht immer knapp ueber dem Boden.\n"
          "Das Wetter wird mit der Welt gespeichert: Regnet es beim Verlassen, regnet es beim naechsten Mal weiter.\n"
          "In den Welt-Einstellungen: WETTER normal, immer an oder immer aus.",
          "Now and then the weather changes, and every biome has its own: rain in forest, sunheath, ruby forest, azure forest and rustwood, snowfall in the winter forest "
          "and sandstorms in the desert. Weather lasts a few minutes and slowly comes and goes.\n"
-         "The sky turns greyer and you see less far, in a sandstorm about 45 blocks. Sandstorms only happen during the day. Under roofs, trees and in caves it stays dry.\n"
+         "The sky turns greyer and you see less far, in a sandstorm about 45 blocks. Sandstorms only happen during the day. Under roofs, trees and in caves it stays dry. Under water you neither see nor hear the weather, the drops end at the water surface, and when you come up the weather is back at once.\n"
          "You hear rain and sandstorms, snow and ash fall silently. The volume is set by the WEATHER slider in the options under SOUND.\n"
          "Drops and flakes hang fixed in the world: when you jump they stay where they are, and the sand always blows just above the ground.\n"
          "The weather is saved with the world: if it rains when you leave, it keeps raining next time.\n"
@@ -338,6 +338,8 @@ inline const std::vector<Entry>& basics() {
          "In Hoehlen geht der Nebel ins Dunkle statt in die Himmelsfarbe. Unter Wasser sieht man nur ein paar Bloecke weit. Tiefes Wasser ist dunkler und dichter als seichtes.\n"
          "Tiere, Gegner und Gegenstaende werfen einen weichen runden Schatten, besiegte Tiere kippen um und verblassen.\n"
          "RENDERQUALITAET in den Optionen unter GRAFIK: 100 zeichnet die Welt in voller Aufloesung, kleinere Werte bis 50 zeichnen sie mit so viel Prozent der Aufloesung und vergroessern sie dann auf den ganzen Bildschirm. Das spart auf hochaufloesenden Handys viel Leistung, die Bedienelemente bleiben scharf.\n"
+         "AUTO-AUFLOESUNG unter GRAFIK, auf der Xbox standardmaessig an: Kommt das Spiel mit der Bildrate nicht mehr hinterher, zeichnet es die Welt fuer einen Moment etwas groeber, bis hinunter auf die Haelfte, und wird wieder feiner, sobald es ruhig laeuft. Die RENDERQUALITAET ist dabei die Obergrenze. So bleibt das Bild fluessig, und die Bedienelemente bleiben immer scharf.\n"
+         "GAMMA unter GRAFIK veraendert die Mitteltoene des ganzen Bildes: ueber 100 heller, unter 100 dunkler und kraeftiger. Ganz Schwarz und ganz Weiss bleiben, wie sie sind. Die HELLIGKEIT dagegen hebt nur das Licht in der Welt an, vor allem in dunklen Ecken und Hoehlen. Am Fernseher hilft oft ein Gamma etwas ueber 100.\n"
          "Die Wolken sind halbdurchsichtige, 4 Bloecke hohe Kaesten an der obersten Baugrenze und ziehen langsam mit dem Wind.\n"
          "Farbe und Nebel: Der Nebel nimmt die Farbe des Himmels in Blickrichtung an, so gluehen ferne Berge Richtung Sonnenuntergang orange. Mit KONTRAST unter GRAFIK auf HOCH, der Vorgabe, kommen dazu etwas mehr Kontrast, eine leichte goldene Toenung am Morgen und Abend, eine kuehle in der Nacht und ein sanft dunklerer Bildrand. Auf NORMAL bleiben die Farben ohne diese Abstimmung, das spart auch etwas Leistung.\n"
          "Ecken-Schatten: In Ecken und an Kanten wird es weich dunkler, gleichmaessig ueber die ganze Flaeche verlaufend. Laub, Stufen, Treppen, Moebel und Zaeune werfen halb so starke Schatten. Moebel, Zaeune und Stufen sind unten am Boden dunkler, Gras und Pflanzen am Fuss. Auch die ferne Landschaft hat dunklere Talboeden und Felsfuesse.\n"
@@ -353,6 +355,8 @@ inline const std::vector<Entry>& basics() {
          "In caves the fog fades into darkness instead of the sky colour. Under water you only see a few blocks far. Deep water is darker and denser than shallow water.\n"
          "Animals, enemies and items cast a soft round shadow, defeated animals topple over and fade.\n"
          "RENDER QUALITY in the options under GRAPHICS: 100 draws the world at full resolution, lower values down to 50 draw it at that percentage of the resolution and then enlarge it to the whole screen. This saves a lot of power on high-resolution phones while the controls stay sharp.\n"
+         "AUTO RESOLUTION under GRAPHICS, on by default on the Xbox: when the game cannot keep up with the frame rate, it draws the world a little coarser for a moment, down to half, and gets finer again as soon as it runs smoothly. RENDER QUALITY is the upper limit. This keeps the picture fluid, and the controls always stay sharp.\n"
+         "GAMMA under GRAPHICS changes the mid tones of the whole picture: above 100 brighter, below 100 darker and richer. Full black and full white stay as they are. BRIGHTNESS on the other hand only raises the light in the world, mostly in dark corners and caves. On a TV a gamma a little above 100 often helps.\n"
          "The clouds are half transparent boxes 4 blocks high at the top build limit and drift slowly with the wind.\n"
          "Colour and fog: the fog takes on the sky colour in the direction you look, so distant mountains towards the sunset glow orange. With CONTRAST under GRAPHICS set to HIGH, the default, you also get a bit more contrast, a slight golden tint in the morning and evening, a cool one at night and a softly darker image edge. On NORMAL the colours stay without this grading, which also saves some power.\n"
          "Corner shadows: corners and edges get softly darker, blending evenly across the whole face. Leaves, slabs, stairs, furniture and fences cast half as strong shadows. Furniture, fences and slabs are darker at the bottom near the ground, grass and plants at their base. The distant landscape also has darker valley floors and cliff bases.\n"
@@ -469,11 +473,11 @@ inline const std::vector<Entry>& basics() {
          "First from the inventory, then from the backpack. For tools, weapons and armour the same kind is enough, the wear may differ. The other hotbar slots stay as they are."},
         {GRASS, 0, -1, "WELTEN EXPORTIEREN UND IMPORTIEREN", "EXPORTING AND IMPORTING WORLDS",
          "Eine Welt laesst sich als Datei sichern oder weitergeben. Unter EINZELSPIELER beim Zahnrad einer Welt steht unten links der Knopf EXPORTIEREN. Android fragt dann, wo die Datei hin soll, etwa in die Downloads oder in einen Cloud-Ordner. Die Datei endet auf .dvw und enthaelt die ganze Welt mit Einstellungen und Vorschaubild.\n"
-         "Oben rechts in der Weltenauswahl holt IMPORTIEREN eine solche Datei wieder herein. Das geht nur, wenn einer der drei Weltplaetze frei ist, sonst ist der Knopf grau. Die Welt kommt in den ersten freien Platz.\n"
-         "Auf der Xbox gibt es keine Dateiauswahl: EXPORTIEREN legt die Datei in den Datenordner des Spiels, IMPORTIEREN nimmt die neueste .dvw-Datei von dort. Im Device Portal der Xbox findet man den Ordner im Dateiexplorer unter LocalAppData, Ordner des Spiels, LocalState. Dort laesst sich eine exportierte Welt herunterladen oder eine Welt vom Handy hochladen.",
+         "Oben rechts in der Weltenauswahl holt IMPORTIEREN eine solche Datei wieder herein. Das geht nur, wenn einer der zehn Weltplaetze frei ist, sonst ist der Knopf grau. Die Welt kommt in den ersten freien Platz.\n"
+         "Auf der Xbox gibt es keine Dateiauswahl, dort fehlen beide Knoepfe.",
          "A world can be saved as a file or passed on. Under SINGLEPLAYER at the gear of a world the EXPORT button is at the bottom left. Android then asks where the file should go, for example into downloads or a cloud folder. The file ends in .dvw and contains the whole world with settings and preview image.\n"
-         "At the top right of the world selection, IMPORT brings such a file back in. This only works if one of the three world slots is free, otherwise the button is grey. The world goes into the first free slot.\n"
-         "On the Xbox there is no file picker: EXPORT puts the file into the data folder of the game, IMPORT takes the newest .dvw file from there. In the Xbox Device Portal the folder is in the file explorer under LocalAppData, the folder of the game, LocalState. There you can download an exported world or upload a world from your phone."},
+         "At the top right of the world selection, IMPORT brings such a file back in. This only works if one of the ten world slots is free, otherwise the button is grey. The world goes into the first free slot.\n"
+         "The Xbox has no file picker, both buttons are missing there."},
         {GLASS_PANE, 0, -1, "GLASSCHEIBEN", "GLASS PANES",
          "Eine Glasscheibe steht quer zur Blickrichtung, am nahen Rand, in der Mitte oder am fernen Rand des Blocks.\n"
          "Auf den Boden zielen: sie kommt genau dorthin. Auf eine Wand zielen: sie kommt direkt an die Wand.\n"

@@ -65,7 +65,18 @@ int clock_gettime(int, struct timespec* ts) {
     return 0;
 }
 int usleep(unsigned int us) {
-    // Sleep hat Millisekunden-Auflösung; kurze Reste werden mit Abgeben der Zeitscheibe überbrückt (FPS-Grenze)
+    // ab 2.18 mit einem hochauflösenden Zeitgeber (je Thread): Sleep wartet mit dem groben Takt von Windows oft bis zu 15 ms
+    // statt der gewünschten wenigen Millisekunden
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+    thread_local HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (timer && us >= 500) {
+        LARGE_INTEGER due;
+        due.QuadPart = -static_cast<LONGLONG>(us) * 10;  // in 100 ns, negativ = relativ
+        if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE) && WaitForSingleObject(timer, INFINITE) == WAIT_OBJECT_0) return 0;
+    }
+    // sonst wie bis 2.17: Sleep hat Millisekunden-Auflösung; kurze Reste werden mit Abgeben der Zeitscheibe überbrückt
     LARGE_INTEGER freq, a, b;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&a);

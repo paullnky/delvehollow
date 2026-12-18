@@ -1068,17 +1068,15 @@ void drawMulti() {
         const float p = fitPx(lang::tr(label), g.w * 0.9f, lp);
         drawTextShadowC(label, W * 0.5f, y + (g.bh - 7.f * p) * 0.5f, p, 1.f, 1.f, 1.f);
     };
-    {
+    if (!mpMenuPick) {  // ab 2.18 nicht bei der Auswahl der Welt (dort steht die Frage)
         char nb[64]; std::snprintf(nb, sizeof nb, lang::tr("NAME: %s"), playerName.c_str());
         drawTextShadowC(nb, W * 0.5f, g.nameY, std::max(1.f, std::floor(H * 0.0045f)), 0.8f, 0.85f, 0.9f);
     }
-    if (mpMenuPick) {  // Einzelspielerwelt wählen
-        drawTextShadowC("WELCHE WELT OEFFNEN?", W * 0.5f, g.b1Y - H * 0.02f, std::max(1.f, std::floor(H * 0.0045f)), 0.9f, 0.9f, 0.9f);
-        for (int i = 0; i < NUM_WORLDS; ++i) {
-            const float y = g.b1Y + H * 0.03f + float(i) * (g.bh + H * 0.02f);
-            if (!slotInfo[i].exists) { bevel(g.x, y, g.w, g.bh, 0.25f, 0.25f, 0.27f, 1.f); drawTextShadowC("LEER", W * 0.5f, y + (g.bh - 7.f * lp) * 0.5f, lp, 0.6f, 0.6f, 0.6f); continue; }
-            button(y, worldName(i).c_str());
-        }
+    if (mpMenuPick) {  // Einzelspielerwelt wählen (ab 2.18 dieselbe Liste wie unter EINZELSPIELER, ohne Kopieren und Zahnrad)
+        const MenuGeo m = mpPickGeo();
+        drawTextShadowC("WELCHE WELT OEFFNEN?", W * 0.5f, m.y0 - H * 0.045f, std::max(1.f, std::floor(H * 0.0045f)), 0.9f, 0.9f, 0.9f);
+        for (int i = 0; i < NUM_WORLDS; ++i) drawWorldRow(m, i, false);
+        (void)lp;
     } else {
         button(g.b1Y, "NEUE WELT ERSTELLEN");
         button(g.b2Y, "EINZELSPIELERWELT OEFFNEN");
@@ -1109,9 +1107,10 @@ void multiTap(float x, float y) {
     const MpGeo g = mpGeo();
     auto in = [&](float ry, float rh) { return x >= g.x && x <= g.x + g.w && y >= ry && y <= ry + rh; };
     if (mpMenuPick) {
+        const MenuGeo m = mpPickGeo();
         for (int i = 0; i < NUM_WORLDS; ++i) {
-            const float by = g.b1Y + H * 0.03f + float(i) * (g.bh + H * 0.02f);
-            if (in(by, g.bh) && slotInfo[i].exists) { sfx.playFx(FX_CLICK, 0.6f); mpMenuPick = false; mpHostOnStart = true; requestStart(i); return; }
+            float sx, sy, sw, sh; slotRect(m, i, sx, sy, sw, sh);
+            if (x >= sx && x <= sx + sw && y >= sy && y <= sy + sh && slotInfo[i].exists) { sfx.playFx(FX_CLICK, 0.6f); mpMenuPick = false; mpHostOnStart = true; requestStart(i); return; }
         }
         return;
     }

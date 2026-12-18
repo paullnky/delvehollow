@@ -18,6 +18,9 @@
 #include <windows.ui.core.h>
 #if defined(_MSC_VER)
 #include <windows.ui.viewmanagement.h>
+#include <windows.foundation.collections.h>
+#include <windows.graphics.display.core.h>
+#include <gamingdeviceinformation.h>
 #endif
 
 #include <EGL/egl.h>
@@ -98,6 +101,71 @@ std::string g_localState, g_install;
 ICoreWindow* g_window = nullptr;
 std::atomic<bool> g_exit{false};
 std::atomic<ISuspendingDeferral*> g_deferral{nullptr};  // Aussetzen: erst freigeben, wenn das Spiel gespeichert hat
+// ab 2.18 Anzeige: Bildwiederholrate des Fernsehers und die Größe der Zeichenfläche. Ohne Vorgabe macht ANGLE die Fläche so groß
+// wie das Fenster, und das ist für UWP-Apps auf der Xbox immer 1920 x 1080. Die Konsole skaliert die Fläche auf den Fernseher.
+double g_refreshHz = 60.0;
+int g_rtW = 0, g_rtH = 0;           // 0: wie das Fenster
+IInspectable* g_eglWindow = nullptr;  // Eigenschaften für ANGLE (Fenster + Größe) oder nullptr
+
+#if defined(_MSC_VER)
+void queryDisplay() {
+    namespace DC = ABI::Windows::Graphics::Display::Core;
+    DC::IHdmiDisplayInformationStatics* st = nullptr;
+    if (FAILED(factory(L"Windows.Graphics.Display.Core.HdmiDisplayInformation", &st)) || !st) { uwp::log("Anzeige: keine HDMI-Angaben (PC?)"); return; }
+    DC::IHdmiDisplayInformation* info = nullptr;
+    if (SUCCEEDED(st->GetForCurrentView(&info)) && info) {
+        DC::IHdmiDisplayMode* mode = nullptr;
+        if (SUCCEEDED(info->GetCurrentDisplayMode(&mode)) && mode) {
+            DOUBLE hz = 0.0;
+            UINT32 w = 0, h = 0;
+            mode->get_RefreshRate(&hz);
+            mode->get_ResolutionWidthInRawPixels(&w);
+            mode->get_ResolutionHeightInRawPixels(&h);
+            if (hz >= 23.0 && hz <= 240.0) g_refreshHz = hz;
+            uwp::log("Fernseher: %ux%u, %.2f Hz", unsigned(w), unsigned(h), double(hz));
+            mode->Release();
+        }
+        info->Release();
+    }
+    st->Release();
+}
+// Größe der Zeichenfläche je Konsole, wie für UWP auf der Xbox empfohlen: Series X (und One X) 3840 x 2160, Series S 2560 x 1440,
+// Xbox One und One S 1920 x 1080 (= Fenster). Auf einem 1080p-Fernseher verkleinert die Konsole das Bild (glattere Kanten).
+void chooseRenderSize() {
+    GAMING_DEVICE_MODEL_INFORMATION info = {};
+    if (FAILED(GetGamingDeviceModelInformation(&info)) || info.vendorId != GAMING_DEVICE_VENDOR_ID_MICROSOFT) { uwp::log("Gerät: keine Xbox"); return; }
+    const uint32_t id = static_cast<uint32_t>(info.deviceId);
+    if (id == static_cast<uint32_t>(GAMING_DEVICE_DEVICE_ID_XBOX_ONE) || id == static_cast<uint32_t>(GAMING_DEVICE_DEVICE_ID_XBOX_ONE_S)) {
+        uwp::log("Gerät: Xbox One / One S (0x%08x), 1920x1080", unsigned(id));
+        return;
+    }
+    if (id == 0x1D27FABBu) { g_rtW = 2560; g_rtH = 1440; }  // Series S
+    else { g_rtW = 3840; g_rtH = 2160; }                    // Series X, One X, Entwicklerkonsolen und neuere Geräte
+    uwp::log("Gerät: Xbox 0x%08x, Zeichenfläche %dx%d", unsigned(id), g_rtW, g_rtH);
+}
+// Eigenschaften für eglCreateWindowSurface: das CoreWindow und die gewünschte Größe (ANGLE: EGLRenderSurfaceSizeProperty)
+IInspectable* makeEglWindow() {
+    using namespace ABI::Windows::Foundation;
+    using namespace ABI::Windows::Foundation::Collections;
+    if (g_rtW <= 0 || g_rtH <= 0 || !g_window) return nullptr;
+    HStr cls(L"Windows.Foundation.Collections.PropertySet");
+    IInspectable* set = nullptr;
+    if (FAILED(RoActivateInstance(cls.h, &set)) || !set) return nullptr;
+    typedef IMap<HSTRING, IInspectable*> PropMap;  // (eigener Name: das Komma im Typ würde sonst Makros wie SUCCEEDED trennen)
+    PropMap* map = nullptr;
+    IPropertyValueStatics* pv = nullptr;
+    IInspectable* sizeVal = nullptr;
+    bool ok = SUCCEEDED(set->QueryInterface(__uuidof(PropMap), reinterpret_cast<void**>(&map))) && map &&
+              SUCCEEDED(factory(L"Windows.Foundation.PropertyValue", &pv)) && pv;
+    if (ok) { Size sz; sz.Width = float(g_rtW); sz.Height = float(g_rtH); ok = SUCCEEDED(pv->CreateSize(sz, &sizeVal)) && sizeVal; }
+    boolean replaced = 0;
+    if (ok) { HStr k(L"EGLNativeWindowTypeProperty"); ok = SUCCEEDED(map->Insert(k.h, static_cast<IInspectable*>(g_window), &replaced)); }
+    if (ok) { HStr k(L"EGLRenderSurfaceSizeProperty"); ok = SUCCEEDED(map->Insert(k.h, sizeVal, &replaced)); }
+    release(sizeVal); release(pv); release(map);
+    if (!ok) { uwp::log("Zeichenfläche: Vorgabe nicht möglich"); release(set); return nullptr; }
+    return set;
+}
+#endif
 std::atomic<bool> g_suspendPending{false}, g_resumePending{false};
 bool g_focused = false, g_paused = false;
 
@@ -256,6 +324,33 @@ struct OnResume : public ComBase<ResumeHandler> {
     HRESULT STDMETHODCALLTYPE Invoke(IInspectable*, IInspectable*) override { g_resumePending = true; return S_OK; }
 };
 
+#if defined(_MSC_VER)
+// ab 2.17.4: Die B-Taste löst auf der Xbox außer dem Tasten-Ereignis auch "Zurück" des Systems aus. Bleibt das unbeantwortet,
+// schickt die Xbox die App in den Hintergrund (zurück zum Xbox-Startbildschirm). Das Spiel behandelt B selbst (Inventar zu,
+// Menü zurück), deshalb wird "Zurück" hier immer als erledigt gemeldet.
+using BackHandler = ABI::Windows::Foundation::IEventHandler<BackRequestedEventArgs*>;
+struct OnBack : public ComBase<BackHandler> {
+    HRESULT STDMETHODCALLTYPE Invoke(IInspectable*, IBackRequestedEventArgs* args) override {
+        if (args) args->put_Handled(TRUE);
+        return S_OK;
+    }
+};
+void catchBackButton() {
+    ISystemNavigationManagerStatics* st = nullptr;
+    if (FAILED(factory(L"Windows.UI.Core.SystemNavigationManager", &st)) || !st) { uwp::log("Zurück: SystemNavigationManager fehlt"); return; }
+    ISystemNavigationManager* nav = nullptr;
+    if (SUCCEEDED(st->GetForCurrentView(&nav)) && nav) {
+        EventRegistrationToken t{};
+        OnBack* h = new OnBack();
+        const HRESULT hr = nav->add_BackRequested(h, &t);
+        h->Release();
+        nav->Release();
+        uwp::log("Zurück-Taste wird vom Spiel behandelt (0x%08lx)", (unsigned long)hr);
+    }
+    st->Release();
+}
+#endif
+
 struct View : public InspBase<IFrameworkView> {
     HRESULT STDMETHODCALLTYPE Initialize(ICoreApplicationView*) override {
         ICoreApplication* core = nullptr;
@@ -296,6 +391,9 @@ struct View : public InspBase<IFrameworkView> {
     HRESULT STDMETHODCALLTYPE Load(HSTRING) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE Run() override {
         if (g_window) { const HRESULT hr = g_window->Activate(); uwp::log("Fenster aktiviert (0x%08lx)", (unsigned long)hr); }
+#if defined(_MSC_VER)
+        catchBackButton();  // ab 2.17.4: B schließt das Spiel nicht mehr
+#endif
         // Ordner: LocalState (Spielstände, Protokoll) und das installierte Paket (Spieldateien)
         ABI::Windows::Storage::IApplicationDataStatics* ads = nullptr;
         if (SUCCEEDED(factory(L"Windows.Storage.ApplicationData", &ads))) {
@@ -324,7 +422,15 @@ struct View : public InspBase<IFrameworkView> {
         g_activity.externalDataPath = g_localState.c_str();
         g_activity.assetManager = reinterpret_cast<AAssetManager*>(&g_activity);  // nur nicht nullptr; Dateien kommen aus dem Paket
         g_app.activity = &g_activity;
-        g_app.window = reinterpret_cast<ANativeWindow*>(static_cast<IInspectable*>(g_window));  // EGL (ANGLE) erwartet das CoreWindow
+#if defined(_MSC_VER)
+        queryDisplay();      // ab 2.18
+        chooseRenderSize();
+        release(g_eglWindow);
+        g_eglWindow = makeEglWindow();
+#endif
+        // EGL (ANGLE) erwartet das CoreWindow oder (ab 2.18) Eigenschaften mit dem CoreWindow und der Größe der Fläche
+        g_app.window = g_eglWindow ? reinterpret_cast<ANativeWindow*>(g_eglWindow)
+                                   : reinterpret_cast<ANativeWindow*>(static_cast<IInspectable*>(g_window));
         pushCmd(APP_CMD_START);
         pushCmd(APP_CMD_RESUME);
         pushCmd(APP_CMD_INIT_WINDOW);
@@ -392,6 +498,10 @@ int32_t AMotionEvent_getPointerId(const AInputEvent*, size_t) { return 0; }
 float AMotionEvent_getX(const AInputEvent*, size_t) { return 0.f; }
 float AMotionEvent_getY(const AInputEvent*, size_t) { return 0.f; }
 float AMotionEvent_getAxisValue(const AInputEvent* e, int32_t axis, size_t) { return (axis >= 0 && axis < 24) ? ev(e)->axis[axis] : 0.f; }
+
+// ab 2.18 (android_main.cpp): Takt des Fernsehers und das Fenster ohne Größenvorgabe (falls die Fläche damit nicht geht)
+double dvhUwpRefreshHz() { return g_refreshHz; }
+ANativeWindow* dvhUwpPlainWindow() { return reinterpret_cast<ANativeWindow*>(static_cast<IInspectable*>(g_window)); }
 
 // EGL-Anzeige für das Spiel (initGL): Direct3D 11 über ANGLE, mit automatischem Freigeben von Grafikspeicher beim Aussetzen.
 // Klappt die Hardware nicht, folgt WARP (Software), damit das Spiel wenigstens startet und das Protokoll den Grund zeigt.

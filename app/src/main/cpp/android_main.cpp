@@ -77,6 +77,8 @@
 #endif
 #if defined(DVH_UWP)
 EGLDisplay dvhUwpEglDisplay();  // ab 2.17 Xbox: Direct3D 11 über ANGLE (xbox/src/UwpApp.cpp)
+double dvhUwpRefreshHz();          // ab 2.18 Bildwiederholrate des Fernsehers (60, 120 ...)
+ANativeWindow* dvhUwpPlainWindow();  // ab 2.18 das CoreWindow ohne Größenvorgabe (falls 4K nicht geht)
 #endif
 
 namespace {
@@ -322,7 +324,7 @@ float sunLit(vec3 wp, vec3 n, bool axis) {
     float face = axis ? smoothstep(-0.08, 0.3, nl) : 1.0;  // Seiten, die vom Licht weg zeigen, gehen weich in den Schatten
     if (face <= 0.0) return 0.0;
     vec3 o = wp + n * (axis ? 0.03 : 0.0) + u_shL * 0.02;
-    float hl = length(u_shL.xz);
+    float hl = max(length(u_shL.xz), 1e-3);  // ab 2.18 nie durch 0 (Sonne genau im Zenit)
     vec2 dir = u_shL.xz / hl;
     float slope = u_shL.y / hl;  // Anstieg je Block waagerecht
     vec2 cell = floor(o.xz);
@@ -362,7 +364,7 @@ float wNoise(vec2 p, float per) {
 // wie dunkel ein Pixel wird (0 = gar nicht): Schatten der Sonne und unter Baumkronen und Überhängen ein gedämpftes Licht
 float shadowDark(vec3 wp, vec3 n) {
     float ln = length(n);
-    if (ln < 1e-12) return 0.0;
+    if (!(ln > 1e-12) || isinf(ln)) return 0.0;  // ab 2.18 auch NaN (winzige Dreiecke an Tieren)
     n /= ln;
     if (dot(n, u_cam - v_rp) < 0.0) n = -n;  // Fläche zeigt immer zur Kamera
     bool axis = max(abs(n.x), max(abs(n.y), abs(n.z))) > 0.9;
@@ -434,6 +436,10 @@ void main() {
             // ab 2.16 Himmelsanteil nur grob: v_sk ändert sich von Ecke zu Ecke, und über die zwei Dreiecke einer Fläche
             // gemittelt zeichnete das diagonale Muster in die Schatten
             float k = u_shadow * fd * smoothstep(0.1, 0.5, v_sk) * shadowDark(v_wp, shN);
+            // ab 2.18 abgesichert: ein ungültiger Wert (NaN) machte auf Direct3D (Xbox) ganze Flächen schwarz, z. B. Tiere unter
+            // Bäumen; ganz schwarz wird ein Schatten nie
+            if (isnan(k) || isinf(k)) k = 0.0;
+            k = clamp(k, 0.0, 0.85);
             lit *= (1.0 - k) * mix(vec3(1.0), vec3(0.93, 0.97, 1.07), min(k * 2.0, 1.0));
         }
     }
@@ -514,8 +520,12 @@ in vec2 v_uv;
 uniform sampler2D u_tex;
 uniform vec3 u_gain;  // ab 2.05 Farbkurve: Farbe * (1 + u_gain) - u_off (0 = unverändert)
 uniform vec3 u_off;
+uniform float u_gammaInv;  // ab 2.18 Gamma: Farbe hoch u_gammaInv (1 = unverändert)
 out vec4 o_color;
-void main() { o_color = vec4(texture(u_tex, v_uv).rgb * (vec3(1.0) + u_gain) - u_off, 1.0); }
+void main() {
+    vec3 c = clamp(texture(u_tex, v_uv).rgb * (vec3(1.0) + u_gain) - u_off, 0.0, 1.0);
+    o_color = vec4(pow(c, vec3(u_gammaInv)), 1.0);
+}
 )";
 
 // ab 1.65: Farbe, Deckkraft und "mit Kachel" je Ecke, damit die ganze Oberfläche in wenigen Zeichenaufrufen aus einem Puffer kommt
@@ -859,7 +869,7 @@ struct Game {
     }
     GLint uSkFwd = -1, uSkRight = -1, uSkUp = -1, uSkSun = -1, uSkHor = -1, uSkZen = -1, uSkGlow = -1, uSkGlowAmt = -1;
     // ab 2.04 Nebel in Himmelsfarbe (ab 2.05 im Vertex-Shader), ab 2.05 Farbkurve und Vignette einmal am Ende des Bildes
-    GLint uWHor = -1, uWZen = -1, uWGlow = -1, uWSunDir = -1, uWGlowAmt = -1, uFogDir = -1, uBlitGain = -1, uBlitOff = -1;
+    GLint uWHor = -1, uWZen = -1, uWGlow = -1, uWSunDir = -1, uWGlowAmt = -1, uFogDir = -1, uBlitGain = -1, uBlitOff = -1, uBlitGamma = -1;
     struct Look { float hor[3], zen[3], glow[3], sunDir[3], glowAmt, gain[3], off[3], vig; };
     Look frameLook{};
     // Werte für dieses Bild: Himmelsfarben für den Nebel, Farbkurve (Farbe * (1 + gain) - off) und Stärke der Vignette
@@ -1172,7 +1182,8 @@ struct Game {
     // ab 1.68: MENU ist das Hauptmenü (Welten, Optionen, Statistiken, Handbuch, Spiel verlassen); WORLDS die Weltenauswahl
     enum class Mode { MENU, LOADING, PLAY, OPTIONS, CREATE, STATS, WORLDS, HANDBOOK, SKINS, MULTI };  // MULTI ab 2.03  // SKINS ab 1.74  // STATS ab 1.60  // CREATE: neue Welt bzw. Einstellungen einer Welt
     Mode mode = Mode::MENU;
-    static constexpr int NUM_WORLDS = 3;      // ab 1.69 wieder drei Welten (1.68: fünf)
+    static constexpr int NUM_WORLDS = 10;     // ab 2.18 zehn Welten in zwei Spalten (1.69 bis 2.17: drei, 1.68: fünf)
+    static constexpr int WORLD_ROWS = 5;      // ab 2.18 je Spalte
     int curSlot = -1;                         // aktuell gespielte Welt (0..NUM_WORLDS-1)
     struct SlotInfo { bool exists = false; uint32_t seed = 0; std::string name; long long lastPlayed = 0; double playSec = 0.0; };  // name ab 1.68 (leer = "WELT n"); ab 2.09 zuletzt gespielt, Spielzeit
     SlotInfo slotInfo[NUM_WORLDS];
@@ -1295,11 +1306,21 @@ struct Game {
         int fsel = -1, fctx = -1;                                              // Menüs, Optionen, Rezeptbuch: gewählter Knopf (ab 1.38)
         Stack* origin = nullptr;                                               // Inventar: Platz, von dem der Stapel in der Hand stammt
         bool rtAttack = false;                                                 // RT hält gerade einen Angriff (kein Abbauen)
+        bool fresh = false;                                                    // ab 2.18 neue Tastendrücke noch nicht im Spiel verarbeitet
     } pad;
     static constexpr int PAD_TOUCH_ID = 1000;
     bool padPressed(int b) const { return pad.down[b] && !pad.prev[b]; }
     bool padReleased(int b) const { return !pad.down[b] && pad.prev[b]; }
-    bool padRecent() const { return now() - pad.lastInput < 20.0; }
+    // ab 2.18: der Controller gilt als benutzt, solange danach kein Finger den Bildschirm berührt hat (bis 2.17: nur 20 s lang;
+    // danach verschwand die Auswahl oder sprang auf den ersten Knopf). Auf der Xbox gibt es keinen Touch: immer.
+    double lastTouchT = -1e9;
+    bool padRecent() const {
+#if defined(DVH_UWP)
+        return true;
+#else
+        return pad.lastInput > lastTouchT;
+#endif
+    }
     bool padCursorMode() const { return mode == Mode::MENU || mode == Mode::OPTIONS || mode == Mode::STATS || mode == Mode::SKINS || mode == Mode::CREATE || mode == Mode::WORLDS || mode == Mode::MULTI || mode == Mode::HANDBOOK || (mode == Mode::PLAY && invOpen); }
     static float padDead(float v, float dz = 0.18f) {  // Totzone, danach wieder auf 0..1 gestreckt
         const float a = std::fabs(v);
@@ -1338,6 +1359,7 @@ struct Game {
     // Einmal pro Bild: Tasten und Achsen zusammenführen, Menüs/Inventar per Zeiger bedienen
     void padFrame(float dt) {
         std::copy(pad.down, pad.down + PB_COUNT, pad.prev);
+        pad.fresh = true;
         for (int i = 0; i < PB_COUNT; ++i) pad.down[i] = pad.key[i];
         pad.down[PB_LT] = pad.down[PB_LT] || pad.lt > 0.5f;
         pad.down[PB_RT] = pad.down[PB_RT] || pad.rt > 0.5f;
@@ -1368,19 +1390,25 @@ struct Game {
         padFocus();
     }
     // Richtung von Steuerkreuz (sofort) oder linkem Stick (mit Wiederholung 0,28 s, dann 0,12 s): 0 rechts, 1 links, 2 unten, 3 oben
+    // ab 2.18 wiederholt auch ein gehaltenes Steuerkreuz (z. B. um einen Regler weit zu verschieben)
     int padNavDir() {
         int dir = -1;
         if (padPressed(PB_RIGHT)) dir = 0; else if (padPressed(PB_LEFT)) dir = 1;
         else if (padPressed(PB_DOWN)) dir = 2; else if (padPressed(PB_UP)) dir = 3;
+        int hdir = -1;
+        if (pad.down[PB_RIGHT]) hdir = 0; else if (pad.down[PB_LEFT]) hdir = 1;
+        else if (pad.down[PB_DOWN]) hdir = 2; else if (pad.down[PB_UP]) hdir = 3;
         const float lx = padDead(pad.lx, 0.45f), ly = padDead(pad.ly, 0.45f);
         int sdir = -1;
         if (std::fabs(lx) > std::fabs(ly)) { if (lx > 0) sdir = 0; else if (lx < 0) sdir = 1; }
         else { if (ly > 0) sdir = 2; else if (ly < 0) sdir = 3; }
-        if (dir < 0 && sdir >= 0) {
-            if (sdir != pad.navDir) { dir = sdir; pad.nextNav = now() + 0.28; }
-            else if (now() >= pad.nextNav) { dir = sdir; pad.nextNav = now() + 0.12; }
+        const int held = hdir >= 0 ? hdir : sdir;
+        if (dir >= 0) { pad.navDir = dir; pad.nextNav = now() + 0.28; return dir; }
+        if (held >= 0) {
+            if (held != pad.navDir) { dir = held; pad.nextNav = now() + 0.28; }
+            else if (now() >= pad.nextNav) { dir = held; pad.nextNav = now() + 0.12; }
         }
-        pad.navDir = sdir;
+        pad.navDir = held;
         return dir;
     }
     // Nächstes Ziel in Richtung dir (bevorzugt in derselben Zeile/Spalte); -1, wenn dort nichts liegt
@@ -1404,7 +1432,8 @@ struct Game {
         return bi;
     }
     // ----- Knöpfe in Menüs (ab 1.38): Rechteck und die Stelle, die "angetippt" wird -----
-    struct PadT { float x, y, w, h, tx, ty; };
+    // tag ab 2.18: Optionen = Nummer des Reglers (die ganze Zeile ist ein Ziel, links/rechts verstellt), Welten = Nummer der Welt
+    struct PadT { float x, y, w, h, tx, ty; int tag = -1; };
     void padTargets(std::vector<PadT>& T) {
         T.clear();
         auto add = [&](float x, float y, float w, float h) { T.push_back({x, y, w, h, x + w * 0.5f, y + h * 0.5f}); };
@@ -1416,7 +1445,7 @@ struct Game {
             if (kbOpen) { for (const Key& k : keyboardKeys()) add(k.x, k.y, k.w, k.h); return; }
             add(ax, ay, as, as);
             const MpGeo g = mpGeo();
-            if (mpMenuPick) { for (int i = 0; i < NUM_WORLDS; ++i) add(g.x, g.b1Y + H * 0.03f + float(i) * (g.bh + H * 0.02f), g.w, g.bh); }
+            if (mpMenuPick) { const MenuGeo m = mpPickGeo(); for (int i = 0; i < NUM_WORLDS; ++i) { float sx, sy, sw, sh; slotRect(m, i, sx, sy, sw, sh); add(sx, sy, sw, sh); } }
             else {
                 add(g.x, g.b1Y, g.w, g.bh); add(g.x, g.b2Y, g.w, g.bh); add(g.x, g.b3Y, g.w, g.bh);
                 for (int i = 0; i < int(mpFound.size()) && i < g.rows; ++i) add(g.x, g.listY + float(i) * (g.rowH + H * 0.012f), g.w, g.rowH);
@@ -1424,19 +1453,14 @@ struct Game {
         } else if (mode == Mode::WORLDS) {
             if (kbOpen && kbFor == 5) { for (const Key& k : keyboardKeys()) add(k.x, k.y, k.w, k.h); return; }  // ab 2.09 umbenennen
             add(ax, ay, as, as);
-            { float ix, iy, iw, ih; importBtnRect(ix, iy, iw, ih); add(ix, iy, iw, ih); }  // ab 2.06
+            if (kWorldFiles) { float ix, iy, iw, ih; importBtnRect(ix, iy, iw, ih); add(ix, iy, iw, ih); }  // ab 2.06 (ab 2.18 nicht auf der Xbox)
             const MenuGeo m = menuGeo();
             for (int i = 0; i < NUM_WORLDS; ++i) {
-                const float x0 = cardX(m, i);
-                T.push_back({x0, m.y0, m.cw, m.ch, x0 + m.cw * 0.4f, m.y0 + m.ch * 0.65f});  // Welt-Karte (nicht auf Kreuz/Zahnrad)
-                if (slotInfo[i].exists) {
-                    float gx, gy;
-                    gearRect(m, i, gx, gy);
-                    add(gx, gy, m.ds, m.ds);
-                    float kx, ky, nx, ny, nw, nh;  // ab 2.09 kopieren, Name (umbenennen)
-                    copyRect(m, i, kx, ky); add(kx, ky, m.ds, m.ds);
-                    nameRect(m, i, nx, ny, nw, nh); add(nx, ny, nw, nh);
-                }
+                float sx, sy, sw, sh; slotRect(m, i, sx, sy, sw, sh);
+                // Welt-Karte (angetippt wird nicht auf Kreuz/Zahnrad). ab 2.18 nur noch die Karte: X öffnet die Einstellungen
+                // (Zahnrad, dort auch der Name), Y kopiert; bis 2.17 waren Zahnrad, Kopieren und Name eigene Ziele in der Karte
+                // (nach oben landete man auf dem Namen statt auf den Knöpfen darüber)
+                T.push_back({sx, sy, sw, sh, sx + sw * 0.35f, sy + sh * 0.5f, i});
             }
         } else if (mode == Mode::STATS) {
             add(ax, ay, as, as);
@@ -1459,12 +1483,13 @@ struct Game {
             add(ax, ay, as, as);
             const OptGeo g = optGeo();
             for (int t = 0; t < OPT_TABS; ++t) add(g.tabX[t], g.tabY, g.tabW, g.tabH);
-            for (int i = 0; i < OPT_SLIDERS; ++i) {
+            const float lpS = optLabelPx(g);
+            for (int i = 0; i < OPT_SLIDERS; ++i) {  // ab 2.18 ein Ziel je Regler (Beschriftung bis [+]); links/rechts verstellt
                 if (!g.sVis[i]) continue;
                 float tx, tw, ty;
                 optTrack(g, i, tx, tw, ty);
-                add(g.x0, ty, g.btn, g.btn);                    // [-]
-                add(g.x0 + g.w - g.btn, ty, g.btn, g.btn);      // [+]
+                const float top = optLabelY(g, i, lpS);
+                T.push_back({g.x0, top, g.w, ty + g.btn - top, W * 0.5f, ty + g.btn * 0.5f, i});
             }
             for (int i = 0; i < OPT_TOGGLES; ++i) if (g.tVis[i]) add(g.togX[i], g.togYs[i], g.togW, g.togH);
         } else if (mode == Mode::CREATE) {
@@ -1484,7 +1509,7 @@ struct Game {
                 for (int c = 0; c < 2; ++c)
                     for (int r = 0; r < CREATE_ROWS; ++r) add(g.colX[c], g.rowY[r], g.colW, g.h);  // ab 1.72 zwei Zellen in Zeile 5
                 add(g.createX, g.btnY, g.btnW, H * 0.085f);
-                if (createExisting) { add(g.exportX, g.btnY, g.btnW, H * 0.085f); add(g.deleteX, g.btnY, g.btnW, H * 0.085f); }  // ab 2.06 / 2.11
+                if (createExisting) { if (g.exportX >= 0.f) add(g.exportX, g.btnY, g.btnW, H * 0.085f); add(g.deleteX, g.btnY, g.btnW, H * 0.085f); }  // ab 2.06 / 2.11
             }
         } else if (mode == Mode::PLAY && invOpen && screenMode == 4) {
             const BookGeo b = bookGeo();
@@ -1515,11 +1540,24 @@ struct Game {
             if (padPressed(PB_RB)) { bookPage = std::min(bookPages() - 1, bookPage + 1); sfx.playFx(FX_CLICK, 0.4f); }
             if (padPressed(PB_Y)) { closeInventory(); return; }
         }
+        if (mode == Mode::OPTIONS && optFromGame && !kbOpen && padPressed(PB_START)) { leaveOptions(); return; }  // ab 2.18 Menü-Taste: zurück ins Spiel
         padTargets(padT);
         const int n = int(padT.size());
         if (n == 0) { if (padPressed(PB_B)) onBack(); return; }
         if (pad.fsel < 0 || pad.fsel >= n) pad.fsel = 0;
         const int dir = padNavDir();
+        const int tag = padT[pad.fsel].tag;
+        if (mode == Mode::OPTIONS && tag >= 0 && (dir == 0 || dir == 1)) {  // ab 2.18 Regler: links/rechts verstellt (gehalten wiederholt)
+            optStep(tag, dir == 0 ? 1 : -1);
+            return;
+        }
+        if (mode == Mode::WORLDS && tag >= 0 && tag < NUM_WORLDS && slotInfo[tag].exists) {  // ab 2.18 X Einstellungen, Y kopieren
+            const MenuGeo m = menuGeo();
+            float bx = 0.f, by = 0.f;
+            if (padPressed(PB_X)) gearRect(m, tag, bx, by);
+            else if (padPressed(PB_Y)) copyRect(m, tag, bx, by);
+            if (bx > 0.f || by > 0.f) { worldsTap(bx + m.ds * 0.5f, by + m.ds * 0.5f); return; }
+        }
         if (dir >= 0) {
             const int bi = padStep(pad.fsel, n, dir, [&](int i, float& x, float& y, float& w, float& h) {
                 x = padT[i].x; y = padT[i].y; w = padT[i].w; h = padT[i].h; return true; });
@@ -1531,7 +1569,7 @@ struct Game {
             else if (mode == Mode::WORLDS) worldsTap(t.tx, t.ty);
             else if (mode == Mode::MULTI) multiTap(t.tx, t.ty);
             else if (mode == Mode::HANDBOOK) handbookTap(t.tx, t.ty);
-            else if (mode == Mode::OPTIONS) optionsTap(t.tx, t.ty);
+            else if (mode == Mode::OPTIONS) { if (t.tag < 0) optionsTap(t.tx, t.ty); }  // ab 2.18 A auf einem Regler: nichts
             else if (mode == Mode::STATS) statsTap(t.tx, t.ty);
             else if (mode == Mode::SKINS) { skinTouch(t.tx, t.ty, true); skinStroke = false; }  // ab 1.74
             else if (mode == Mode::CREATE) createTap(t.tx, t.ty);
@@ -1542,19 +1580,49 @@ struct Game {
         }
         if (padPressed(PB_B)) onBack();  // zurück: Buch -> Inventar; Optionen/Welt-Einstellungen -> Menü
     }
-    void drawPadFocus() {  // gelber Rahmen um den gewählten Knopf
+    // ab 2.18 Hervorhebung des gewählten Knopfs (bis 2.17 ein dicker gelber Rahmen): der Knopf wird heller, dazu ein schmaler
+    // weißer Rand mit weichem, langsam pulsierendem Schein nach außen
+    void outlineRect(float x, float y, float w, float h, float t, float r, float g, float b, float a) {
+        rect(x, y, w, t, r, g, b, a);
+        rect(x, y + h - t, w, t, r, g, b, a);
+        rect(x, y + t, t, h - 2.f * t, r, g, b, a);
+        rect(x + w - t, y + t, t, h - 2.f * t, r, g, b, a);
+    }
+    void drawFocusGlow(float x, float y, float w, float h) {
+        const float p = 0.5f + 0.5f * std::sin(float(std::fmod(now(), 1000.0)) * 4.0f);
+        rect(x, y, w, h, 1.f, 1.f, 1.f, 0.10f + 0.06f * p);
+        const float b = std::max(2.f, std::floor(H * 0.0030f));
+        for (int r = 3; r >= 1; --r) {
+            const float o = b * (1.f + 1.5f * float(r));
+            outlineRect(x - o, y - o, w + 2.f * o, h + 2.f * o, b * 1.5f, 1.f, 0.96f, 0.86f, (0.20f - 0.05f * float(r)) * (0.65f + 0.35f * p));
+        }
+        outlineRect(x - b, y - b, w + 2.f * b, h + 2.f * b, b, 1.f, 1.f, 1.f, 0.95f);
+    }
+    void drawPadFocus() {
         if (!padRecent() || !padCursorMode() || padSlotNav()) return;
         if (pad.fsel < 0 || pad.fsel >= int(padT.size())) return;
         const PadT& t = padT[pad.fsel];
-        const float b = std::max(3.f, H * 0.007f), o = b * 0.6f;
-        const float x = t.x - o - b, y = t.y - o - b, w = t.w + 2 * (o + b), h = t.h + 2 * (o + b);
-        rect(x, y, w, b, 1.f, 0.88f, 0.2f, 1.f);
-        rect(x, y + h - b, w, b, 1.f, 0.88f, 0.2f, 1.f);
-        rect(x, y, b, h, 1.f, 0.88f, 0.2f, 1.f);
-        rect(x + w - b, y, b, h, 1.f, 0.88f, 0.2f, 1.f);
+        drawFocusGlow(t.x, t.y, t.w, t.h);
+        if (mode == Mode::OPTIONS && t.tag >= 0) {  // Regler: kleine Pfeile zeigen, dass links/rechts verstellt
+            const float s = H * 0.022f, cy = t.y + t.h * 0.5f, th = std::max(2.f, H * 0.004f);
+            const float lx = t.x - s * 1.6f, rx = t.x + t.w + s * 1.6f;
+            line(lx + s * 0.5f, cy - s * 0.6f, lx - s * 0.3f, cy, th, 1.f, 1.f, 1.f, 0.9f);
+            line(lx - s * 0.3f, cy, lx + s * 0.5f, cy + s * 0.6f, th, 1.f, 1.f, 1.f, 0.9f);
+            line(rx - s * 0.5f, cy - s * 0.6f, rx + s * 0.3f, cy, th, 1.f, 1.f, 1.f, 0.9f);
+            line(rx + s * 0.3f, cy, rx - s * 0.5f, cy + s * 0.6f, th, 1.f, 1.f, 1.f, 0.9f);
+        }
+        if (mode == Mode::WORLDS && !kbOpen && t.tag >= 0 && t.tag < NUM_WORLDS) {  // Tastenhinweis unter den Welten
+            const float px = std::max(2.f, std::floor(H * 0.0050f));
+            drawTextShadowC(slotInfo[t.tag].exists ? "A SPIELEN   X EINSTELLUNGEN   Y KOPIEREN" : "A NEUE WELT", W * 0.5f, H * 0.935f, px, 0.92f, 0.92f, 0.95f);
+        }
     }
     // Spielsteuerung per Controller (im update, nach den Touch-Eingaben)
     void padPlay(float dt, bool& breakHeld) {
+        // ab 2.18: update() rechnet bei niedriger Bildrate in mehreren Teilschritten; ein Tastendruck zählt nur im ersten (bis 2.17
+        // sprang die Schnellleiste bei unter 60 FPS mit LB/RB oder dem Steuerkreuz zwei Plätze weiter)
+        const bool fresh = pad.fresh;
+        pad.fresh = false;
+        auto pp = [&](int btn) { return fresh && padPressed(btn); };
         if (!padRecent() || invOpen || dead) return;
         const float lx = padDead(pad.lx), ly = padDead(pad.ly);
         bool fingerMoves = false;  // der Touch-Joystick hat Vorrang
@@ -1569,27 +1637,51 @@ struct Game {
         pitch -= (ry * std::fabs(ry) * 2.4f * dt + ry * 0.5f * dt) * lookMul() * (invertLook ? -1.f : 1.f);
         pitch = std::max(-1.5f, std::min(1.5f, pitch));
         if (riding >= 0 || (noclip && !seated)) { if (pad.down[PB_A]) balVert = 1.f; else if (pad.down[PB_X]) balVert = -1.f; }  // ab 1.61 Ballon: A steigen, X sinken (ab 1.70 auch Noclip)
-        else if (seated) { if (padPressed(PB_A)) standUp(); }  // ab 1.69: A steht auf
+        else if (seated) { if (pp(PB_A)) standUp(); }  // ab 1.69: A steht auf
         else if (pad.down[PB_A]) jumpHeld = true;
+        // ab 2.18: B steht auf bzw. steigt aus (Ballon, Floß), X isst, verbindet oder gießt (wie die Knöpfe auf dem Bildschirm)
+        if (pp(PB_B) && (seated || riding >= 0)) { sfx.playFx(FX_CLICK, 0.5f); if (seated) standUp(); else dismountBalloon(); }
+        if (pp(PB_X)) { if (showEatBtn()) startEat(); else if (showWaterBtn()) startWatering(); }
         // ab 1.38: RT greift Tiere im Visier an (gehalten alle 0,5 s), sonst baut RT ab; LT setzt nur noch
-        if (padPressed(PB_RT)) pad.rtAttack = false;
+        if (pp(PB_RT)) pad.rtAttack = false;
         if (pad.down[PB_RT]) {
             if (tryAttack()) pad.rtAttack = true;
             else if (!pad.rtAttack) breakHeld = true;
         } else pad.rtAttack = false;
-        if (padPressed(PB_LT) || (pad.down[PB_LT] && now() >= pad.nextPlace && !holdingRod())) {  // setzen; gehalten wiederholt es sich (Angel nur einzeln)
+        if (pp(PB_LT) || (pad.down[PB_LT] && now() >= pad.nextPlace && !holdingRod())) {  // setzen; gehalten wiederholt es sich (Angel nur einzeln)
             doPlace(false);
-            pad.nextPlace = now() + (padPressed(PB_LT) ? 0.35 : 0.25);
+            pad.nextPlace = now() + (pp(PB_LT) ? 0.35 : 0.25);
         }
-        if (padPressed(PB_LB) || padPressed(PB_LEFT)) selected = (selected + SLOTS - 1) % SLOTS;
-        if (padPressed(PB_RB) || padPressed(PB_RIGHT)) selected = (selected + 1) % SLOTS;
-        if (padPressed(PB_Y)) { sfx.playFx(FX_CLICK, 0.5f); openInventory(); pad.cx = W * 0.5f; pad.cy = H * 0.5f; }
-        if (padPressed(PB_START)) goMenuSoon();
+        if (pp(PB_LB) || pp(PB_LEFT)) selected = (selected + SLOTS - 1) % SLOTS;
+        if (pp(PB_RB) || pp(PB_RIGHT)) selected = (selected + 1) % SLOTS;
+        if (pp(PB_Y)) { sfx.playFx(FX_CLICK, 0.5f); openInventory(); pad.cx = W * 0.5f; pad.cy = H * 0.5f; }
+        // ab 2.18: die Menü-Taste öffnet die Einstellungen (das Spiel hält solange an), nicht mehr das Hauptmenü; dorthin geht es
+        // über MENU im Inventar. Steuerkreuz oben wechselt die Perspektive, die Ansicht-Taste öffnet gleich die Karte.
+        if (pp(PB_START)) { sfx.playFx(FX_CLICK, 0.5f); releaseAll(); optFromGame = true; openOptions(); pad.fsel = -1; return; }
+        if (pp(PB_UP)) { camMode = (camMode + 1) % 3; sfx.playFx(FX_CLICK, 0.5f); }
+        if (pp(PB_SELECT)) { sfx.playFx(FX_CLICK, 0.5f); openInventory(); openMap(); }
     }
     // ----- Inventar per Controller: linker Stick oder Steuerkreuz springt von Feld zu Feld -----
     // A: Stapel aufnehmen bzw. den Stapel in der Hand hier ablegen (zusammenführen/tauschen); nur A legt ab.
     // X: halben Stapel aufnehmen bzw. ein einzelnes Stück aus der Hand hier ablegen. Ergebnis-/Ausgabefeld: herstellen bzw. entnehmen.
     // Mülleimer: Stapel in der Hand löschen. Buch-Knopf: Rezeptbuch (dort wieder mit Zeiger).
+    // ab 2.18: auf der Xbox gibt es keinen Touchscreen; Knöpfe, die nur zum Antippen da sind, fehlen dort
+#if defined(DVH_UWP)
+    static constexpr bool kTouchUi = false;
+#else
+    static constexpr bool kTouchUi = true;
+#endif
+    static constexpr int INV_EXTRA = 6;
+    // ab 2.18 Ziele neben den Plätzen im Inventar (Bildschirmmaße): 0 MENU, 1 KARTE, 2 Einstellungen, 3 Handbuch, 4 Perspektive,
+    // 5 Inventar-Knopf (schließt)
+    bool invExtraRect(int k, float& x, float& y, float& w, float& h) const {
+        if (k == 0) { menuBtnRect(x, y, w, h); return true; }
+        if (k == 1) { mapBtnRect(x, y, w, h); return true; }
+        if (k < 0 || k >= INV_EXTRA) return false;
+        const float cx = k == 2 ? optBtnX() : k == 3 ? hbBtnX() : k == 4 ? camBtnX() : bagX(), r = bagR() * 1.1f;
+        x = cx - r; y = bagY() - r; w = h = 2.f * r;
+        return true;
+    }
     bool padSlotNav() const { return mode == Mode::PLAY && invOpen && !mapOpen && screenMode != 4 && screenMode != 9 && padRecent(); }
     static bool padSelectable(const UiSlot& u) { return (u.kind >= 0 && u.kind <= 4) || (u.kind >= 6 && u.kind <= 16); }
     void padInventory() {
@@ -1606,22 +1698,33 @@ struct Game {
         layoutScreen(uiSlots, nullptr);
         const int n = int(uiSlots.size());
         if (n == 0) return;
-        // ab 1.39: hinter den Plätzen gibt es ein weiteres Ziel, den MENU-Knopf oben links (Index n)
-        const bool onMenu = pad.sel == n;
-        if (!onMenu && (pad.sel < 0 || pad.sel >= n || !padSelectable(uiSlots[pad.sel]))) {  // Start: gewählter Hotbar-Platz
+        // ab 1.39: hinter den Plätzen gibt es ein weiteres Ziel, den MENU-Knopf oben links (Index n); ab 2.18 dazu KARTE und die
+        // runden Knöpfe oben rechts (Einstellungen, Handbuch, Perspektive, Inventar schließen): Index n bis n + INV_EXTRA - 1
+        const bool onExtra = pad.sel >= n && pad.sel < n + INV_EXTRA;
+        if (!onExtra && (pad.sel < 0 || pad.sel >= n || !padSelectable(uiSlots[pad.sel]))) {  // Start: gewählter Hotbar-Platz
             pad.sel = 0;
             for (int i = 0; i < n; ++i)
                 if (uiSlots[i].st == &inv.slots[std::max(0, std::min(SLOTS - 1, selected))]) { pad.sel = i; break; }
         }
         const int dir = padNavDir();
         if (dir >= 0) {
-            const int bi = padStep(pad.sel, n + 1, dir, [&](int i, float& x, float& y, float& w, float& h) {
-                if (i == n) { menuBtnRect(x, y, w, h); return true; }
+            const int bi = padStep(pad.sel, n + INV_EXTRA, dir, [&](int i, float& x, float& y, float& w, float& h) {
+                if (i >= n) {  // Knöpfe außerhalb des Bedienfelds: in dessen (ungeskalierte) Maße umrechnen
+                    if (!invExtraRect(i - n, x, y, w, h)) return false;
+                    x = panelInX(x); y = panelInY(y); w /= panelKCur; h /= panelKCur;
+                    return true;
+                }
                 const UiSlot& u = uiSlots[i]; x = u.x; y = u.y; w = h = u.s; return padSelectable(u); });
             if (bi >= 0) { pad.sel = bi; sfx.playFx(FX_CLICK, 0.25f); }
         }
-        if (pad.sel == n) {  // MENU-Knopf: A speichert und geht ins Startmenü
-            if (padPressed(PB_A)) { sfx.playFx(FX_CLICK, 0.5f); pad.sel = -1; goMenu(); return; }
+        if (pad.sel >= n) {
+            const int k = pad.sel - n;
+            if (padPressed(PB_A)) {
+                if (k == 0) { sfx.playFx(FX_CLICK, 0.5f); pad.sel = -1; goMenu(); return; }  // MENU: speichert und geht ins Startmenü
+                float x, y, w, h;
+                if (invExtraRect(k, x, y, w, h)) { touchDown(PAD_TOUCH_ID, x + w * 0.5f, y + h * 0.5f); touchUp(PAD_TOUCH_ID); }
+                return;
+            }
             if (padPressed(PB_B)) onBack();
             return;
         }
@@ -1796,17 +1899,13 @@ struct Game {
         needsSave = true;
     }
     void drawPadSlotSelection() {
-        if (!padSlotNav() || pad.sel < 0 || pad.sel > int(uiSlots.size())) return;
+        const int n = int(uiSlots.size());
+        if (!padSlotNav() || pad.sel < 0 || pad.sel >= n + INV_EXTRA) return;
         float ux, uy, uw, uh;
         const bool xf = uiXfOn;
-        if (pad.sel == int(uiSlots.size())) { menuBtnRect(ux, uy, uw, uh); uiXfOn = false; }  // MENU-Knopf (nicht im Bedienfeld, ab 1.92 ungeskaliert)
+        if (pad.sel >= n) { if (!invExtraRect(pad.sel - n, ux, uy, uw, uh)) return; uiXfOn = false; }  // außerhalb des Bedienfelds (ungeskaliert)
         else { const UiSlot& u = uiSlots[pad.sel]; ux = u.x; uy = u.y; uw = uh = u.s; }
-        const float b = std::max(3.f, H * 0.007f), o = b * 0.6f;
-        const float x = ux - o - b, y = uy - o - b, w = uw + 2 * (o + b), h = uh + 2 * (o + b);
-        rect(x, y, w, b, 1.f, 0.88f, 0.2f, 1.f);
-        rect(x, y + h - b, w, b, 1.f, 0.88f, 0.2f, 1.f);
-        rect(x, y, b, h, 1.f, 0.88f, 0.2f, 1.f);
-        rect(x + w - b, y, b, h, 1.f, 0.88f, 0.2f, 1.f);
+        drawFocusGlow(ux, uy, uw, uh);  // ab 2.18 statt des gelben Rahmens
         uiXfOn = xf;
     }
 
@@ -1853,6 +1952,23 @@ struct Game {
     static constexpr int HUD_MIN = 60, HUD_MAX = 140;
     float hudK() const { return float(hudPct) / 100.f; }
     static constexpr int RENDER_MIN = 50;  // ab 1.79 Renderqualität: 50..100 % (siehe renderPct)
+    // ab 2.18 Gamma (Grafik): Kurve über das fertige Weltbild, Farbe hoch 100/gammaPct (100 = unverändert, größer = hellere Mitteltöne).
+    // Anders als die Helligkeit (Lichtstufen in der Welt) wirkt es auf jede Farbe, auch auf Himmel, Wasser und Gegenstand in der Hand.
+    int gammaPct = 100;
+    static constexpr int GAMMA_MIN = 50, GAMMA_MAX = 200;
+    float gammaInv() const { return 100.f / float(std::max(GAMMA_MIN, std::min(GAMMA_MAX, gammaPct))); }
+    // ab 2.18 dynamische Auflösung (Grafik): die Welt wird nur so fein gezeichnet, dass die Bildrate gehalten wird (zwischen 50 %
+    // und der Renderqualität); die Bedienelemente bleiben immer in voller Auflösung. Vorgabe auf der Xbox AN, sonst AUS.
+#if defined(DVH_UWP)
+    bool dynResOn = true;
+#else
+    bool dynResOn = false;
+#endif
+    int dynPct = 100;                        // gerade benutzte Auflösung der Welt in Prozent (höchstens renderPct)
+    int dynFrames = 0, dynMiss = 0, dynCalm = 0, dynDrop = 0;
+    float dynDropMiss = 0.f;
+    double dynWin = 0.0, dynLastUp = -1e9, dynHold = 0.0, dynNoDrop = 0.0;
+    int worldPct() const { return dynResOn ? std::min(renderPct, dynPct) : renderPct; }
     static constexpr int SND_CATS = SoundSystem::CATS;  // ab 1.68: Lautstärke je Geräuschart (siehe Sound.h)
     int sndPct[SND_CATS] = {100, 100, 100, 100, 100, 100, 20};  // ab 1.73 Wetter (ab 1.82 Vorgabe 20 %, vorher 70 %)
     bool showCoords = false;     // ab 1.61 standardmäßig aus; Option: Koordinaten oben links anzeigen  // früherer globaler Schalter (bis 1.22): Vorgabe für Welten, die noch keine eigene Einstellung haben
@@ -2045,6 +2161,8 @@ struct Game {
                 if (std::sscanf(line, "uitrans=%d", &v) == 1) uiTransPct = std::max(0, std::min(100, v));
                 if (std::sscanf(line, "hud=%d", &v) == 1) hudPct = std::max(HUD_MIN, std::min(HUD_MAX, v));  // ab 1.91
                 if (std::sscanf(line, "render=%d", &v) == 1) renderPct = std::max(RENDER_MIN, std::min(100, v));  // ab 1.79
+                if (std::sscanf(line, "gamma=%d", &v) == 1) gammaPct = std::max(GAMMA_MIN, std::min(GAMMA_MAX, v));  // ab 2.18
+                if (std::sscanf(line, "dynres=%d", &v) == 1) dynResOn = v != 0;  // ab 2.18
                 int c;
                 if (std::sscanf(line, "snd%d=%d", &c, &v) == 2 && c >= 0 && c < SND_CATS) sndPct[c] = std::max(0, std::min(100, v));
                 if (std::sscanf(line, "lang=%d", &v) == 1) lang::current() = (v == lang::EN) ? lang::EN : lang::DE;
@@ -2076,6 +2194,7 @@ struct Game {
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
         std::fprintf(f, "hud=%d\n", hudPct);  // ab 1.91
         std::fprintf(f, "render=%d\n", renderPct);
+        std::fprintf(f, "gamma=%d\ndynres=%d\n", gammaPct, dynResOn ? 1 : 0);  // ab 2.18
         std::fprintf(f, "musicalways=%d\n", musicAlways ? 1 : 0);  // ab 1.85
         for (uint32_t fk : bookFavs) std::fprintf(f, "fav=%u\n", unsigned(fk));  // ab 1.74 Lieblingsrezepte
         std::fprintf(f, "view=%d\nvolume=%d\nkeepinv=%d\ncoords=%d\nfps=%d\nautojump=%d\nlang=%d\nmusic=%d\nbright=%d\n", viewR, volumePct, legacyKeepInv ? 1 : 0,
@@ -2195,6 +2314,13 @@ struct Game {
         eglGetConfigAttrib(dpy, cfg, EGL_NATIVE_VISUAL_ID, &fmt);
         ANativeWindow_setBuffersGeometry(win, 0, 0, fmt);
         surf = eglCreateWindowSurface(dpy, cfg, win, nullptr);
+#if defined(DVH_UWP)
+        if (surf == EGL_NO_SURFACE) {  // ab 2.18: Fläche in der Größe des Fernsehers ging nicht -> wie bis 2.17 (Größe des Fensters)
+            LOGE("EGL: Fläche mit Größenvorgabe nicht möglich (0x%x), ohne Vorgabe", unsigned(eglGetError()));
+            surf = eglCreateWindowSurface(dpy, cfg, dvhUwpPlainWindow(), nullptr);
+        }
+        swapIv = -1;
+#endif
         const EGLint ctxAttr[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
         ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, ctxAttr);
         if (eglMakeCurrent(dpy, surf, surf, ctx) == EGL_FALSE) {
@@ -2289,6 +2415,7 @@ struct Game {
         uWHor = glGetUniformLocation(progWorld, "u_hor"); uWZen = glGetUniformLocation(progWorld, "u_zen"); uWGlow = glGetUniformLocation(progWorld, "u_glow");  // ab 2.04
         uWSunDir = glGetUniformLocation(progWorld, "u_sunDir"); uWGlowAmt = glGetUniformLocation(progWorld, "u_glowAmt"); uFogDir = glGetUniformLocation(progWorld, "u_fogDir");
         uBlitGain = glGetUniformLocation(progBlit, "u_gain"); uBlitOff = glGetUniformLocation(progBlit, "u_off");  // ab 2.05
+        uBlitGamma = glGetUniformLocation(progBlit, "u_gammaInv");  // ab 2.18
 
         // Atlas zur Laufzeit erzeugen und hochladen (nach Kontextverlust neu nötig)
         std::vector<uint8_t> atlas;
@@ -3356,7 +3483,7 @@ struct Game {
         const float is = w - 5 * px;
         texRect(x0 + 2.5f * px, y0 + 2.5f * px, is, is, TILE_CAN, 1.f);
         const float tp = std::max(1.f, std::floor(px * 0.34f));
-        drawTextShadowC("GIESSEN", waterBtnX(), y0 + w + px * 0.6f, tp, 0.85f, 0.93f, 1.f);
+        drawTextShadowC(padLabel("GIESSEN", 'X'), waterBtnX(), y0 + w + px * 0.6f, tp, 0.85f, 0.93f, 1.f);
     }
     // Nachtsicht 0..1 (in den letzten 10 s blendet sie aus)
     float nightVision() const { return nightVisionT <= 0.f ? 0.f : std::min(1.f, nightVisionT / 10.f); }
@@ -3899,10 +4026,55 @@ struct Game {
         return true;
     }
     // vor dem Zeichnen der Welt: ins Zwischenbild umlenken (bei 100 % nichts)
+    // ----- ab 2.18 dynamische Auflösung -----
+    // Bildwiederholrate der Anzeige (Xbox: vom Fernseher; Android: 60 als sichere Annahme)
+    float displayHz() const {
+#if defined(DVH_UWP)
+        return float(dvhUwpRefreshHz());
+#else
+        return 60.f;
+#endif
+    }
+    float dynTargetFps() const { const float hz = displayHz(); return fpsLimit < FPS_MAX ? std::min(float(fpsLimit), hz) : hz; }
+    // Einmal je Bild im Spiel mit der echten Zeit seit dem letzten Bild. Je Sekunde wird gezählt, wie viele Bilder zu spät kamen
+    // (mehr als 25 % über der Bildzeit): über 10 % -> die Welt gröber zeichnen (8 bzw. 15 Prozentpunkte), drei ruhige Sekunden
+    // nacheinander -> 5 Punkte feiner. Bringt eine Senkung nichts (es liegt dann nicht an der Grafik, z. B. beim Laden von Chunks),
+    // wird sie zurückgenommen und 30 s lang nicht wieder gesenkt. Hat eine Erhöhung sofort Ruckeln gebracht, wird 20 s lang nicht
+    // erhöht.
+    void dynResUpdate(double frameT) {
+        if (!dynResOn || menuFps() || dead) { dynFrames = dynMiss = 0; dynWin = 0.0; dynDrop = 0; return; }
+        if (dynPct > renderPct) dynPct = renderPct;
+        const double period = 1.0 / double(std::max(10.f, dynTargetFps()));
+        ++dynFrames;
+        if (frameT > period * 1.25) ++dynMiss;
+        const double t = now();
+        if (dynWin <= 0.0) { dynWin = t; dynFrames = dynMiss = 0; return; }
+        if (t - dynWin < 1.0) return;
+        const float miss = float(dynMiss) / float(std::max(1, dynFrames));
+        dynFrames = dynMiss = 0; dynWin = t;
+        if (dynDrop > 0) {  // erste Sekunde nach einer Senkung
+            const int d = dynDrop;
+            dynDrop = 0;
+            if (miss > 0.10f && miss >= dynDropMiss * 0.8f) { dynPct = std::min(renderPct, dynPct + d); dynNoDrop = t + 30.0; dynCalm = 0; return; }
+        }
+        if (miss > 0.10f) {
+            dynCalm = 0;
+            if (t < dynNoDrop || dynPct <= RENDER_MIN) return;
+            if (t - dynLastUp < 2.5) dynHold = t + 20.0;  // die letzte Erhöhung war zu viel
+            const int d = std::min(dynPct - RENDER_MIN, miss > 0.35f ? 15 : 8);
+            dynPct -= d; dynDrop = d; dynDropMiss = miss;
+        } else if (miss < 0.02f) {
+            if (++dynCalm >= 3 && t >= dynHold && dynPct < renderPct) { dynPct = std::min(renderPct, dynPct + 5); dynLastUp = t; dynCalm = 0; }
+        } else dynCalm = 0;
+    }
+    // ab 2.18 auch bei 100 %, wenn Gamma nicht 100 ist (die Kurve rechnet der Vergrößerungs-Shader) oder die dynamische
+    // Auflösung gerade weniger zeichnet
+    bool worldTargetNeeded() const { return worldPct() < 100 || gammaPct != 100; }
     void beginWorldTarget() {
         fboOn = false;
-        if (renderPct >= 100 || W <= 0 || H <= 0) return;
-        const int rw = std::max(16, W * renderPct / 100), rh = std::max(16, H * renderPct / 100);
+        if (!worldTargetNeeded() || W <= 0 || H <= 0) return;
+        const int pct = worldPct();
+        const int rw = std::max(16, W * pct / 100), rh = std::max(16, H * pct / 100);
         if (!ensureFbo(rw, rh)) return;
         fboOn = true;
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -3927,6 +4099,7 @@ struct Game {
         glBindTexture(GL_TEXTURE_2D, fboColor);
         glUniform1i(uBlitTex, 0);
         glUniform3fv(uBlitGain, 1, frameLook.gain); glUniform3fv(uBlitOff, 1, frameLook.off);  // ab 2.05 Farbkurve gleich hier
+        glUniform1f(uBlitGamma, gammaInv());  // ab 2.18
         gradeInBlit = true;
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, Q);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -11505,7 +11678,7 @@ struct Game {
         if (!perfOpen) {  // eine Zeile: Punkt + Wert, dreimal
             char a[24], b[32], c[24];
             std::snprintf(a, sizeof a, "%d FPS", int(perf.fps + 0.5f));
-            std::snprintf(b, sizeof b, en ? "PHONE %d %%" : "HANDY %d %%", load);
+            std::snprintf(b, sizeof b, kTouchUi ? (en ? "PHONE %d %%" : "HANDY %d %%") : (en ? "CONSOLE %d %%" : "KONSOLE %d %%"), load);  // ab 2.18 Xbox
             std::snprintf(c, sizeof c, "RAM %d %%", ram);
             const char* T[3] = {a, b, c}; const int L[3] = {lf, ll, lr};
             float w = 0.f; for (const char* t : T) w += 7.f * px + textW(t, px); w += 2.f * 9.f * px;
@@ -11521,13 +11694,13 @@ struct Game {
         // aufgeklappt: drei Zeilen mit Erklärung, darunter ein Tipp (gelb), wenn es eng wird
         char l0[48], l1[48], l2[64], l3[48] = "";
         std::snprintf(l0, sizeof l0, en ? "FRAMES PER SECOND: %d" : "BILDER PRO SEKUNDE: %d", int(perf.fps + 0.5f));
-        std::snprintf(l1, sizeof l1, en ? "PHONE LOAD: %d %%" : "HANDY-AUSLASTUNG: %d %%", load);
+        std::snprintf(l1, sizeof l1, kTouchUi ? (en ? "PHONE LOAD: %d %%" : "HANDY-AUSLASTUNG: %d %%") : (en ? "CONSOLE LOAD: %d %%" : "AUSLASTUNG: %d %%"), load);
         const long tot = memTotalMb();
         const int gb10 = int(std::lround(double(tot) / 102.4));
         if (tot > 0) std::snprintf(l2, sizeof l2, en ? "MEMORY: %ld MB OF %d.%d GB" : "SPEICHER: %ld MB VON %d,%d GB", perf.rssMb, gb10 / 10, gb10 % 10);
         else std::snprintf(l2, sizeof l2, en ? "MEMORY: %ld MB" : "SPEICHER: %ld MB", perf.rssMb);
         const int th = thermalStatus();
-        if (th >= 2) std::snprintf(l3, sizeof l3, "%s", en ? "PHONE IS GETTING WARM" : "HANDY WIRD WARM");
+        if (th >= 2 && kTouchUi) std::snprintf(l3, sizeof l3, "%s", en ? "PHONE IS GETTING WARM" : "HANDY WIRD WARM");
         else if ((ll == 2 || lf == 2) && viewR > VIEW_MIN) std::snprintf(l3, sizeof l3, "%s", en ? "TIP: LOWER THE VIEW DISTANCE" : "TIPP: SICHTWEITE SENKEN");
         else if (lr == 2) std::snprintf(l3, sizeof l3, "%s", en ? "TIP: LOWER THE VIEW DISTANCE" : "TIPP: SICHTWEITE SENKEN");
         // ab 2.00 Aufteilung der Rechenzeit je Bild (Mittel) und das längste Bild: zeigt, woher eine Spitze kommt
@@ -11671,6 +11844,14 @@ struct Game {
                 else { const float k = x >= 8 ? 0.80f : 0.92f; r = g = b = k; b += 0.02f; if (pressed) { r = 1.f; g = 0.93f; b = 0.55f; } }
                 rect(x0 + x * px, y0 + y * px, px, px, r, g, b, a);
             }
+        if (!kTouchUi) drawTextShadowC("B", exitBtnX(), y0 + w + px * 0.6f, std::max(1.f, std::floor(px * 0.34f)), 1.f, 0.95f, 0.85f);  // ab 2.18 Xbox
+    }
+    // ab 2.18: auf der Xbox steht vor der Aufschrift die Taste des Controllers (X ESSEN); sonst die Aufschrift wie bisher
+    const char* padLabel(const char* de, char key) const {
+        if (kTouchUi) return de;
+        static char buf[64];
+        std::snprintf(buf, sizeof buf, "%c %s", key, lang::tr(de));
+        return buf;
     }
     // ab 1.76 Knopf ESSEN (über dem Sprung-Knopf, an der Stelle des Aussteigen-Knopfs): Rahmen wie dieser, darin das Essen,
     // darunter die Aufschrift; beim Essen füllt sich der Rand von unten. Satt (Fleisch, Fisch bei vollem Leben) blasser.
@@ -11694,7 +11875,7 @@ struct Game {
         const float bounce = eating ? (bandage ? std::sin(eatT * 10.5f) * px * 0.5f : std::sin(eatT * 16.f) * px * 0.6f) : 0.f;
         const float is = w - 5 * px;
         texRect(x0 + 2.5f * px, y0 + 2.5f * px + bounce, is, is, iconTile(s.type, s.dmg), useful || eating ? 1.f : 0.5f);
-        const char* lbl = bandage ? "VERBINDEN" : "ESSEN";
+        const char* lbl = padLabel(bandage ? "VERBINDEN" : "ESSEN", 'X');
         const float tp = std::max(1.f, std::floor(px * 0.34f));
         drawTextShadowC(lbl, eatBtnX(), y0 + w + px * 0.6f, tp, 1.f, 0.95f, 0.85f);
     }
@@ -11771,6 +11952,11 @@ struct Game {
         px = std::max(1.f, std::floor(px + 0.5f));
         drawText(t, cx - textW(t, px) * 0.5f, y, px, r, g, b, a);
     }
+    void drawTextShadow(const char* t, float x, float y, float px, float r, float g, float b) {  // ab 2.18 linksbündig
+        px = std::max(1.f, std::floor(px + 0.5f));
+        drawText(t, x + px * 0.6f, y + px * 0.6f, px, 0.f, 0.f, 0.f, 0.7f);
+        drawText(t, x, y, px, r, g, b, 1.f);
+    }
     void drawTextShadowC(const char* t, float cx, float y, float px, float r, float g, float b) {
         px = std::max(1.f, std::floor(px + 0.5f));
         drawTextC(t, cx + px * 0.6f, y + px * 0.6f, px, 0.f, 0.f, 0.f, 0.7f);
@@ -11822,35 +12008,41 @@ struct Game {
         drawText(t, x, y, px, 0.62f, 0.62f, 0.66f, 1.f, 4, 7);                      // untere Hälfte dunkler
     }
 
-    struct MenuGeo { float cw, ch, gap, x0, y0, titlePx, titleY, ds; };
-    MenuGeo menuGeo() const {  // ab 1.68 Weltenauswahl mit fünf Karten
+    // ab 2.18 Weltenauswahl als Liste: zehn flache Knöpfe in zwei Spalten zu je fünf (links Welt 1 bis 5, rechts 6 bis 10),
+    // ohne Vorschaubild. Vorne die Nummer, daneben Name und zuletzt gespielt / Spielzeit, rechts Kopieren und Zahnrad.
+    // (bis 2.17 drei große Karten mit Vorschaubild)
+    struct MenuGeo { float cw, ch, gap, gapY, x0, y0, titlePx, titleY, ds; };
+    MenuGeo menuGeo() const {
         MenuGeo m;
-        m.gap = H * 0.03f;
-        // ab 1.94 quadratische Karten (vorher schmal und hoch), so groß wie es neben- und untereinander passt
-        m.cw = std::min(H * 0.58f, (W * 0.95f - float(NUM_WORLDS - 1) * m.gap) / float(NUM_WORLDS));
-        m.ch = m.cw;
-        m.x0 = (W - (float(NUM_WORLDS) * m.cw + float(NUM_WORLDS - 1) * m.gap)) * 0.5f;
-        m.y0 = std::max(H * 0.27f, H * 0.57f - m.ch * 0.5f);  // mittig unter der Überschrift
+        m.gap = H * 0.04f; m.gapY = H * 0.018f;
+        m.cw = std::min((W * 0.92f - m.gap) * 0.5f, H * 0.82f);
+        m.ch = H * 0.108f;
+        m.x0 = (W - (2.f * m.cw + m.gap)) * 0.5f;
+        m.y0 = H * 0.255f;
         m.titlePx = std::floor(std::min(H * 0.020f, W * 0.94f / 59.f));
         m.titleY = H * 0.09f;
-        m.ds = std::min(H * 0.07f, m.cw * 0.22f);
+        m.ds = m.ch * 0.62f;
         return m;
     }
-    float cardX(const MenuGeo& m, int i) const { return m.x0 + float(i) * (m.cw + m.gap); }
-    void deleteRect(const MenuGeo& m, int i, float& x, float& y) const {  // (ab 2.11 nur noch die Ecke für das Zahnrad)
-        x = cardX(m, i) + m.cw - m.ds - H * 0.012f;
-        y = m.y0 + H * 0.012f;
+    // ab 2.18 Auswahl der Einzelspielerwelt im Mehrspieler-Menü: dieselbe Liste, etwas tiefer (über ihr steht die Frage)
+    MenuGeo mpPickGeo() const { MenuGeo m = menuGeo(); m.y0 = H * 0.30f; return m; }
+    void slotRect(const MenuGeo& m, int i, float& x, float& y, float& w, float& h) const {
+        const int col = i / WORLD_ROWS, row = i % WORLD_ROWS;
+        x = m.x0 + float(col) * (m.cw + m.gap); y = m.y0 + float(row) * (m.ch + m.gapY); w = m.cw; h = m.ch;
     }
-    void gearRect(const MenuGeo& m, int i, float& x, float& y) const {  // Zahnrad oben rechts (ab 2.11 ohne Löschen-Kreuz darüber)
-        deleteRect(m, i, x, y);
+    void gearRect(const MenuGeo& m, int i, float& x, float& y) const {  // Zahnrad rechts im Knopf
+        float sx, sy, sw, sh; slotRect(m, i, sx, sy, sw, sh);
+        const float pd = (sh - m.ds) * 0.5f;
+        x = sx + sw - pd - m.ds; y = sy + pd;
     }
-    void copyRect(const MenuGeo& m, int i, float& x, float& y) const {  // ab 2.09 Kopieren unter dem Zahnrad
+    void copyRect(const MenuGeo& m, int i, float& x, float& y) const {  // ab 2.09 Kopieren (ab 2.18 links neben dem Zahnrad)
         gearRect(m, i, x, y);
-        y += m.ds + H * 0.014f;
+        x -= m.ds + H * 0.016f;
     }
-    // ab 2.09 Name auf der Karte: Antippen öffnet die Tastatur zum Umbenennen
-    void nameRect(const MenuGeo& m, int i, float& x, float& y, float& w, float& h) const {
-        x = cardX(m, i); y = m.y0; w = m.cw - m.ds - H * 0.03f; h = m.ch * 0.17f;
+    // Nummer der Welt vorne im Knopf
+    void badgeRect(const MenuGeo& m, int i, float& x, float& y, float& s) const {
+        float sx, sy, sw, sh; slotRect(m, i, sx, sy, sw, sh);
+        s = sh * 0.70f; x = sx + (sh - s) * 0.5f; y = sy + (sh - s) * 0.5f;
     }
     int renameSlot = -1;
     // ab 2.09 Welt in den ersten freien Platz kopieren (Spielstand, Einstellungen, Vorschaubild); Name + " KOPIE"
@@ -11969,7 +12161,85 @@ struct Game {
         }
     }
 
-    // ----- Weltenauswahl (bis 1.67 das Startmenü selbst): fünf Karten -----
+    // ab 2.18 Schriftgrößen der Weltliste: für alle Knöpfe gleich (der längste Name bzw. die längste Zeile bestimmt sie)
+    void worldRowPx(const MenuGeo& m, float& namePx, float& infoPx) {
+        float bx, by, bs; badgeRect(m, 0, bx, by, bs);
+        float sx, sy, sw, sh; slotRect(m, 0, sx, sy, sw, sh);
+        float kx, ky; copyRect(m, 0, kx, ky);
+        const float tw = kx - H * 0.02f - (bx + bs + H * 0.022f);
+        namePx = std::max(1.f, std::floor(H * 0.0062f));
+        infoPx = std::max(1.f, std::floor(H * 0.0042f));
+        for (int i = 0; i < NUM_WORLDS; ++i) {
+            if (!slotInfo[i].exists) continue;
+            namePx = std::min(namePx, fitPx(worldName(i).c_str(), tw, namePx));
+            const std::string info = worldInfoLine(i);
+            infoPx = std::min(infoPx, fitPx(info.c_str(), tw, infoPx));
+        }
+        namePx = std::min(namePx, fitPx(lang::tr("NEUE WELT"), tw, namePx));
+    }
+    // zweite Zeile: zuletzt gespielt und Spielzeit (Seed in den Einstellungen der Welt)
+    std::string worldInfoLine(int i) const {
+        const SlotInfo& si = slotInfo[i];
+        if (si.lastPlayed <= 0 && si.playSec <= 0.0) return lang::tr("NOCH NICHT GESPIELT");
+        if (si.lastPlayed <= 0) return playText(si.playSec);
+        return dateText(si.lastPlayed) + "  -  " + playText(si.playSec);
+    }
+    // ein Knopf der Weltliste; icons = Kopieren und Zahnrad zeigen (nicht in der Auswahl im Mehrspieler-Menü)
+    void drawWorldRow(const MenuGeo& m, int i, bool icons) {
+        float namePx, infoPx;
+        worldRowPx(m, namePx, infoPx);
+        const SlotInfo& si = slotInfo[i];
+        float x, y, w, h; slotRect(m, i, x, y, w, h);
+        float bx, by, bs; badgeRect(m, i, bx, by, bs);
+        if (si.exists) bevel(x, y, w, h, 0.19f, 0.19f, 0.22f, 0.95f);
+        else bevel(x, y, w, h, 0.14f, 0.14f, 0.16f, 0.80f);
+        // Nummer: vorhandene Welt grün, freier Platz grau mit Plus
+        if (si.exists) {
+            bevel(bx, by, bs, bs, 0.22f, 0.46f, 0.26f, 1.f);
+            char nb[8]; std::snprintf(nb, sizeof nb, "%d", i + 1);
+            const float np = fitPx(nb, bs * 0.7f, std::floor(bs * 0.075f));
+            drawTextShadowC(nb, bx + bs * 0.5f, by + (bs - 7.f * np) * 0.5f, np, 1.f, 1.f, 1.f);
+        } else {
+            bevel(bx, by, bs, bs, 0.27f, 0.27f, 0.30f, 1.f);
+            const float c = bs * 0.5f, d = bs * 0.22f, th = std::max(2.f, bs * 0.08f);
+            line(bx + c - d, by + c, bx + c + d, by + c, th, 0.75f, 0.75f, 0.78f, 1.f);
+            line(bx + c, by + c - d, bx + c, by + c + d, th, 0.75f, 0.75f, 0.78f, 1.f);
+        }
+        const float tx = bx + bs + H * 0.022f;
+        if (si.exists) {
+            const std::string nm = worldName(i);
+            const float gapL = std::max(H * 0.012f, (h - 7.f * namePx - 7.f * infoPx) * 0.22f);
+            const float top = y + (h - (7.f * namePx + gapL + 7.f * infoPx)) * 0.5f;
+            drawTextShadow(nm.c_str(), tx, top, namePx, 0.95f, 0.95f, 0.97f);
+            drawText(worldInfoLine(i).c_str(), tx, top + 7.f * namePx + gapL, infoPx, 0.70f, 0.70f, 0.76f, 1.f);
+        } else {
+            const char* e = icons ? "NEUE WELT" : "LEER";  // in der Auswahl im Mehrspieler-Menü lässt sich dort nichts öffnen
+            drawText(e, tx, y + (h - 7.f * namePx) * 0.5f, namePx, 0.62f, 0.62f, 0.66f, 1.f);
+        }
+        if (!icons || !si.exists) return;
+        float gx, gy;  // Zahnrad: Einstellungen der Welt
+        gearRect(m, i, gx, gy);
+        bevel(gx, gy, m.ds, m.ds, 0.36f, 0.36f, 0.40f, 1.f);
+        const float c = m.ds * 0.5f, gcx = gx + c, gcy = gy + c, r0 = m.ds * 0.20f, r1 = m.ds * 0.33f;
+        for (int k = 0; k < 8; ++k) {  // 8 Zähne
+            const float a = k * 0.7853982f;
+            line(gcx + std::cos(a) * r0, gcy + std::sin(a) * r0, gcx + std::cos(a) * r1, gcy + std::sin(a) * r1, m.ds * 0.11f, 1, 1, 1, 0.95f);
+        }
+        circle(gcx, gcy, m.ds * 0.24f, 1, 1, 1, 0.95f);
+        circle(gcx, gcy, m.ds * 0.10f, 0.36f, 0.36f, 0.40f, 1.f);  // Loch in der Mitte
+        float kx, ky;  // Kopieren: zwei versetzte Blätter
+        copyRect(m, i, kx, ky);
+        bevel(kx, ky, m.ds, m.ds, 0.36f, 0.36f, 0.40f, 1.f);
+        const float pw = m.ds * 0.36f, ph = m.ds * 0.44f, lt = std::max(2.f, m.ds * 0.07f);
+        auto sheet = [&](float sx, float sy, bool fill) {
+            if (fill) rect(sx, sy, pw, ph, 0.36f, 0.36f, 0.40f, 1.f);
+            line(sx, sy, sx + pw, sy, lt, 1, 1, 1, 0.95f); line(sx + pw, sy, sx + pw, sy + ph, lt, 1, 1, 1, 0.95f);
+            line(sx + pw, sy + ph, sx, sy + ph, lt, 1, 1, 1, 0.95f); line(sx, sy + ph, sx, sy, lt, 1, 1, 1, 0.95f);
+        };
+        sheet(kx + m.ds * 0.22f, ky + m.ds * 0.18f, false);
+        sheet(kx + m.ds * 0.40f, ky + m.ds * 0.36f, true);
+    }
+    // ----- Weltenauswahl (bis 1.67 das Startmenü selbst) -----
     void drawWorlds() {
         const MenuGeo m = menuGeo();
         drawTitle(H * 0.035f, std::max(2.f, std::floor(m.titlePx * 0.55f)));
@@ -11977,91 +12247,9 @@ struct Game {
         const float hp0 = std::floor(H * 0.0085f);
         drawTextShadowC("EINZELSPIELER", W * 0.5f, H * 0.17f, fitPx("EINZELSPIELER", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);  // ab 2.03 (vorher WELTEN)
         pollWorldXfer();  // ab 2.06
-        drawImportBtn();
+        if (kWorldFiles) drawImportBtn();  // ab 2.18 nicht auf der Xbox
         if (armedSlot >= 0 && now() - armedT > 4.0) armedSlot = -1;
-        const float lp = std::floor(H * 0.0085f);
-        // alle Namen gleich groß (der längste bestimmt die Größe); ab 1.94 höchstens so hoch, dass sie über dem Vorschaubild enden
-        float namePx = std::max(1.f, std::min(lp, std::floor(m.ch * 0.105f / 7.f)));
-        for (int i = 0; i < NUM_WORLDS; ++i) namePx = std::min(namePx, fitPx(worldName(i).c_str(), slotInfo[i].exists ? m.cw - m.ds - H * 0.04f - m.cw * 0.07f : m.cw * 0.86f, lp));
-        float infoPx = std::max(1.f, std::floor(lp * 0.55f));  // ab 2.09 Zeilen unter dem Bild: auf allen Karten gleich groß
-        for (int i = 0; i < NUM_WORLDS; ++i) {
-            if (!slotInfo[i].exists) continue;
-            char sb[24]; std::snprintf(sb, sizeof sb, "%u", slotInfo[i].seed);
-            const std::string rows[3] = {std::string(lang::tr("ZULETZT")) + "  " + dateText(slotInfo[i].lastPlayed),
-                                         std::string(lang::tr("SPIELZEIT")) + "  " + playText(slotInfo[i].playSec), std::string("SEED  ") + sb};
-            for (const auto& r : rows) infoPx = std::min(infoPx, fitPx(r.c_str(), m.cw * 0.88f, infoPx));
-        }
-        for (int i = 0; i < NUM_WORLDS; ++i) {
-            const SlotInfo& si = slotInfo[i];
-            const float x = cardX(m, i), y = m.y0, w = m.cw, h = m.ch, cx = x + w * 0.5f;
-            const bool armed = armedSlot == i;
-            bevel(x, y, w, h, 0.17f, 0.17f, 0.19f, 0.94f);
-            const std::string nm = worldName(i);
-            const float nameW = si.exists ? w - m.ds - H * 0.04f : w * 0.86f;  // neben dem Löschen-Kreuz
-            (void)nameW;
-            if (si.exists) drawText(nm.c_str(), x + w * 0.07f, y + h * 0.06f, namePx, 0.92f, 0.92f, 0.94f, 1.f);
-            else drawTextC(nm.c_str(), cx, y + h * 0.06f, namePx, 0.70f, 0.70f, 0.74f, 1.f);
-            if (si.exists) {
-                // ab 1.70 Vorschaubild vom letzten Moment (quadratisch); ohne Bild der Gras-Block. Ab 1.94 erst unter dem Namen
-                const float ty = std::max(y + h * 0.19f, y + h * 0.06f + 7.f * namePx + h * 0.025f);
-                const float ts = std::min(y + h * 0.53f - ty, w * 0.56f);
-                rect(cx - ts * 0.5f - 3, ty - 3, ts + 6, ts + 6, 0, 0, 0, 0.7f);
-                if (!drawThumb(i, cx - ts * 0.5f, ty, ts)) {
-                    const float is = ts * 0.6f;
-                    texRect(cx - is * 0.5f, ty + (ts - is) * 0.5f, is, is, TILE_GRASS_SIDE);
-                }
-                if (armed) {
-                    drawTextC("LOESCHEN?", cx, y + h * 0.58f, fitPx("LOESCHEN?", w * 0.86f, lp), 1.f, 0.40f, 0.35f, 1.f);
-                    drawTextC("NOCHMAL TIPPEN", cx, y + h * 0.67f, fitPx("NOCHMAL TIPPEN", w * 0.86f, lp * 0.6f), 0.85f, 0.85f, 0.87f, 1.f);
-                } else {  // ab 2.09: zuletzt gespielt, Spielzeit, Seed (je Zeile Bezeichnung grau, Wert hell)
-                    char seedB[24];
-                    std::snprintf(seedB, sizeof seedB, "%u", si.seed);
-                    const std::string vals[3] = {dateText(si.lastPlayed), playText(si.playSec), seedB};
-                    const char* labs[3] = {"ZULETZT", "SPIELZEIT", "SEED"};
-                    const float ip = infoPx;
-                    for (int r = 0; r < 3; ++r) {
-                        const std::string lab = std::string(lang::tr(labs[r])) + "  ";
-                        const float tw = textW(lab.c_str(), ip) + textW(vals[r].c_str(), ip), tx = cx - tw * 0.5f, ty = y + h * (0.565f + 0.072f * float(r));
-                        drawText(labs[r], tx, ty, ip, 0.62f, 0.62f, 0.68f, 1.f);
-                        drawText(vals[r].c_str(), tx + textW(lab.c_str(), ip), ty, ip, 0.92f, 0.92f, 0.94f, 1.f);
-                    }
-                }
-            } else {
-                const float ps = std::min(h * 0.10f, w * 0.18f), th = std::max(2.f, ps * 0.30f), py = y + h * 0.36f;
-                line(cx - ps, py, cx + ps, py, th, 0.55f, 0.55f, 0.58f, 1.f);
-                line(cx, py - ps, cx, py + ps, th, 0.55f, 0.55f, 0.58f, 1.f);
-                drawTextC("LEER", cx, y + h * 0.58f, fitPx("LEER", w * 0.5f, lp * 0.8f), 0.65f, 0.65f, 0.70f, 1.f);
-            }
-            const float bx = x + w * 0.08f, by = y + h * 0.80f, bw = w * 0.84f, bh = h * 0.13f;
-            bevel(bx, by, bw, bh, si.exists ? 0.20f : 0.50f, si.exists ? 0.50f : 0.50f, si.exists ? 0.24f : 0.53f, 1.f);
-            const char* label = si.exists ? "SPIELEN" : "NEUE WELT";
-            const float lpx = std::min(fitPx("NEUE WELT", bw * 0.88f, lp), fitPx("SPIELEN", bw * 0.88f, lp));
-            drawTextShadowC(label, cx, by + (bh - 7 * lpx) * 0.5f, lpx, 1.f, 1.f, 1.f);
-            if (si.exists) {  // (ab 2.11 ohne Löschen-Kreuz: gelöscht wird in den Einstellungen der Welt)
-                const float c = m.ds * 0.5f;
-                float gx, gy;  // Zahnrad: Einstellungen der Welt
-                gearRect(m, i, gx, gy);
-                bevel(gx, gy, m.ds, m.ds, 0.42f, 0.42f, 0.45f, 1.f);
-                const float gcx = gx + c, gcy = gy + c, r0 = m.ds * 0.20f, r1 = m.ds * 0.33f;
-                for (int k = 0; k < 8; ++k) {  // 8 Zähne
-                    const float a = k * 0.7853982f;
-                    line(gcx + std::cos(a) * r0, gcy + std::sin(a) * r0, gcx + std::cos(a) * r1, gcy + std::sin(a) * r1, m.ds * 0.11f, 1, 1, 1, 0.95f);
-                }
-                circle(gcx, gcy, m.ds * 0.24f, 1, 1, 1, 0.95f);
-                circle(gcx, gcy, m.ds * 0.10f, 0.42f, 0.42f, 0.45f, 1.f);  // Loch in der Mitte
-                float kx, ky;  // ab 2.09 Kopieren: zwei versetzte Blätter
-                copyRect(m, i, kx, ky);
-                bevel(kx, ky, m.ds, m.ds, 0.42f, 0.42f, 0.45f, 1.f);
-                const float pw = m.ds * 0.36f, ph = m.ds * 0.44f, lt = std::max(2.f, m.ds * 0.07f);
-                auto sheet = [&](float sx, float sy, bool fill) {
-                    if (fill) rect(sx, sy, pw, ph, 0.42f, 0.42f, 0.45f, 1.f);
-                    line(sx, sy, sx + pw, sy, lt, 1, 1, 1, 0.95f); line(sx + pw, sy, sx + pw, sy + ph, lt, 1, 1, 1, 0.95f);
-                    line(sx + pw, sy + ph, sx, sy + ph, lt, 1, 1, 1, 0.95f); line(sx, sy + ph, sx, sy, lt, 1, 1, 1, 0.95f);
-                };
-                sheet(kx + m.ds * 0.22f, ky + m.ds * 0.18f, false);
-                sheet(kx + m.ds * 0.40f, ky + m.ds * 0.36f, true);
-            }
-        }
+        for (int i = 0; i < NUM_WORLDS; ++i) drawWorldRow(m, i, true);
         if (kbOpen && kbFor == 5) { rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.55f); drawKeyboard(); }  // ab 2.09 umbenennen
         mpDrawNote();  // ab 2.06 (Import/Export)
     }
@@ -12224,6 +12412,13 @@ struct Game {
         mpNote(b);
         sfx.playFx(FX_POP, 0.6f);
     }
+    // ab 2.18: Welten als Datei importieren und exportieren nur auf Android (Dateiauswahl des Systems). Auf der Xbox gibt es dafür
+    // keinen Weg für Spieler, dort fehlen beide Knöpfe.
+#if defined(DVH_UWP)
+    static constexpr bool kWorldFiles = false;
+#else
+    static constexpr bool kWorldFiles = true;
+#endif
     // Knopf IMPORTIEREN oben rechts in der Weltenauswahl (wie der Pfeil oben links)
     void importBtnRect(float& x, float& y, float& w, float& h) const {
         float ax, ay, as; backArrowRect(ax, ay, as);
@@ -12248,36 +12443,28 @@ struct Game {
     void worldsTap(float x, float y) {
         if (kbOpen && kbFor == 5) { keyboardTap(x, y); return; }  // ab 2.09 umbenennen
         if (backArrowHit(x, y)) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; mode = Mode::MENU; return; }
-        {   // ab 2.06 Welt importieren
+        if (kWorldFiles) {   // ab 2.06 Welt importieren
             float ix, iy, iw, ih; importBtnRect(ix, iy, iw, ih);
             if (x >= ix && x <= ix + iw && y >= iy && y <= iy + ih) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; importWorld(); return; }
         }
         const MenuGeo m = menuGeo();
         for (int i = 0; i < NUM_WORLDS; ++i) {
-            const float x0 = cardX(m, i);
-            if (x < x0 || x > x0 + m.cw || y < m.y0 || y > m.y0 + m.ch) continue;
-            const float pad = H * 0.015f;
+            float sx, sy, sw, sh; slotRect(m, i, sx, sy, sw, sh);
+            if (x < sx || x > sx + sw || y < sy || y > sy + sh) continue;
+            const float pad = H * 0.008f;
             float gx, gy;
             gearRect(m, i, gx, gy);
-            if (slotInfo[i].exists && x >= gx - pad && x <= gx + m.ds + pad && y >= gy - pad * 0.5f && y <= gy + m.ds + pad * 0.5f) {  // Zahnrad: Einstellungen
+            if (slotInfo[i].exists && x >= gx - pad && x <= gx + m.ds + pad) {  // Zahnrad: Einstellungen (dort auch Name und Löschen)
                 sfx.playFx(FX_CLICK, 0.6f);
                 openCreate(i, true);
                 return;
             }
             float kx, ky;
             copyRect(m, i, kx, ky);
-            if (slotInfo[i].exists && x >= kx - pad && x <= kx + m.ds + pad && y >= ky - pad * 0.5f && y <= ky + m.ds + pad) {  // ab 2.09 kopieren
+            if (slotInfo[i].exists && x >= kx - pad && x <= kx + m.ds + pad) {  // ab 2.09 kopieren
                 sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1;
                 if (copyWorld(i)) sfx.playFx(FX_POP, 0.6f);
                 return;
-            }
-            {   // ab 2.09 Name antippen: umbenennen
-                float nx, ny, nw, nh; nameRect(m, i, nx, ny, nw, nh);
-                if (slotInfo[i].exists && x >= nx && x <= nx + nw && y >= ny && y <= ny + nh) {
-                    sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1;
-                    renameSlot = i; kbText = slotInfo[i].name; kbFor = 5; kbOpen = true;
-                    return;
-                }
             }
             sfx.playFx(FX_CLICK, 0.6f);
             if (slotInfo[i].exists) requestStart(i);  // ab 1.88 Ladebildschirm sofort
@@ -12901,12 +13088,15 @@ struct Game {
         };
         if (cat == 0 || cat == 2) {
             for (const hb::Entry& e : (cat == 0 ? hb::basics() : hb::blocks())) {
+                // ab 2.18 Xbox: ohne die Seiten zur Touch-Steuerung und zum Export (gibt es dort nicht); die Controller-Seite steht vorn
+                if (!kTouchUi && e.titleDe && (std::strcmp(e.titleDe, "STEUERUNG") == 0 || std::strcmp(e.titleDe, "WELTEN EXPORTIEREN UND IMPORTIEREN") == 0)) continue;
                 HbItem h;
                 h.item = e.item; h.dmg = e.dmg; h.tile = e.tile;
                 h.title = title(e.item, e.dmg, e.titleDe, e.titleEn);
                 h.body = en ? e.en : e.de;
                 if (e.item == ACCESSORY) h.body = accessoryPage(en);  // ab 1.95 aus der Liste aller Accessoires
                 h.recipe = cat == 2 && hbRecipe(e.item, e.dmg) != nullptr;
+                if (!kTouchUi && cat == 0 && e.titleDe && std::strcmp(e.titleDe, "CONTROLLER UND XBOX") == 0) { L.insert(L.begin(), h); continue; }
                 L.push_back(h);
             }
         } else if (cat == 1) {
@@ -13178,15 +13368,15 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 17, OPT_TOGGLES = 14, OPT_TABS = 3;  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 15, OPT_TABS = 3;  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
-        static const std::vector<int> S[OPT_TABS] = {{6}, {0, 15, 3, 4, 5, 13, 16}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};  // Regler 16 (ab 1.91): Größe der Anzeige, ab 1.92 unter GRAFIK
+        static const std::vector<int> S[OPT_TABS] = {{6, 16, 13}, {0, 15, 3, 4, 17, 5}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};  // ab 2.18 Größe der Anzeige und Transparenz unter ALLGEMEIN, Gamma unter GRAFIK  // Regler 16 (ab 1.91): Größe der Anzeige, ab 1.92 unter GRAFIK
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 11}, {3, 5, 6, 10, 12, 13, 9}, {8}};  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 11}, {3, 5, 6, 10, 12, 13, 14, 9}, {8}};  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
         return T[t];
     }
     struct OptGeo {
@@ -13241,6 +13431,27 @@ struct Game {
     void optTrack(const OptGeo& g, int i, float& tx, float& tw, float& ty) const {
         tx = g.x0 + g.btn + H * 0.04f; tw = g.w - 2.f * (g.btn + H * 0.04f); ty = g.rowY[i] + g.trackY;
     }
+    // ab 2.18 Schrift der Regler-Beschriftung und ihre Oberkante: immer ganz über dem Schieber (bis 2.17 ragte sie bei manchen
+    // Bildgrößen, z. B. 1920 x 1080, ein Stück in den Schieber hinein)
+    float optLabelPx(const OptGeo& g) const {
+        const float lp = stablePx([&](std::vector<std::string>& o) {  // größte Werte: längste Texte (in allen Rubriken gleich groß)
+            for (int i = 0; i < OPT_SLIDERS; ++i) { const OptRange r = const_cast<Game*>(this)->optRange(i); o.push_back(fmt1(r.fmt, unsigned(r.hi))); }
+        }, g.w, std::floor(H * 0.0060f));
+        return g.k < 1.f ? std::max(1.f, std::floor(lp * g.k + 0.25f)) : lp;  // ab 1.85: engere Reihen, kleinere Schrift
+    }
+    float optLabelY(const OptGeo& g, int i, float lpS) const {
+        float tx, tw, ty;
+        optTrack(g, i, tx, tw, ty);
+        return ty - H * 0.006f * g.k - 7.f * lpS;
+    }
+    void optStep(int i, int dir) {  // [-]/[+] bzw. links/rechts am Controller
+        const OptRange r = optRange(i);
+        const int old = *r.v;
+        *r.v = std::max(r.lo, std::min(r.hi, *r.v + r.step * dir));
+        if (*r.v == old) return;
+        applyOptions();
+        sfx.playFx(FX_CLICK, 0.6f);
+    }
     // Wert, Grenzen und Schritt (Antippen von [-]/[+]) je Regler
     struct OptRange { int* v; int lo, hi, step, drag; const char* fmt; };
     OptRange optRange(int i) {
@@ -13256,6 +13467,7 @@ struct Game {
             case 14: return {&sndPct[SoundSystem::SC_WEATHER], 0, 100, 5, 1, "WETTER: %d"};  // ab 1.73
             case 15: return {&renderPct, RENDER_MIN, 100, 5, 5, "RENDERQUALITAET: %d"};  // ab 1.79
             case 16: return {&hudPct, HUD_MIN, HUD_MAX, 5, 5, "GROESSE DER ANZEIGE: %d"};  // ab 1.91
+            case 17: return {&gammaPct, GAMMA_MIN, GAMMA_MAX, 5, 5, "GAMMA: %d"};  // ab 2.18
             default: {
                 static const char* F[SND_CATS] = {"BLOECKE UND SCHRITTE: %d", "TIERE: %d", "KAMPF UND ZAUBER: %d", "WASSER UND UMGEBUNG: %d",
                                                   "EINSAMMELN: %d", "MENUES UND KNOEPFE: %d", "WETTER: %d"};
@@ -13292,12 +13504,13 @@ struct Game {
         else if (i == 11) { name = "SPIELERNAME"; value = playerName.empty() ? "-" : playerName.c_str(); }  // ab 2.03
         else if (i == 12) { name = "KONTRAST"; value = contrastHigh ? "HOCH" : "NORMAL"; }  // ab 2.06
         else if (i == 13) { name = "SCHATTEN"; value = shadowsOn ? "AN" : "AUS"; }  // ab 2.13
+        else if (i == 14) { name = "AUTO-AUFLOESUNG"; value = dynResOn ? "AN" : "AUS"; }  // ab 2.18
         else { name = "BLICK UMKEHREN"; value = invertLook ? "AN" : "AUS"; }
     }
     bool optToggleOn(int i) const {
         switch (i) {
             case 0: return showCoords; case 1: return true; case 2: return autoJump; case 3: return showFps;
-            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; case 13: return shadowsOn; default: return invertLook;
+            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; case 13: return shadowsOn; case 14: return dynResOn; default: return invertLook;
         }
     }
     // ab 1.48: feste Schriftgröße für eine Gruppe von Knöpfen. gen(out) liefert alle Texte, die dort je stehen können
@@ -13332,16 +13545,13 @@ struct Game {
             else bevel(g.tabX[t], g.tabY, g.tabW, g.tabH, 0.36f, 0.36f, 0.39f, 1.f);
             drawTextShadowC(optTabName(t), g.tabX[t] + g.tabW * 0.5f, g.tabY + (g.tabH - 7 * tabPx) * 0.5f, tabPx, 1.f, 1.f, 1.f);
         }
-        const float lp = stablePx([&](std::vector<std::string>& o) {  // größte Werte: längste Texte (in allen Rubriken gleich groß)
-            for (int i = 0; i < OPT_SLIDERS; ++i) { const OptRange r = optRange(i); o.push_back(fmt1(r.fmt, unsigned(r.hi))); }
-        }, g.w, std::floor(H * 0.0060f));
-        const float lpS = g.k < 1.f ? std::max(1.f, std::floor(lp * g.k + 0.25f)) : lp;  // ab 1.85: engere Reihen, kleinere Schrift
+        const float lpS = optLabelPx(g);
         for (int i = 0; i < OPT_SLIDERS; ++i) {
             if (!g.sVis[i]) continue;
             const OptRange r = optRange(i);
             char buf[64];
             std::snprintf(buf, sizeof buf, lang::tr(r.fmt), *r.v);
-            drawTextShadowC(buf, W * 0.5f, g.rowY[i], lpS, 1.f, 1.f, 1.f);
+            drawTextShadowC(buf, W * 0.5f, optLabelY(g, i, lpS), lpS, 1.f, 1.f, 1.f);  // ab 2.18 immer mit Abstand über dem Regler
             float tx, tw, ty;
             optTrack(g, i, tx, tw, ty);
             const float f = optFrac(i);
@@ -13358,7 +13568,7 @@ struct Game {
             line(bxp + c, ty + c - d, bxp + c, ty + c + d, th, 1, 1, 1, 1.f);
         }
         const float togPx = stablePx([&](std::vector<std::string>& o) {  // alle Namen und alle möglichen Werte
-            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE", "LOD", "SPIELERNAME",
+            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE", "LOD", "SPIELERNAME", "AUTO-AUFLOESUNG", "KONTRAST", "SCHATTEN", "HOCH", "MITTEL",
                                   "AN", "AUS", "DEUTSCH", "ENGLISCH", "MUSIK", "NORMAL", "IMMER"}) o.push_back(lang::tr(s));
         }, g.togW * 0.88f, std::floor(H * 0.0072f));
         for (int i = 0; i < OPT_TOGGLES; ++i) {  // Schalter (ab 1.97 alle grau)
@@ -13404,6 +13614,7 @@ struct Game {
                 else if (i == 10) lodOn = !lodOn;  // ab 1.99 (umgestellt wird im nächsten Bild, siehe lodUpdate)
                 else if (i == 12) contrastHigh = !contrastHigh;  // ab 2.06
                 else if (i == 13) shadowsOn = !shadowsOn;  // ab 2.13
+                else if (i == 14) { dynResOn = !dynResOn; dynPct = renderPct; }  // ab 2.18
                 else if (i == 11) { kbFor = 3; kbText = playerName; kbOpen = true; pad.fsel = -1; sfx.playFx(FX_CLICK, 0.6f); return; }  // ab 2.03 Name
                 else invertLook = !invertLook;  // ab 1.68
                 saveOptions();
@@ -13415,11 +13626,7 @@ struct Game {
             float tx, tw, ty;
             optTrack(g, i, tx, tw, ty);
             if (in(g.x0, ty, g.btn, g.btn) || in(g.x0 + g.w - g.btn, ty, g.btn, g.btn)) {  // [-] / [+]
-                const int dir = x < W * 0.5f ? -1 : 1;
-                const OptRange r = optRange(i);
-                *r.v = std::max(r.lo, std::min(r.hi, *r.v + r.step * dir));
-                applyOptions();
-                sfx.playFx(FX_CLICK, 0.6f);
+                optStep(i, x < W * 0.5f ? -1 : 1);
                 return;
             }
             if (in(tx - H * 0.02f, ty - H * 0.02f, tw + H * 0.04f, g.btn + H * 0.04f)) {  // Regler antippen/ziehen
@@ -13607,7 +13814,11 @@ struct Game {
         g.btnW = H * 0.50f; g.btnY = H * 0.885f;
         g.createX = (W - g.btnW) * 0.5f;
         g.exportX = g.deleteX = -1.f;
-        if (createExisting) {  // ab 2.11 drei Knöpfe: links EXPORTIEREN, Mitte LOESCHEN, rechts SPEICHERN
+        if (createExisting && !kWorldFiles) {  // ab 2.18 Xbox: zwei Knöpfe, links LOESCHEN, rechts SPEICHERN
+            const float gp = H * 0.06f;
+            g.deleteX = W * 0.5f - gp * 0.5f - g.btnW;
+            g.createX = W * 0.5f + gp * 0.5f;
+        } else if (createExisting) {  // ab 2.11 drei Knöpfe: links EXPORTIEREN, Mitte LOESCHEN, rechts SPEICHERN
             const float gp = H * 0.04f;
             g.btnW = std::min(H * 0.50f, (g.w - 2.f * gp) / 3.f);
             g.deleteX = (W - g.btnW) * 0.5f;
@@ -13708,9 +13919,11 @@ struct Game {
         drawTextShadowC(ok, g.createX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
         if (createExisting) {  // ab 2.06 Welt exportieren (ab 2.11 links), ab 2.11 Löschen in der Mitte (rot)
             const bool can = !xferMode;
+            if (g.exportX >= 0.f) {
             if (can) bevel(g.exportX, g.btnY, g.btnW, H * 0.085f, 0.42f, 0.42f, 0.45f, 1.f); else bevel(g.exportX, g.btnY, g.btnW, H * 0.085f, 0.28f, 0.28f, 0.30f, 1.f);
             const float c = can ? 1.f : 0.6f;
             drawTextShadowC("EXPORTIEREN", g.exportX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, c, c, c);
+            }
             bevel(g.deleteX, g.btnY, g.btnW, H * 0.085f, 0.58f, 0.22f, 0.22f, 1.f);
             drawTextShadowC("LOESCHEN", g.deleteX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
         }
@@ -13749,7 +13962,7 @@ struct Game {
                 sfx.playFx(FX_CLICK, 0.6f);
                 return;
             }
-        if (createExisting && createSlot >= 0 && in(g.exportX, g.btnY, g.btnW, H * 0.085f)) { sfx.playFx(FX_CLICK, 0.6f); exportWorld(createSlot); return; }  // ab 2.06
+        if (createExisting && createSlot >= 0 && g.exportX >= 0.f && in(g.exportX, g.btnY, g.btnW, H * 0.085f)) { sfx.playFx(FX_CLICK, 0.6f); exportWorld(createSlot); return; }  // ab 2.06
         if (createExisting && createSlot >= 0 && in(g.deleteX, g.btnY, g.btnW, H * 0.085f)) { sfx.playFx(FX_CLICK, 0.6f); delAsk = true; return; }  // ab 2.11
         if (in(g.createX, g.btnY, g.btnW, H * 0.085f) && createSlot >= 0) {
             sfx.playFx(FX_CLICK, 0.6f);
@@ -15701,8 +15914,17 @@ struct Game {
         for (int k = 0; k < weather::KINDS; ++k) any = std::max(any, wx.local[k]);
         const int px = int(std::floor(pos.x)), pz = int(std::floor(pos.z));
         if (any > 0.f || wx.level[0] + wx.level[1] + wx.level[2] + wx.level[3] > 0.f)
-            wxH.update(px, pz, [&](int x, int z) { return world.loaded(x, z) ? world.surfaceHeight(x, z) : (1 << 14); }, 200);
+            wxH.update(px, pz, [&](int x, int z) {  // ab 2.18 Wasseroberfläche zählt als Oberkante: Tropfen enden dort
+                if (!world.loaded(x, z)) return 1 << 14;
+                int h = world.surfaceHeight(x, z);
+                while (h + 1 < CY && isLiquid(world.get(x, h + 1, z))) ++h;
+                return h;
+            }, 200);
         wxExposure = any > 0.f ? wxH.exposure(pos.x, pos.y + EYE_H, pos.z) : 0.f;
+        {   // ab 2.18 mit dem Kopf unter Wasser (Lava, Erdöl, Sud) kein Regen- und Sturmgeräusch
+            const uint8_t eb = world.get((int)std::floor(pos.x), (int)std::floor(pos.y + EYE_H), (int)std::floor(pos.z));
+            if (eb == WATER || eb == OIL || eb == SUD || isLava(eb)) wxExposure = 0.f;
+        }
         const float amb = sfx.cat[SoundSystem::SC_WEATHER];  // ab 1.73 eigener Regler (vorher Umgebung) und leiser
         sfx.mixer.setLoopTargetN(1, wx.local[weather::RAIN] * wxExposure * 0.36f * amb);
         sfx.mixer.setLoopTargetN(2, wx.local[weather::SAND] * wxExposure * 0.45f * amb);
@@ -15739,6 +15961,10 @@ struct Game {
     }
     void drawWeather(const V3& cam, const V3& look, const V3& up) {
         if (wxHide <= 0.01f) return;
+        // ab 2.18: mit dem Kopf unter Wasser (oder in Lava, Erdöl, Sud) keine Regentropfen, Schneeflocken und Sandstreifen; das
+        // Wetter selbst läuft weiter und ist beim Auftauchen sofort wieder voll da
+        const uint8_t eb = world.get((int)std::floor(cam.x), (int)std::floor(cam.y), (int)std::floor(cam.z));
+        if (eb == WATER || eb == OIL || eb == SUD || isLava(eb)) return;
         int start[weather::KINDS], cnt[weather::KINDS];
         buildWeatherVerts(cam, look, up, start, cnt);
         if (wxV.empty()) return;
@@ -16189,10 +16415,11 @@ struct Game {
             rect(cx - s * 0.25f, cy - s * 2, s * 0.5f, s * 4, 1, 1, 1, 0.8f);
 
             // Springen (Pfeil nach oben): grau, heller solange gedrückt
-            if (riding >= 0) { if (!ridingRaft()) drawAltitudeControl(); drawExitButton(); }  // ab 1.61 im Ballon: Höhensteuerung statt Springen, Aussteigen (ab 1.74 Floß: nur Aussteigen)
-            else if (noclip && !seated) drawAltitudeControl();  // ab 1.70 Noclip: steigen und sinken
+            // ab 2.18 auf der Xbox ohne die Touch-Knöpfe Springen und Höhensteuerung (A springt bzw. steigt, X sinkt)
+            if (riding >= 0) { if (!ridingRaft() && kTouchUi) drawAltitudeControl(); drawExitButton(); }  // ab 1.61 im Ballon: Höhensteuerung statt Springen, Aussteigen (ab 1.74 Floß: nur Aussteigen)
+            else if (noclip && !seated) { if (kTouchUi) drawAltitudeControl(); }  // ab 1.70 Noclip: steigen und sinken
             else if (seated) drawExitButton();  // ab 1.69 sitzend: Aufstehen
-            else {   // Sprung-Knopf (Pixelbild nach Vorlage), halb durchsichtig; gedrückt etwas deutlicher
+            else if (kTouchUi) {   // Sprung-Knopf (Pixelbild nach Vorlage), halb durchsichtig; gedrückt etwas deutlicher
                 const float js = jumpR() * 2.f;
                 texRect(jumpX() - jumpR(), jumpY() - jumpR(), js, js, TILE_JUMP, heldRole(Touch::JUMP) ? 0.80f : 0.50f);
             }
@@ -16216,7 +16443,7 @@ struct Game {
         } else {
             beginPanelXf(); drawInventory(); endPanelXf();
         }
-        if (!dead) drawBagButton();
+        if (!dead && (kTouchUi || invOpen)) drawBagButton();  // ab 2.18 Xbox: Y öffnet das Inventar, der Knopf nur darin
         if (!dead && invOpen && !mapOpen) { drawCameraButton(); drawHandbookButton(); drawOptionsButton(); }  // nur bei geöffnetem Inventar wählbar (Handbuch ab 1.72, Einstellungen ab 1.73)
         if (!invOpen && !dead && showCoords) drawCoords();
         if (!invOpen) { drawDmgNums(); drawWaypointsWorld(); if (mpActive()) mpDrawNames(); }  // ab 1.67, ab 2.03 Namen der Mitspieler
@@ -16236,6 +16463,7 @@ struct Game {
         double t = now();
         if (focused) watchAudio(t);  // ab 1.94
         float dt = float(t - lastT);
+        const double frameT = t - lastT;  // ab 2.18 ungekürzt (dynamische Auflösung)
         lastT = t;
         if (dt > 0.05f) dt = 0.05f;
         EGLint w = 0, h = 0;
@@ -16269,6 +16497,7 @@ struct Game {
             const double t3 = now();
             if (mpActive()) mpUploadSkins();
             gpuTimerBegin();  // ab 2.09 Zeit auf dem Grafikchip (nur mit Leistungsanzeige)
+            dynResUpdate(frameT);  // ab 2.18
             render();
             perfAdd(t - perfLastFrameT, t2 - t1, t3 - t2, now() - t3);  // ab 1.96 Leistungsanzeige
             perfLastFrameT = t;
@@ -16314,6 +16543,19 @@ struct Game {
     static constexpr int MENU_FPS = 30;
     bool menuFps() const { return (mode != Mode::PLAY && mode != Mode::LOADING) || invOpen || mapOpen; }  // ab 2.08 nicht beim Laden einer Welt (sonst lädt sie langsamer)
     int effectiveFps() const { return menuFps() ? std::min(fpsLimit, MENU_FPS) : fpsLimit; }
+#if defined(DVH_UWP)
+    // ab 2.18 Xbox: die Grenze über den Takt des Fernsehers (Ausgabe jedes 1., 2., ... Bild) statt mit Warten. Das Warten mit dem
+    // groben Zeitgeber von Windows plus das Warten auf den Bildwechsel ließ das Spiel oft ein Bild verpassen (40-45 statt 60 FPS).
+    int swapIv = -1;
+    void limitFps() {
+        const int lim = effectiveFps();
+        const double hz = std::max(24.0, dvhUwpRefreshHz());
+        int iv = 1;
+        if (lim < FPS_MAX) iv = std::max(1, std::min(4, int(std::floor(hz / double(std::max(FPS_MIN, lim)) + 0.05))));
+        if (iv != swapIv) { swapIv = iv; eglSwapInterval(dpy, iv); }
+        nextFrameT = 0.0;
+    }
+#else
     void limitFps() {
         const int lim = effectiveFps();
         if (lim >= FPS_MAX) { nextFrameT = 0.0; return; }
@@ -16324,6 +16566,7 @@ struct Game {
         const double wait = nextFrameT - t;
         if (wait > 0.0005) usleep(useconds_t(wait * 1e6));
     }
+#endif
 
     // ----- Touch -----
     static float dist(float ax, float ay, float bx, float by) {
@@ -16337,6 +16580,7 @@ struct Game {
     }
 
     void touchDown(int id, float x, float y) {
+        if (id != PAD_TOUCH_ID) lastTouchT = now();  // ab 2.18 (padRecent)
         if (mode == Mode::MENU) { menuTap(x, y); return; }
         if (mode == Mode::WORLDS) { worldsTap(x, y); return; }
         if (mode == Mode::MULTI) { multiTap(x, y); return; }  // ab 2.03
