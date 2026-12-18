@@ -115,8 +115,9 @@ jobs:
           "cache=$cache" >> $env:GITHUB_OUTPUT
 
       - name: ANGLE aus dem Cache holen
+        id: anglecache
         if: steps.unpack.outputs.skip != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ steps.vcpkg.outputs.cache }}
           key: angle-x64-uwp-${{ steps.vcpkg.outputs.rev }}
@@ -133,6 +134,14 @@ jobs:
           & $vcpkg install angle:x64-uwp --clean-after-build
           if ($LASTEXITCODE -ne 0) { Write-Error "ANGLE konnte nicht gebaut werden."; exit 1 }
           Get-ChildItem (Join-Path "${{ steps.vcpkg.outputs.root }}" "installed/x64-uwp/bin") | ForEach-Object { Write-Host $_.Name }
+
+      # gleich sichern (nicht erst am Ende): so bleibt ANGLE im Cache, auch wenn ein späterer Schritt scheitert
+      - name: ANGLE im Cache sichern
+        if: steps.unpack.outputs.skip != 'true' && steps.anglecache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.vcpkg.outputs.cache }}
+          key: angle-x64-uwp-${{ steps.vcpkg.outputs.rev }}
 
       - name: Zertifikat zum Signieren
         id: cert
@@ -178,15 +187,16 @@ jobs:
           $vroot = "${{ steps.vcpkg.outputs.root }}"
           $bld = Join-Path $env:RUNNER_TEMP "build-xbox"
           $out = Join-Path $env:RUNNER_TEMP "AppPackages"
+          # alle -D-Angaben in Anführungszeichen: PowerShell trennt sonst "-D...=10.0" am Punkt in zwei Argumente
           cmake -S (Join-Path $root "xbox") -B $bld -A x64 `
-            -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=10.0 `
+            "-DCMAKE_SYSTEM_NAME=WindowsStore" "-DCMAKE_SYSTEM_VERSION=10.0" `
             "-DCMAKE_TOOLCHAIN_FILE=$vroot/scripts/buildsystems/vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET=x64-uwp -DVCPKG_MANIFEST_MODE=OFF `
+            "-DVCPKG_TARGET_TRIPLET=x64-uwp" "-DVCPKG_MANIFEST_MODE=OFF" `
             "-DDVH_DLL_DIR=$vroot/installed/x64-uwp/bin" `
             "-DDVH_CERT_PFX=${{ steps.cert.outputs.pfx }}"
           if ($LASTEXITCODE -ne 0) { Write-Error "CMake fehlgeschlagen."; exit 1 }
           cmake --build $bld --config Release --target Delvehollow -- /m `
-            /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:GenerateAppxPackageOnBuild=true `
+            "/p:AppxBundle=Never" "/p:UapAppxPackageBuildMode=SideloadOnly" "/p:GenerateAppxPackageOnBuild=true" `
             "/p:AppxPackageDir=$out/" "/p:PackageCertificatePassword=${{ steps.cert.outputs.pw }}"
           if ($LASTEXITCODE -ne 0) { Write-Error "Bauen fehlgeschlagen."; exit 1 }
           Get-ChildItem -Recurse $out | ForEach-Object { Write-Host $_.FullName }
