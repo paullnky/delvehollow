@@ -144,6 +144,15 @@ target_sources(Delvehollow PRIVATE ${VCPKG_DLLS})
 set_source_files_properties(${VCPKG_DLLS} PROPERTIES VS_DEPLOYMENT_CONTENT 1 VS_DEPLOYMENT_LOCATION ".")
 message(STATUS "DLLs aus vcpkg: ${VCPKG_DLLS}")
 
+# Header von EGL und OpenGL ES (egl-registry, opengl-registry, ANGLE) liegen neben bin/ in include/. Die ANGLE-Ziele aus vcpkg
+# geben diesen Ordner nicht immer weiter, deshalb hier ausdrücklich (nach compat/, das keine EGL-Header enthält).
+get_filename_component(DVH_VCPKG_PREFIX "${DVH_DLL_DIR}/.." ABSOLUTE)
+if(NOT EXISTS "${DVH_VCPKG_PREFIX}/include/EGL/egl.h" OR NOT EXISTS "${DVH_VCPKG_PREFIX}/include/GLES3/gl3.h")
+  message(FATAL_ERROR "EGL/GLES-Header nicht gefunden unter ${DVH_VCPKG_PREFIX}/include")
+endif()
+target_include_directories(Delvehollow PRIVATE "${DVH_VCPKG_PREFIX}/include")
+message(STATUS "EGL/GLES-Header: ${DVH_VCPKG_PREFIX}/include")
+
 # HLSL-Compiler für ANGLE (Teil des Windows SDK, darf mitgeliefert werden)
 set(DVH_D3DCOMPILER "" CACHE FILEPATH "Pfad zu d3dcompiler_47.dll (x64)")
 if(NOT DVH_D3DCOMPILER)

@@ -14,6 +14,7 @@
 #include <ctime>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "UwpPlatform.h"
@@ -73,7 +74,7 @@ int usleep(unsigned int us) {
     for (;;) {
         QueryPerformanceCounter(&b);
         if (double(b.QuadPart - a.QuadPart) / double(freq.QuadPart) >= end) break;
-        SwitchToThread();
+        std::this_thread::yield();
     }
     return 0;
 }

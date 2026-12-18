@@ -2,6 +2,16 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.17.1 – 18.12.2026
+
+### Xbox-Build
+- Workflow `zip-zu-xbox.yml`: alle CMake- und MSBuild-Angaben in Anführungszeichen (PowerShell zerlegte
+  `-DCMAKE_SYSTEM_VERSION=10.0` am Punkt). ANGLE wird direkt nach dem Bauen im Cache gesichert, nicht erst am Ende des
+  Laufs.
+- `xbox/CMakeLists.txt`: Der Include-Ordner von vcpkg (EGL, OpenGL ES, KHR) wird ausdrücklich eingetragen; die
+  ANGLE-Ziele gaben ihn nicht weiter. Fehlen die Header, bricht CMake mit einer klaren Meldung ab.
+- `xbox/src/UwpPlatform.cpp`: Warten mit `std::this_thread::yield()`.
+
 ## 2.17 – 18.12.2026
 
 ### Xbox
