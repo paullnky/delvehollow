@@ -2599,7 +2599,7 @@ public:
                         } else {
                             const float r = rnd(wx, y, wz, 0x21u);
                             int sides = 0;
-                            for (const int* d : {(const int[2]){1, 0}, (const int[2]){-1, 0}, (const int[2]){0, 1}, (const int[2]){0, -1}}) if (solid(at(wx + d[0], y, wz + d[1]))) ++sides;
+                            for (const auto& d : {std::array<int, 2>{1, 0}, std::array<int, 2>{-1, 0}, std::array<int, 2>{0, 1}, std::array<int, 2>{0, -1}}) if (solid(at(wx + d[0], y, wz + d[1]))) ++sides;
                             const bool floorC = solid(below), ceilC = solid(above);
                             if ((ceilC && r < 0.12f) || (sides >= 1 && r < 0.05f) || (floorC && r < 0.045f) || (sides >= 2 && r < 0.12f)) b = COBWEB_B;
                         }

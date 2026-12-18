@@ -40,6 +40,9 @@
 
 #include <map>
 #include <memory>
+#if defined(DVH_UWP)
+#include <filesystem>  // ab 2.17 Xbox: Weltdateien im Datenordner
+#endif
 #include "Net.h"  // ab 2.03 Mehrspieler
 #include "DayNight.h"
 #include "Version.h"
@@ -71,6 +74,9 @@
 
 #ifndef EGL_OPENGL_ES3_BIT
 #define EGL_OPENGL_ES3_BIT 0x00000040
+#endif
+#if defined(DVH_UWP)
+EGLDisplay dvhUwpEglDisplay();  // ab 2.17 Xbox: Direct3D 11 über ANGLE (xbox/src/UwpApp.cpp)
 #endif
 
 namespace {
@@ -2166,8 +2172,12 @@ struct Game {
 
     // ----- EGL -----
     bool initGL(ANativeWindow* win) {
+#if defined(DVH_UWP)
+        dpy = dvhUwpEglDisplay();  // ab 2.17 Xbox
+#else
         dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         eglInitialize(dpy, nullptr, nullptr);
+#endif
         EGLConfig cfg = nullptr;
         EGLint n = 0;
         const int depths[2] = {24, 16};
@@ -12103,6 +12113,29 @@ struct Game {
     std::string xferPath() const { return dataDir() + (xferMode == 1 ? "/export.dvw" : "/import.dvw"); }
     // Dateiauswahl von Android öffnen (false: geht nicht, z. B. ohne Java-Teil)
     bool worldXferStart(const char* modeName, const std::string& path, const std::string& name) {
+#if defined(DVH_UWP)
+        // ab 2.17 Xbox: keine Dateiauswahl. Export legt <Name>.dvw in den Datenordner der App, Import nimmt die neueste .dvw-Datei
+        // von dort. Hin und her kopiert wird über das Device Portal (Dateiexplorer, LocalAppData/.../LocalState).
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path dir = fs::u8path(dataDir());
+        if (std::strcmp(modeName, "export") == 0) {
+            fs::copy_file(fs::u8path(path), dir / fs::u8path(name), fs::copy_options::overwrite_existing, ec);
+            return !ec && writeFileAll(path + ".status", std::vector<uint8_t>{'o', 'k'});
+        }
+        fs::path best;
+        fs::file_time_type bestT{};
+        for (const auto& e : fs::directory_iterator(dir, ec)) {
+            if (!e.is_regular_file() || e.path().extension() != ".dvw") continue;
+            const std::string fn = e.path().filename().u8string();
+            if (fn == "export.dvw" || fn == "import.dvw") continue;
+            const auto t = e.last_write_time();
+            if (best.empty() || t > bestT) { best = e.path(); bestT = t; }
+        }
+        if (best.empty()) return writeFileAll(path + ".status", std::vector<uint8_t>{'n', 'o', 'f', 'i', 'l', 'e'});
+        fs::copy_file(best, fs::u8path(path), fs::copy_options::overwrite_existing, ec);
+        return !ec && writeFileAll(path + ".status", std::vector<uint8_t>{'o', 'k'});
+#endif
         if (!app || !app->activity) return false;
         JNIEnv* env = nullptr;
         JavaVM* vm = app->activity->vm;
@@ -12165,6 +12198,7 @@ struct Game {
             else if (res != "cancel") mpNote(lang::tr("EXPORT FEHLGESCHLAGEN"));
             return;
         }
+        if (res == "nofile") { mpNote(lang::tr("KEINE WELTDATEI IM APP-ORDNER")); return; }  // ab 2.17 Xbox
         std::vector<uint8_t> blob;
         const bool got = res == "ok" && readFileAll(path, blob);
         std::remove(path.c_str());

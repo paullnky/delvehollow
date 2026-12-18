@@ -2,15 +2,8 @@
 // ab 2.03: Netzwerk für den Mehrspieler im WLAN. Eine TCP-Verbindung je Mitspieler (zuverlässig, in Reihenfolge), Nachrichten
 // mit Länge und Art; dazu ein UDP-Rundruf, mit dem der Gastgeber sein Spiel im WLAN ankündigt. Alles nicht blockierend: das Spiel
 // fragt die Sockets einmal je Bild ab, es gibt keinen eigenen Netz-Thread.
-#include <arpa/inet.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <ifaddrs.h>
-#include <net/if.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/socket.h>
-#include <unistd.h>
+// ab 2.17 laufen alle Aufrufe des Betriebssystems über netsys (NetSys.h): auf Android die üblichen Sockets, auf der Xbox Winsock.
+#include "NetSys.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -54,55 +47,42 @@ struct In {
     size_t left() const { return size_t(e - p); }
 };
 
-inline bool setNonBlocking(int fd) {
-    const int fl = fcntl(fd, F_GETFL, 0);
-    return fl >= 0 && fcntl(fd, F_SETFL, fl | O_NONBLOCK) == 0;
-}
 
 // ----- Verbindung: Rahmen = u32 Länge (Art + Inhalt), u8 Art, Inhalt -----
 struct Conn {
-    int fd = -1;
+    netsys::sock fd = netsys::BAD;
     bool connecting = false;  // Verbindungsaufbau läuft noch (Mitspieler)
     bool dead = false;
     std::vector<uint8_t> in, out;
     size_t outOff = 0;
     uint64_t bytesIn = 0, bytesOut = 0;
     ~Conn() { close(); }
-    void close() { if (fd >= 0) { ::close(fd); fd = -1; } dead = true; }
-    void adopt(int f) {
+    void close() { if (fd != netsys::BAD) { netsys::close(fd); fd = netsys::BAD; } dead = true; }
+    void adopt(netsys::sock f) {
         fd = f; dead = false; connecting = false;
-        setNonBlocking(fd);
-        int one = 1;
-        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-#ifdef SO_NOSIGPIPE
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-#endif
+        netsys::nonBlocking(fd);
+        netsys::tcpOptions(fd);  // ohne Verzögerung kleiner Pakete, ohne SIGPIPE
     }
     // Verbindung zu einer IPv4-Adresse beginnen (kehrt sofort zurück; fertig, wenn poll() true liefert)
     bool connectTo(const std::string& ip, uint16_t port) {
         close();
-        sockaddr_in a{};
-        a.sin_family = AF_INET;
-        a.sin_port = htons(port);
-        if (inet_pton(AF_INET, ip.c_str(), &a.sin_addr) != 1) return false;
-        const int f = socket(AF_INET, SOCK_STREAM, 0);
-        if (f < 0) return false;
+        uint32_t addr = 0;
+        if (!netsys::parseIp(ip, addr)) return false;
+        const netsys::sock f = netsys::tcp();
+        if (f == netsys::BAD) return false;
         adopt(f);
-        const int r = ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        const int r = netsys::connect4(fd, addr, port);
         if (r == 0) { connecting = false; return true; }
-        if (errno == EINPROGRESS) { connecting = true; return true; }
+        if (r == 1) { connecting = true; return true; }
         close();
         return false;
     }
     // läuft der Aufbau noch: true = jetzt verbunden; dead = gescheitert
     bool finishConnect() {
-        if (!connecting || fd < 0) return !dead;
-        fd_set w; FD_ZERO(&w); FD_SET(fd, &w);
-        timeval tv{0, 0};
-        if (select(fd + 1, nullptr, &w, nullptr, &tv) <= 0) return false;
-        int err = 0; socklen_t len = sizeof err;
-        getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
-        if (err != 0) { close(); return false; }
+        if (!connecting || fd == netsys::BAD) return !dead;
+        const int r = netsys::connectDone(fd);
+        if (r == 0) return false;
+        if (r < 0) { close(); return false; }
         connecting = false;
         return true;
     }
@@ -117,16 +97,12 @@ struct Conn {
     size_t pendingOut() const { return out.size() - outOff; }
     // Senden und Empfangen, so viel gerade geht
     void pump() {
-        if (dead || fd < 0 || connecting) return;
+        if (dead || fd == netsys::BAD || connecting) return;
         while (outOff < out.size()) {
-#ifdef MSG_NOSIGNAL
-            const ssize_t r = ::send(fd, out.data() + outOff, out.size() - outOff, MSG_NOSIGNAL);
-#else
-            const ssize_t r = ::send(fd, out.data() + outOff, out.size() - outOff, 0);
-#endif
+            const long r = netsys::send(fd, out.data() + outOff, out.size() - outOff);
             if (r > 0) { outOff += size_t(r); bytesOut += uint64_t(r); continue; }
-            if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
-            if (r < 0 && errno == EINTR) continue;
+            if (r == netsys::WOULD_BLOCK) break;
+            if (r == netsys::INTERRUPTED) continue;
             close();
             return;
         }
@@ -134,11 +110,11 @@ struct Conn {
         else if (outOff > (1u << 20)) { out.erase(out.begin(), out.begin() + long(outOff)); outOff = 0; }
         uint8_t buf[65536];
         for (int guard = 0; guard < 256; ++guard) {
-            const ssize_t r = ::recv(fd, buf, sizeof buf, 0);
+            const long r = netsys::recv(fd, buf, sizeof buf);
             if (r > 0) { in.insert(in.end(), buf, buf + r); bytesIn += uint64_t(r); continue; }
             if (r == 0) { close(); return; }
-            if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-            if (errno == EINTR) continue;
+            if (r == netsys::WOULD_BLOCK) break;
+            if (r == netsys::INTERRUPTED) continue;
             close();
             return;
         }
@@ -159,108 +135,75 @@ struct Conn {
 
 // ----- Gastgeber: wartet auf Mitspieler -----
 struct Listener {
-    int fd = -1;
+    netsys::sock fd = netsys::BAD;
     ~Listener() { close(); }
-    void close() { if (fd >= 0) { ::close(fd); fd = -1; } }
+    void close() { if (fd != netsys::BAD) { netsys::close(fd); fd = netsys::BAD; } }
     bool open(uint16_t port) {
         close();
-        fd = socket(AF_INET, SOCK_STREAM, 0);
-        if (fd < 0) return false;
-        int one = 1;
-        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-        sockaddr_in a{};
-        a.sin_family = AF_INET;
-        a.sin_port = htons(port);
-        a.sin_addr.s_addr = htonl(INADDR_ANY);
-        if (bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(fd, 8) != 0) { close(); return false; }
-        setNonBlocking(fd);
+        fd = netsys::tcp();
+        if (fd == netsys::BAD) return false;
+        netsys::reuseAddr(fd);
+        if (!netsys::bindAny(fd, port) || !netsys::listen(fd, 8)) { close(); return false; }
+        netsys::nonBlocking(fd);
         return true;
     }
-    int accept() {
-        if (fd < 0) return -1;
-        sockaddr_in a{}; socklen_t len = sizeof a;
-        return ::accept(fd, reinterpret_cast<sockaddr*>(&a), &len);
+    netsys::sock accept() {
+        if (fd == netsys::BAD) return netsys::BAD;
+        return netsys::accept(fd);
     }
 };
 
 // ----- eigene Adressen im WLAN (IPv4, ohne 127.x) -----
-struct Iface { std::string ip; uint32_t bcast = 0; };  // bcast in Netzreihenfolge, 0 = keine
-inline std::vector<Iface> localIfaces() {
-    std::vector<Iface> v;
-    ifaddrs* ifs = nullptr;
-    if (getifaddrs(&ifs) != 0) return v;
-    for (ifaddrs* i = ifs; i; i = i->ifa_next) {
-        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK)) continue;
-        char buf[INET_ADDRSTRLEN] = {};
-        const auto* sa = reinterpret_cast<const sockaddr_in*>(i->ifa_addr);
-        inet_ntop(AF_INET, &sa->sin_addr, buf, sizeof buf);
-        Iface f; f.ip = buf;
-        if ((i->ifa_flags & IFF_BROADCAST) && i->ifa_broadaddr) f.bcast = reinterpret_cast<const sockaddr_in*>(i->ifa_broadaddr)->sin_addr.s_addr;
-        // WLAN zuerst (wlan0), Mobilfunk (rmnet) ans Ende
-        const bool wlan = i->ifa_name && std::strncmp(i->ifa_name, "wlan", 4) == 0;
-        if (wlan) v.insert(v.begin(), f); else v.push_back(f);
-    }
-    freeifaddrs(ifs);
-    return v;
-}
+using Iface = netsys::Iface;  // ip, bcast (in Netzreihenfolge, 0 = keine)
+inline std::vector<Iface> localIfaces() { return netsys::ifaces(); }
 inline std::string localIp() { const auto v = localIfaces(); return v.empty() ? std::string() : v.front().ip; }
 
 // ----- Ankündigung im WLAN: "DVH1", Protokoll, Spielversion, Name des Gastgebers, Name der Welt, Spielerzahl -----
 struct Beacon {
-    int fd = -1;
+    netsys::sock fd = netsys::BAD;
     ~Beacon() { close(); }
-    void close() { if (fd >= 0) { ::close(fd); fd = -1; } }
+    void close() { if (fd != netsys::BAD) { netsys::close(fd); fd = netsys::BAD; } }
     bool open() {
         close();
-        fd = socket(AF_INET, SOCK_DGRAM, 0);
-        if (fd < 0) return false;
-        int one = 1;
-        setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
-        setNonBlocking(fd);
+        fd = netsys::udp();
+        if (fd == netsys::BAD) return false;
+        netsys::broadcast(fd);
+        netsys::nonBlocking(fd);
         return true;
     }
     void announce(const std::string& version, const std::string& host, const std::string& world, int players, uint16_t port = UDP_PORT) {
-        if (fd < 0 && !open()) return;
+        if (fd == netsys::BAD && !open()) return;
         Out o;
         o.bytes("DVH1", 4); o.u32(PROTO); o.str(version); o.str(host); o.str(world); o.u8(uint8_t(players)); o.u16(TCP_PORT);
-        auto to = [&](uint32_t addr) {
-            sockaddr_in a{};
-            a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = addr;
-            sendto(fd, o.b.data(), o.b.size(), 0, reinterpret_cast<sockaddr*>(&a), sizeof a);
-        };
-        to(htonl(INADDR_BROADCAST));
+        auto to = [&](uint32_t addr) { netsys::sendTo(fd, o.b.data(), o.b.size(), addr, port); };
+        to(netsys::ADDR_BROADCAST);
         for (const Iface& f : localIfaces()) if (f.bcast) to(f.bcast);
-        to(htonl(INADDR_LOOPBACK));  // auch auf demselben Gerät zu finden (Prüfungen)
+        to(netsys::ADDR_LOOPBACK);  // auch auf demselben Gerät zu finden (Prüfungen)
     }
 };
 struct Found { std::string ip, version, host, world; int players = 0; uint16_t port = TCP_PORT; double seen = 0.0; };
 struct Scanner {
-    int fd = -1;
+    netsys::sock fd = netsys::BAD;
     ~Scanner() { close(); }
-    void close() { if (fd >= 0) { ::close(fd); fd = -1; } }
+    void close() { if (fd != netsys::BAD) { netsys::close(fd); fd = netsys::BAD; } }
     bool open(uint16_t port = UDP_PORT) {
         close();
-        fd = socket(AF_INET, SOCK_DGRAM, 0);
-        if (fd < 0) return false;
-        int one = 1;
-        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-#ifdef SO_REUSEPORT
-        setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &one, sizeof one);
-#endif
-        setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
-        sockaddr_in a{};
-        a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = htonl(INADDR_ANY);
-        if (bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) { close(); return false; }
-        setNonBlocking(fd);
+        fd = netsys::udp();
+        if (fd == netsys::BAD) return false;
+        netsys::reuseAddr(fd);
+        netsys::reusePort(fd);
+        netsys::broadcast(fd);
+        if (!netsys::bindAny(fd, port)) { close(); return false; }
+        netsys::nonBlocking(fd);
         return true;
     }
     // neue Ankündigungen in die Liste (gleiche Adresse: aktualisiert); nach 4 s ohne Ankündigung fällt ein Spiel heraus
     void poll(std::vector<Found>& list, double t) {
-        if (fd >= 0) {
+        if (fd != netsys::BAD) {
             uint8_t buf[1024];
             for (int guard = 0; guard < 64; ++guard) {
-                sockaddr_in a{}; socklen_t len = sizeof a;
-                const ssize_t r = recvfrom(fd, buf, sizeof buf, 0, reinterpret_cast<sockaddr*>(&a), &len);
+                uint32_t from = 0;
+                const long r = netsys::recvFrom(fd, buf, sizeof buf, from);
                 if (r <= 0) break;
                 std::vector<uint8_t> v(buf, buf + r);
                 In in(v);
@@ -270,9 +213,7 @@ struct Scanner {
                 if (in.u32() != PROTO) continue;
                 f.version = in.str(); f.host = in.str(); f.world = in.str(); f.players = in.u8(); f.port = in.u16();
                 if (!in.ok) continue;
-                char ip[INET_ADDRSTRLEN] = {};
-                inet_ntop(AF_INET, &a.sin_addr, ip, sizeof ip);
-                f.ip = ip; f.seen = t;
+                f.ip = netsys::ipStr(from); f.seen = t;
                 if (f.ip.rfind("127.", 0) == 0) { const std::string own = localIp(); if (!own.empty()) f.ip = own; }
                 bool upd = false;
                 for (Found& o : list) if (o.ip == f.ip && o.port == f.port) { o = f; upd = true; }
@@ -283,6 +224,6 @@ struct Scanner {
     }
 };
 
-inline bool validIp(const std::string& s) { in_addr a; return inet_pton(AF_INET, s.c_str(), &a) == 1; }
+inline bool validIp(const std::string& s) { uint32_t a = 0; return netsys::parseIp(s, a); }
 
 }  // namespace net

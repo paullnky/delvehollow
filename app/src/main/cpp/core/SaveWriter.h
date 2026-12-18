@@ -3,6 +3,7 @@
 // neu kodiert, der Rest kommt aus dem Zwischenspeicher der Welt); das Schreiben auf den Speicher (fwrite, fclose,
 // umbenennen) erledigt dieser Thread. Kommt ein neuer Stand, während noch geschrieben wird, gewinnt der neueste.
 #include <atomic>
+#include "FileReplace.h"  // ab 2.17
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -51,7 +52,7 @@ public:
         if (!f) return false;
         bool ok = std::fwrite(buf.data(), 1, buf.size(), f) == buf.size();
         ok = (std::fclose(f) == 0) && ok;
-        return ok && std::rename(tmp.c_str(), path.c_str()) == 0;
+        return ok && replaceFile(tmp.c_str(), path.c_str());  // ab 2.17 auch unter Windows
     }
 
 private:

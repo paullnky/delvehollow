@@ -1,6 +1,7 @@
 #pragma once
 // Statistiken (ab 1.60): über alle Welten zusammen, gespeichert in stats.dat neben den Spielständen
 #include <cstdint>
+#include "FileReplace.h"  // ab 2.17
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -67,7 +68,7 @@ struct GameStats {
         if (!f) return false;
         const bool ok = std::fwrite(b.data(), 1, b.size(), f) == b.size();
         std::fclose(f);
-        return ok && std::rename(tmp.c_str(), path.c_str()) == 0;
+        return ok && replaceFile(tmp.c_str(), path.c_str());  // ab 2.17 auch unter Windows
     }
     bool load(const std::string& path) {
         FILE* f = std::fopen(path.c_str(), "rb");

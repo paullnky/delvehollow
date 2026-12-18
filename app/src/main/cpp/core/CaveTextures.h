@@ -1,6 +1,7 @@
 #pragma once
 // ab 1.75 Höhlen-Update: Kacheln der Spinnenhöhle und der Pilzhöhle, die Symbole der Höhlenfunde und die Spinnen.
 // Wird von makeAtlas als Letztes aufgerufen (nutzt die fertigen Gras- und Wildgraskacheln). Kachelnummern siehe Atlas.h (TILE_C175).
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -140,7 +141,7 @@ inline void makeAtlasCave175(std::vector<uint8_t>& px) {
             if (lower) put(TILE_MUSHROOM, x, y, 228, 196, 252);  // leuchtender Rand unten
             else put(TILE_MUSHROOM, x, y, 164 + n - (y - 3) * 2, 110 + n / 2, 204 + n);
         }
-    for (const int* q : {(const int[2]){5, 6}, (const int[2]){9, 5}, (const int[2]){11, 7}, (const int[2]){7, 4}}) put(TILE_MUSHROOM, q[0], q[1], 236, 200, 255);
+    for (const auto& q : {std::array<int, 2>{5, 6}, std::array<int, 2>{9, 5}, std::array<int, 2>{11, 7}, std::array<int, 2>{7, 4}}) put(TILE_MUSHROOM, q[0], q[1], 236, 200, 255);
 
     // ----- Symbole der Höhlenfunde -----
     const int SILK = TILE_XI0, HEART = TILE_XI0 + 1, NECK = TILE_XI0 + 2, SEEDS = TILE_XI0 + 3, MUSH = TILE_XI0 + 4;
@@ -221,8 +222,8 @@ inline void makeAtlasCave175(std::vector<uint8_t>& px) {
             put(TILE_QUEEN_LEG, x, y, 58 + n, 34 + n, 72 + n);
         }
     // Augen (Vorderseite des Kopfs): kleine Spinne vier, die Königin sechs, rot leuchtend
-    for (const int* e : {(const int[2]){4, 6}, (const int[2]){10, 6}, (const int[2]){6, 9}, (const int[2]){8, 9}})
+    for (const auto& e : {std::array<int, 2>{4, 6}, std::array<int, 2>{10, 6}, std::array<int, 2>{6, 9}, std::array<int, 2>{8, 9}})
         for (int k = 0; k < 4; ++k) put(TILE_SPIDER_HEAD, e[0] + (k & 1), e[1] + (k >> 1), k == 0 ? 255 : 226, k == 0 ? 120 : 30, k == 0 ? 110 : 34);
-    for (const int* e : {(const int[2]){3, 5}, (const int[2]){11, 5}, (const int[2]){5, 8}, (const int[2]){9, 8}, (const int[2]){6, 11}, (const int[2]){8, 11}})
+    for (const auto& e : {std::array<int, 2>{3, 5}, std::array<int, 2>{11, 5}, std::array<int, 2>{5, 8}, std::array<int, 2>{9, 8}, std::array<int, 2>{6, 11}, std::array<int, 2>{8, 11}})
         for (int k = 0; k < 4; ++k) put(TILE_QUEEN_HEAD, e[0] + (k & 1), e[1] + (k >> 1), k == 0 ? 255 : 230, k == 0 ? 130 : 34, k == 0 ? 120 : 40);
 }

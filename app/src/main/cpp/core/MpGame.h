@@ -254,7 +254,7 @@ void mpSavePlayers() {
     if (FILE* f = fopen(tmp.c_str(), "wb")) {
         const bool ok = fwrite(o.b.data(), 1, o.b.size(), f) == o.b.size();
         fclose(f);
-        if (ok) rename(tmp.c_str(), path.c_str());
+        if (ok) replaceFile(tmp.c_str(), path.c_str());  // ab 2.17 auch unter Windows
     }
 }
 void mpSendTo(MpPeer& p, uint8_t type, const net::Out& o) { if (p.conn && p.joined) p.conn->send(type, o); }
@@ -262,9 +262,9 @@ void mpBroadcast(uint8_t type, const net::Out& o, int except = -1) { for (MpPeer
 void mpWriteSkin(net::Out& o, const skins::Skin& s) { o.bytes(s.data(), s.size()); }
 void mpHostAccept() {
     for (int guard = 0; guard < 4; ++guard) {
-        const int fd = mpListen.accept();
-        if (fd < 0) break;
-        if (int(mpPeers.size()) >= MP_MAX_PEERS) { ::close(fd); continue; }
+        const netsys::sock fd = mpListen.accept();
+        if (fd == netsys::BAD) break;
+        if (int(mpPeers.size()) >= MP_MAX_PEERS) { netsys::close(fd); continue; }
         MpPeer p;
         p.conn = std::make_unique<net::Conn>();
         p.conn->adopt(fd);
@@ -901,7 +901,7 @@ void mpSendHit(const Mob& m) {
 void mpFrame(float dt) {
     if (mpRole == MP_HOST) mpHostPoll();
     else if (mpServer) mpClientPoll();
-    if (mode == Mode::MENU && mpScan.fd >= 0) { mpScan.close(); if (mpRole != MP_HOST) mpMulticast(false); }  // Suche beendet: WLAN-Sperre frei
+    if (mode == Mode::MENU && mpScan.fd != netsys::BAD) { mpScan.close(); if (mpRole != MP_HOST) mpMulticast(false); }  // Suche beendet: WLAN-Sperre frei
     // Mitspieler weich bewegen
     const float a = std::min(1.f, dt * 12.f);
     for (MpPeer& p : mpPeers) {
@@ -1044,7 +1044,7 @@ Mode mpCreateBackMode() { if (!mpHostOnStart) return Mode::WORLDS; mpHostOnStart
 void openMulti() {
     mode = Mode::MULTI; mpMenuPick = false;
     if (playerName.empty()) { kbFor = 3; kbText.clear(); kbOpen = true; pad.fsel = -1; }  // zuerst einen Namen festlegen
-    if (mpScan.fd < 0) mpScan.open();
+    if (mpScan.fd == netsys::BAD) mpScan.open();
     mpMulticast(true);
 }
 void drawMulti() {

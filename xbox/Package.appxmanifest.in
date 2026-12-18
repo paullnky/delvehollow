@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Delvehollow für die Xbox (UWP, Entwicklermodus). Version und Herausgeber setzt CMake (CMakeLists.txt). -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  IgnorableNamespaces="uap">
+
+  <Identity Name="Delvehollow.Game" Publisher="@DVH_PUBLISHER@" Version="@DVH_VERSION4@" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Delvehollow</DisplayName>
+    <PublisherDisplayName>Delvehollow</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.22621.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="de-DE" />
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="@DVH_EXE@" EntryPoint="Delvehollow.App">
+      <uap:VisualElements
+        DisplayName="Delvehollow"
+        Description="Delvehollow"
+        BackgroundColor="#2b2622"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#2b2622" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- Mehrspieler im Heimnetz (Gastgeber und Mitspieler, Ankündigung per Rundruf) -->
+    <Capability Name="internetClient" />
+    <Capability Name="internetClientServer" />
+    <Capability Name="privateNetworkClientServer" />
+  </Capabilities>
+</Package>

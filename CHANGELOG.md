@@ -2,6 +2,38 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.17 – 18.12.2026
+
+### Xbox
+- **Neue Plattform: Xbox im Entwicklermodus (UWP, x64).** Der Spielcode ist derselbe wie auf Android; die Anpassung liegt
+  im neuen Ordner `xbox/`:
+  - `xbox/compat/`: die Android- und POSIX-Schnittstellen, die das Spiel benutzt (android_native_app_glue, Eingabe-
+    Ereignisse, Assets, AAudio, Protokoll, unistd/dlfcn/sys-Header), ohne `windows.h` im Spielcode.
+  - `xbox/src/UwpApp.cpp`: CoreApplication/CoreWindow über die WinRT-ABI-Schnittstellen. Ruft das unveränderte
+    `android_main()` auf und liefert Fenster, Fokus, Aussetzen (mit Speichern vor dem Einfrieren) und Fortsetzen als
+    APP_CMD_*. Der Controller (Windows.Gaming.Input) wird in dieselben Tasten- und Achsen-Ereignisse übersetzt wie ein
+    Android-Controller; Belegung und Menüführung sind damit identisch.
+  - Grafik: OpenGL ES 3.0 über ANGLE auf Direct3D 11 (Plattform-Anzeige mit automatischem Freigeben beim Aussetzen,
+    WARP als Rückfall), Vollbild ohne TV-Rand.
+  - Ton: `xbox/src/UwpAudio.cpp`, AAudio-Teilmenge mit XAudio2 (Quellstimme, vier Puffer à 10 ms, Daten-Callback des
+    Spiels im Audio-Thread, Neuöffnen bei Gerätewechsel).
+  - Dateien: Spieldateien im Paket unter `Assets/game/`, Spielstände und Protokoll (`delvehollow.log`) in LocalState.
+  - Welten exportieren/importieren ohne Dateiauswahl: Export legt `<Name>.dvw` in LocalState, Import nimmt die neueste
+    .dvw-Datei von dort (Austausch über das Device Portal).
+  - Build: `xbox/CMakeLists.txt` (CMake, WindowsStore, vcpkg `angle:x64-uwp`), Paketbeschreibung
+    `xbox/Package.appxmanifest.in` (Version aus `app/build.gradle`), Kachel- und Startbilder in `xbox/Assets/`.
+  - Neuer Workflow `.github/workflows/zip-zu-xbox.yml`: baut aus der Release-ZIP das signierte Paket und hängt
+    `.msix`, Zertifikat und VCLibs-Abhängigkeit an dasselbe Release. Anleitung: `xbox/ANLEITUNG-XBOX.md`.
+
+### Code (Android unverändert im Verhalten)
+- Netzwerk: Betriebssystem-Aufrufe hinter `core/NetSys.h` (`NetSysPosix.h` für Android, `xbox/src/NetWin.cpp` mit
+  Winsock). Socket-Typ `netsys::sock`; Rückgabewerte WOULD_BLOCK/INTERRUPTED statt errno.
+- `core/FileReplace.h`: Ersetzen einer fertig geschriebenen Datei; unter Windows wird das alte Ziel vorher entfernt
+  (dort überschreibt `rename` nicht). Genutzt von SaveWriter, Stats und Mehrspieler-Spielerdaten.
+- C-Verbundliterale (`(const int[2]){…}`) in `CaveTextures.h` und `WorldGen.h` durch `std::array` ersetzt (MSVC kennt
+  sie nicht). Atlas und Gelände sind bitgleich zu 2.16.
+- Handbuch: neuer Eintrag CONTROLLER UND XBOX (Belegung), Welten-Austausch auf der Xbox.
+
 ## 2.16 – 16.12.2026
 
 ### Fehlerbehebungen Schatten

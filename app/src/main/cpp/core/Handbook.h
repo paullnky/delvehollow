@@ -203,6 +203,17 @@ inline const std::vector<Entry>& basics() {
          "The main menu has eight slots for your own skins under SKINS. An empty slot or EDIT opens the editor: choose the view at the top: front, back, left, right, top. Then paint directly on the figure with your finger.\n"
          "Tools: pen, fill for an area of one colour on the same body part, picker to take a colour, eraser turning pixels white, including those of the default skin, and undo. Left and right are painted separately and can look different. To make both sides the same, switch MIRROR on and the pen paints the other side too. LIGHTER and DARKER change the chosen colour. Plus and minus on the left zoom in up to four times, the hand below moves the view with your finger.\n"
          "DONE saves. USE puts the skin on in the game. It shows in the third-person view and on the arm in first person."},
+        {0, 0, -2, "CONTROLLER UND XBOX", "CONTROLLER AND XBOX",
+         "Delvehollow laesst sich ganz mit einem Controller spielen: auf dem Handy mit einem gekoppelten Controller, auf der Xbox im Entwicklermodus.\n"
+         "Linker Stick: laufen. Rechter Stick: umsehen. A: springen, im Ballon steigen. X: im Ballon sinken. Rechter Trigger: abbauen und Tiere im Visier angreifen. Linker Trigger: setzen und benutzen. LB und RB oder das Steuerkreuz links und rechts: Platz in der Schnellleiste. Y: Inventar. Menue-Taste: ins Hauptmenue.\n"
+         "Im Inventar springt der Stick von Feld zu Feld. A nimmt einen Stapel auf oder legt ihn ab, X nimmt den halben Stapel oder legt ein einzelnes Stueck ab, Y verschiebt schnell oder zieht an, die Ansicht-Taste oeffnet die Karte, B geht zurueck.\n"
+         "In Menues springt ein gelber Rahmen von Knopf zu Knopf, A drueckt den Knopf, B geht zurueck.\n"
+         "Auf der Xbox liegen die Spielstaende im Speicher der App auf der Konsole. Mehrspieler im Heimnetz funktioniert wie auf dem Handy.",
+         "Delvehollow can be played entirely with a controller: on the phone with a paired controller, on the Xbox in developer mode.\n"
+         "Left stick: walk. Right stick: look around. A: jump, rise in the balloon. X: sink in the balloon. Right trigger: mine and attack animals in sight. Left trigger: place and use. LB and RB or the d-pad left and right: hotbar slot. Y: inventory. Menu button: to the main menu.\n"
+         "In the inventory the stick jumps from slot to slot. A picks up a stack or puts it down, X takes half a stack or puts down a single piece, Y moves quickly or equips, the View button opens the map, B goes back.\n"
+         "In menus a yellow frame jumps from button to button, A presses the button, B goes back.\n"
+         "On the Xbox the saves are kept in the storage of the app on the console. Multiplayer in the home network works as on the phone."},
         {0, 0, -2, "KARTE UND WEGPUNKTE", "MAP AND WAYPOINTS",
          "Die Karte oeffnet sich im Inventar ueber KARTE. Ziehen verschiebt, zwei Finger oder Plus und Minus zoomen.\n"
          "Der Knopf mit der gelben Raute setzt einen Wegpunkt in der Kartenmitte, danach gibt man einen Namen ein.\n"
@@ -458,9 +469,11 @@ inline const std::vector<Entry>& basics() {
          "First from the inventory, then from the backpack. For tools, weapons and armour the same kind is enough, the wear may differ. The other hotbar slots stay as they are."},
         {GRASS, 0, -1, "WELTEN EXPORTIEREN UND IMPORTIEREN", "EXPORTING AND IMPORTING WORLDS",
          "Eine Welt laesst sich als Datei sichern oder weitergeben. Unter EINZELSPIELER beim Zahnrad einer Welt steht unten links der Knopf EXPORTIEREN. Android fragt dann, wo die Datei hin soll, etwa in die Downloads oder in einen Cloud-Ordner. Die Datei endet auf .dvw und enthaelt die ganze Welt mit Einstellungen und Vorschaubild.\n"
-         "Oben rechts in der Weltenauswahl holt IMPORTIEREN eine solche Datei wieder herein. Das geht nur, wenn einer der drei Weltplaetze frei ist, sonst ist der Knopf grau. Die Welt kommt in den ersten freien Platz.",
+         "Oben rechts in der Weltenauswahl holt IMPORTIEREN eine solche Datei wieder herein. Das geht nur, wenn einer der drei Weltplaetze frei ist, sonst ist der Knopf grau. Die Welt kommt in den ersten freien Platz.\n"
+         "Auf der Xbox gibt es keine Dateiauswahl: EXPORTIEREN legt die Datei in den Datenordner des Spiels, IMPORTIEREN nimmt die neueste .dvw-Datei von dort. Im Device Portal der Xbox findet man den Ordner im Dateiexplorer unter LocalAppData, Ordner des Spiels, LocalState. Dort laesst sich eine exportierte Welt herunterladen oder eine Welt vom Handy hochladen.",
          "A world can be saved as a file or passed on. Under SINGLEPLAYER at the gear of a world the EXPORT button is at the bottom left. Android then asks where the file should go, for example into downloads or a cloud folder. The file ends in .dvw and contains the whole world with settings and preview image.\n"
-         "At the top right of the world selection, IMPORT brings such a file back in. This only works if one of the three world slots is free, otherwise the button is grey. The world goes into the first free slot."},
+         "At the top right of the world selection, IMPORT brings such a file back in. This only works if one of the three world slots is free, otherwise the button is grey. The world goes into the first free slot.\n"
+         "On the Xbox there is no file picker: EXPORT puts the file into the data folder of the game, IMPORT takes the newest .dvw file from there. In the Xbox Device Portal the folder is in the file explorer under LocalAppData, the folder of the game, LocalState. There you can download an exported world or upload a world from your phone."},
         {GLASS_PANE, 0, -1, "GLASSCHEIBEN", "GLASS PANES",
          "Eine Glasscheibe steht quer zur Blickrichtung, am nahen Rand, in der Mitte oder am fernen Rand des Blocks.\n"
          "Auf den Boden zielen: sie kommt genau dorthin. Auf eine Wand zielen: sie kommt direkt an die Wand.\n"
