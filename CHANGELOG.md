@@ -2,6 +2,12 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.17.2 – 18.12.2026
+
+### Xbox-Build
+- Das Spiel wird für die Xbox vollständig übersetzt und gelinkt. Die Paketerstellung von Visual Studio verlangt im
+  Manifest das Element `mp:PhoneIdentity` (APPX1673); es steht jetzt in `xbox/Package.appxmanifest.in`.
+
 ## 2.17.1 – 18.12.2026
 
 ### Xbox-Build

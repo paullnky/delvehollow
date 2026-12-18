@@ -2,10 +2,13 @@
 <!-- Delvehollow für die Xbox (UWP, Entwicklermodus). Version und Herausgeber setzt CMake (CMakeLists.txt). -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-  IgnorableNamespaces="uap">
+  IgnorableNamespaces="uap mp">
 
   <Identity Name="Delvehollow.Game" Publisher="@DVH_PUBLISHER@" Version="@DVH_VERSION4@" ProcessorArchitecture="x64" />
+  <!-- verlangt die Paketerstellung von Visual Studio (APPX1673), auch wenn das Paket nicht für Telefone ist -->
+  <mp:PhoneIdentity PhoneProductId="ba36aeba-a3a0-4705-b716-de69ad76f304" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
   <Properties>
     <DisplayName>Delvehollow</DisplayName>
