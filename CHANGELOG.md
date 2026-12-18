@@ -2,6 +2,15 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.17.3 – 18.12.2026
+
+### Xbox
+- Erste Installation auf der Konsole: Das Spiel startet, Direct3D 11 über ANGLE läuft, Controller und Ton funktionieren,
+  das Bild erscheint aber noch nicht (der Startbildschirm bleibt stehen). Für die Fehlersuche schreibt das Spiel jetzt
+  mehr ins Protokoll `delvehollow.log`: Aktivierung und Zustand des Fensters (sichtbar, Vordergrund, Größe), die
+  Befehle an das Spiel, Größe der Zeichenfläche, Renderer und GL-Version, sowie für die ersten drei Bilder und danach
+  alle 10 Sekunden das Ergebnis der Bildausgabe, die Bildgröße, den Modus und die Farbe in der Bildmitte.
+
 ## 2.17.2 – 18.12.2026
 
 ### Xbox-Build

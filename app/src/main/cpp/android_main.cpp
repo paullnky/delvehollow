@@ -2201,6 +2201,16 @@ struct Game {
             LOGE("eglMakeCurrent fehlgeschlagen");
             return false;
         }
+#if defined(DVH_UWP)
+        {   // ab 2.17.3 Xbox: Angaben zur Grafik ins Protokoll
+            EGLint sw = 0, sh = 0;
+            eglQuerySurface(dpy, surf, EGL_WIDTH, &sw);
+            eglQuerySurface(dpy, surf, EGL_HEIGHT, &sh);
+            const char* rn = (const char*)glGetString(GL_RENDERER);
+            const char* vs = (const char*)glGetString(GL_VERSION);
+            LOGE("EGL: Fläche %dx%d, Surface %p, Kontext %p, Renderer %s, %s", int(sw), int(sh), (void*)surf, (void*)ctx, rn ? rn : "?", vs ? vs : "?");
+        }
+#endif
 
         progWorld = buildProgram(WORLD_VS, WORLD_FS);
         initSolidProgram();  // ab 1.96
@@ -16274,7 +16284,25 @@ struct Game {
         }
         uiFlush();  // ab 1.65: Rest der Oberfläche
         gpuTimerEnd();  // ab 2.09
+#if defined(DVH_UWP)
+        {   // ab 2.17.3 Xbox: die ersten Bilder und danach alle 10 s ins Protokoll (Größe, Mitte des Bildes, Ergebnis der Ausgabe)
+            static int uwpFrames = 0;
+            static double uwpNextLog = 0.0;
+            ++uwpFrames;
+            const bool logNow = uwpFrames <= 3 || now() >= uwpNextLog;
+            uint8_t px[4] = {0, 0, 0, 0};
+            if (logNow) { glBindFramebuffer(GL_FRAMEBUFFER, 0); glReadPixels(int(w) / 2, int(h) / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px); }
+            const GLenum glErr = logNow ? glGetError() : GL_NO_ERROR;
+            const EGLBoolean ok = eglSwapBuffers(dpy, surf);
+            if (logNow || !ok) {
+                uwpNextLog = now() + 10.0;
+                LOGE("Bild %d: %s, Fläche %dx%d (Spiel %dx%d), Modus %d, Mitte %d/%d/%d/%d, GL 0x%x, EGL 0x%x", uwpFrames, ok ? "ausgegeben" : "AUSGABE FEHLGESCHLAGEN",
+                     int(w), int(h), W, H, int(mode), px[0], px[1], px[2], px[3], unsigned(glErr), unsigned(eglGetError()));
+            }
+        }
+#else
         eglSwapBuffers(dpy, surf);
+#endif
         limitFps();
     }
 

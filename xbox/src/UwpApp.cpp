@@ -179,6 +179,16 @@ void pollWindow() {
     }
     if (g_suspendPending.exchange(false)) { active = false; if (!g_paused) { if (g_focused) pushCmd(APP_CMD_LOST_FOCUS); g_focused = false; pushCmd(APP_CMD_PAUSE); g_paused = true; } }
     if (g_resumePending.exchange(false)) { g_paused = false; pushCmd(APP_CMD_RESUME); }
+    {   // ab 2.17.3: Zustand des Fensters ins Protokoll, wenn er sich ändert
+        static int lastState = -1;
+        ABI::Windows::Foundation::Rect b{};
+        g_window->get_Bounds(&b);
+        const int st = (visible ? 1 : 0) | (active ? 2 : 0) | (int(b.Width) << 2) ^ (int(b.Height) << 14);
+        if (st != lastState) {
+            lastState = st;
+            uwp::log("Fenster: sichtbar %d, im Vordergrund %d, %.0fx%.0f DIP", int(visible != 0), int(active), double(b.Width), double(b.Height));
+        }
+    }
     if (active != g_focused && !g_paused) {
         g_focused = active;
         pushCmd(active ? APP_CMD_GAINED_FOCUS : APP_CMD_LOST_FOCUS);
@@ -197,6 +207,7 @@ void pumpWindow() {
 
 // ---------------------------------------------------------------- Auslieferung an das Spiel
 void processCmd(android_app* app, android_poll_source*) {
+    uwp::log("Befehl %d", int(g_current.code));
     if (app->onAppCmd) app->onAppCmd(app, g_current.code);
     if (g_current.code == APP_CMD_PAUSE) {  // gespeichert: Aussetzen erlauben
         if (ISuspendingDeferral* d = g_deferral.exchange(nullptr)) { d->Complete(); d->Release(); }
@@ -284,7 +295,7 @@ struct View : public InspBase<IFrameworkView> {
     }
     HRESULT STDMETHODCALLTYPE Load(HSTRING) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE Run() override {
-        if (g_window) g_window->Activate();
+        if (g_window) { const HRESULT hr = g_window->Activate(); uwp::log("Fenster aktiviert (0x%08lx)", (unsigned long)hr); }
         // Ordner: LocalState (Spielstände, Protokoll) und das installierte Paket (Spieldateien)
         ABI::Windows::Storage::IApplicationDataStatics* ads = nullptr;
         if (SUCCEEDED(factory(L"Windows.Storage.ApplicationData", &ads))) {
