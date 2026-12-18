@@ -1,0 +1,230 @@
+# Delvehollow – ZIP zu Xbox-Paket (über Release-Anhänge), parallel zu "ZIP zu APK"
+# 1. Neues Release anlegen (z. B. Tag v2.17) und die Projekt-ZIP anhängen (wie bisher)
+# 2. Veröffentlichen -> dieser Workflow baut das Xbox-Paket und hängt es an dasselbe Release:
+#      Delvehollow-Xbox-v<Version>.msix                 (das Spiel)
+#      Delvehollow-Xbox-Zertifikat.cer                  (Zertifikat, mit dem das Paket signiert ist)
+#      Microsoft.VCLibs.x64.14.00.appx                  (benötigte Laufzeit, falls die Xbox sie noch nicht hat)
+# 3. Auf der Xbox (Entwicklermodus) im Device Portal installieren, z. B. vom Handy-Browser aus: siehe xbox/ANLEITUNG-XBOX.md
+#
+# Der erste Lauf baut ANGLE (OpenGL ES -> Direct3D 11) und dauert etwa 45-90 Minuten; danach liegt es im Cache.
+
+name: ZIP zu Xbox-Paket
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag des Releases mit der ZIP (z. B. v2.17)'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  REPO: ${{ github.repository }}
+
+jobs:
+  xbox:
+    runs-on: windows-latest
+    timeout-minutes: 240
+
+    steps:
+      - name: Release bestimmen
+        id: rel
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.release.tag_name }}"
+          if (-not $tag) { $tag = "${{ github.event.inputs.tag }}" }
+          if (-not $tag) { Write-Error "Kein Release-Tag gefunden."; exit 1 }
+          Write-Host "Release: $tag"
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: ZIP aus dem Release herunterladen
+        id: pick
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "zip"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $name = ""
+          for ($i = 1; $i -le 30; $i++) {
+            $name = gh release view "${{ steps.rel.outputs.tag }}" --repo $env:REPO --json assets --jq '[.assets[] | select(.name | test("\\.zip$"; "i"))] | last | .name // empty'
+            if ($name) { break }
+            Write-Host "Noch keine ZIP am Release - warte 10 s ($i/30) ..."
+            Start-Sleep -Seconds 10
+          }
+          if (-not $name) { Write-Error "Am Release ${{ steps.rel.outputs.tag }} hängt keine ZIP-Datei."; exit 1 }
+          Write-Host "Gewählte ZIP: $name"
+          gh release download "${{ steps.rel.outputs.tag }}" --repo $env:REPO --pattern "$name" --dir $dir --clobber
+          "zip=$(Join-Path $dir $name)" >> $env:GITHUB_OUTPUT
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      - name: ZIP entpacken und Xbox-Projekt finden
+        id: unpack
+        shell: pwsh
+        run: |
+          $dst = Join-Path $env:RUNNER_TEMP "projekt"
+          if (Test-Path $dst) { Remove-Item -Recurse -Force $dst }
+          Expand-Archive -Path "${{ steps.pick.outputs.zip }}" -DestinationPath $dst
+          $cm = Get-ChildItem -Path $dst -Recurse -Depth 4 -Filter CMakeLists.txt | Where-Object { $_.Directory.Name -eq "xbox" } | Select-Object -First 1
+          if (-not $cm) {
+            Write-Host "::notice::Diese ZIP enthält noch keine Xbox-Fassung (Ordner xbox/). Nichts zu tun."
+            "skip=true" >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+          $root = $cm.Directory.Parent.FullName
+          Write-Host "Projektwurzel: $root"
+          "root=$root" >> $env:GITHUB_OUTPUT
+          "skip=false" >> $env:GITHUB_OUTPUT
+
+      - name: Version bestimmen
+        id: ver
+        if: steps.unpack.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $ver = ""
+          if ("${{ steps.pick.outputs.name }}" -match 'v([0-9]+(\.[0-9]+)*)') { $ver = $Matches[1] }
+          if (-not $ver) {
+            $g = Get-Content (Join-Path "${{ steps.unpack.outputs.root }}" "app/build.gradle") -Raw
+            if ($g -match 'versionName\s*"([^"]+)"') { $ver = $Matches[1] }
+          }
+          if (-not $ver) { $ver = "build-${{ github.run_number }}" }
+          Write-Host "Version: $ver"
+          "ver=$ver" >> $env:GITHUB_OUTPUT
+
+      - name: vcpkg vorbereiten
+        id: vcpkg
+        if: steps.unpack.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $root = $env:VCPKG_INSTALLATION_ROOT
+          if (-not $root -or -not (Test-Path $root)) { $root = "C:\vcpkg" }
+          if (-not (Test-Path (Join-Path $root "vcpkg.exe"))) {
+            git clone --depth 1 https://github.com/microsoft/vcpkg.git "$env:RUNNER_TEMP\vcpkg"
+            $root = "$env:RUNNER_TEMP\vcpkg"
+            & "$root\bootstrap-vcpkg.bat" -disableMetrics
+          }
+          $rev = (git -C $root rev-parse HEAD).Trim()
+          $cache = Join-Path $env:RUNNER_TEMP "vcpkg-cache"
+          New-Item -ItemType Directory -Force -Path $cache | Out-Null
+          Write-Host "vcpkg: $root ($rev)"
+          "root=$root" >> $env:GITHUB_OUTPUT
+          "rev=$rev" >> $env:GITHUB_OUTPUT
+          "cache=$cache" >> $env:GITHUB_OUTPUT
+
+      - name: ANGLE aus dem Cache holen
+        if: steps.unpack.outputs.skip != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.vcpkg.outputs.cache }}
+          key: angle-x64-uwp-${{ steps.vcpkg.outputs.rev }}
+          restore-keys: |
+            angle-x64-uwp-
+
+      - name: ANGLE bauen (OpenGL ES auf Direct3D 11, UWP)
+        if: steps.unpack.outputs.skip != 'true'
+        shell: pwsh
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ steps.vcpkg.outputs.cache }}
+        run: |
+          $vcpkg = Join-Path "${{ steps.vcpkg.outputs.root }}" "vcpkg.exe"
+          & $vcpkg install angle:x64-uwp --clean-after-build
+          if ($LASTEXITCODE -ne 0) { Write-Error "ANGLE konnte nicht gebaut werden."; exit 1 }
+          Get-ChildItem (Join-Path "${{ steps.vcpkg.outputs.root }}" "installed/x64-uwp/bin") | ForEach-Object { Write-Host $_.Name }
+
+      - name: Zertifikat zum Signieren
+        id: cert
+        if: steps.unpack.outputs.skip != 'true'
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.XBOX_CERT_PFX_BASE64 }}
+          CERT_PW: ${{ secrets.XBOX_CERT_PASSWORD }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "cert"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $pfx = Join-Path $dir "Delvehollow.pfx"
+          $cer = Join-Path $dir "Delvehollow-Xbox-Zertifikat.cer"
+          if ($env:CERT_B64 -and $env:CERT_PW) {
+            # festes Zertifikat aus den Repo-Secrets (dann muss es auf der Xbox nur einmal installiert werden)
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
+            $pw = $env:CERT_PW
+            $c = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfx, $pw)
+            [IO.File]::WriteAllBytes($cer, $c.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+            Write-Host "Zertifikat aus den Secrets: $($c.Subject)"
+          } else {
+            # neues selbst signiertes Zertifikat (Betreff = Herausgeber im Paket)
+            $pw = [guid]::NewGuid().ToString("N")
+            $c = New-SelfSignedCertificate -Type Custom -Subject "CN=Delvehollow" -KeyUsage DigitalSignature -FriendlyName "Delvehollow Xbox" `
+                 -CertStoreLocation "Cert:\CurrentUser\My" -NotAfter (Get-Date).AddYears(5) `
+                 -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+            $sec = ConvertTo-SecureString -String $pw -Force -AsPlainText
+            Export-PfxCertificate -Cert $c -FilePath $pfx -Password $sec | Out-Null
+            Export-Certificate -Cert $c -FilePath $cer | Out-Null
+            Write-Host "Neues Zertifikat: $($c.Subject)"
+          }
+          Write-Host "::add-mask::$pw"
+          "pfx=$pfx" >> $env:GITHUB_OUTPUT
+          "cer=$cer" >> $env:GITHUB_OUTPUT
+          "pw=$pw" >> $env:GITHUB_OUTPUT
+
+      - name: Xbox-Paket bauen (UWP, x64)
+        id: build
+        if: steps.unpack.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $root = "${{ steps.unpack.outputs.root }}"
+          $vroot = "${{ steps.vcpkg.outputs.root }}"
+          $bld = Join-Path $env:RUNNER_TEMP "build-xbox"
+          $out = Join-Path $env:RUNNER_TEMP "AppPackages"
+          cmake -S (Join-Path $root "xbox") -B $bld -A x64 `
+            -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=10.0 `
+            "-DCMAKE_TOOLCHAIN_FILE=$vroot/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-uwp -DVCPKG_MANIFEST_MODE=OFF `
+            "-DDVH_DLL_DIR=$vroot/installed/x64-uwp/bin" `
+            "-DDVH_CERT_PFX=${{ steps.cert.outputs.pfx }}"
+          if ($LASTEXITCODE -ne 0) { Write-Error "CMake fehlgeschlagen."; exit 1 }
+          cmake --build $bld --config Release --target Delvehollow -- /m `
+            /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:GenerateAppxPackageOnBuild=true `
+            "/p:AppxPackageDir=$out/" "/p:PackageCertificatePassword=${{ steps.cert.outputs.pw }}"
+          if ($LASTEXITCODE -ne 0) { Write-Error "Bauen fehlgeschlagen."; exit 1 }
+          Get-ChildItem -Recurse $out | ForEach-Object { Write-Host $_.FullName }
+          "out=$out" >> $env:GITHUB_OUTPUT
+
+      - name: Dateien für die Xbox zusammenstellen
+        id: files
+        if: steps.unpack.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $out = "${{ steps.build.outputs.out }}"
+          $dst = Join-Path $env:RUNNER_TEMP "xbox-dateien"
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          $pkg = Get-ChildItem -Recurse $out -Include *.msix, *.appx | Where-Object { $_.FullName -notmatch '\\Dependencies\\' } | Select-Object -First 1
+          if (-not $pkg) { Write-Error "Kein Paket (.msix/.appx) erzeugt."; exit 1 }
+          $msix = Join-Path $dst ("Delvehollow-Xbox-v${{ steps.ver.outputs.ver }}" + $pkg.Extension)
+          Copy-Item $pkg.FullName $msix
+          Copy-Item "${{ steps.cert.outputs.cer }}" (Join-Path $dst "Delvehollow-Xbox-Zertifikat.cer")
+          $dep = Get-ChildItem -Recurse $out -Filter "Microsoft.VCLibs.x64*.appx" | Where-Object { $_.FullName -match '\\Dependencies\\' } | Select-Object -First 1
+          if (-not $dep) {
+            $sdk = "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs\14.0\Appx\Retail\x64\Microsoft.VCLibs.x64.14.00.appx"
+            if (Test-Path $sdk) { $dep = Get-Item $sdk }
+          }
+          if ($dep) { Copy-Item $dep.FullName (Join-Path $dst "Microsoft.VCLibs.x64.14.00.appx") }
+          else { Write-Host "::warning::Microsoft.VCLibs.x64.14.00.appx nicht gefunden (auf der Xbox meist schon vorhanden)." }
+          Get-ChildItem $dst | ForEach-Object { Write-Host "$($_.Name)  $([math]::Round($_.Length / 1MB, 1)) MB" }
+          "dir=$dst" >> $env:GITHUB_OUTPUT
+
+      - name: Xbox-Dateien an das Release anhängen
+        if: steps.unpack.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem "${{ steps.files.outputs.dir }}" | ForEach-Object { $_.FullName }
+          gh release upload "${{ steps.rel.outputs.tag }}" @files --repo $env:REPO --clobber
+
+      - name: Xbox-Dateien zusätzlich als Artefakt sichern
+        if: steps.unpack.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Delvehollow-Xbox-v${{ steps.ver.outputs.ver }}
+          path: ${{ steps.files.outputs.dir }}
