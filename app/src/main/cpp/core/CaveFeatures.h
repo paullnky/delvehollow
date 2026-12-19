@@ -255,6 +255,44 @@ inline bool inTunnel(const Feature& f, int x, int y, int z, int* which = nullptr
     }
     return false;
 }
+// ab 2.19 (schneller, gleiches Ergebnis): Vorauswahl je Spalte. Ein Gangstück kann eine Zelle der Spalte (x, z) nur treffen, wenn
+// die Spalte waagerecht höchstens r von seiner Strecke entfernt liegt. Geprüft wird das am Rechteck um die Strecke, mit einem
+// halben Block Sicherheit (Rundung der Fließkommazahlen). Bit t * TUN_PTS + p = Stück p des Gangs t kommt in Frage; 0 = die
+// ganze Spalte liegt in keinem Gang. Die genaue Prüfung läuft danach unverändert, nur noch über die Stücke der Auswahl und in
+// derselben Reihenfolge: Sie findet dieselben Zellen und denselben Gang wie inTunnel ohne Vorauswahl.
+// (Bis 2.18 rechnete das Erzeugen eines Chunks für jede Zelle im Höhenbereich einer nahen Höhle alle 44 Gangstücke durch; das
+// war gut ein Drittel der gesamten Rechenzeit der Welterzeugung.)
+static_assert(MAX_TUN * TUN_PTS <= 64, "Vorauswahl der Gangstücke passt in 64 Bit");
+inline uint64_t tunnelMask(const Feature& f, int x, int z) {
+    const float px = x + 0.5f, pz = z + 0.5f;
+    uint64_t m = 0;
+    for (int t = 0; t < f.nt; ++t) {
+        const float r = f.tr[t] + 0.5f;
+        for (int p = 0; p + 1 < TUN_PTS; ++p) {
+            if (px < std::min(f.tx[t][p], f.tx[t][p + 1]) - r || px > std::max(f.tx[t][p], f.tx[t][p + 1]) + r) continue;
+            if (pz < std::min(f.tz[t][p], f.tz[t][p + 1]) - r || pz > std::max(f.tz[t][p], f.tz[t][p + 1]) + r) continue;
+            m |= uint64_t(1) << (t * TUN_PTS + p);
+        }
+    }
+    return m;
+}
+inline bool inTunnel(const Feature& f, uint64_t mask, int x, int y, int z, int* which) {
+    const float px = x + 0.5f, py = y + 0.5f, pz = z + 0.5f;
+    for (int t = 0; t < f.nt; ++t) {
+        if (!((mask >> (t * TUN_PTS)) & ((uint64_t(1) << TUN_PTS) - 1))) continue;  // kein Stück dieses Gangs
+        const float r = f.tr[t], r2 = r * r;
+        for (int p = 0; p + 1 < TUN_PTS; ++p) {
+            if (!((mask >> (t * TUN_PTS + p)) & 1)) continue;
+            const float lo = std::min(f.ty[t][p], f.ty[t][p + 1]) - r - 1.f, hi = std::max(f.ty[t][p], f.ty[t][p + 1]) + r + 1.f;
+            if (py < lo || py > hi) continue;
+            if (segDist2(px, py * 1.15f, pz, f.tx[t][p], f.ty[t][p] * 1.15f, f.tz[t][p], f.tx[t][p + 1], f.ty[t][p + 1] * 1.15f, f.tz[t][p + 1]) < r2) {
+                if (which) *which = t;
+                return true;
+            }
+        }
+    }
+    return false;
+}
 // Grobe Ausdehnung (für den Chunk-Test)
 inline void bounds(const Feature& f, int& x0, int& z0, int& x1, int& z1) {
     x0 = f.x - f.ax - 2; x1 = f.x + f.ax + 2; z0 = f.z - f.az - 2; z1 = f.z + f.az + 2;

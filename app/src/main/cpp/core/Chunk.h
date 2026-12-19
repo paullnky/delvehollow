@@ -523,12 +523,21 @@ inline int stairShapeBoxes(int meta, int shape, Box out[3]) {
 
 // ---------- Zaun, Zauntor, Glasscheibe (ab 1.59) ----------
 // ganzer, fester Würfel: daran schließen Zäune und Scheiben an
-inline bool fullCube(uint8_t b) {
+inline bool fullCubeCalc(uint8_t b) {
     return b != AIR && !isLiquid(b) && !isShaped(b) && !isDoor(b) && !isLadder(b) && !isTorch(b) && b != 18 /* CACTUS */ &&
            b != SAPLING && b != RUST_SAPLING && b != 255 && b != COTTON_LOWER && b != COTTON_UPPER && b != COTTON_SPROUT && b != RUBY_SAPLING &&
            b != PALM_SAPLING && b != SPRUCE_SAPLING && b != AZURE_SAPLING && b != GOLD_SAPLING && !isLeaves(b) && b != ANVIL && b != RESPAWN_CORE &&
            b != GRAVE && !isConnBlock(b) && b != PALM_LEAVES && b != SULFUR_MIST_B && b != SULFUR_CRYSTAL_B;
 }
+// ab 2.19: fullCube liest eine Tabelle (einmal beim Start aus fullCubeCalc gefüllt, also dieselben Antworten). Die Frage wird je
+// Block sehr oft gestellt (Schatten-Höhenkarte bei jedem neuen Mesh, Zäune und Scheiben, Raytracing-Daten); die rund 30
+// Vergleiche je Aufruf fielen beim Nachladen im Haupt-Thread auf.
+struct BlockBoolTab {
+    bool v[256];
+    template <class F> explicit BlockBoolTab(F f) { for (int b = 0; b < 256; ++b) v[b] = f(uint8_t(b)); }
+};
+inline const BlockBoolTab g_fullCubeTab{[](uint8_t b) { return fullCubeCalc(b); }};
+inline bool fullCube(uint8_t b) { return g_fullCubeTab.v[b]; }
 enum : int { CONN_N = 1, CONN_E = 2, CONN_S = 4, CONN_W = 8 };
 // Verbindungen eines Zauns bzw. einer Scheibe zu den vier Nachbarn. get(x,y,z) -> Block, meta(x,y,z) -> Zustand (Weltkoordinaten)
 template <class G, class M>

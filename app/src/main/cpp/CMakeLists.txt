@@ -16,6 +16,23 @@ set_source_files_properties(third_party/stb_vorbis.c PROPERTIES COMPILE_FLAGS "-
 target_include_directories(delvehollow PRIVATE core)
 # Gelände-Mathematik soll auf jedem Gerät bitgleich rechnen (keine zusammengefassten Multiplikationen/Additionen, wie in Java)
 target_compile_options(delvehollow PRIVATE -ffp-contract=off)
+# ab 2.19: immer mit Optimierung übersetzen. Der Workflow und AndroidIDE bauen die Debug-Variante (assembleDebug), und die
+# übersetzt der NDK ohne jede Optimierung (-O0): Bis 2.18 lief der gesamte Spielcode deshalb unoptimiert, mehrfach langsamer als
+# nötig (Welt erzeugen, Meshen, Licht, Spielablauf). -O2 rechnet weiter streng nach IEEE (kein -ffast-math, keine
+# zusammengefassten Rechenschritte, siehe oben): Die Welt aus einem Seed bleibt bitgleich (geprüft, siehe CHANGELOG 2.19).
+# -fno-strict-aliasing und -fwrapv halten das Verhalten an den wenigen Stellen fest, an denen der Compiler bei -O2 sonst freier
+# wäre als bei -O0 (Umdeuten von Bytes, Überlauf in Zufalls- und Streuwert-Rechnungen).
+# Andere Stufe zum Ausprobieren: gradle -PdvhOpt=-O0 oder in local.properties die Zeile dvh.opt=-O0 (kürzere Übersetzung, z. B.
+# beim Bauen auf dem Handy; das Spiel läuft dann wieder so langsam wie bis 2.18).
+set(DVH_OPT "-O2" CACHE STRING "Optimierungsstufe des Spielcodes")
+target_compile_options(delvehollow PRIVATE ${DVH_OPT} -fno-strict-aliasing -fwrapv)
 target_link_libraries(delvehollow native_app_glue EGL GLESv3 android log aaudio)
 # ab 1.73: 16-KB-Speicherseiten (Pflicht für Google Play ab Android 15; mit NDK 26 noch nicht von selbst)
 target_link_options(delvehollow PRIVATE "-Wl,-z,max-page-size=16384")
+
+# Entwickler-Haken (Ordner dev/, Werkzeuge unter tools/ im Projektordner): nur mit gradle -PdvhDev=1,
+# im normalen Build nicht enthalten
+option(DVH_DEV "Entwickler-Haken einbauen" OFF)
+if(DVH_DEV)
+  target_compile_definitions(delvehollow PRIVATE DVH_DEV=1)
+endif()

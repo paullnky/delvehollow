@@ -21,10 +21,13 @@ constexpr float FADE = 96.f;
 static_assert(N % CX == 0 && CX == CZ, "Karte in ganzen Chunks");
 
 // hält dieser Block Sonnenlicht ab?
-inline bool caster(uint8_t b) {
+inline bool casterCalc(uint8_t b) {
     if (b == AIR || isLiquid(b) || b == GLASS || isPane(b) || b == DGLASS_B) return false;
     return fullCube(b) || isLeaves(b) || isShaped(b);
 }
+// ab 2.19 als Tabelle (wie fullCube): fillChunk fragt das für jeden Block von oben bis zum Boden, bei jedem neuen Mesh
+inline const BlockBoolTab g_casterTab{[](uint8_t b) { return casterCalc(b); }};
+inline bool caster(uint8_t b) { return g_casterTab.v[b]; }
 
 struct HeightMap {
     static constexpr int BPP = 4;  // oben, unten, Flüssigkeit, Laub (ab 2.14: 255 = oberster Block ist Laub)

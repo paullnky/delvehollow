@@ -2544,10 +2544,13 @@ public:
                         }
                     }
                     const int ylo = std::max(2, f.floorY - 14), yhi = std::min(H - 2, f.floorY + 70);
-                    for (int y = ylo; y <= yhi; ++y) {
+                    // ab 2.19: erst je Spalte die Gangstücke auswählen, die hier überhaupt liegen können (meist keins); das Ergebnis
+                    // ist dasselbe wie bisher (siehe cavefeat::tunnelMask)
+                    const uint64_t tm = cavefeat::tunnelMask(f, wx, wz);
+                    for (int y = ylo; tm && y <= yhi; ++y) {
                         if (col[y] == AIR) continue;
                         int t = -1;
-                        if (!cavefeat::inTunnel(f, wx, y, wz, &t)) continue;
+                        if (!cavefeat::inTunnel(f, tm, wx, y, wz, &t)) continue;
                         if (y > (t == 0 ? maxEntr : maxHall + 2)) continue;
                         clearCell(y);
                     }

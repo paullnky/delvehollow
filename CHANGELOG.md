@@ -2,6 +2,65 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.19 – 19.12.2026
+
+### Leistung
+- **Das Spiel wird jetzt optimiert übersetzt.** Der Workflow (und AndroidIDE) bauen die Debug-Variante, und die übersetzt
+  der NDK ohne jede Optimierung (-O0): Bis 2.18 lief der gesamte Spielcode unoptimiert. `CMakeLists.txt` setzt jetzt immer
+  -O2 (dazu -fno-strict-aliasing und -fwrapv; weiterhin kein -ffast-math und keine zusammengefassten Rechenschritte).
+  Gemessen im Android-Emulator, dieselbe Welt und derselbe Flug, 2.18 gegen 2.19 (vor dem Raytracing-Teil): einen Chunk
+  erzeugen 48 → 3,4 ms, einen Chunk meshen 14,5 → 1,9 ms, neue Welt spielbereit 7,6 → 0,8 s, ganze Sichtweite geladen
+  9,5 → 1,3 s, Rechenzeit des Haupt-Threads je Bild beim Flug in neues Gelände 5,3 → 1,2 ms, längstes 1 % der Bilder dabei
+  25 → 11 ms. Die erzeugte Welt ist bitgleich: Prüfsummen über 416 Chunks (zwei Seeds, Oberwelt und Schwefelbruch) stimmen
+  mit 2.18 überein. Auf einem echten Handy ist das noch nicht gemessen; die Bildrate dort hängt auch vom Grafikchip ab.
+  Die Programmbibliothek ist 3,9 statt 7,1 MB groß. Das Übersetzen dauert länger (etwa dreimal so lang); wer auf dem Handy
+  baut und es kürzer will, schreibt `dvh.opt=-O0` in `local.properties` (dann läuft das Spiel wieder wie bis 2.18).
+- **Höhlengänge beim Erzeugen.** Für jede Zelle im Höhenbereich einer nahen Spinnen- oder Pilzhöhle wurden alle 44
+  Gangstücke durchgerechnet; das war gut ein Drittel der Rechenzeit der Welterzeugung. Jetzt wird je Spalte vorab
+  ausgewählt, welche Gangstücke dort überhaupt liegen können (`cavefeat::tunnelMask`, meist keins). Das Ergebnis ist
+  dasselbe (in den Prüfsummen oben enthalten).
+- **Uniform-Speicher** (neu: `core/GlUniforms.h`). Das Spiel merkt sich je Shader-Programm die zuletzt geschickten Werte.
+  Die Programme ohne discard und für die ferne Landschaft bekommen ihre Werte daraus statt mit glGetUniform aus dem
+  Welt-Programm gelesen (vorher rund 200 Lesezugriffe auf die Grafikeinheit je Bild, jetzt keiner), und gleiche Werte
+  gehen nicht noch einmal hinaus (im Testgelände 255 statt 734 Uniform-Aufrufe je Bild).
+- **Strompuffer.** Ecken für Tiere, Teilchen, Hand und Wetter werden mit glMapBufferRange ohne Abgleich in den noch
+  unbenutzten Teil des Puffers geschrieben statt mit glBufferSubData in einen Puffer, der im selben Bild schon in Gebrauch
+  ist. Geht das Einblenden auf einem Gerät nicht, gilt der alte Weg.
+- **Welt-Vertex-Shader.** Die acht Geisterlichter werden nur noch gerechnet, soweit sie belegt sind (meist keins; vorher je
+  Ecke acht Abstände und Potenzen), das Licht in der Hand nur, wenn eins an ist, und bei HELLIGKEIT 50 entfällt die Potenz.
+  Der Abstand zur Kamera wird einmal statt zweimal berechnet.
+- **Himmel.** Der Farbverlauf des Himmels wird je Ecke eines Gitters (48 x 27 Felder) berechnet statt für jedes Pixel des
+  Bildschirms; das Bild ist dasselbe.
+- `fullCube` und die Frage, was Schatten wirft, lesen jetzt Tabellen (die Schatten-Höhenkarte wird bei jedem neuen Mesh im
+  Haupt-Thread gefüllt und fiel beim Nachladen auf).
+
+### Grafik
+- **Neue Option RAYTRACING unter GRAFIK** (Vorgabe AUS). Die Blöcke um den Spieler liegen als 3D-Textur auf der
+  Grafikeinheit (neu: `core/RayTrace.h`, 256 x 256 Spalten, dazu ein grobes Gitter aus 4 x 4 x 4 Blöcken); der
+  Welt-Shader schickt Strahlen hindurch:
+  - **Schatten von Sonne und Mond** durch die echten Blöcke statt über die Höhenkarte: Fenster, Torbögen, Überhänge,
+    Stämme unter Kronen und Laub mit Lücken werfen und bekommen genaue Schatten, mit weichen Rändern. Gilt auch ohne die
+    Einstellung SCHATTEN, bis etwa 90 Blöcke um den Spieler.
+  - **Spiegelungen** auf stehendem Wasser: die Blöcke der Umgebung mit ihren Texturen, der Himmel, Sonne und Mond. Flach
+    gesehen spiegelt das Wasser stark, von oben kaum; nachts schwächer. Tiere, Gegenstände und Mitspieler erscheinen nicht.
+  - **Schatten im Licht von Lichtquellen:** Die 16 nächsten Fackeln, Lampen, Leuchtpilze, Schwefelkristalle und
+    brennenden Öfen sowie das Licht in der Hand werfen Schatten: Säulen, Wände und Stämme stehen dunkel gegen das Licht.
+    Das Licht selbst bleibt das gespeicherte Blocklicht, es entsteht nur sein Schatten; Lava wirft keinen.
+  Der Strahlen-Code steht hinter `#ifdef DVH_RT` und ist nur in den Shader-Programmen, wenn die Option an ist; aus kostet
+  sie nichts. An kostet sie im Emulator in voller Auflösung etwa 8 bis 11 ms Grafikchip-Zeit je Bild (72 → 46 bzw.
+  71 → 39 Bilder pro Sekunde an zwei Teststellen; die Option SCHATTEN allein: 54 bzw. 47) und rund 8,5 MB
+  Grafikspeicher. Auf einem echten Handy noch nicht gemessen; dort hilft notfalls eine kleinere RENDERQUALITAET.
+  Kann ein Gerät den Shader nicht übersetzen, schaltet sich die Option von selbst aus.
+- Die FPS-ANZEIGE steht jetzt unter ALLGEMEIN (bei Uhr und Koordinaten); GRAFIK bleibt so bei zwei vollen Reihen Schalter.
+
+### Handbuch
+- GRAFIK UND LEISTUNG: neuer Absatz RAYTRACING.
+
+### Entwicklung
+- Neuer Ordner `app/src/main/cpp/dev/`: ein Entwickler-Haken (Befehle aus einer Datei, Messungen ins Protokoll), nur mit
+  `gradle -PdvhDev=1` im Programm, im normalen Build nicht enthalten.
+- Nicht geprüft: echtes Handy, Xbox-Build (der Code dort ist derselbe, gebaut wurde er mit dieser Fassung noch nicht).
+
 ## 2.18 – 18.12.2026
 
 ### Xbox: Bild und Bildrate

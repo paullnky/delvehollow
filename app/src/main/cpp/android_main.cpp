@@ -58,6 +58,7 @@
 #include "WorldMap.h"
 #include "Lod.h"  // ab 1.99 Detailstufen ferner Landschaft
 #include "ShadowMap.h"  // ab 2.13 geworfene Schatten über eine Höhenkarte
+#include "RayTrace.h"  // ab 2.19 Option RAYTRACING: Blockgitter der Umgebung für Strahlen
 #include "Stats.h"
 #include "Clouds.h"
 #include "Handbook.h"
@@ -71,6 +72,13 @@
 #include "third_party/stb_vorbis.c"  // nur die Deklarationen; übersetzt wird die Datei separat (CMakeLists.txt)
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "delvehollow", __VA_ARGS__)
+#ifdef DVH_DEV
+#include <cstdarg>
+#define DVH_UNIFORM_CACHE 1
+#include "dev/DevGl.h"  // nur Entwickler-Builds: zählt GL-Aufrufe
+#endif
+#include "GlUniforms.h"  // ab 2.19 Uniform-Speicher (ersetzt glUniform... und glUseProgram durch merkende Fassungen)
+#define DVH_HAS_RT 1       // (für den Entwickler-Haken: es gibt die Option RAYTRACING)
 
 #ifndef EGL_OPENGL_ES3_BIT
 #define EGL_OPENGL_ES3_BIT 0x00000040
@@ -186,6 +194,7 @@ uniform mat4 u_mvp;
 uniform float u_posScale;  // ab 1.65: Chunk-Ecken kommen kompakt (16 Bit je Achse, 1/256 Block, relativ zum Chunk); sonst 1
 uniform vec3 u_posOff;     // ab 1.65: Verschiebung dazu (Chunk-Ursprung); sonst 0
 uniform vec4 u_ghost[8];  // ab 1.54: leuchtende Geister in der Nähe (xyz, w = Stärke 0..1); ab 1.64 acht, auch Quallen
+uniform int u_ghostN;     // ab 2.19: wie viele davon belegt sind (die ersten u_ghostN; meist 0)
 uniform vec3 u_cam;
 uniform float u_fogEnd;
 uniform vec4 u_hand;  // Licht in der Zweithand: xyz = Lichtquelle (beim Spieler), w = 1 Fackel / 2 Phantomfackel (ab 1.55) / 0 aus
@@ -207,6 +216,9 @@ out float v_sk;       // ab 2.04 Anteil des Himmelslichts am Licht (Fackellicht 
 out vec3 v_fogC;      // ab 2.05 Nebelfarbe = Himmelsfarbe in Blickrichtung, je Ecke berechnet
 out vec3 v_wp;        // ab 2.13 Weltlage (für die geworfenen Schatten)
 out vec3 v_rp;        // ab 2.16 Lage zum Zeichen-Ursprung (kleine Zahlen: genaue Flächenrichtung auch weit draußen)
+#ifdef DVH_RT
+out mediump vec3 v_light0;  // ab 2.19 RAYTRACING: dasselbe Licht ohne Lichtquellen (Fackeln, Lampen, Licht in der Hand), für deren Schatten
+#endif
 // ab 2.04/2.05: Himmelsfarbe in einer Richtung, dieselbe Formel wie SKY_FS (u_fogDir 0, z. B. in Vorschaubildern: u_sky wie bisher)
 uniform vec3 u_sky;
 uniform vec3 u_hor, u_zen, u_glow, u_sunDir;
@@ -236,12 +248,20 @@ void main() {
     // gehört so eindeutig zur Säule dahinter (vorher entschied die Rundung je Pixel, und die Wand flimmerte beim Bewegen)
     v_ext = vec4(max(smoothstep(0.18, 0.62, a_sky), u_camOpen), wet > 0.5 ? mix(0.82, 1.18, d) : glow, p.xz + u_org.xz + sign(p.xz - u_cam.xz) * 0.03);
     // Handfackel: nimmt wie eine gesetzte Fackel je Block Abstand eine Stufe ab (Stufe 13 an der Quelle), ohne Schatten
-    float hl = clamp((13.0 - distance(p, u_hand.xyz)) / 14.0, 0.0, 1.0);
-    float handL = u_hand.w > 0.5 ? pow(hl, 1.8) : 0.0;
+    // ab 2.19 nur gerechnet, wenn etwas in der Hand leuchtet (vorher Abstand und Potenz für jede Ecke, auch ohne Licht)
+    float handL = 0.0;
+    if (u_hand.w > 0.5) handL = pow(clamp((13.0 - distance(p, u_hand.xyz)) / 14.0, 0.0, 1.0), 1.8);
     float torch = max(a_torch, u_hand.w < 1.5 ? handL : 0.0);
     float gb = (u_hand.w > 1.5 && u_hand.w < 2.5) ? handL : 0.0;  // Phantomfackel: hellblau
     float gh = u_hand.w > 2.5 ? handL : 0.0;  // ab 1.82 Schwefelfackel: hellgrün
-    for (int i = 0; i < 8; ++i) gb += u_ghost[i].w * pow(clamp((6.0 - distance(p, u_ghost[i].xyz)) / 6.0, 0.0, 1.0), 1.6);
+    // ab 2.19 nur die belegten Lichter: Bis 2.18 liefen für jede Ecke der Welt alle acht durch (je ein Abstand und eine Potenz),
+    // auch wenn kein Geist und keine Qualle in der Nähe war. Unbelegte Lichter haben Stärke 0, das Ergebnis ist dasselbe.
+    float gg = 0.0;  // Licht der Geister und Quallen
+    for (int i = 0; i < 8; ++i) {
+        if (i >= u_ghostN) break;
+        gg += u_ghost[i].w * pow(clamp((6.0 - distance(p, u_ghost[i].xyz)) / 6.0, 0.0, 1.0), 1.6);
+    }
+    gb += gg;
     float blue = max(a_blue, min(gb, 1.0));
     // ab 1.56: Licht = Grundlicht (wie ganz ohne Himmel, 0,17) + Himmelsanteil darüber; nur der Himmelsanteil folgt Tag und
     // Nacht (u_amb). So ist eine Höhle nie heller als draußen bei Nacht, auch nicht nahe am Eingang. ratio = Flächen- und
@@ -253,13 +273,28 @@ void main() {
     vec3 tw = min(vec3(1.0), torch * vec3(1.0, 0.70, 0.42) + blue * vec3(0.45, 0.78, 1.0) +  // Fackellicht warm, Phantomlicht hellblau,
                   (a_lamp.x / 255.0) * u_lampCol[int(clamp(mod(a_lamp.y, 32.0), 0.0, 27.0) + 0.5)] +       // Lampenlicht in seiner Farbe,
                   gh * vec3(0.70, 1.0, 0.32));                                                                // Schwefelfackel in der Hand
-    v_light = pow(clamp(l + tw * (1.0 - l), 0.0, 1.0), vec3(u_gamma));
+    v_light = clamp(l + tw * (1.0 - l), 0.0, 1.0);
+    if (u_gamma != 1.0) v_light = pow(v_light, vec3(u_gamma));  // ab 2.19: bei HELLIGKEIT 50 (Vorgabe, hoch 1) ohne Potenz
     float skyL = max(a_sky - BASE, 0.0) * dot(u_amb, vec3(0.3333));
     v_sk = skyL / (skyL + dot(tw, vec3(0.3333)) + 0.04);
-    v_fogC = u_fogDir > 0.5 ? skyDir(normalize(p - u_cam)) : u_sky;
+    vec3 toP = p - u_cam;        // ab 2.19: der Abstand zur Kamera wird einmal berechnet (für Nebelfarbe und Nebelstärke)
+    float camD = length(toP);
+    v_fogC = u_sky;
+    if (u_fogDir > 0.5) v_fogC = skyDir(toP / max(camD, 1e-5));
     v_light = max(v_light, vec3(0.80, 0.78, 0.84) * u_nv * min(1.0, a_shade / max(a_sky, 0.05)));  // Nachtsicht: hell, die Flächen behalten ihre Schattierung
     v_light *= mix(1.0, 0.50, d);  // ab 1.79 tiefes Wasser dunkler
-    v_fog = clamp(distance(p, u_cam) / u_fogEnd, 0.0, 1.0);
+#ifdef DVH_RT
+    {   // ab 2.19 RAYTRACING: das Licht noch einmal ohne die Lichtquellen (Fackeln, Lampen und Lava der Welt, Licht in der
+        // Hand): nur Himmel und Geister. Wo ein Block zwischen Pixel und Lichtquelle steht, blendet der Pixel-Shader dorthin
+        // (rtLightVis).
+        vec3 tw0 = min(vec3(1.0), min(gg, 1.0) * vec3(0.45, 0.78, 1.0));
+        v_light0 = clamp(l + tw0 * (1.0 - l), 0.0, 1.0);
+        if (u_gamma != 1.0) v_light0 = pow(v_light0, vec3(u_gamma));
+        v_light0 = max(v_light0, vec3(0.80, 0.78, 0.84) * u_nv * min(1.0, a_shade / max(a_sky, 0.05)));
+        v_light0 *= mix(1.0, 0.50, d);
+    }
+#endif
+    v_fog = clamp(camD / u_fogEnd, 0.0, 1.0);
     v_wp = p + u_org;
     v_rp = p;
 })";
@@ -361,6 +396,177 @@ float wNoise(vec2 p, float per) {
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(wHash(i, per), wHash(i + vec2(1.0, 0.0), per), f.x), mix(wHash(i + vec2(0.0, 1.0), per), wHash(i + vec2(1.0, 1.0), per), f.x), f.y);
 }
+#ifdef DVH_RT
+// ---- ab 2.19 RAYTRACING (Einstellung unter GRAFIK; dieser Teil ist nur dann im Programm): Strahlen durch das Blockgitter der
+// Umgebung (core/RayTrace.h). u_rtVox: ein Byte je Block (0 leer, ab 16 Laub, ab 48 fest), u_rtCoarse: Zellen aus 4 x 4 x 4
+// Blöcken (ab 0,5: etwas in der Zelle hält Licht ab; über 0: etwas ist sichtbar), u_rtLut: Kacheln je Material. Gerechnet wird
+// in Gitterkoordinaten = Zeichenkoordinaten + u_rtOrg (kleine Zahlen; die Texturen laufen in x und z um). u_rtBox: Spieler
+// (x, z in Zeichenkoordinaten) und halbe Kantenlänge des Bereichs, in dem die Daten vollständig sind; u_shMaxH: darüber ist nichts.
+uniform highp sampler3D u_rtVox;
+uniform highp sampler3D u_rtCoarse;
+uniform mediump sampler2D u_rtLut;
+uniform float u_rt;       // 1 = in diesem Bild mit Strahlen (sonst die Höhenkarte bzw. nichts)
+uniform vec3 u_rtOrg;
+uniform vec3 u_rtBox;
+uniform vec3 u_hor, u_zen, u_glow, u_sunDir;  // (wie im Vertex-Shader)
+uniform float u_glowAmt;
+uniform float u_fogEnd;
+uniform vec4 u_rtL[16];   // die nächsten Lichtquellen: xyz Lage (Zeichenkoordinaten), w = so weit vor ihr endet der Strahl
+uniform int u_rtLN;       // wie viele (0 = keine Schatten von Lichtquellen)
+in mediump vec3 v_light0;
+float rtCoarse(vec3 c4) { return textureLod(u_rtCoarse, (c4.xzy + 0.5) * vec3(1.0 / 64.0, 1.0 / 64.0, 1.0 / 32.0), 0.0).r; }
+float rtCode(vec3 c) { return textureLod(u_rtVox, (c.xzy + 0.5) * vec3(1.0 / 256.0, 1.0 / 256.0, 1.0 / 128.0), 0.0).r * 255.0; }
+bool rtOut(vec3 p) {
+    vec2 q = abs(p.xz - (u_rtBox.xy + u_rtOrg.xz));
+    return p.y >= u_shMaxH || p.y < 0.0 || max(q.x, q.y) > u_rtBox.z;
+}
+// Sonnenlicht am Punkt rp (Zeichenkoordinaten) einer Fläche mit Richtung n: 1 = im Licht, 0 = im Schatten.
+// Der Strahl geht Zelle für Zelle Richtung Licht. Leere Zellen des groben Gitters überspringt er in einem Schritt; sonst prüft
+// er Block für Block und zählt, wie lang sein Weg durch feste Blöcke ist (Laub zur Hälfte). Ein Strahl, der eine Kante nur
+// streift, hat einen kurzen Weg: so werden die Ränder weich und mit der Entfernung zum Schattenwerfer breiter, wie bei der
+// Höhenkarte (sunLit). Die Zelle, in der der Strahl beginnt, zählt nicht (Treppen und Stufen beschatten sich nicht selbst).
+float rtSunLit(vec3 rp, vec3 n, bool axis) {
+    float nl = dot(n, u_shL);
+    float face = axis ? smoothstep(-0.08, 0.3, nl) : 1.0;  // Seiten, die vom Licht weg zeigen, gehen weich in den Schatten
+    if (face <= 0.0) return 0.0;
+    vec3 d = u_shL;
+    vec3 o = rp + u_rtOrg + n * (axis ? 0.03 : 0.0) + d * 0.02;
+    vec3 fw = vec3(d.x >= 0.0 ? 1.0 : 0.0, d.y >= 0.0 ? 1.0 : 0.0, d.z >= 0.0 ? 1.0 : 0.0);
+    vec3 inv = (fw * 2.0 - 1.0) / max(abs(d), vec3(1e-5));
+    float t = 0.0, acc = 0.0;
+    for (int i = 0; i < 40; ++i) {
+        vec3 p = o + d * (t + 0.003);
+        if (rtOut(p)) break;
+        vec3 c4 = floor(p * 0.25);
+        vec3 tt;
+        if (rtCoarse(c4) < 0.5) {
+            tt = ((c4 + fw) * 4.0 - o) * inv;
+        } else {
+            vec3 c = floor(p);
+            tt = (c + fw - o) * inv;
+            float code = rtCode(c);
+            if (code > 15.5 && t > 0.0) {
+                float tn = min(tt.x, min(tt.y, tt.z));
+                acc += max(tn - t, 0.0) * (code > 47.5 ? 1.0 : 0.5) / (0.3 + 0.05 * t);
+                if (acc >= 1.0) break;
+            }
+        }
+        t = max(min(tt.x, min(tt.y, tt.z)), t + 0.004);
+        if (t > 64.0) break;
+    }
+    float occ = clamp(acc, 0.0, 1.0);
+    return face * (1.0 - occ * occ * (3.0 - 2.0 * occ));
+}
+// Licht der Lichtquellen (Fackeln, Lampen, Leuchtpilze ..., das Licht in der Hand): 1 = kommt ganz an, kleiner = ein Block
+// steht im Weg. Das Licht selbst bleibt das gespeicherte Blocklicht des Spiels; hier entsteht nur sein Schatten. Der Strahl geht
+// zur für dieses Pixel stärksten Quelle in der Nähe. Leuchten mehrere Quellen ähnlich stark, hellen die anderen den Schatten
+// auf (Anteil e1 / es); auch im vollen Schatten bleibt ein Rest (das Blocklicht geht um Ecken). Flächen, die von der Quelle
+// weg zeigen, sind ebenfalls dunkler.
+float rtLightVis(vec3 rp, vec3 nrm) {
+    float e1 = 0.0, es = 0.0;
+    vec4 L = vec4(0.0);
+    for (int i = 0; i < 16; ++i) {
+        if (i >= u_rtLN) break;
+        vec3 dl = u_rtL[i].xyz - rp;
+        float e = max(1.0 - dot(dl, dl) * (1.0 / 169.0), 0.0);  // eine Quelle reicht 13 Blöcke
+        e *= e;
+        es += e;
+        if (e > e1) { e1 = e; L = u_rtL[i]; }
+    }
+    if (e1 <= 0.0) return 1.0;
+    vec3 dl = L.xyz - rp;
+    float len = length(dl);
+    vec3 d = dl / max(len, 1e-4);
+    float ln = dot(nrm, nrm);
+    vec3 n = ln > 1e-12 ? nrm * inversesqrt(ln) : vec3(0.0);
+    if (dot(n, u_cam - rp) < 0.0) n = -n;
+    // nur Flächen, die von der Quelle weg zeigen, werden dunkler; flach angestrahlte Böden bleiben so hell wie ohne Strahlen
+    float face = smoothstep(-0.2, 0.02, dot(n, d));
+    float tEnd = len - L.w;
+    float acc = 0.0;
+    if (face > 0.0 && tEnd > 0.05) {
+        vec3 o = rp + u_rtOrg + n * 0.03 + d * 0.02;
+        vec3 fw = vec3(d.x >= 0.0 ? 1.0 : 0.0, d.y >= 0.0 ? 1.0 : 0.0, d.z >= 0.0 ? 1.0 : 0.0);
+        vec3 inv = (fw * 2.0 - 1.0) / max(abs(d), vec3(1e-5));
+        float t = 0.0;
+        for (int i = 0; i < 30; ++i) {
+            vec3 p = o + d * (t + 0.003);
+            if (rtOut(p)) break;
+            vec3 c4 = floor(p * 0.25);
+            vec3 tt;
+            if (rtCoarse(c4) < 0.5) {
+                tt = ((c4 + fw) * 4.0 - o) * inv;
+            } else {
+                vec3 c = floor(p);
+                tt = (c + fw - o) * inv;
+                float code = rtCode(c);
+                if (code > 15.5 && t > 0.0) {
+                    float tn = min(min(tt.x, min(tt.y, tt.z)), tEnd);
+                    acc += max(tn - t, 0.0) * (code > 47.5 ? 1.0 : 0.5) / (0.22 + 0.07 * t);
+                    if (acc >= 1.0) break;
+                }
+            }
+            t = max(min(tt.x, min(tt.y, tt.z)), t + 0.004);
+            if (t >= tEnd) break;
+        }
+    }
+    float occ = clamp(acc, 0.0, 1.0);
+    float vis = face * (1.0 - occ * occ * (3.0 - 2.0 * occ));
+    // ganz nah an der Quelle kein Schatten: die Fackel selbst und ihr Sockel bleiben hell
+    return 1.0 - (e1 / max(es, 1e-4)) * 0.80 * (1.0 - vis) * smoothstep(0.7, 1.4, len);
+}
+// Spiegelung: der erste sichtbare Block entlang des Strahls ab o (Gitterkoordinaten). rgb = seine Kachel im Licht light
+// (oben hell, Seiten und Unterseite dunkler), a = 1 und dist = Weg dorthin; a = 0: nichts getroffen (Himmel).
+vec4 rtTrace(vec3 o, vec3 d, vec3 light, out float dist) {
+    vec3 fw = vec3(d.x >= 0.0 ? 1.0 : 0.0, d.y >= 0.0 ? 1.0 : 0.0, d.z >= 0.0 ? 1.0 : 0.0);
+    vec3 inv = (fw * 2.0 - 1.0) / max(abs(d), vec3(1e-5));
+    vec3 ax = vec3(0.0, 1.0, 0.0);  // Achse der zuletzt durchquerten Zellwand
+    float t = 0.0;
+    dist = 0.0;
+    for (int i = 0; i < 56; ++i) {
+        vec3 p = o + d * (t + 0.003);
+        if (rtOut(p)) break;
+        vec3 c4 = floor(p * 0.25);
+        vec3 tt;
+        if (rtCoarse(c4) < 0.1) {
+            tt = ((c4 + fw) * 4.0 - o) * inv;
+        } else {
+            vec3 c = floor(p);
+            float code = rtCode(c);
+            if (code > 0.5 && t > 0.0) {
+                vec3 ph = o + d * t;
+                vec2 uv;
+                float row = 2.0, sh = 0.85;
+                if (ax.y > 0.5) { uv = fract(ph.xz); row = d.y > 0.0 ? 1.0 : 0.0; sh = d.y > 0.0 ? 0.55 : 1.0; }
+                else if (ax.x > 0.5) { uv = vec2(fract(ph.z), 1.0 - fract(ph.y)); sh = 0.70; }
+                else uv = vec2(fract(ph.x), 1.0 - fract(ph.y));
+                vec4 m = texelFetch(u_rtLut, ivec2(int(code + 0.5), int(row)), 0);
+                float lod = clamp(log2(max(t, 1.0) * 0.12), 0.0, 4.0);  // weiter weg gröber (kein Flimmern)
+                if (code < 47.5) lod = max(lod, 2.0);                      // Laub: Löcher und Blätter gemittelt
+                vec3 col = textureLod(u_tex, (floor(m.rg * 255.0 + 0.5) + clamp(uv, 0.03, 0.97)) / 64.0, lod).rgb;
+                dist = t;
+                return vec4(col * (m.b > 0.5 ? vec3(1.0) : light * sh), 1.0);
+            }
+            tt = (c + fw - o) * inv;
+        }
+        float tn = min(tt.x, min(tt.y, tt.z));
+        ax = vec3(tt.x <= tn ? 1.0 : 0.0, tt.y <= tn ? 1.0 : 0.0, tt.z <= tn ? 1.0 : 0.0);
+        t = max(tn, t + 0.004);
+    }
+    return vec4(0.0);
+}
+// Himmelsfarbe in einer Richtung: dieselbe Formel wie skyDir im Vertex-Shader
+vec3 rtSky(vec3 d) {
+    float e = d.y;
+    vec3 c = mix(u_hor, u_zen, smoothstep(0.0, 0.65, max(e, 0.0)));
+    float s = max(dot(d, u_sunDir), 0.0);
+    float s2 = s * s, s4 = s2 * s2;
+    float low = 1.0 - smoothstep(0.0, 0.55, abs(e));
+    float g = u_glowAmt * (0.95 * s4 * s4 + 0.45 * s2) * (0.35 + 0.65 * low);
+    float band = u_glowAmt * 0.30 * (1.0 - smoothstep(0.0, 0.22, abs(e)));
+    return mix(c, u_glow, clamp(g + band * (0.4 + 0.6 * s), 0.0, 0.92));
+}
+#endif
 // wie dunkel ein Pixel wird (0 = gar nicht): Schatten der Sonne und unter Baumkronen und Überhängen ein gedämpftes Licht
 float shadowDark(vec3 wp, vec3 n) {
     float ln = length(n);
@@ -369,7 +575,13 @@ float shadowDark(vec3 wp, vec3 n) {
     if (dot(n, u_cam - v_rp) < 0.0) n = -n;  // Fläche zeigt immer zur Kamera
     bool axis = max(abs(n.x), max(abs(n.y), abs(n.z))) > 0.9;
     if (axis) n = abs(n.x) > 0.9 ? vec3(sign(n.x), 0.0, 0.0) : abs(n.y) > 0.9 ? vec3(0.0, sign(n.y), 0.0) : vec3(0.0, 0.0, sign(n.z));  // ab 2.16 genau
+#ifdef DVH_RT
+    float lit;
+    if (u_rt > 0.5) lit = rtSunLit(v_rp, n, axis);  // ab 2.19 RAYTRACING: Strahl durch die echten Blöcke statt der Höhenkarte
+    else lit = sunLit(wp, n, axis);
+#else
     float lit = sunLit(wp, n, axis);
+#endif
     // Kronendach: wie viel über und um das Pixel herum etwas über ihm schwebt (Kronen, Überhänge; ein Hang daneben zählt
     // nicht), fünf Stellen mit 2,5 Blöcken Abstand
     vec3 c = wp + n * 0.5;
@@ -402,6 +614,10 @@ void main() {
         t = textureGrad(u_tex, (cell + clamp(l, 0.004, 0.996)) / 64.0, dFdx(v_uv), dFdy(v_uv));
     } else t = texture(u_tex, v_uv);
     float glint = 0.0, fres = 0.0;
+#ifdef DVH_RT
+    vec3 rtDir = vec3(0.0, 1.0, 0.0);  // ab 2.19 RAYTRACING: Richtung der Spiegelung, Stärke (0 = keine) und Blickwinkel
+    float rtK = 0.0, rtCos = 1.0;
+#endif
     if (u_water > 0.5 && sp == 0.0 && all(equal(cell, u_waterCell))) {  // ab 2.16 stehendes Wasser lebendiger
         vec3 wn = cross(dFdx(v_rp), dFdy(v_rp));
         if (abs(wn.y) > 0.9 * length(wn)) {  // nur die Oberfläche
@@ -415,6 +631,16 @@ void main() {
             vec3 vd = normalize(u_cam - v_rp);
             fres = pow(1.0 - clamp(abs(vd.y), 0.0, 1.0), 4.0);     // flacher Blick: mehr Himmel, steiler Blick: klarer
             t.rgb = mix(vec3(dot(t.rgb, vec3(0.299, 0.587, 0.114))), t.rgb, 0.88);  // etwas weniger satt
+#ifdef DVH_RT
+            // ab 2.19 RAYTRACING: gespiegelter Blick; die Fläche bleibt flach, das Rauschen lässt die Spiegelung leicht schwanken
+            if (u_rt > 0.5 && u_under < 0.5 && vd.y > 0.0) {
+                rtK = 1.0 - smoothstep(76.0, 90.0, distance(v_wp.xz, u_shPl));
+                rtDir = reflect(-vd, normalize(vec3((n1 - 0.5) * 0.07, 1.0, (n2 - 0.5) * 0.07)));
+                rtDir.y = max(rtDir.y, 0.02);
+                rtDir = normalize(rtDir);
+                rtCos = vd.y;
+            }
+#endif
         }
     }
     /*CUT*/if (t.a < u_cut) discard;  // durchsichtige Stellen (Laub)
@@ -425,13 +651,25 @@ void main() {
         if (n < lo || n >= u_dHi) discard;
     }/*CUT_END*/
     vec3 lit = v_light;
+#ifdef DVH_RT
+    // ab 2.19 RAYTRACING: Schatten im Licht der Lichtquellen (nur wo dieses Licht überhaupt etwas ausmacht)
+    if (u_rtLN > 0 && u_water < 0.5) {
+        vec3 dv = v_light - v_light0;
+        if (dot(dv, dv) > 0.0004) lit = mix(v_light0, v_light, rtLightVis(v_rp, cross(dFdx(v_rp), dFdy(v_rp))));
+    }
+#endif
     if (v_ao != vec4(0.0)) {  // ab 2.04 Ecken-Schatten bilinear über die ganze Fläche (ab 2.05 fertige Werte je Ecke)
         vec2 l = clamp(v_uv * 64.0 - cell, 0.0, 1.0);
         float d = mix(mix(v_ao.x, v_ao.y, l.x), mix(v_ao.z, v_ao.w, l.x), l.y);
         lit *= 1.0 - d * mix(0.35, 1.0, v_sk);  // Fackellicht nur leicht
     }
     if (u_shadow > 0.0 && v_sk > 0.02) {  // ab 2.13 geworfene Schatten: dämpfen nur den Anteil des Himmelslichts
+#ifdef DVH_RT
+        // ab 2.19 mit RAYTRACING reichen die Schatten so weit wie die Blockdaten (core/RayTrace.h: FADE0, FADE1)
+        float fd = u_rt > 0.5 ? 1.0 - smoothstep(76.0, 90.0, distance(v_wp.xz, u_shPl)) : 1.0 - smoothstep(96.0, 120.0, distance(v_wp.xz, u_shPl));
+#else
         float fd = 1.0 - smoothstep(96.0, 120.0, distance(v_wp.xz, u_shPl));
+#endif
         if (fd > 0.0) {  // ab 2.14 weich; im Schatten etwas kühler, wie vom blauen Himmel beleuchtet
             // ab 2.16 Himmelsanteil nur grob: v_sk ändert sich von Ecke zu Ecke, und über die zwei Dreiecke einer Fläche
             // gemittelt zeichnete das diagonale Muster in die Schatten
@@ -449,8 +687,38 @@ void main() {
     float a = u_alpha * ta * min(v_ext.y, 1.18);  // ab 1.79 tiefes Wasser dichter
     if (glint > 0.0 || fres > 0.0) {  // ab 2.16 Wasser: Funken (folgen dem Licht, nachts kaum), Himmel bei flachem Blick
         c += glint * 0.28 * lit * vec3(0.95, 0.98, 1.0);
+#ifdef DVH_RT
+        if (rtK > 0.0) {
+            // ab 2.19 RAYTRACING: Das Wasser spiegelt, was der gespiegelte Strahl trifft: einen Block (im Licht der Wasserfläche,
+            // mit dem Nebel der ganzen Strecke) oder den Himmel samt Sonne bzw. Mond. Flach gesehen spiegelt es stark, von oben
+            // kaum. Wo die Strahlen ausblenden (rtK), übernimmt die einfache Himmelsfarbe wie ohne Raytracing.
+            float rd = 0.0;
+            vec4 h = rtTrace(v_rp + u_rtOrg + vec3(0.0, 0.02, 0.0), rtDir, lit, rd);
+            vec3 skyR = mix(u_caveFog, rtSky(rtDir), v_ext.x);  // (in der Höhle gibt es keinen Himmel)
+            vec3 refl;
+            if (h.a > 0.5) {
+                float fgr = clamp((distance(v_rp, u_cam) + rd) / u_fogEnd, 0.0, 1.0);
+                refl = mix(h.rgb, skyR, fgr * fgr);
+            } else {
+                float day = clamp(u_sunDir.y * 6.0, 0.0, 1.0), night = clamp(-u_sunDir.y * 6.0, 0.0, 1.0);
+                refl = skyR + v_ext.x * (vec3(1.0, 0.93, 0.78) * 1.4 * day * pow(max(dot(rtDir, u_sunDir), 0.0), 220.0) +
+                                         vec3(0.75, 0.82, 1.0) * 0.5 * night * pow(max(dot(rtDir, -u_sunDir), 0.0), 260.0));
+            }
+            float fresFar = fres * (1.0 - rtK);
+            c = mix(c, v_fogC * max(lit.g, 0.25), fresFar * 0.4);
+            a = mix(a * 0.92, min(1.0, a + 0.12), fresFar);
+            // nachts spiegelt das Wasser schwächer: der Himmel ist dann fast schwarz, und das Wasser soll erkennbar bleiben
+            float F = (0.06 + 0.94 * pow(1.0 - clamp(rtCos, 0.0, 1.0), 3.0)) * rtK * clamp(0.75 + u_sunDir.y * 3.0, 0.5, 1.0);
+            c = mix(c, refl, F);
+            a = a + (1.0 - a) * F;
+        } else {
+            c = mix(c, v_fogC * max(lit.g, 0.25), fres * 0.4);
+            a = mix(a * 0.92, min(1.0, a + 0.12), fres);
+        }
+#else
         c = mix(c, v_fogC * max(lit.g, 0.25), fres * 0.4);
         a = mix(a * 0.92, min(1.0, a + 0.12), fres);
+#endif
     }
     vec3 fogC = mix(u_caveFog, v_fogC, v_ext.x);  // ab 2.04 Himmelsfarbe in Blickrichtung (ab 2.05 je Ecke)
     float fg = v_fog * v_fog;
@@ -561,30 +829,36 @@ void main() {
 })";
 
 // ab 1.55: Himmel mit Farbverlauf (Horizont -> oben) und Morgen-/Abendrot um die Sonne, als Fläche über den ganzen Bildschirm
+// ab 2.19: Die Himmelsfarbe wird je Ecke eines Gitters berechnet (SKY_GRID_X x SKY_GRID_Y Felder über den Bildschirm) und über
+// die Felder verlaufen; der Pixel-Shader gibt sie nur noch aus. Bis 2.18 lief die ganze Formel (Normalisieren, zwei Potenzen,
+// drei weiche Stufen) für jedes Pixel des Bildschirms, auch für die Pixel, die danach vom Gelände überdeckt werden. Der Verlauf
+// ist so weich, dass ein Feld von gut zwei Grad dasselbe Bild ergibt. Dieselbe Formel wie skyDir im Welt-Shader.
+constexpr int SKY_GRID_X = 48, SKY_GRID_Y = 27;
 const char* SKY_VS = R"(#version 300 es
 layout(location = 0) in vec2 a_pos;
-out vec2 v_ndc;
-void main() { v_ndc = a_pos; gl_Position = vec4(a_pos, 0.0, 1.0); })";
-
-const char* SKY_FS = R"(#version 300 es
-precision mediump float;
-in vec2 v_ndc;
 uniform vec3 u_fwd, u_right, u_up;  // Blickrichtung; rechts/oben schon mit tan(halber Blickwinkel) skaliert
 uniform vec3 u_sunDir;
 uniform vec3 u_horizon, u_zenith, u_glow;
 uniform float u_glowAmt;
-out vec4 o_color;
+out mediump vec3 v_col;
 void main() {
-    vec3 d = normalize(u_fwd + v_ndc.x * u_right + v_ndc.y * u_up);
+    vec3 d = normalize(u_fwd + a_pos.x * u_right + a_pos.y * u_up);
     float e = d.y;
     vec3 c = mix(u_horizon, u_zenith, smoothstep(0.0, 0.65, max(e, 0.0)));
     float s = max(dot(d, u_sunDir), 0.0);
+    float s2 = s * s, s4 = s2 * s2;
     float low = 1.0 - smoothstep(0.0, 0.55, abs(e));          // Färbung vor allem tief am Himmel
-    float g = u_glowAmt * (0.95 * pow(s, 8.0) + 0.45 * pow(s, 2.0)) * (0.35 + 0.65 * low);
+    float g = u_glowAmt * (0.95 * s4 * s4 + 0.45 * s2) * (0.35 + 0.65 * low);
     float band = u_glowAmt * 0.30 * (1.0 - smoothstep(0.0, 0.22, abs(e)));  // ganzer Horizont leicht gefärbt
-    c = mix(c, u_glow, clamp(g + band * (0.4 + 0.6 * s), 0.0, 0.92));
-    o_color = vec4(c, 1.0);
+    v_col = mix(c, u_glow, clamp(g + band * (0.4 + 0.6 * s), 0.0, 0.92));
+    gl_Position = vec4(a_pos, 0.0, 1.0);
 })";
+
+const char* SKY_FS = R"(#version 300 es
+precision mediump float;
+in vec3 v_col;
+out vec4 o_color;
+void main() { o_color = vec4(v_col, 1.0); })";
 
 const char* LINE_VS = R"(#version 300 es
 layout(location = 0) in vec3 a_pos;
@@ -783,15 +1057,29 @@ struct Game {
     // ab 1.96: Welt-Programm ohne discard für ganz deckende Flächen; bekommt vor dem Zeichnen die Uniform-Werte von progWorld
     GLuint progSolid = 0;
     GLint uSolidPosOff = -1, uSolidFade = -1, uSolidPosScale = -1;
-    struct USync { GLint a, b; GLenum type; };
+    using USync = glu::Sync;  // ab 2.19 (core/GlUniforms.h)
     std::vector<USync> uSync;
+    // ab 2.19 Option RAYTRACING: Der Strahlen-Code steht im Welt-Shader hinter #ifdef DVH_RT. Nur wenn die Option an ist, werden
+    // die Welt-Programme mit ihm gebaut (rtProg); ohne sie ist der Shader derselbe wie zuvor und kostet nichts zusätzlich.
+    bool rtOn = false;    // Einstellung RAYTRACING
+    bool rtProg = false;  // die Welt-Programme enthalten gerade den Strahlen-Code
+    std::string worldFsSource() const {
+        std::string fs = WORLD_FS;
+        if (rtProg) fs.insert(fs.find('\n') + 1, "#define DVH_RT 1\n");
+        return fs;
+    }
+    std::string worldVsSource() const {
+        std::string vs = WORLD_VS;
+        if (rtProg) vs.insert(vs.find('\n') + 1, "#define DVH_RT 1\n");
+        return vs;
+    }
     void initSolidProgram() {
         uSync.clear();
-        std::string fs = WORLD_FS;
+        std::string fs = worldFsSource();
         const size_t at = fs.find("/*CUT*/"), end = fs.find("/*CUT_END*/");  // ab 1.99 Alpha-Test samt Überblendung
         if (at == std::string::npos || end == std::string::npos || end < at) { progSolid = 0; return; }
         fs.erase(at, end + 11 - at);
-        progSolid = buildProgram(WORLD_VS, fs.c_str());
+        progSolid = buildProgram(worldVsSource().c_str(), fs.c_str());
         GLint ok = 0;
         glGetProgramiv(progSolid, GL_LINK_STATUS, &ok);
         if (!ok) { glDeleteProgram(progSolid); progSolid = 0; return; }
@@ -801,22 +1089,7 @@ struct Game {
         buildSync(progSolid, uSync);
     }
     // Uniforms, die progWorld und prog gemeinsam haben (ihre Werte werden vor dem Zeichnen von progWorld übernommen)
-    void buildSync(GLuint prog, std::vector<USync>& out) const {
-        out.clear();
-        GLint cnt = 0;
-        glGetProgramiv(progWorld, GL_ACTIVE_UNIFORMS, &cnt);
-        for (GLint i = 0; i < cnt; ++i) {
-            char name[96]; GLsizei len = 0; GLint size = 0; GLenum type = 0;
-            glGetActiveUniform(progWorld, GLuint(i), sizeof name, &len, &size, &type, name);
-            std::string base(name, size_t(len));
-            if (base.size() > 3 && base.compare(base.size() - 3, 3, "[0]") == 0) base.resize(base.size() - 3);
-            for (GLint k = 0; k < size; ++k) {
-                const std::string nm = size > 1 ? base + "[" + std::to_string(k) + "]" : base;
-                const GLint a = glGetUniformLocation(progWorld, nm.c_str()), b = glGetUniformLocation(prog, nm.c_str());
-                if (a >= 0 && b >= 0) out.push_back(USync{a, b, type});
-            }
-        }
-    }
+    void buildSync(GLuint prog, std::vector<USync>& out) const { glu::buildSync(progWorld, prog, out); }
     // ab 2.10 eigene, schlanke Programme für die ferne Landschaft (ohne und mit Überblendung): Palettenfarbe, Licht, Nebel und
     // ein leichtes Hell-Dunkel je Block (statt des großen Welt-Shaders mit Fließwasser, Ecken-Schatten und Leuchtmaske)
     struct LodProg { GLuint prog = 0; GLint posOff = -1, posScale = -1, fade = -1, dith = -1, dLo = -1, dHi = -1, maskOn = -1; std::vector<USync> sync; };
@@ -853,20 +1126,9 @@ struct Game {
         }
     }
     void syncSolidUniforms() { syncFromWorld(uSync); }  // progSolid muss gerade benutzt werden
-    void syncFromWorld(const std::vector<USync>& list) {  // das Zielprogramm muss gerade benutzt werden
-        GLfloat f[16]; GLint iv[4];
-        for (const USync& u : list) {
-            switch (u.type) {
-                case GL_FLOAT: glGetUniformfv(progWorld, u.a, f); glUniform1fv(u.b, 1, f); break;
-                case GL_FLOAT_VEC2: glGetUniformfv(progWorld, u.a, f); glUniform2fv(u.b, 1, f); break;
-                case GL_FLOAT_VEC3: glGetUniformfv(progWorld, u.a, f); glUniform3fv(u.b, 1, f); break;
-                case GL_FLOAT_VEC4: glGetUniformfv(progWorld, u.a, f); glUniform4fv(u.b, 1, f); break;
-                case GL_FLOAT_MAT4: glGetUniformfv(progWorld, u.a, f); glUniformMatrix4fv(u.b, 1, GL_FALSE, f); break;
-                case GL_INT: case GL_BOOL: case GL_SAMPLER_2D: glGetUniformiv(progWorld, u.a, iv); glUniform1i(u.b, iv[0]); break;
-                default: break;
-            }
-        }
-    }
+    // ab 2.19 aus dem Uniform-Speicher (core/GlUniforms.h) statt mit glGetUniform aus dem Welt-Programm gelesen; geschickt wird
+    // nur, was im Ziel noch anders steht
+    void syncFromWorld(const std::vector<USync>& list) { glu::syncFrom(progWorld, list); }  // das Zielprogramm muss gerade benutzt werden
     GLint uSkFwd = -1, uSkRight = -1, uSkUp = -1, uSkSun = -1, uSkHor = -1, uSkZen = -1, uSkGlow = -1, uSkGlowAmt = -1;
     // ab 2.04 Nebel in Himmelsfarbe (ab 2.05 im Vertex-Shader), ab 2.05 Farbkurve und Vignette einmal am Ende des Bildes
     GLint uWHor = -1, uWZen = -1, uWGlow = -1, uWSunDir = -1, uWGlowAmt = -1, uFogDir = -1, uBlitGain = -1, uBlitOff = -1, uBlitGamma = -1;
@@ -962,6 +1224,166 @@ struct Game {
         }
         glActiveTexture(GL_TEXTURE0);
     }
+    // ----- ab 2.19 Option RAYTRACING (Vorgabe AUS; core/RayTrace.h, Welt-Shader DVH_RT) -----
+    // Die Blöcke um den Spieler liegen als 3D-Textur auf der Grafikeinheit (ein Byte je Block, 256 x 256 Spalten, umlaufend),
+    // dazu ein grobes Gitter aus 4 x 4 x 4 Blöcken und eine kleine Tabelle der Kacheln je Material. Gefüllt wird je Chunk, sobald
+    // er ein Mesh hat: nach jedem neuen Mesh (also auch nach Bauen und Abbauen) noch im selben Bild, sonst ein paar Chunks je
+    // Bild, die nächsten zuerst. rt::REACH Chunks um den Spieler nutzen die Strahlen, ein Ring mehr wird vorab gefüllt.
+    bool rtNow = false;  // in diesem Bild wird mit Strahlen gezeichnet (Daten vollständig, Oberwelt, kein X-Ray)
+    GLuint rtVoxTex = 0, rtCoarseTex = 0, rtLutTex = 0;
+    uint32_t rtLutVer = 0;
+    rt::Materials rtMats;
+    rt::Slot rtSlots[rt::CN * rt::CN];
+    static constexpr int RT_VOX_UNIT = 2, RT_COARSE_UNIT = 3, RT_LUT_UNIT = 4;
+    GLint uRt = -1, uRtOrg = -1, uRtBox = -1;
+    int rtUploads = 0;       // (für Tests und Messungen)
+    // die nächsten Lichtquellen um die Kamera (Fackeln, Lampen, Leuchtpilze, Schwefelkristalle, brennende Öfen) und das Licht in
+    // der Hand: Der Shader schickt vom Pixel einen Strahl zur stärksten und dämpft ihr Licht, wo ein Block im Weg steht (rtLightVis)
+    static constexpr int RT_LIGHTS = 16;
+    GLint uRtL = -1, uRtLN = -1;
+    float rtLights[RT_LIGHTS * 4] = {};
+    int rtLightN = 0;
+    void rtGatherLights(const V3& cam) {
+        struct Cand { float d2, x, y, z, w; };
+        static std::vector<Cand> cand;
+        cand.clear();
+        if (!dead && handLightKind() > 0.f) {
+            // das Licht in der Hand: ein Stück neben und vor dem Körper gehalten, damit seine Schatten auch aus der Ich-Sicht
+            // zu sehen sind (genau am Auge fielen sie alle hinter die Dinge, die sie werfen); zählt immer als nächste Quelle
+            const V3 f = forward();
+            const V3 r = normalize(cross(f, V3{0, 1, 0}));
+            cand.push_back(Cand{-1.f, pos.x - r.x * 0.38f + f.x * 0.30f, pos.y + 1.30f, pos.z - r.z * 0.38f + f.z * 0.30f, 0.10f});
+        }
+        const int ccx = World::floorDiv(int(std::floor(cam.x)), CX), ccz = World::floorDiv(int(std::floor(cam.z)), CZ);
+        constexpr float R = 30.f;  // so weit entfernte Quellen zählen noch (ihr Licht reicht 13 Blöcke)
+        for (int dz = -2; dz <= 2; ++dz)
+            for (int dx = -2; dx <= 2; ++dx) {
+                const Chunk* c = world.find(ccx + dx, ccz + dz);
+                if (!c) continue;
+                for (const auto& t : c->torches) {
+                    const float x = float(t[0]) + 0.5f, y = float(t[1]) + 0.5f, z = float(t[2]) + 0.5f;
+                    const float d2 = (x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y) + (z - cam.z) * (z - cam.z);
+                    if (d2 > R * R) continue;
+                    const uint8_t b = c->get(t[0] - c->cx * CX, t[1], t[2] - c->cz * CZ);
+                    if (!isLightBlock(b)) continue;
+                    const bool cube = fullCube(b);  // leuchtet ein ganzer Block (Lampe, Ofen), endet der Strahl vor ihm; eine Fackel leuchtet an ihrer Spitze
+                    cand.push_back(Cand{d2, x, cube ? y : y + 0.15f, z, cube ? 0.95f : 0.30f});
+                }
+            }
+        const size_t n = std::min(cand.size(), size_t(RT_LIGHTS));
+        std::partial_sort(cand.begin(), cand.begin() + long(n), cand.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
+        rtLightN = int(n);
+        for (size_t i = 0; i < size_t(RT_LIGHTS); ++i) {
+            const bool on = i < n;
+            rtLights[i * 4 + 0] = on ? cand[i].x - rOrg[0] : 0.f; rtLights[i * 4 + 1] = on ? cand[i].y : 0.f;
+            rtLights[i * 4 + 2] = on ? cand[i].z - rOrg[2] : 0.f; rtLights[i * 4 + 3] = on ? cand[i].w : 0.f;
+        }
+    }
+    bool rtBehind = true;    // beim letzten Bild fehlten noch Chunks: mehr je Bild nachholen
+    void rtResetSlots() { for (rt::Slot& sl : rtSlots) sl = rt::Slot(); rtBehind = true; }
+    // neuer Grafik-Kontext: die Texturen sind weg
+    void rtLoseGL() { rtVoxTex = rtCoarseTex = rtLutTex = 0; rtLutVer = 0; rtResetSlots(); }
+    void rtFreeTextures() {
+        if (rtVoxTex) { glDeleteTextures(1, &rtVoxTex); glDeleteTextures(1, &rtCoarseTex); glDeleteTextures(1, &rtLutTex); }
+        rtLoseGL();
+    }
+    // Texturen anlegen (leer) und an ihre Einheiten binden; dort bleiben sie (alles andere nutzt die Einheiten 0, 1, 5, 6, 7)
+    void rtEnsureTextures() {
+        if (rtVoxTex) return;
+        const std::vector<uint8_t> zero(size_t(rt::N) * rt::N * CY, 0);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        auto tex3 = [&](GLuint& t, int unit, int n, int h) {
+            glGenTextures(1, &t);
+            glActiveTexture(GLenum(GL_TEXTURE0 + unit));
+            glBindTexture(GL_TEXTURE_3D, t);
+            glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, n, n, h, 0, GL_RED, GL_UNSIGNED_BYTE, zero.data());
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        };
+        tex3(rtVoxTex, RT_VOX_UNIT, rt::N, CY);
+        tex3(rtCoarseTex, RT_COARSE_UNIT, rt::N / rt::BRICK, CY / rt::BRICK);
+        glGenTextures(1, &rtLutTex);
+        glActiveTexture(GL_TEXTURE0 + RT_LUT_UNIT);
+        glBindTexture(GL_TEXTURE_2D, rtLutTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glActiveTexture(GL_TEXTURE0);
+        rtLutVer = 0;
+        rtResetSlots();
+    }
+    // einen Chunk übertragen (c) bzw. seine Stelle leeren (nullptr)
+    void rtWrite(int cx, int cz, const Chunk* c) {
+        static uint8_t vox[rt::VOX_BYTES], coarse[rt::COARSE_BYTES];
+        static const std::vector<uint8_t> zero(size_t(rt::VOX_BYTES), 0);
+        const uint8_t *v = zero.data(), *q = zero.data();
+        if (c) { rt::fillChunk(*c, rtMats, vox, coarse); v = vox; q = coarse; }
+        const int x0 = (cx * CX) & (rt::N - 1), z0 = (cz * CZ) & (rt::N - 1);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glActiveTexture(GL_TEXTURE0 + RT_VOX_UNIT);
+        glBindTexture(GL_TEXTURE_3D, rtVoxTex);
+        glTexSubImage3D(GL_TEXTURE_3D, 0, x0, z0, 0, CX, CZ, CY, GL_RED, GL_UNSIGNED_BYTE, v);
+        glActiveTexture(GL_TEXTURE0 + RT_COARSE_UNIT);
+        glBindTexture(GL_TEXTURE_3D, rtCoarseTex);
+        glTexSubImage3D(GL_TEXTURE_3D, 0, x0 / rt::BRICK, z0 / rt::BRICK, 0, CX / rt::BRICK, CZ / rt::BRICK, CY / rt::BRICK, GL_RED, GL_UNSIGNED_BYTE, q);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glActiveTexture(GL_TEXTURE0);
+        rt::Slot& sl = rtSlots[rt::slotIndex(cx, cz)];
+        sl.cx = cx; sl.cz = cz; sl.state = c ? 2 : 1;
+        sl.uid = c ? c->uid : 0u; sl.seq = c ? c->modSeq : 0u;
+        ++rtUploads;
+    }
+    // der Chunk hat ein neues Mesh oder ist nicht mehr gezeichnet: seine Stelle beim nächsten rtUpdate prüfen (übertragen wird
+    // nur, wenn sich seine Blöcke geändert haben; ein neues Mesh entsteht auch bei anderem Licht)
+    void rtDirty(int cx, int cz) {
+        rt::Slot& sl = rtSlots[rt::slotIndex(cx, cz)];
+        if (sl.cx == cx && sl.cz == cz && sl.state == 2) sl.state = 3;
+        else if (sl.cx == cx && sl.cz == cz && sl.state == 1) sl.state = 0;
+    }
+    // einmal je Bild, ganz am Anfang des Zeichnens (vor dem ersten Zeichenaufruf: eine Textur mitten im Bild zu ändern zwingt die
+    // Grafikeinheit, das angefangene Bild zu unterbrechen). true = im Bereich der Strahlen stimmt jede Stelle (sonst dieses Bild
+    // ohne Strahlen)
+    bool rtUpdate(int pcx, int pcz) {
+        rtEnsureTextures();
+        const int R = rt::REACH + 1;
+        int budget = rtBehind ? 28 : 6;
+        bool complete = true;
+        for (int ring = 0; ring <= R; ++ring)
+            for (int dz = -ring; dz <= ring; ++dz)
+                for (int dx = -ring; dx <= ring; ++dx) {
+                    if (std::max(std::abs(dx), std::abs(dz)) != ring) continue;
+                    const int cx = pcx + dx, cz = pcz + dz;
+                    rt::Slot& sl = rtSlots[rt::slotIndex(cx, cz)];
+                    const bool mine = sl.cx == cx && sl.cz == cz;
+                    const Chunk* c = world.find(cx, cz);
+                    const bool have = c && gpu.count(ckey(cx, cz)) != 0;  // erst mit Mesh: so erscheinen Block und Schatten zusammen
+                    if (mine && ((sl.state == 2 && have) || (sl.state == 1 && !have))) continue;
+                    if (mine && sl.state == 3 && have && sl.uid == c->uid && sl.seq == c->modSeq) { sl.state = 2; continue; }  // nur das Licht war neu
+                    const bool urgent = mine && sl.state == 3 && have;  // Block gesetzt oder abgebaut: noch in diesem Bild
+                    if (!urgent) {
+                        if (budget <= 0) { if (ring <= rt::REACH) complete = false; continue; }
+                        --budget;
+                    }
+                    rtWrite(cx, cz, have ? c : nullptr);
+                }
+        rtBehind = !complete;
+        if (rtLutVer != rtMats.version) {  // neue Materialien: Tabelle der Kacheln neu
+            static std::vector<uint8_t> px;
+            rtMats.lut(px);
+            glActiveTexture(GL_TEXTURE0 + RT_LUT_UNIT);
+            glBindTexture(GL_TEXTURE_2D, rtLutTex);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 4, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+            glActiveTexture(GL_TEXTURE0);
+            rtLutVer = rtMats.version;
+        }
+        return complete;
+    }
     bool contrastHigh = true;  // ab 2.06 Option KONTRAST: HOCH = Farbkurve und Vignette (kostet Leistung), NORMAL = wie bis 2.03; ab 2.11 Vorgabe HOCH
     bool gradeInBlit = false;  // Farbkurve schon beim Vergrößern des Zwischenbilds angewandt
     // Farbkurve über das fertige Weltbild: zwei Flächen über den ganzen Bildschirm, nur Mischen, ohne Textur
@@ -992,6 +1414,7 @@ struct Game {
         }
     }
     GLint uHand = -1, uTexAlpha = -1, uTexTint = -1, uTint = -1, uGhost = -1, uGamma = -1, uFade = -1, uNv = -1;
+    GLint uGhostN = -1;  // ab 2.19 Zahl der belegten Geisterlichter
     GLint uTime = -1, uCaveFog = -1, uWaterFog = -1, uUnder = -1, uWater = -1, uEmit = -1, uEmitAll = -1, uCamOpen = -1, uCut = -1;  // ab 1.79
     GLint uFlowCells = -1;  // ab 1.80
     GLint uWaterCell = -1;  // ab 2.16
@@ -2146,6 +2569,7 @@ struct Game {
                 if (std::sscanf(line, "lod=%d", &v) == 1) lodOn = v != 0;  // ab 1.99
                 if (std::sscanf(line, "contrast=%d", &v) == 1) contrastHigh = v != 0;  // ab 2.06
                 if (std::sscanf(line, "shadows=%d", &v) == 1) shadowsOn = v != 0;  // ab 2.13
+                if (std::sscanf(line, "raytracing=%d", &v) == 1) rtOn = v != 0;  // ab 2.19
                 if (std::sscanf(line, "mapplayers=%d", &v) == 1) mapShowPlayers = v != 0;  // ab 2.04
                 if (std::strncmp(line, "name=", 5) == 0) {  // ab 2.03 Name im Mehrspieler
                     std::string nm(line + 5);
@@ -2187,6 +2611,7 @@ struct Game {
         std::fprintf(f, "lod=%d\n", lodOn ? 1 : 0);  // ab 1.99
         std::fprintf(f, "contrast=%d\n", contrastHigh ? 1 : 0);  // ab 2.06
         std::fprintf(f, "shadows=%d\n", shadowsOn ? 1 : 0);  // ab 2.13
+        std::fprintf(f, "raytracing=%d\n", rtOn ? 1 : 0);  // ab 2.19
         if (!playerName.empty()) std::fprintf(f, "name=%s\n", playerName.c_str());  // ab 2.03
         std::fprintf(f, "mapplayers=%d\n", mapShowPlayers ? 1 : 0);  // ab 2.04
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, perfLevel, texRotate ? 1 : 0, invertLook ? 1 : 0);
@@ -2290,6 +2715,99 @@ struct Game {
     }
 
     // ----- EGL -----
+    // ab 2.19: das Welt-Programm samt seinen Abkömmlingen (ohne discard, ferne Landschaft) bauen, alle Orte holen und die festen
+    // Werte setzen. Eigene Funktion (vorher Teil von initGL), weil die Programme beim Umschalten von RAYTRACING neu gebaut werden:
+    // mit oder ohne den Strahlen-Code (rtProg, siehe worldFsSource).
+    void initWorldPrograms() {
+        if (progWorld) glDeleteProgram(progWorld);
+        if (progSolid) glDeleteProgram(progSolid);
+        for (LodProg& L : lodProg) { if (L.prog) glDeleteProgram(L.prog); L = LodProg(); }
+        progSolid = 0;
+        progWorld = buildProgram(worldVsSource().c_str(), worldFsSource().c_str());
+        if (rtProg) {  // kann das Gerät die Fassung mit Strahlen nicht übersetzen: ohne weiter, die Einstellung geht aus
+            GLint ok = 0;
+            glGetProgramiv(progWorld, GL_LINK_STATUS, &ok);
+            if (!ok) {
+                LOGE("RAYTRACING: Shader auf diesem Geraet nicht moeglich, ausgeschaltet");
+                glDeleteProgram(progWorld);
+                rtProg = false; rtOn = false;
+                progWorld = buildProgram(worldVsSource().c_str(), worldFsSource().c_str());
+            }
+        }
+        initSolidProgram();  // ab 1.96
+        initLodPrograms();   // ab 2.10
+        uMvp = glGetUniformLocation(progWorld, "u_mvp");
+        uPosScale = glGetUniformLocation(progWorld, "u_posScale");
+        uPosOff = glGetUniformLocation(progWorld, "u_posOff");
+        glUseProgram(progWorld);
+        glUniform1f(uPosScale, 1.f);  // Vorgabe: Ecken in Weltkoordinaten (Tiere, Hand, Teilchen)
+        glUniform3f(uPosOff, 0.f, 0.f, 0.f);
+        uCam = glGetUniformLocation(progWorld, "u_cam");
+        uHand = glGetUniformLocation(progWorld, "u_hand");
+        uGhost = glGetUniformLocation(progWorld, "u_ghost");
+        uGhostN = glGetUniformLocation(progWorld, "u_ghostN");  // ab 2.19
+        uGamma = glGetUniformLocation(progWorld, "u_gamma");
+        uNv = glGetUniformLocation(progWorld, "u_nv");  // ab 1.75
+        uTime = glGetUniformLocation(progWorld, "u_time");  // ab 1.79
+        uFlowCells = glGetUniformLocation(progWorld, "u_flowCells");  // ab 1.80
+        uWaterCell = glGetUniformLocation(progWorld, "u_waterCell");  // ab 2.16
+        uFlowCells2 = glGetUniformLocation(progWorld, "u_flowCells2"); uMistCell = glGetUniformLocation(progWorld, "u_mistCell");  // ab 1.81
+        uCaveFog = glGetUniformLocation(progWorld, "u_caveFog");
+        uWaterFog = glGetUniformLocation(progWorld, "u_waterFog");
+        uUnder = glGetUniformLocation(progWorld, "u_under");
+        uWater = glGetUniformLocation(progWorld, "u_water");
+        uEmit = glGetUniformLocation(progWorld, "u_emit");
+        uEmitAll = glGetUniformLocation(progWorld, "u_emitAll");
+        uCamOpen = glGetUniformLocation(progWorld, "u_camOpen");
+        uCut = glGetUniformLocation(progWorld, "u_cut");
+        uDith = glGetUniformLocation(progWorld, "u_dith"); uDLo = glGetUniformLocation(progWorld, "u_dLo"); uDHi = glGetUniformLocation(progWorld, "u_dHi");
+        uLodMaskOn = glGetUniformLocation(progWorld, "u_lodMaskOn"); uOrg = glGetUniformLocation(progWorld, "u_org");
+        uShadow = glGetUniformLocation(progWorld, "u_shadow"); uShL = glGetUniformLocation(progWorld, "u_shL"); uShPl = glGetUniformLocation(progWorld, "u_shPl");  // ab 2.13
+        uShMaxH = glGetUniformLocation(progWorld, "u_shMaxH");  // ab 2.15
+        glUniform1i(glGetUniformLocation(progWorld, "u_shMap"), SHADOW_UNIT); glUniform1f(uShadow, 0.f);
+        glUniform1i(glGetUniformLocation(progWorld, "u_noise"), LOD_NOISE_UNIT); glUniform1i(glGetUniformLocation(progWorld, "u_lodMask"), LOD_MASK_UNIT);
+        glUniform1f(uDith, 0.f); glUniform1f(uDLo, 0.f); glUniform1f(uDHi, 1.f); glUniform1f(uLodMaskOn, 0.f);
+        glUniform1i(uEmit, 1);
+        glUniform1f(uCut, 0.5f); glUniform1f(uEmitAll, 1.f); glUniform1f(uCamOpen, 1.f);
+        glUniform1f(uUnder, 0.f); glUniform1f(uWater, 0.f); glUniform1f(uTime, 0.f);
+        glUniform4f(uFlowCells, float(TILE_WATER_FALL % ATLAS_N), float(TILE_WATER_FALL / ATLAS_N), float(TILE_WATER_FLOW % ATLAS_N), float(TILE_WATER_FLOW / ATLAS_N));  // ab 1.80
+        glUniform2f(uWaterCell, float(TILE_WATER % ATLAS_N), float(TILE_WATER / ATLAS_N));  // ab 2.16
+        glUniform4f(uFlowCells2, float(TILE_SUD_FALL % ATLAS_N), float(TILE_SUD_FALL / ATLAS_N), float(TILE_SUD_FLOW % ATLAS_N), float(TILE_SUD_FLOW / ATLAS_N));  // ab 1.81
+        glUniform2f(uMistCell, float(TILE_SULFUR_MIST % ATLAS_N), float(TILE_SULFUR_MIST / ATLAS_N));
+        glUniform3f(uCaveFog, 0.032f, 0.027f, 0.024f); glUniform3f(uWaterFog, 0.045f, 0.18f, 0.27f);
+        {   // ab 1.74 Lichtfarben der Kunststofflampen (fest)
+            float lc[LAMP_LIGHTS * 3];
+            for (int c = 0; c < LAMP_LIGHTS; ++c) lampLightRGB(c, lc + 3 * c);
+            glUniform3fv(glGetUniformLocation(progWorld, "u_lampCol"), LAMP_LIGHTS, lc);
+        }
+        uFade = glGetUniformLocation(progWorld, "u_fade");
+        uTint = glGetUniformLocation(progWorld, "u_tint");
+        uFog = glGetUniformLocation(progWorld, "u_fogEnd");
+        uSky = glGetUniformLocation(progWorld, "u_sky");
+        uAmb = glGetUniformLocation(progWorld, "u_amb");
+        uTexW = glGetUniformLocation(progWorld, "u_tex");
+        uAlpha = glGetUniformLocation(progWorld, "u_alpha");
+        uWHor = glGetUniformLocation(progWorld, "u_hor"); uWZen = glGetUniformLocation(progWorld, "u_zen"); uWGlow = glGetUniformLocation(progWorld, "u_glow");  // ab 2.04
+        uWSunDir = glGetUniformLocation(progWorld, "u_sunDir"); uWGlowAmt = glGetUniformLocation(progWorld, "u_glowAmt"); uFogDir = glGetUniformLocation(progWorld, "u_fogDir");
+        uRt = uRtOrg = uRtBox = uRtL = uRtLN = -1;
+        if (rtProg) {  // ab 2.19
+            uRt = glGetUniformLocation(progWorld, "u_rt"); uRtOrg = glGetUniformLocation(progWorld, "u_rtOrg"); uRtBox = glGetUniformLocation(progWorld, "u_rtBox");
+            uRtL = glGetUniformLocation(progWorld, "u_rtL"); uRtLN = glGetUniformLocation(progWorld, "u_rtLN");
+            glUniform1i(uRtLN, 0);
+            glUniform1i(glGetUniformLocation(progWorld, "u_rtVox"), RT_VOX_UNIT);
+            glUniform1i(glGetUniformLocation(progWorld, "u_rtCoarse"), RT_COARSE_UNIT);
+            glUniform1i(glGetUniformLocation(progWorld, "u_rtLut"), RT_LUT_UNIT);
+            glUniform1f(uRt, 0.f);
+        }
+    }
+    // Einstellung RAYTRACING umschalten; die Programme werden vor dem nächsten Bild neu gebaut (siehe frame)
+    void setRaytracing(bool on) { rtOn = on; }
+    void applyRaytracing() {
+        if (!ready || rtProg == rtOn) return;
+        rtProg = rtOn;
+        initWorldPrograms();
+        if (!rtProg) rtFreeTextures();
+    }
     bool initGL(ANativeWindow* win) {
 #if defined(DVH_UWP)
         dpy = dvhUwpEglDisplay();  // ab 2.17 Xbox
@@ -2338,64 +2856,16 @@ struct Game {
         }
 #endif
 
-        progWorld = buildProgram(WORLD_VS, WORLD_FS);
-        initSolidProgram();  // ab 1.96
-        initLodPrograms();   // ab 2.10
-        uMvp = glGetUniformLocation(progWorld, "u_mvp");
-        uPosScale = glGetUniformLocation(progWorld, "u_posScale");
-        uPosOff = glGetUniformLocation(progWorld, "u_posOff");
-        glUseProgram(progWorld);
-        glUniform1f(uPosScale, 1.f);  // Vorgabe: Ecken in Weltkoordinaten (Tiere, Hand, Teilchen)
-        glUniform3f(uPosOff, 0.f, 0.f, 0.f);
-        uCam = glGetUniformLocation(progWorld, "u_cam");
-        uHand = glGetUniformLocation(progWorld, "u_hand");
-        uGhost = glGetUniformLocation(progWorld, "u_ghost");
-        uGamma = glGetUniformLocation(progWorld, "u_gamma");
-        uNv = glGetUniformLocation(progWorld, "u_nv");  // ab 1.75
-        uTime = glGetUniformLocation(progWorld, "u_time");  // ab 1.79
-        uFlowCells = glGetUniformLocation(progWorld, "u_flowCells");  // ab 1.80
-        uWaterCell = glGetUniformLocation(progWorld, "u_waterCell");  // ab 2.16
-        uFlowCells2 = glGetUniformLocation(progWorld, "u_flowCells2"); uMistCell = glGetUniformLocation(progWorld, "u_mistCell");  // ab 1.81
-        uCaveFog = glGetUniformLocation(progWorld, "u_caveFog");
-        uWaterFog = glGetUniformLocation(progWorld, "u_waterFog");
-        uUnder = glGetUniformLocation(progWorld, "u_under");
-        uWater = glGetUniformLocation(progWorld, "u_water");
-        uEmit = glGetUniformLocation(progWorld, "u_emit");
-        uEmitAll = glGetUniformLocation(progWorld, "u_emitAll");
-        uCamOpen = glGetUniformLocation(progWorld, "u_camOpen");
-        uCut = glGetUniformLocation(progWorld, "u_cut");
-        uDith = glGetUniformLocation(progWorld, "u_dith"); uDLo = glGetUniformLocation(progWorld, "u_dLo"); uDHi = glGetUniformLocation(progWorld, "u_dHi");
-        uLodMaskOn = glGetUniformLocation(progWorld, "u_lodMaskOn"); uOrg = glGetUniformLocation(progWorld, "u_org");
-        uShadow = glGetUniformLocation(progWorld, "u_shadow"); uShL = glGetUniformLocation(progWorld, "u_shL"); uShPl = glGetUniformLocation(progWorld, "u_shPl");  // ab 2.13
-        uShMaxH = glGetUniformLocation(progWorld, "u_shMaxH");  // ab 2.15
-        glUniform1i(glGetUniformLocation(progWorld, "u_shMap"), SHADOW_UNIT); glUniform1f(uShadow, 0.f);
-        glUniform1i(glGetUniformLocation(progWorld, "u_noise"), LOD_NOISE_UNIT); glUniform1i(glGetUniformLocation(progWorld, "u_lodMask"), LOD_MASK_UNIT);
-        glUniform1f(uDith, 0.f); glUniform1f(uDLo, 0.f); glUniform1f(uDHi, 1.f); glUniform1f(uLodMaskOn, 0.f);
-        glUniform1i(uEmit, 1);
-        glUniform1f(uCut, 0.5f); glUniform1f(uEmitAll, 1.f); glUniform1f(uCamOpen, 1.f);
-        glUniform1f(uUnder, 0.f); glUniform1f(uWater, 0.f); glUniform1f(uTime, 0.f);
-        glUniform4f(uFlowCells, float(TILE_WATER_FALL % ATLAS_N), float(TILE_WATER_FALL / ATLAS_N), float(TILE_WATER_FLOW % ATLAS_N), float(TILE_WATER_FLOW / ATLAS_N));  // ab 1.80
-        glUniform2f(uWaterCell, float(TILE_WATER % ATLAS_N), float(TILE_WATER / ATLAS_N));  // ab 2.16
-        glUniform4f(uFlowCells2, float(TILE_SUD_FALL % ATLAS_N), float(TILE_SUD_FALL / ATLAS_N), float(TILE_SUD_FLOW % ATLAS_N), float(TILE_SUD_FLOW / ATLAS_N));  // ab 1.81
-        glUniform2f(uMistCell, float(TILE_SULFUR_MIST % ATLAS_N), float(TILE_SULFUR_MIST / ATLAS_N));
-        glUniform3f(uCaveFog, 0.032f, 0.027f, 0.024f); glUniform3f(uWaterFog, 0.045f, 0.18f, 0.27f);
-        {   // ab 1.74 Lichtfarben der Kunststofflampen (fest)
-            float lc[LAMP_LIGHTS * 3];
-            for (int c = 0; c < LAMP_LIGHTS; ++c) lampLightRGB(c, lc + 3 * c);
-            glUniform3fv(glGetUniformLocation(progWorld, "u_lampCol"), LAMP_LIGHTS, lc);
-        }
-        uFade = glGetUniformLocation(progWorld, "u_fade");
-        uTint = glGetUniformLocation(progWorld, "u_tint");
-        uFog = glGetUniformLocation(progWorld, "u_fogEnd");
-        uSky = glGetUniformLocation(progWorld, "u_sky");
-        uAmb = glGetUniformLocation(progWorld, "u_amb");
+        glu::reset();  // ab 2.19 Uniform-Speicher: neuer Kontext, neue Programme
+        progWorld = progSolid = 0;  // (Namen aus einem früheren Kontext gelten nicht mehr)
+        for (LodProg& L : lodProg) L = LodProg();
+        rtProg = rtOn;  // ab 2.19 RAYTRACING: Welt-Programme gleich in der passenden Fassung
+        initWorldPrograms();
         progUi = buildProgram(UI_VS, UI_FS);
         progBlit = buildProgram(BLIT_VS, BLIT_FS);  // ab 1.79
         uBlitTex = glGetUniformLocation(progBlit, "u_tex");
         uRes = glGetUniformLocation(progUi, "u_res");
         uColor = glGetUniformLocation(progUi, "u_color");
-        uTexW = glGetUniformLocation(progWorld, "u_tex");
-        uAlpha = glGetUniformLocation(progWorld, "u_alpha");
         uTexU = glGetUniformLocation(progUi, "u_tex");
         uUseTex = glGetUniformLocation(progUi, "u_useTex");
         uTexAlpha = glGetUniformLocation(progUi, "u_texAlpha");
@@ -2412,8 +2882,6 @@ struct Game {
         uSkZen = glGetUniformLocation(progSky, "u_zenith");
         uSkGlow = glGetUniformLocation(progSky, "u_glow");
         uSkGlowAmt = glGetUniformLocation(progSky, "u_glowAmt");
-        uWHor = glGetUniformLocation(progWorld, "u_hor"); uWZen = glGetUniformLocation(progWorld, "u_zen"); uWGlow = glGetUniformLocation(progWorld, "u_glow");  // ab 2.04
-        uWSunDir = glGetUniformLocation(progWorld, "u_sunDir"); uWGlowAmt = glGetUniformLocation(progWorld, "u_glowAmt"); uFogDir = glGetUniformLocation(progWorld, "u_fogDir");
         uBlitGain = glGetUniformLocation(progBlit, "u_gain"); uBlitOff = glGetUniformLocation(progBlit, "u_off");  // ab 2.05
         uBlitGamma = glGetUniformLocation(progBlit, "u_gammaInv");  // ab 2.18
 
@@ -2458,9 +2926,11 @@ struct Game {
 
         gpu.clear();  // neuer Kontext: alte Buffer sind weg
         shTex = 0; shTexFull = true;  // ab 2.13 Höhenkarte für die Schatten (die Werte bleiben, sie werden neu hochgeladen)
+        rtLoseGL();  // ab 2.19 ebenso die Texturen der Strahlen (werden neu gefüllt)
         lodLoseGL();  // ab 1.99 ebenso die LOD-Kacheln und -Texturen
         fbo = fboColor = fboDepth = 0; fboW = fboH = 0; fboOn = false; fboFailed = false;  // ab 1.79 Zwischenbild neu anlegen
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;  // Wolken neu aufbauen
+        skyVbo = skyIbo = 0;  // ab 2.19 Himmelsgitter ebenso
         loseStreamGL();  // ab 2.11
         // ab 1.67: auch der UI-Puffer gehört zum alten Kontext. Bis dahin blieb sein Name stehen und fiel nach dem Zurückkehren
         // in die App mit einem neu angelegten Puffer (Wolken, Wasser, Chunks) zusammen: die Oberfläche schrieb dann jedes Bild
@@ -2476,8 +2946,11 @@ struct Game {
         ready = false;
         gpu.clear();
         shTex = 0; shTexFull = true;  // ab 2.13
+        glu::reset();  // ab 2.19
+        rtLoseGL();
         lodLoseGL();
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;
+        skyVbo = skyIbo = 0;  // ab 2.19
         loseStreamGL();  // ab 2.11
         uiVbo = 0; uiVboCap = 0; mapTex = 0; mapTexVer = ~0u;
         for (auto& t : thumbTex) t = 0;
@@ -3596,6 +4069,7 @@ struct Game {
         for (auto& kv : gpu) freeChunk(kv.second);
         gpu.clear();
         shMap.clearAll(); shTexFull = true;  // ab 2.13
+        rtResetSlots();  // ab 2.19 (die Stellen der 3D-Textur gelten nicht mehr: sie werden neu geschrieben)
         pendingEdit.clear(); heldEdits.clear();
     }
 
@@ -9568,6 +10042,7 @@ struct Game {
         g.wcount = g.w.count();
         g.seq = std::max(g.seq, seq);
         shadowChunk(cx, cz);  // ab 2.13 Höhen für die geworfenen Schatten (bei jedem neuen Mesh, also auch nach Bauen und Abbauen)
+        rtDirty(cx, cz);      // ab 2.19 ebenso die Blöcke für die Strahlen (RAYTRACING)
     }
     // aus einem fertigen Mesh (Tests, Sonderfälle): erst packen, dann hochladen
     void upload(GpuChunk& g, const Mesh& m, int cx, int cz, uint64_t seq = 0) {
@@ -10272,6 +10747,7 @@ struct Game {
             if (!inMeshRange(cx - pcx, cz - pcz) && (!lodWasActive || it->second.realA <= 0.f)) {  // ab 1.97 kreisförmig; ab 1.99 erst nach dem Überblenden
                 freeChunk(it->second);
                 shadowUnload(cx, cz);  // ab 2.13
+                rtDirty(cx, cz);       // ab 2.19
                 it = gpu.erase(it);
             } else {
                 ++it;
@@ -13368,7 +13844,7 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 15, OPT_TABS = 3;  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 16, OPT_TABS = 3;  // ab 2.19 Schalter 15: Raytracing  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
@@ -13376,7 +13852,9 @@ struct Game {
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 2, 7, 11}, {3, 5, 6, 10, 12, 13, 14, 9}, {8}};  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
+        // ab 2.19 RAYTRACING (15) unter GRAFIK neben SCHATTEN; dafür steht die FPS-ANZEIGE (3) jetzt unter ALLGEMEIN bei Uhr und
+        // Koordinaten (GRAFIK bleibt bei zwei vollen Reihen)
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 3, 2, 7, 11}, {5, 6, 10, 12, 13, 15, 14, 9}, {8}};  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
         return T[t];
     }
     struct OptGeo {
@@ -13505,12 +13983,13 @@ struct Game {
         else if (i == 12) { name = "KONTRAST"; value = contrastHigh ? "HOCH" : "NORMAL"; }  // ab 2.06
         else if (i == 13) { name = "SCHATTEN"; value = shadowsOn ? "AN" : "AUS"; }  // ab 2.13
         else if (i == 14) { name = "AUTO-AUFLOESUNG"; value = dynResOn ? "AN" : "AUS"; }  // ab 2.18
+        else if (i == 15) { name = "RAYTRACING"; value = rtOn ? "AN" : "AUS"; }  // ab 2.19
         else { name = "BLICK UMKEHREN"; value = invertLook ? "AN" : "AUS"; }
     }
     bool optToggleOn(int i) const {
         switch (i) {
             case 0: return showCoords; case 1: return true; case 2: return autoJump; case 3: return showFps;
-            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; case 13: return shadowsOn; case 14: return dynResOn; default: return invertLook;
+            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; case 13: return shadowsOn; case 14: return dynResOn; case 15: return rtOn; default: return invertLook;
         }
     }
     // ab 1.48: feste Schriftgröße für eine Gruppe von Knöpfen. gen(out) liefert alle Texte, die dort je stehen können
@@ -13568,7 +14047,7 @@ struct Game {
             line(bxp + c, ty + c - d, bxp + c, ty + c + d, th, 1, 1, 1, 1.f);
         }
         const float togPx = stablePx([&](std::vector<std::string>& o) {  // alle Namen und alle möglichen Werte
-            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE", "LOD", "SPIELERNAME", "AUTO-AUFLOESUNG", "KONTRAST", "SCHATTEN", "HOCH", "MITTEL",
+            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE", "LOD", "SPIELERNAME", "AUTO-AUFLOESUNG", "KONTRAST", "SCHATTEN", "RAYTRACING", "HOCH", "MITTEL",
                                   "AN", "AUS", "DEUTSCH", "ENGLISCH", "MUSIK", "NORMAL", "IMMER"}) o.push_back(lang::tr(s));
         }, g.togW * 0.88f, std::floor(H * 0.0072f));
         for (int i = 0; i < OPT_TOGGLES; ++i) {  // Schalter (ab 1.97 alle grau)
@@ -13615,6 +14094,7 @@ struct Game {
                 else if (i == 12) contrastHigh = !contrastHigh;  // ab 2.06
                 else if (i == 13) shadowsOn = !shadowsOn;  // ab 2.13
                 else if (i == 14) { dynResOn = !dynResOn; dynPct = renderPct; }  // ab 2.18
+                else if (i == 15) setRaytracing(!rtOn);  // ab 2.19 (die Shader werden vor dem nächsten Bild neu gebaut)
                 else if (i == 11) { kbFor = 3; kbText = playerName; kbOpen = true; pad.fsel = -1; sfx.playFx(FX_CLICK, 0.6f); return; }  // ab 2.03 Name
                 else invertLook = !invertLook;  // ab 1.68
                 saveOptions();
@@ -15443,8 +15923,8 @@ struct Game {
     void setGhostLights(bool on) {
         constexpr int NL = 8;  // ab 1.64: acht Lichter, Geister und Quallen (Quallen leuchten wie Geister hellblau)
         float g[NL * 4] = {0};
+        int n = 0;  // ab 2.19 an den Shader: nur so viele Lichter rechnet er (die belegten stehen vorn)
         if (on) {
-            int n = 0;
             float d2[NL];
             for (float& v : d2) v = 1e9f;
             for (const Mob& m : mobs) {
@@ -15460,6 +15940,7 @@ struct Game {
             }
         }
         glUniform4fv(uGhost, NL, g);
+        glUniform1i(uGhostN, n);
     }
     // ===== ab 1.64: Verdeckungsprüfung =====
     // Breitensuche über die Abschnitte (16x16x16) ab dem Abschnitt der Kamera: weiter geht es nur durch Seiten, die im Abschnitt
@@ -15585,6 +16066,7 @@ struct Game {
     GLuint streamVbo = 0;
     size_t streamCap = 0, streamOff = 0;
     bool streamFresh = true;
+    bool streamMapOk = true;  // ab 2.19: glMapBufferRange geht (sonst glBufferSubData wie bis 2.18)
     int streamUploads = 0;  // (für Tests und die Leistungsanzeige)
     void streamVerts(const Vertex* v, size_t n, bool blue) {
         const size_t bytes = n * sizeof(Vertex);
@@ -15596,7 +16078,21 @@ struct Game {
             streamOff = 0;
             streamFresh = false;
         }
-        if (bytes) glBufferSubData(GL_ARRAY_BUFFER, GLintptr(streamOff), GLsizeiptr(bytes), v);
+        if (bytes) {
+            // ab 2.19: das Stück direkt in den noch unbenutzten Teil des Puffers schreiben, ohne Abgleich mit der Grafikeinheit
+            // (GL_MAP_UNSYNCHRONIZED). Bis 2.18 kam es mit glBufferSubData hinein: Der Puffer ist in diesem Bild aber schon von
+            // früheren Zeichenaufrufen in Gebrauch, und viele Treiber legen dafür jedes Mal eine Kopie des ganzen Puffers an oder
+            // warten auf die Grafikeinheit. Geht das Einblenden nicht, gilt wieder der alte Weg.
+            void* dst = streamMapOk ? glMapBufferRange(GL_ARRAY_BUFFER, GLintptr(streamOff), GLsizeiptr(bytes),
+                                                       GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT) : nullptr;
+            if (dst) {
+                std::memcpy(dst, v, bytes);
+                if (glUnmapBuffer(GL_ARRAY_BUFFER) == GL_FALSE) glBufferSubData(GL_ARRAY_BUFFER, GLintptr(streamOff), GLsizeiptr(bytes), v);
+            } else {
+                if (streamMapOk) { streamMapOk = false; while (glGetError() != GL_NO_ERROR) {} }
+                glBufferSubData(GL_ARRAY_BUFFER, GLintptr(streamOff), GLsizeiptr(bytes), v);
+            }
+        }
         const char* b = reinterpret_cast<const char*>(streamOff);
         const GLsizei st = sizeof(Vertex);
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, st, b + offsetof(Vertex, x));
@@ -15614,7 +16110,7 @@ struct Game {
     // Chunk- oder LOD-Puffer denselben Namen, schrieben Tiere, Hand und Teilchen jedes Bild ihre Ecken hinein -> riesige
     // verzerrte, bunte Dreiecke über dem ganzen Bild.
     void loseStreamGL() {
-        streamVbo = 0; streamCap = 0; streamOff = 0; streamFresh = true;
+        streamVbo = 0; streamCap = 0; streamOff = 0; streamFresh = true; streamMapOk = true;
         gpuT = GpuTimer();
     }
     void beginChunks() { glUniform1f(uPosScale, 1.f / PV_SCALE); dcPosOff = uPosOff; dcFade = uFade; }
@@ -15629,6 +16125,7 @@ struct Game {
 
     // Himmel: Sterne, Sonne und Mond als Flächen (hinter allem, was danach gezeichnet wird)
     // Himmelsfläche (ab 1.55): Verlauf vom Horizont nach oben, Morgen- und Abendrot; im Aschebiom grau wie bisher
+    GLuint skyVbo = 0, skyIbo = 0;  // ab 2.19 Gitter für den Himmelsverlauf
     void drawSkyGradient(const daynight::State& ds, V3 fwd, V3 up) {
         auto grey = [&](const float* c, float* o) {
             for (int i = 0; i < 3; ++i) o[i] = c[i];
@@ -15656,12 +16153,35 @@ struct Game {
         glUniform3f(uSkZen, zen[0], zen[1], zen[2]);
         glUniform3f(uSkGlow, ds.glow[0], ds.glow[1], ds.glow[2]);
         glUniform1f(uSkGlowAmt, ds.glowAmt * (1.f - ashSky));
-        static const float quad[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        // ab 2.19 ein Gitter statt einer Fläche: die Farbe entsteht je Ecke (siehe SKY_VS); das Gitter liegt fest auf der Grafikeinheit
+        constexpr int GX = SKY_GRID_X, GY = SKY_GRID_Y;
+        if (!skyVbo) {
+            std::vector<float> v;
+            v.reserve(size_t(GX + 1) * (GY + 1) * 2);
+            for (int j = 0; j <= GY; ++j)
+                for (int i = 0; i <= GX; ++i) { v.push_back(-1.f + 2.f * float(i) / GX); v.push_back(-1.f + 2.f * float(j) / GY); }
+            std::vector<uint16_t> ix;
+            ix.reserve(size_t(GX) * GY * 6);
+            for (int j = 0; j < GY; ++j)
+                for (int i = 0; i < GX; ++i) {
+                    const uint16_t a = uint16_t(j * (GX + 1) + i), b = uint16_t(a + 1), c = uint16_t(a + GX + 1), d = uint16_t(c + 1);
+                    ix.insert(ix.end(), {a, b, c, b, d, c});
+                }
+            glGenBuffers(1, &skyVbo);
+            glBindBuffer(GL_ARRAY_BUFFER, skyVbo);
+            glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(v.size() * sizeof(float)), v.data(), GL_STATIC_DRAW);
+            glGenBuffers(1, &skyIbo);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, skyIbo);
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(ix.size() * sizeof(uint16_t)), ix.data(), GL_STATIC_DRAW);
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, skyVbo);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, skyIbo);
         glEnableVertexAttribArray(0);
         glDisableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3); glDisableVertexAttribArray(4);
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void*)0);
+        glDrawElements(GL_TRIANGLES, GX * GY * 6, GL_UNSIGNED_SHORT, (void*)0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
         glDepthMask(GL_TRUE);
     }
     void drawSky(const daynight::State& ds, const float* proj, V3 fwd, V3 up, float camY) {
@@ -15986,6 +16506,11 @@ struct Game {
     }
     void render() {
         statDraws = 0; statTris = 0; statChunksDrawn = 0;  // ab 1.96 (Leistungsanzeige)
+        // ab 2.19 RAYTRACING: die Blöcke der Umgebung nachführen, bevor irgendetwas gezeichnet wird. Sind sie vollständig, zeichnet
+        // dieses Bild mit Strahlen (rtNow).
+        sulfurView = inSulfurNow();
+        rtNow = false;
+        if (rtProg && !sulfurView && !xray) { int rcx, rcz; playerChunk(rcx, rcz); rtNow = rtUpdate(rcx, rcz); }
         glViewport(insL, insB, W, H);  // ab 1.73 sicherer Bereich
         beginWorldTarget();  // ab 1.79 Renderqualität
         // ab 2.07: Ecken ohne eigenes Ecken-Schatten-Attribut (Tiere, Spieler, Gegenstand in der Hand, Partikel) bekommen 0 = kein
@@ -16123,8 +16648,23 @@ struct Game {
         faceCam = cam;  // ab 2.13 Richtungsgruppen: nötige sofort, überflüssige höchstens 4 Chunks je Bild
         updateFaceClasses(todo, 4);
         updateFaceClasses(fading, 0);
+        // ab 2.19 RAYTRACING (rtNow, siehe oben): die Schatten gehen durch die echten Blöcke (auch ohne die Einstellung SCHATTEN),
+        // stehendes Wasser spiegelt
+        if (rtProg) {
+            glUniform1f(uRt, rtNow ? 1.f : 0.f);
+            if (rtNow) {
+                auto wrap = [](float v) { const int i = int(v) % rt::N; return float(i < 0 ? i + rt::N : i); };
+                glUniform3f(uRtOrg, wrap(rOrg[0]), 0.f, wrap(rOrg[2]));
+                glUniform3f(uRtBox, pos.x - rOrg[0], pos.z - rOrg[2], rt::CLIP);
+                glUniform2f(uShPl, pos.x, pos.z);
+                glUniform1f(uShMaxH, std::min(shadowMaxHeight(pos.x, pos.z), float(CY)));
+                rtGatherLights(cam);  // Schatten im Licht der nächsten Lichtquellen
+                glUniform4fv(uRtL, RT_LIGHTS, rtLights);
+            }
+            glUniform1i(uRtLN, rtNow ? rtLightN : 0);
+        }
         shStrNow = 0.f;  // ab 2.13 geworfene Schatten (nicht in der Schwefeltiefe: dort gibt es keinen Himmel)
-        if (shadowsOn && !sulfurView && !xray) {
+        if ((shadowsOn || rtNow) && !sulfurView && !xray) {
             float sun[3], L[3];
             daynight::sunDir(worldTime, sun);
             shStrNow = shadowmap::lightFor(sun, L);
@@ -16135,7 +16675,7 @@ struct Game {
                 glActiveTexture(GL_TEXTURE0);
                 glUniform3f(uShL, L[0], L[1], L[2]);
                 glUniform2f(uShPl, pos.x, pos.z);
-                glUniform1f(uShMaxH, shadowMaxHeight(pos.x, pos.z));
+                glUniform1f(uShMaxH, std::min(shadowMaxHeight(pos.x, pos.z), float(CY)));
             }
         }
         glUniform1f(uShadow, shStrNow);
@@ -16368,6 +16908,7 @@ struct Game {
             if (thumbNextT == 0.0 && !menuAfterThumb) thumbNextT = clockT + 8.0;  // nicht gleich beim Betreten (Chunks laden noch)
             else { captureThumb(); thumbNextT = clockT + 60.0; }
         }
+        if (rtProg) glUniform1i(uRtLN, 0);  // ab 2.19: die Hand hat eigene Koordinaten (keine Strahlen zu Lichtquellen der Welt)
         if (!invOpen && !dead && !thirdPersonOn()) draw3DHand(sky);  // Gegenstand in der Hand, räumlich, vor allem anderen
         gradeInBlit = false;
         endWorldTarget();  // ab 1.79
@@ -16458,6 +16999,9 @@ struct Game {
         glDisableVertexAttribArray(0);
     }
 
+#ifdef DVH_DEV
+#include "dev/DevHook.inc"  // nur Entwickler-Builds: Befehle und Messungen (siehe dort)
+#endif
     void frame() {
         if (g_audioLost.exchange(false) && astream) { closeAudio(); startAudio(); }  // ab 1.72: Ausgabe gewechselt
         double t = now();
@@ -16485,6 +17029,10 @@ struct Game {
             glDisable(GL_SCISSOR_TEST);
         }
         padFrame(dt);
+#ifdef DVH_DEV
+        devTick(dt);
+#endif
+        applyRaytracing();  // ab 2.19: wurde RAYTRACING umgeschaltet, die Welt-Programme jetzt neu bauen
         if (mode == Mode::PLAY) {
             if (needsSave && t - lastSaveT > 30.0) saveGame();  // Autosave alle 30 s nach Änderungen
             const double t1 = now();
@@ -16499,8 +17047,12 @@ struct Game {
             gpuTimerBegin();  // ab 2.09 Zeit auf dem Grafikchip (nur mit Leistungsanzeige)
             dynResUpdate(frameT);  // ab 2.18
             render();
-            perfAdd(t - perfLastFrameT, t2 - t1, t3 - t2, now() - t3);  // ab 1.96 Leistungsanzeige
+            const double renT = now() - t3;
+            perfAdd(t - perfLastFrameT, t2 - t1, t3 - t2, renT);  // ab 1.96 Leistungsanzeige
             perfLastFrameT = t;
+#ifdef DVH_DEV
+            devFrame(frameT, t2 - t1, t3 - t2, renT);
+#endif
             if (menuAfterThumb) goMenu();  // ab 1.70: Vorschaubild ist aufgenommen
         } else {
             setSwimLoop(0.f);  // im Menü kein Schwimmgeräusch
