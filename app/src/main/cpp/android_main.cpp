@@ -55,6 +55,7 @@
 #include "Balloon.h"
 #include "Skins.h"  // ab 1.74 Skin-Editor
 #include "Player.h"
+#include "Dance.h"  // ab 2.23 Tänze
 #include "WorldMap.h"
 #include "Lod.h"  // ab 1.99 Detailstufen ferner Landschaft
 #include "ShadowMap.h"  // ab 2.13 geworfene Schatten über eine Höhenkarte
@@ -1163,6 +1164,9 @@ struct GpuChunk {
     double born = -1;             // ab 1.55: Zeit des ersten Hochladens (sanftes Einblenden)
     float realA = 0.f;            // ab 1.99 mit LOD: wie weit der echte Chunk das LOD ersetzt (0..1, Überblendung)
     bool skyFade = false;         // ab 2.00 mit LOD: ohne LOD dahinter wie früher aus der Himmelsfarbe einblenden
+#ifdef DVH_OKTA
+    uint8_t okta = 0;             // Stumpfhollow: dieses Mesh ist aus abgestumpften Oktaedern gebaut (1) oder aus Würfeln (0)
+#endif
 };
 
 // Sichtkegel (Frustum) aus der Kameramatrix: 6 Ebenen; ein Quader ist sichtbar, wenn er vor allen Ebenen liegt
@@ -2129,7 +2133,15 @@ struct Game {
     std::vector<Balloon> otherBalloons;  // ab 1.85 Ballons und Flöße der anderen Welt
     bool ridingRaft() const { return riding >= 0 && riding < int(balloons.size()) && balloons[size_t(riding)].isRaft(); }  // ab 1.74
     int camMode = 0;  // ab 1.61 Außenperspektive (Knopf neben dem Inventar-Knopf); ab 1.62: 0 Ich-Sicht, 1 von hinten, 2 von vorn
-    bool thirdPersonOn() const { return camMode != 0; }
+    // ab 2.23 Tänze (core/Dance.h): Knopf im Inventar oder Steuerkreuz unten; die Kamera fährt heraus und kreist um die Figur
+    int danceId = -1;        // dieser Tanz läuft (-1 = keiner)
+    int dancePadNext = 0;    // Steuerkreuz unten: der nächste Tanz der Reihe
+    double danceT0 = 0.0;    // Beginn des Tanzes
+    float danceCam = 0.f;    // wie weit die Kamera herausgefahren ist (0..1; fährt nach dem Tanz zurück)
+    float danceOrbit = 0.f;  // Winkel der Kamera um die Figur (0 = hinter ihr)
+    bool danceMenu = false;  // Auswahl der Tänze ist offen (über dem Inventar)
+    int danceSel = 0;        // darin mit dem Controller gewählt
+    bool thirdPersonOn() const { return camMode != 0 || danceCam > 0.f; }
     int riding = -1;
     bool seated = false; int seatX = 0, seatY = 0, seatZ = 0;  // ab 1.69: sitzt auf einem Stuhl, Hocker, einer Bank oder Couch
     int sawKind = FK_CHAIR, sawWood = 0;                       // ab 1.69: im Sägetisch gewähltes Möbel
@@ -2580,6 +2592,10 @@ struct Game {
         // über MENU im Inventar. Steuerkreuz oben wechselt die Perspektive, die Ansicht-Taste öffnet gleich die Karte.
         if (pp(PB_START)) { sfx.playFx(FX_CLICK, 0.5f); releaseAll(); optFromGame = true; openOptions(); pad.fsel = -1; return; }
         if (pp(PB_UP)) { camMode = (camMode + 1) % 3; sfx.playFx(FX_CLICK, 0.5f); }
+        if (pp(PB_DOWN)) {  // ab 2.23 Steuerkreuz unten: tanzen (jedes Mal der nächste Tanz) bzw. aufhören
+            if (danceId >= 0) stopDance();
+            else { startDance(dancePadNext); dancePadNext = (dancePadNext + 1) % dance::COUNT; }
+        }
         if (pp(PB_SELECT)) { sfx.playFx(FX_CLICK, 0.5f); openInventory(); openMap(); }
     }
     // ----- Inventar per Controller: linker Stick oder Steuerkreuz springt von Feld zu Feld -----
@@ -2592,20 +2608,29 @@ struct Game {
 #else
     static constexpr bool kTouchUi = true;
 #endif
-    static constexpr int INV_EXTRA = 6;
+    static constexpr int INV_EXTRA = 7;  // (ab 2.23: 6 = Tänze)
     // ab 2.18 Ziele neben den Plätzen im Inventar (Bildschirmmaße): 0 MENU, 1 KARTE, 2 Einstellungen, 3 Handbuch, 4 Perspektive,
     // 5 Inventar-Knopf (schließt)
     bool invExtraRect(int k, float& x, float& y, float& w, float& h) const {
         if (k == 0) { menuBtnRect(x, y, w, h); return true; }
         if (k == 1) { mapBtnRect(x, y, w, h); return true; }
         if (k < 0 || k >= INV_EXTRA) return false;
-        const float cx = k == 2 ? optBtnX() : k == 3 ? hbBtnX() : k == 4 ? camBtnX() : bagX(), r = bagR() * 1.1f;
+        const float cx = k == 2 ? optBtnX() : k == 3 ? hbBtnX() : k == 4 ? camBtnX() : k == 6 ? danceBtnX() : bagX(), r = bagR() * 1.1f;
         x = cx - r; y = bagY() - r; w = h = 2.f * r;
         return true;
     }
     bool padSlotNav() const { return mode == Mode::PLAY && invOpen && !mapOpen && screenMode != 4 && screenMode != 9 && padRecent(); }
     static bool padSelectable(const UiSlot& u) { return (u.kind >= 0 && u.kind <= 4) || (u.kind >= 6 && u.kind <= 16); }
     void padInventory() {
+        if (danceMenu) {  // ab 2.23 Auswahl der Tänze: Steuerkreuz oder Stick wählt, A tanzt, B schließt
+            const int dir = padNavDir();
+            if (dir == 0 || dir == 1) danceSel ^= 1;
+            else if (dir == 2) danceSel = (danceSel + 2) % dance::COUNT;
+            else if (dir == 3) danceSel = (danceSel + dance::COUNT - 2) % dance::COUNT;
+            if (padPressed(PB_A)) startDance(danceSel);
+            else if (padPressed(PB_B)) { danceMenu = false; sfx.playFx(FX_CLICK, 0.4f); }
+            return;
+        }
         if (mapOpen) {  // ab 1.56 Karte: Stick verschiebt, LB/RB zoomen, X zum Spieler, B zurück
             const float lx = padDead(pad.lx), ly = padDead(pad.ly), z = mapScreenZoom();
             mapCX += lx * H * 0.02f / z; mapCZ += ly * H * 0.02f / z;
@@ -3133,6 +3158,9 @@ struct Game {
         lowPerf = perfLevel > 0;  // ab 2.07
         g_simpleLeaves = lowPerf;  // ab 1.67
         g_opaqueLeaves = perfLevel >= 2;  // ab 2.07 HOCH: Laub ohne Löcher
+#ifdef DVH_OKTA
+        g_oktaR = perfLevel >= 2 ? 2 : (perfLevel == 1 ? 3 : 4);  // Stumpfhollow: mit dem LEISTUNGSMODUS weniger Chunks aus Oktaedern
+#endif
         g_texRotate = texRotate;
         sfx.mixer.setVolume(volumePct / 100.f);
         sfx.mixer.setMusicVolume(musicPct / 100.f);
@@ -5546,6 +5574,11 @@ struct Game {
             }
         }
         padPlay(dt, breakHeld);  // Controller (falls benutzt)
+        // ab 2.23 Tänze: enden, sobald man läuft, springt, abbaut oder das Inventar öffnet. Die Kamera fährt weich heraus und
+        // kreist; nach dem Tanz schwenkt sie zurück hinter die Figur und fährt wieder hinein.
+        if (danceId >= 0 && (moveX * moveX + moveY * moveY > 0.02f || jumpHeld || breakHeld || invOpen || dead || riding >= 0)) stopDance();
+        if (danceId >= 0) { danceCam = std::min(1.f, danceCam + dt / 0.7f); danceOrbit += dt * 0.45f; }
+        else if (danceCam > 0.f) { danceCam = std::max(0.f, danceCam - dt / 0.5f); if (danceCam <= 0.f) danceOrbit = 0.f; }
         if (breakHeld && !invOpen && swingPh >= 1.f) swingPh = 0.f;  // beim Abbauen schlägt die Hand immer wieder
         if (swingPh < 1.f) swingPh = std::min(1.f, swingPh + dt / 0.30f);  // ein Schlag dauert 0,3 s
 
@@ -6681,6 +6714,7 @@ struct Game {
         if (pts > 0 && inv.wearArmor(amount)) sfx.play(SM_STONE, SK_BREAK, 0.9f);  // ein Rüstungsteil ist zerbrochen
         lastHurtT = clockT;
         hurtFlash = 1.f;
+        if (danceId >= 0) stopDance();  // ab 2.23
         landDip = std::max(landDip, 0.06f);
         sfx.play(SM_DIRT, SK_LAND, 1.f);
         needsSave = true;
@@ -9670,6 +9704,67 @@ struct Game {
         }
         return eye + dir * d;
     }
+    // ----- ab 2.23 Tänze -----
+    void startDance(int id) {
+        if (dead || mode != Mode::PLAY || riding >= 0) return;
+        danceId = ((id % dance::COUNT) + dance::COUNT) % dance::COUNT;
+        danceT0 = now();
+        danceMenu = false;
+        if (invOpen) closeInventory();
+        sfx.playFx(FX_CLICK, 0.6f);
+    }
+    void stopDance() {
+        danceId = -1;
+        danceOrbit = std::remainder(danceOrbit, 6.2831853f);  // auf dem kürzeren Weg zurück hinter die Figur
+    }
+    // Haltung der eigenen Figur gerade jetzt (nullptr = tanzt nicht); die ersten 0,35 s gleitet sie in den Tanz hinein
+    const PlayerPose* dancePoseNow(PlayerPose& buf) const {
+        if (danceId < 0) return nullptr;
+        const float t = float(now() - danceT0);
+        buf = dance::pose(danceId, t);
+        playerPoseScale(buf, dance::ease(t / 0.35f));
+        return &buf;
+    }
+    // Kamera beim Tanzen: Sie springt hinter den Kopf der Figur (nie durch ihn hindurch), fährt von dort heraus und nach oben
+    // und wandert langsam im Kreis um die Figur; nie in einen Block hinein. danceCam (0..1) ist, wie weit sie draußen ist.
+    // Ist in der gewünschten Richtung kein Platz (Höhle, Haus, Gang), nimmt sie die Richtung mit dem meisten Platz: erst
+    // dieselbe flacher, dann ringsum in Achtelschritten, zuletzt steil von oben.
+    void danceCamera(V3 eye, V3& cam, V3& look) const {
+        const float e = dance::ease(danceCam), a0 = yaw + danceOrbit * e, el0 = 0.36f * e;
+        const V3 chest{pos.x, pos.y + 1.0f, pos.z};
+        const V3 target = eye + (chest - eye) * e;
+        const float want = 0.95f + 2.15f * e;  // bis 3,1 Blöcke: die Figur füllt gut ein Drittel der Bildhöhe
+        auto dirOf = [](float a, float el) { return V3{-std::sin(a) * std::cos(el), std::sin(el), std::cos(a) * std::cos(el)}; };
+        auto freeDist = [&](const V3& dir) {
+            float d = 0.f;
+            while (d < want) {
+                const float nd = d + 0.1f;
+                const V3 p = target + dir * nd;
+                static const float O[7][3] = {{0, 0, 0}, {0.2f, 0, 0}, {-0.2f, 0, 0}, {0, 0.2f, 0}, {0, -0.2f, 0}, {0, 0, 0.2f}, {0, 0, -0.2f}};
+                bool hit = false;
+                for (int k = 0; k < 7 && !hit; ++k)
+                    if (solid((int)std::floor(p.x + O[k][0]), (int)std::floor(p.y + O[k][1]), (int)std::floor(p.z + O[k][2]))) hit = true;
+                if (hit) break;
+                d = nd;
+            }
+            return d;
+        };
+        V3 best = dirOf(a0, el0);
+        float bestD = freeDist(best);
+        for (int k = 1; k < 18 && bestD < want - 0.05f; ++k) {
+            V3 dir;
+            if (k == 17) dir = dirOf(a0, 1.25f * e);
+            else {
+                // k = 1: dieselbe Richtung flacher; dann je Achtelkreis nach links und rechts (bis gegenüber), erst so hoch, dann flach
+                const float az = a0 + ((k / 2) % 2 ? -1.f : 1.f) * float(k < 2 ? 0 : (k / 2 + 1) / 2) * 0.7853982f;
+                dir = dirOf(az, (k % 2) ? 0.05f * e : el0);
+            }
+            const float d = freeDist(dir);
+            if (d > bestD + 0.05f) { bestD = d; best = dir; }
+        }
+        cam = target + best * std::max(0.3f, bestD);
+        look = normalize(target - cam);
+    }
     // ===== Tiere: ab 1.66 wieder auf dem Prozessor gebaut (wie bis 1.64), aber gebündelt =====
     // 1.65 hatte die Tiere als Instanzen auf der Grafikkarte; auf manchen Handys zerfiel das zu riesigen, sich drehenden
     // Flächen mit Tier-Texturen. Jetzt werden alle Tiere einer Färbung (normal, getroffen, vergiftet) in einen Puffer gebaut
@@ -9753,8 +9848,11 @@ struct Game {
             approxLight(pos.x, pos.y + 1.f, pos.z, light, torchL, blueL);
             const size_t v0 = V.size();
             const float tl = std::max(torchL, handLightKind() > 0.f ? 0.5f : 0.f);
-            const Stack& held = inv.slots[selected];
-            playerMesh(pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, light, V, tl, !held.empty());
+            PlayerPose dposeBuf;
+            const PlayerPose* dpose = dancePoseNow(dposeBuf);  // ab 2.23: tanzt gerade
+            static const Stack noStack{};
+            const Stack& held = dpose ? noStack : inv.slots[selected];  // beim Tanzen sind die Hände leer
+            playerMesh(pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, light, V, tl, !held.empty(), dpose);
             {   // ab 1.67: Rüstung sichtbar
                 int at[4];
                 for (int k = 0; k < 4; ++k) { ArmorInfo ai; at[k] = (!inv.armor[k].empty() && armorInfo(inv.armor[k].type, ai)) ? TILE_ITEM0 + 131 + ai.tier : -1; }
@@ -9763,10 +9861,10 @@ struct Game {
                 bool anyShine = false;
                 const int frame = int(clockT * 6.0) & 3;
                 for (int k = 0; k < 4; ++k) { const bool u = at[k] >= 0 && armorUnbreakable(inv.armor[k]); plain[k] = u ? -1 : at[k]; shine[k] = u ? TILE_ENCH0 + (at[k] - TILE_ITEM0 - 131) * 4 + frame : -1; anyShine |= u; }
-                playerArmorMesh(plain, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, light, V, tl, !held.empty());
+                playerArmorMesh(plain, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, light, V, tl, !held.empty(), dpose);
                 if (anyShine) {
                     const size_t s0 = V.size();
-                    playerArmorMesh(shine, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, light, V, tl, !held.empty());
+                    playerArmorMesh(shine, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, light, V, tl, !held.empty(), dpose);
                     const float t = float(clockT);
                     for (size_t k = s0; k < V.size(); ++k) {
                         Vertex& v = V[k];
@@ -10087,6 +10185,7 @@ struct Game {
     }
 
     void doPlace(bool attack = true) {
+        if (danceId >= 0) { stopDance(); return; }  // ab 2.23: ein Tippen beendet den Tanz
         EditRecord rec{world};
         lastEditT = now();
         if (!inv.slots[selected].empty() && inv.slots[selected].type == SLINGSHOT) { shootSlingshot(); return; }  // ab 1.61
@@ -11186,6 +11285,9 @@ struct Game {
                 if (it == gpu.end() && r.mesh.mask != 0xFF) return;  // Teil-Mesh ohne vorhandenes Mesh: nichts zu ersetzen
                 GpuChunk& g = gpu[k];
                 upload(g, r.packed, r.mesh.vis, r.cx, r.cz, r.seq);  // je Abschnitt nur, wenn neuer (ab 2.08 schon gepackt)
+#ifdef DVH_OKTA
+                if (r.mesh.mask == 0xFF) g.okta = r.okta;  // (Teil-Meshes werden in der Bauart des vorhandenen gebaut)
+#endif
                 mapPending.insert(k);  // ab 1.56: erkundet -> auf die Karte (ab 1.66 gesammelt, siehe flushMap)
                 if (g.born < 0) g.born = now();
             };
@@ -11265,6 +11367,14 @@ struct Game {
             }
             auto it = gpu.find(k);
             const bool hasMesh = it != gpu.end();
+#ifdef DVH_OKTA
+            // Stumpfhollow: nahe Chunks aus Oktaedern, ferne aus Würfeln. Wechselt ein Chunk die Seite (mit einem Chunk Spielraum,
+            // damit er an der Grenze nicht ständig neu gebaut wird), wird er ganz neu gebaut.
+            const bool oktaCur = hasMesh && it->second.okta != 0;
+            const int oktaD = std::max(std::abs(cx - pcx), std::abs(cz - pcz)), oktaR = g_oktaR.load(std::memory_order_relaxed);
+            const bool oktaNew = oktaD < (oktaCur ? oktaR + 1 : oktaR) && oktaR > 0;
+            if (hasMesh && oktaNew != oktaCur && !pendingMesh.count(k) && !pendingEdit.count(k)) { c.dirty = true; c.dirtyMask = 0; }
+#endif
             if (hasMesh && !c.dirty) continue;
             const bool near = std::abs(cx - pcx) <= 1 && std::abs(cz - pcz) <= 1;
             // Änderungen direkt beim Spieler (Abbauen, Setzen): ab 1.65 nicht mehr im Haupt-Thread, sondern im eigenen Vorrang-Thread,
@@ -11277,6 +11387,9 @@ struct Game {
                 if (pendingEdit.count(k)) continue;  // läuft gerade; danach gleich noch einmal (dirty bleibt)
                 const uint8_t mask = c.dirtyMask ? c.dirtyMask : uint8_t(0xFF);
                 MeshJob j{cx, cz, genEpoch, ++meshSeq, MeshSource::snapshot(world, cx, cz, &snapCache), mask};
+#ifdef DVH_OKTA
+                j.okta = oktaCur ? 1 : 0;  // in der Bauart des vorhandenen Meshes (ein Wechsel kommt danach über den normalen Weg)
+#endif
                 workers.edit.push(std::move(j));
                 pendingEdit.insert(k);
                 c.dirty = false; c.dirtyMask = 0;
@@ -11294,8 +11407,17 @@ struct Game {
             if (hasMesh && !remeshSettled(k, c)) continue;  // ab 1.66: Änderungen bündeln
             if (hasMesh && remeshBudget <= 0) continue;
             if (hasMesh) { --remeshBudget; remeshWait.erase(k); }
+#ifdef DVH_OKTA
+            const uint8_t mask = hasMesh && c.dirtyMask && oktaNew == oktaCur ? c.dirtyMask : uint8_t(0xFF);
+            {
+                MeshJob oj{cx, cz, genEpoch, ++meshSeq, MeshSource::snapshot(world, cx, cz, &snapCache), mask};
+                oj.okta = oktaNew ? 1 : 0;
+                workers.pushMesh(std::move(oj));
+            }
+#else
             const uint8_t mask = hasMesh && c.dirtyMask ? c.dirtyMask : uint8_t(0xFF);  // ab 1.65: nur geänderte Abschnitte
             workers.pushMesh(MeshJob{cx, cz, genEpoch, ++meshSeq, MeshSource::snapshot(world, cx, cz, &snapCache), mask});
+#endif
             pendingMesh.insert(k);
             ++meshFlight;
             c.dirty = false; c.dirtyMask = 0;
@@ -11852,6 +11974,7 @@ struct Game {
     float camBtnX() const { return bagX() - bagR() * 2.5f; }
     float hbBtnX() const { return camBtnX() - bagR() * 2.5f; }  // ab 1.72 Handbuch-Knopf links neben dem Perspektive-Knopf
     float optBtnX() const { return hbBtnX() - bagR() * 2.5f; }  // ab 1.73 Zahnrad (Einstellungen) links neben dem Handbuch-Knopf
+    float danceBtnX() const { return optBtnX() - bagR() * 2.5f; }  // ab 2.23 Tänze, links neben dem Zahnrad
     // ab 1.61: Aussteigen-Knopf über der Höhensteuerung (nur im Ballon)
     float exitBtnX() const { return jumpX(); }
     float altPx() const { return std::max(1.f, std::floor(jumpR() * 2.6f / 23.f)); }  // Pixelgröße der Höhensteuerung
@@ -12860,6 +12983,48 @@ struct Game {
             for (int i = 0; i < 11; ++i)
                 if (GEAR[j][i] == '#') rect(gx + i * p, gy + j * p, p, p, 0.74f, 0.79f, 0.93f, 0.85f);
     }
+    // ab 2.23 Tänze: Knopf mit einer Figur, die die Arme hochwirft (nur bei geöffnetem Inventar), und die Auswahl dahinter
+    void drawDanceButton() {
+        const float r = bagR() * 0.95f, x = danceBtnX() - r, y = bagY() - r, sz = 2 * r;
+        panelBox(x, y, sz, sz, danceMenu ? 0.95f : 0.65f);
+        static const char* FIG[11] = {"#...###...#", "#...###...#", ".#..###..#.", "..#######..", "....###....", "....###....", "....###....", "...##.##...",
+                                      "..##...##..", ".##.....##.", "..........."};
+        const float p = std::max(1.f, std::floor(sz * 0.62f / 11.f)), gx = danceBtnX() - p * 5.5f, gy = bagY() - p * 5.f;
+        for (int j = 0; j < 11; ++j)
+            for (int i = 0; i < 11; ++i)
+                if (FIG[j][i] == '#') rect(gx + i * p, gy + j * p, p, p, 0.74f, 0.79f, 0.93f, danceMenu ? 1.f : 0.85f);
+    }
+    void danceMenuRect(int i, float& x, float& y, float& w, float& h) const {  // acht Knöpfe in zwei Spalten, mittig
+        w = std::min(W * 0.34f, H * 0.62f); h = H * 0.105f;
+        const float gap = H * 0.022f, x0 = (W - (2.f * w + gap)) * 0.5f, y0 = H * 0.27f;
+        x = x0 + float(i % 2) * (w + gap); y = y0 + float(i / 2) * (h + gap);
+    }
+    void drawDanceMenu() {
+        rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.62f);
+        const float tp = std::max(2.f, std::floor(H * 0.011f));
+        drawTextShadowC(lang::tr("TAENZE"), W * 0.5f, H * 0.13f, tp, 1.f, 0.93f, 0.55f);
+        for (int i = 0; i < dance::COUNT; ++i) {
+            float x, y, w, h;
+            danceMenuRect(i, x, y, w, h);
+            const bool sel = padRecent() && i == danceSel;
+            if (sel) bevel(x, y, w, h, 0.55f, 0.58f, 0.70f, 1.f); else bevel(x, y, w, h, 0.42f, 0.42f, 0.45f, 1.f);
+            const char* nm = lang::tr(dance::name(i));
+            const float p = fitPx(nm, w - H * 0.04f, std::floor(H * 0.0062f));
+            drawTextShadowC(nm, x + w * 0.5f, y + (h - 7 * p) * 0.5f, p, 1.f, 1.f, 1.f);
+        }
+        const char* hint = lang::tr("BEWEGEN ODER TIPPEN BEENDET DEN TANZ");
+        const float hp = fitPx(hint, W * 0.9f, std::max(1.f, std::floor(H * 0.0050f)));
+        drawTextShadowC(hint, W * 0.5f, H * 0.80f, hp, 0.85f, 0.85f, 0.88f);
+    }
+    void danceMenuTap(float x, float y) {  // ein Tanz: los; daneben: Auswahl schließen
+        for (int i = 0; i < dance::COUNT; ++i) {
+            float bx, by, bw, bh;
+            danceMenuRect(i, bx, by, bw, bh);
+            if (x >= bx && x <= bx + bw && y >= by && y <= by + bh) { startDance(i); return; }
+        }
+        danceMenu = false;
+        sfx.playFx(FX_CLICK, 0.4f);
+    }
     // Aussteigen aus dem Ballon: Feld wie der Inventar-Knopf, darin eine Figur, die aus einem Korb nach links unten steigt
     // ab 1.62 im Stil der Höhensteuerung (gleicher Rahmen, gleich durchsichtig): Pfeil aus dem Korb heraus
     void drawExitButton() {
@@ -13040,7 +13205,11 @@ struct Game {
 
     void drawTitle(float y, float px) {
         px = std::max(2.f, std::floor(px));
+#ifdef DVH_OKTA
+        const char* t = "STUMPFHOLLOW";  // Stumpfhollow (Versuch): die Welt aus abgestumpften Oktaedern
+#else
         const char* t = "DELVEHOLLOW";
+#endif
         const float x = (W - textW(t, px)) * 0.5f, sh = std::max(2.f, std::floor(px * 0.7f));
         drawText(t, x + sh, y + sh, px, 0.03f, 0.03f, 0.04f, 0.85f);              // Schatten
         drawText(t, x, y, px, 0.88f, 0.88f, 0.90f, 1.f, 0, 4);                      // obere Hälfte heller
@@ -13177,7 +13346,11 @@ struct Game {
             else bevel(x, y, w, h, 0.42f, 0.42f, 0.45f, 1.f);  // ab 1.97 auch WELTEN grau (vorher grün)
             drawTextShadowC(mainBtnLabel(i), W * 0.5f, y + (h - 7 * p) * 0.5f, p, 1.f, 1.f, 1.f);
         }
+#ifdef DVH_OKTA
+        const char* ver = "TOTAL ABGESTUMPFT - VERSION " DELVEHOLLOW_VERSION;
+#else
         const char* ver = "VERSION " DELVEHOLLOW_VERSION;
+#endif
         const float vp = std::max(1.f, std::floor(H * 0.0050f));
         drawText(ver, W - textW(ver, vp) - H * 0.03f, H - 7 * vp - H * 0.03f, vp, 0.75f, 0.75f, 0.78f, 1.f);
         mpDrawNote();  // ab 2.03 (z. B. Verbindung zum Gastgeber verloren)
@@ -17150,10 +17323,11 @@ struct Game {
         const float roll = bs * 0.008f * bobAmp;
         const V3 up = normalize(V3{0, 1, 0} * std::cos(roll) + rgt * std::sin(roll));
         V3 look = fwd;  // Blickrichtung der Kamera (von vorn: zurück auf den Spieler)
-        if (thirdPersonOn() && !dead) {  // ab 1.61: Kamera hinter dem Spieler; ab 1.62 auch vor ihm
+        if (camMode != 0 && !dead) {  // ab 1.61: Kamera hinter dem Spieler; ab 1.62 auch vor ihm
             cam = thirdPersonCam(eye, fwd, camMode == 2);
             if (camMode == 2) look = fwd * -1.f;
         }
+        if (danceCam > 0.f && !dead) danceCamera(eye, cam, look);  // ab 2.23 Tänze
         float proj[16], view[16], mvp[16];
         perspective(proj, float(fovDeg) * 3.14159265f / 180.f, float(W) / float(H), 0.1f, std::max(300.f, viewR * 16.f + 120.f));  // ab 1.64 Sichtfeld einstellbar
         lookAt(view, cam, cam + look, up);
@@ -17397,6 +17571,26 @@ struct Game {
             static const int quad[6][4] = {{0, 2, 6, 4}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 5, 7, 6}};
             const float cu[4] = {u0, u1, u1, u0}, cv[4] = {v0, v0, v1, v1};
             pv.clear();
+#ifdef DVH_OKTA
+            const bool crackOkta = g_oktaR.load(std::memory_order_relaxed) > 0 && oktaShaped(world.get(mbx, mby, mbz));
+            if (crackOkta) {  // Stumpfhollow: Risse auf den 14 Flächen des Oktaeders (ein Hauch größer als der Block)
+                const okta::Tables& OT = okta::tables();
+                auto vert = [&](const float* q, int f) {  // Lage im Rissbild wie bei den Blockflächen (f = Würfelfläche)
+                    const float g = 1.f + 2.f * e;
+                    const float lu = f < 2 ? q[2] : q[0], lv = (f == 2 || f == 3) ? q[2] : 1.f - q[1];
+                    return Vertex{rx + 0.5f + (q[0] - 0.5f) * g, float(mby) + 0.5f + (q[1] - 0.5f) * g, rz + 0.5f + (q[2] - 0.5f) * g,
+                                  u0 + (u1 - u0) * lu, v0 + (v1 - v0) * lv, 1.f, 0.f};
+                };
+                for (int f = 0; f < 6; ++f) {
+                    const Vertex a = vert(OT.sq[f][0], f), b = vert(OT.sq[f][1], f), c2 = vert(OT.sq[f][2], f), d = vert(OT.sq[f][3], f);
+                    pv.insert(pv.end(), {a, b, c2, a, c2, d});
+                }
+                for (int h = 0; h < 8; ++h) {
+                    const int tf = (h & 2) ? 2 : 3;
+                    for (int k = 1; k + 1 < 6; ++k) pv.insert(pv.end(), {vert(OT.hx[h][0], tf), vert(OT.hx[h][k], tf), vert(OT.hx[h][k + 1], tf)});
+                }
+            } else
+#endif
             for (auto& q : quad) {
                 Vertex vv[4];
                 for (int k = 0; k < 4; ++k) {
@@ -17453,6 +17647,22 @@ struct Game {
                 (void)faces;  // ab 1.72 keine weiße, durchsichtige Fläche mehr: nur eine dünne schwarze Umrandung an allen Kanten
                 glLineWidth(std::max(1.f, std::floor(float(H) / 540.f)));
                 glUniform4f(uLColor, 0.f, 0.f, 0.f, 0.90f);
+#ifdef DVH_OKTA
+                // Stumpfhollow: Rahmen entlang der 36 Kanten des Oktaeders (ein Hauch größer als der Block)
+                if (hh.hit && g_oktaR.load(std::memory_order_relaxed) > 0 && oktaShaped(world.get(hh.x, hh.y, hh.z))) {
+                    const okta::Tables& OT = okta::tables();
+                    float ov[36 * 2 * 3];
+                    const float g = 1.f + 2.f * e;
+                    for (int i = 0; i < 36; ++i)
+                        for (int q = 0; q < 2; ++q) {
+                            ov[(i * 2 + q) * 3] = rx + 0.5f + (OT.edge[i][q][0] - 0.5f) * g;
+                            ov[(i * 2 + q) * 3 + 1] = float(hh.y) + 0.5f + (OT.edge[i][q][1] - 0.5f) * g;
+                            ov[(i * 2 + q) * 3 + 2] = rz + 0.5f + (OT.edge[i][q][2] - 0.5f) * g;
+                        }
+                    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, ov);
+                    glDrawArrays(GL_LINES, 0, 72);
+                } else
+#endif
                 glDrawElements(GL_LINES, 24, GL_UNSIGNED_SHORT, edges);
                 glLineWidth(1.f);
                 glDepthMask(GL_TRUE);
@@ -17590,7 +17800,7 @@ struct Game {
             beginPanelXf(); drawInventory(); endPanelXf();
         }
         if (!dead && (kTouchUi || invOpen)) drawBagButton();  // ab 2.18 Xbox: Y öffnet das Inventar, der Knopf nur darin
-        if (!dead && invOpen && !mapOpen) { drawCameraButton(); drawHandbookButton(); drawOptionsButton(); }  // nur bei geöffnetem Inventar wählbar (Handbuch ab 1.72, Einstellungen ab 1.73)
+        if (!dead && invOpen && !mapOpen) { drawCameraButton(); drawHandbookButton(); drawOptionsButton(); drawDanceButton(); }  // nur bei geöffnetem Inventar wählbar (Handbuch ab 1.72, Einstellungen ab 1.73, Tänze ab 2.23)
         if (!invOpen && !dead && showCoords) drawCoords();
         if (!invOpen) { drawDmgNums(); drawWaypointsWorld(); if (mpActive()) mpDrawNames(); }  // ab 1.67, ab 2.03 Namen der Mitspieler
         mpDrawNote();
@@ -17598,6 +17808,8 @@ struct Game {
         if (showFps) drawFps();
         if (showPerf && !dead && !invOpen) drawPerf(); else perfBox[2] = 0.f;  // ab 1.96 (nicht bei offenem Inventar: dort liegen Knöpfe)
         if (invOpen) { drawMenuButton(); if (!mapOpen) drawMapButton(); }
+        if (danceMenu && invOpen && !mapOpen && !dead) drawDanceMenu();  // ab 2.23 (über allem)
+        else danceMenu = false;
         drawPadFocus();
         uiFlush();
         uiFade = 1.f;
@@ -17764,6 +17976,18 @@ struct Game {
         t->x = t->sx = t->lx = x;
         t->y = t->sy = t->ly = y;
         t->t0 = now();
+        if (danceMenu && mode == Mode::PLAY) {  // ab 2.23: Auswahl der Tänze liegt über allem
+            t->role = Touch::BAGBTN;
+            danceMenuTap(x, y);
+            return;
+        }
+        if (invOpen && !mapOpen && !dead && mode == Mode::PLAY && dist(x, y, danceBtnX(), bagY()) < bagR() * 1.2f) {  // ab 2.23: Tänze
+            t->role = Touch::BAGBTN;
+            danceMenu = true;
+            danceSel = std::max(0, danceId);
+            sfx.playFx(FX_CLICK, 0.5f);
+            return;
+        }
         if (invOpen && !mapOpen && !dead && mode == Mode::PLAY && dist(x, y, optBtnX(), bagY()) < bagR() * 1.2f) {  // ab 1.73: Einstellungen aus dem Spiel
             sfx.playFx(FX_CLICK, 0.5f);
             *t = Touch();

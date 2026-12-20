@@ -254,7 +254,8 @@ inline void mobUpdateStep(Mob& m, float dt, const S& solid, const L& liquid, con
 // anchor (ab 1.42): 0 = Ausschnitt oben links (wie bisher), 1 = waagerecht mittig und unten bündig (Beine: Spitze/Fuß bleibt sichtbar),
 // 2 = mittig
 // yaw2 (ab 1.77): danach noch eine Drehung um die senkrechte Achse durch (qx, qz), z. B. Spinnenbeine nach vorn oder hinten
-struct MobPart { Box b; int tile[6]; float px, py, pz; int axis; float angle; float texel = 0.f; int anchor = 0; bool flipU = false; float yaw2 = 0.f, qx = 0.f, qz = 0.f; };
+struct MobPart { Box b; int tile[6]; float px, py, pz; int axis; float angle; float texel = 0.f; int anchor = 0; bool flipU = false; float yaw2 = 0.f, qx = 0.f, qz = 0.f;
+                 const float* mat = nullptr; };  // mat (ab 2.23, Tänze): fertige Lage des Teils im Modell (3x4, zeilenweise) statt der Gelenkwinkel
 
 inline void mobAddPart(std::vector<Vertex>& V, const MobPart& p, const Mob& m, float sc, float roll, float light, float glow = 0.f) {
     static const float F[6][4][3] = {
@@ -266,6 +267,11 @@ inline void mobAddPart(std::vector<Vertex>& V, const MobPart& p, const Mob& m, f
     const float cy = std::cos(-m.yaw), sy = std::sin(-m.yaw);
     const float cpt = std::cos(m.pitch), spt = std::sin(m.pitch), PIV = 0.6f;  // ab 1.61: ganzes Modell neigen (Goldadler im Flug)
     auto xf = [&](float x, float y, float z, float& ox, float& oy, float& oz) {
+        if (p.mat) {  // ab 2.23 (Tänze): das Teil bringt seine fertige Lage mit
+            const float* M = p.mat;
+            const float tx = M[0] * x + M[1] * y + M[2] * z + M[3], ty = M[4] * x + M[5] * y + M[6] * z + M[7], tz = M[8] * x + M[9] * y + M[10] * z + M[11];
+            x = tx; y = ty; z = tz;
+        } else {
         // Gelenk drehen
         x -= p.px; y -= p.py; z -= p.pz;
         float nx = x, ny = y, nz = z;
@@ -274,6 +280,7 @@ inline void mobAddPart(std::vector<Vertex>& V, const MobPart& p, const Mob& m, f
         else if (p.axis == 2) { nx = x * ca - y * sa; ny = x * sa + y * ca; }
         x = nx + p.px; y = ny + p.py; z = nz + p.pz;
         if (p.yaw2 != 0.f) { const float c2 = std::cos(p.yaw2), s2 = std::sin(p.yaw2), dx = x - p.qx, dz = z - p.qz; x = p.qx + dx * c2 + dz * s2; z = p.qz - dx * s2 + dz * c2; }
+        }
         if (spt != 0.f) { const float yy = y - PIV, zz = z; y = yy * cpt - zz * spt + PIV; z = yy * spt + zz * cpt; }
         // Watscheln (Neigung um die Längsachse), Größe, Blickrichtung, Weltposition
         const float rx = x * cr - y * sr, ry = x * sr + y * cr;

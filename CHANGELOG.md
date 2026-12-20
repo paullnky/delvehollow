@@ -2,6 +2,40 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.23 – 20.12.2026
+
+### Tänze
+- **Acht alberne Tänze für die Spielfigur** (neu: `core/Dance.h`): HAMPELMANN, SCHEIBENWISCHER, ROBOTER, FLATTERHUHN, PROPELLER,
+  WURM, DISCOFINGER und ZAPPELPHILIPP. Im Inventar steht oben rechts ein neuer Knopf (Figur mit hochgeworfenen Armen, links
+  neben dem Zahnrad); er öffnet die Auswahl. Mit dem Controller startet das Steuerkreuz nach unten den nächsten Tanz der
+  Reihe, noch einmal drücken beendet ihn; in der Auswahl wählt Steuerkreuz oder Stick, A tanzt, B schließt.
+- **Die Kamera fährt dabei heraus:** Sie springt hinter den Kopf der Figur, fährt von dort bis gut 3 Blöcke zurück und nach
+  oben und wandert langsam im Kreis um die Figur (nie in einen Block hinein). Mit dem Finger dreht man die Figur und damit
+  die Kamera. Getanzt wird, bis man läuft, springt, tippt, abbaut, das Inventar öffnet oder getroffen wird; dann schwenkt
+  die Kamera zurück hinter die Figur und wieder hinein. Die eingestellte Sicht (Ich-Sicht, von hinten, von vorn) bleibt.
+- Technik: Die Figur konnte bisher je Körperteil nur um eine Achse schwingen (Laufen, Schlag, Kopfnicken). Für die Tänze
+  gibt es eine Haltung der ganzen Figur (`PlayerPose` in `core/Player.h`: Hüpfen, Drehen, Kippen, Oberkörper beugen, neigen
+  und verdrehen, Kopf, Arme und Beine je in zwei Richtungen); `playerMesh` und `playerArmorMesh` nehmen sie wahlweise an,
+  die Rüstung tanzt mit. `mobAddPart` (`core/Mobs.h`) kann dafür ein Teil mit fertiger Lage (3x4-Matrix) zeichnen. Die Tänze
+  selbst sind einfache Schwingungen aus der Zeit, keine gespeicherten Abläufe; ein neuer Tanz ist ein weiterer Fall in
+  `dance::pose`.
+- Mehrspieler: Die Nummer des Tanzes reist in vier freien Bits des Zustands mit, den jeder Spieler ohnehin meldet (das
+  Paket bleibt gleich lang); Mitspieler sehen den Tanz. Noch nicht mit zwei Geräten ausprobiert.
+- Geprüft im Emulator: alle acht Tänze, Kamera hinaus und zurück, Knopf und Auswahl, keine Fehlermeldungen.
+
+### Handbuch
+- Neuer Eintrag TAENZE (vor EIGENE SKINS).
+
+### Entwicklung
+- **Versuch "Stumpfhollow"** (neu: `core/Okta.h`, nur mit `gradle -PdvhOkta=1` oder der Zeile `dvhOkta=1` in
+  `gradle.properties`): eine eigene App neben dem Spiel, in der feste Blöcke und Laub nicht als Würfel, sondern als
+  abgestumpfte Oktaeder gezeichnet werden; dazwischen sitzen Füllkörper um jede Würfelecke, an der alle acht Blöcke fest
+  sind, und kleine Blenden schließen die Löcher in dünnen Wänden. Gerechnet wird weiter mit Würfeln (Kollision, Licht,
+  Wasser, Schatten). Nahe Chunks werden so gebaut (4 Chunks weit, mit LEISTUNGSMODUS 3 oder 2), ferne aus Würfeln.
+  Der Versuch ruht. Im normalen Build ist nichts davon enthalten: geprüft gegen 2.22 mit gleichen Prüfsummen der Welt und
+  gleicher Zahl gezeichneter Dreiecke in drei Ansichten.
+- Der Wellen-Versuch aus 2.22 liegt weiter unter `tools/dev/double-slit.cpp` im Projektordner.
+
 ## 2.22 – 20.12.2026
 
 ### Wasser

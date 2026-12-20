@@ -16,8 +16,8 @@ android {
         applicationId "com.example.delvehollow"
         minSdk 26
         targetSdk 36
-        versionCode 127
-        versionName "2.22"
+        versionCode 128
+        versionName "2.23"
         externalNativeBuild {
             cmake {
                 cppFlags '-std=c++17'
@@ -25,13 +25,19 @@ android {
                 // oder in local.properties die Zeile dvh.opt=-O0 (GitHub Actions ersetzt local.properties, dort gilt immer -O2)
                 if (dvhOpt) arguments "-DDVH_OPT=${dvhOpt}"
                 if (project.hasProperty('dvhDev')) arguments '-DDVH_DEV=ON'  // Entwickler-Haken (tools/)
+                if (project.hasProperty('dvhOkta')) arguments '-DDVH_OKTA=ON'  // Stumpfhollow (Versuch): abgestumpfte Oktaeder statt Würfel
             }
         }
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         // ab 2.20 Entwickler-Build (gradle -PdvhDev=1, siehe tools/): eigene App "Delvehollow Test" neben dem Spiel, mit eigenen
         // Daten - Messungen und Tests berühren die Welten des Spiels nicht
-        manifestPlaceholders = [dvhLabel: project.hasProperty('dvhDev') ? 'Delvehollow Test' : 'Delvehollow']
-        if (project.hasProperty('dvhDev')) { applicationIdSuffix '.dev'; versionNameSuffix '-dev' }
+        // Stumpfhollow (gradle -PdvhOkta=1 oder dvhOkta=1 in gradle.properties): ebenfalls eine eigene App mit eigenen Welten
+        def dvhOkta = project.hasProperty('dvhOkta'), dvhDevB = project.hasProperty('dvhDev')
+        manifestPlaceholders = [dvhLabel: (dvhOkta ? 'Stumpfhollow' : 'Delvehollow') + (dvhDevB ? ' Test' : '')]
+        if (dvhOkta || dvhDevB) {
+            applicationIdSuffix((dvhOkta ? '.okta' : '') + (dvhDevB ? '.dev' : ''))
+            versionNameSuffix((dvhOkta ? '-okta' : '') + (dvhDevB ? '-dev' : ''))
+        }
     }
     // ab 1.73: NDK fest vorgegeben (passend zum ARM-NDK in AndroidIDE); keine feste CMake-Version, damit die CMake-Installation
     // aus local.properties (cmake.dir) genommen wird

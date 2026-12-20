@@ -141,6 +141,9 @@ void devSet(const std::string& name, int v) {
     else if (name == "shdefer") shdOn = v != 0;  // ab 2.20 Schattenbild an/aus (Vergleich mit dem Weg bis 2.19)
     else if (name == "refl") rtReflOff = v == 0;  // Spiegelungen an/aus (Messung)
     else if (name == "waves") wavesOn = v != 0;  // ab 2.21 Wellen an/aus
+#ifdef DVH_OKTA
+    else if (name == "okta") g_oktaR = v;  // Stumpfhollow: so viele Chunk-Ringe um den Spieler aus Oktaedern (0 = alles Würfel)
+#endif
     else if (name == "realwater") { world.setFiniteWater(v != 0); g_finiteWater = v != 0; world.markAllChunks(); }  // ab 2.20 Wasser mit Menge
 #ifdef DVH_HAS_RT
     else if (name == "rt") setRaytracing(v != 0);
@@ -166,6 +169,7 @@ void devCmd(const std::string& line) {
     } else if (c == "menu") { if (mode == Mode::PLAY) goMenu(); }
     else if (c == "tp" && std::sscanf(line.c_str(), "%*s %f %f %f", &f1, &f2, &f3) == 3) { pos = {f1, f2, f3}; devHoldPos = pos; vy = 0.f; fallPeak = f2; devViewPending = true; devStartT = now(); }
     else if (c == "hold" && std::sscanf(line.c_str(), "%*s %d", &i1) == 1) { devHold = i1 != 0; devHoldPos = pos; }
+    else if (c == "dance" && std::sscanf(line.c_str(), "%*s %d", &i1) == 1) { if (i1 < 0) stopDance(); else startDance(i1); }  // ab 2.23 Tanz starten (-1: aufhören)
     else if (c == "look" && std::sscanf(line.c_str(), "%*s %f %f", &f1, &f2) == 2) { yaw = f1 * 3.14159265f / 180.f; pitch = f2 * 3.14159265f / 180.f; }
     else if (c == "time" && std::sscanf(line.c_str(), "%*s %f", &f1) == 1) worldTime = f1;
     else if (c == "noclip" && std::sscanf(line.c_str(), "%*s %d", &i1) == 1) noclip = i1 != 0;

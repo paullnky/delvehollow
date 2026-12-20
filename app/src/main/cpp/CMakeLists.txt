@@ -36,3 +36,10 @@ option(DVH_DEV "Entwickler-Haken einbauen" OFF)
 if(DVH_DEV)
   target_compile_definitions(delvehollow PRIVATE DVH_DEV=1)
 endif()
+
+# Stumpfhollow (Versuch): die Welt aus abgestumpften Oktaedern statt Würfeln, als eigene App neben dem Spiel. Nur mit
+# gradle -PdvhOkta=1 oder der Zeile dvhOkta=1 in gradle.properties; im normalen Build ist nichts davon enthalten (core/Okta.h).
+option(DVH_OKTA "Stumpfhollow: abgestumpfte Oktaeder statt Wuerfel" OFF)
+if(DVH_OKTA)
+  target_compile_definitions(delvehollow PRIVATE DVH_OKTA=1)
+endif()

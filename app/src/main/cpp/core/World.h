@@ -12,6 +12,9 @@
 #include <limits>
 #include <memory>
 #include <unordered_set>
+#ifdef DVH_OKTA
+#include "Okta.h"
+#endif
 #include <unordered_map>
 
 // --- kleine Binär-Helfer (Little Endian) fürs Speichern ---
@@ -567,8 +570,17 @@ public:
                     (ax0 == 0 ? nx : ax0 == 1 ? ny : nz) = dv[ax0] > 0 ? -1 : 1;
                 }
             }
+#ifdef DVH_OKTA
+            float tIn = t;
+            // Stumpfhollow: Der Block ist als abgestumpftes Oktaeder gezeichnet. Geht der Strahl nur durch eine abgeschnittene Ecke
+            // seines Würfels, trifft er ihn nicht und läuft weiter.
+            if (hb != AIR && g_oktaShaped && g_oktaShaped(hb) && g_oktaR.load(std::memory_order_relaxed) > 0 &&
+                !okta::rayHitsCell(ox, oy, oz, dx, dy, dz, x, y, z, t, std::min(std::min(tmx, tmy), std::min(tmz, maxDist)), tIn)) hb = AIR;
+#else
+            const float tIn = t;
+#endif
             if (hb != AIR && !isLiquid(hb) && hb != SULFUR_MIST_B) {  // Wasser und Lava sind nicht anwählbar (ab 1.81 auch das Schwefelloch)
-                if (!shapeAt(x, y, z, hb, sb)) r.fy = std::min(1.f, std::max(0.f, oy + dy * t - float(y)));
+                if (!shapeAt(x, y, z, hb, sb)) r.fy = std::min(1.f, std::max(0.f, oy + dy * tIn - float(y)));
                 r.hit = true; r.x = x; r.y = y; r.z = z;
                 r.nx = nx; r.ny = ny; r.nz = nz;
                 return r;

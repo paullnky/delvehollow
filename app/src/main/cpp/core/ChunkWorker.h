@@ -142,8 +142,8 @@ struct GenJob { int cx = 0, cz = 0; uint32_t seed = 0, epoch = 0; int terrain = 
                 std::shared_ptr<const lod::TileColors> lodColors; // ab 2.00: LOD an -> Zusammenfassung gleich hier berechnen
 };  // sdVer ab 1.85, worldMode ab 1.86 (Oberwelt oder Schwefeltiefe)  // Geländestand ab 1.64 (vorher erzeugte der Thread immer mit Bergen)
 struct GenResult { uint32_t epoch = 0; std::unique_ptr<Chunk> chunk; std::shared_ptr<lod::ChunkSum> sum; bool fromCache = false; };
-struct MeshJob { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; std::unique_ptr<MeshSource> src; uint8_t mask = 0xFF; };  // mask ab 1.65: nur diese Abschnitte
-struct MeshResult { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; Mesh mesh; PackedChunk packed; };  // packed ab 2.08 (mesh behält nur mask und vis)
+struct MeshJob { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; std::unique_ptr<MeshSource> src; uint8_t mask = 0xFF; uint8_t okta = 0; };  // mask ab 1.65: nur diese Abschnitte; okta: nur Stumpfhollow (DVH_OKTA), sonst immer 0
+struct MeshResult { int cx = 0, cz = 0; uint32_t epoch = 0; uint64_t seq = 0; Mesh mesh; PackedChunk packed; uint8_t okta = 0; };  // packed ab 2.08 (mesh behält nur mask und vis)
 
 // Beide Threads zusammen
 class ChunkWorkers {
@@ -161,7 +161,8 @@ public:
     static bool meshFn(MeshJob& j, MeshResult& r) {
         const Chunk* c = j.src->find(j.cx, j.cz);
         if (!c) return false;
-        buildMesh(*j.src, *c, r.mesh, j.mask);
+        buildMesh(*j.src, *c, r.mesh, j.mask, j.okta != 0);
+        r.okta = j.okta;
         packMesh(r.mesh, j.cx, j.cz, r.packed);  // ab 2.08: hier statt im Haupt-Thread
         std::vector<Vertex>().swap(r.mesh.vertices); std::vector<Vertex>().swap(r.mesh.wvertices);  // nicht mehr gebraucht
         std::vector<uint32_t>().swap(r.mesh.indices); std::vector<uint32_t>().swap(r.mesh.windices);

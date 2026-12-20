@@ -5,6 +5,9 @@
 #include "Furniture.h"
 #include <algorithm>
 #include <vector>
+#ifdef DVH_OKTA
+#include "Okta.h"
+#endif
 
 struct Vertex { float x, y, z; float u, v; float shade; float torch; float sky = 1.f; float blue = 0.f; float lamp = 0.f; float lampC = 0.f; float ao = 0.f; };  // blue (ab 1.54): hellblaues Phantomlicht 0..1
 // lamp/lampC (ab 1.74): Licht der Kunststofflampen 0..1 und Lichtfarbe der stärksten Lampe (0..27, siehe lampLightIndex)
@@ -265,6 +268,11 @@ struct BlockTables {
 };
 inline const BlockTables& blockTables() { static const BlockTables T; return T; }
 inline bool blocksLight(uint8_t b) { return blockTables().opaque[b] != 0; }
+#ifdef DVH_OKTA
+// Stumpfhollow: feste, volle Blöcke und Laub werden als abgestumpfte Oktaeder gezeichnet (alles andere behält seine Form)
+inline bool oktaShaped(uint8_t b) { return blockTables().opaque[b] != 0 || isLeaves(b); }
+inline const bool g_oktaShapedSet = (g_oktaShaped = &oktaShaped, true);
+#endif
 // Wie viel Himmelslicht eine (durchlässige) Zelle zusätzlich schluckt
 inline int skyAbsorb(uint8_t b) { return isLeaves(b) ? 2 : (b == WATER ? 1 : (isLava(b) ? 1 : (b == OIL ? 3 : (b == SUD ? 1 : 0)))); }
 
@@ -526,7 +534,8 @@ inline bool tileMayGlow(int t) {
     return t >= 0 && t < int(T.size()) && T[size_t(t)] != 0;
 }
 template <class W>
-inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xFF) {  // ab 1.65: secMask = nur diese Abschnitte bauen
+inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xFF, bool okta = false) {  // ab 1.65: secMask = nur diese Abschnitte bauen
+    (void)okta;  // (nur Stumpfhollow, DVH_OKTA: als abgestumpfte Oktaeder bauen)
     if (!secMask) secMask = 0xFF;
     int sLo = 0, sHi = Mesh::SECTIONS - 1;
     while (!(secMask >> sLo & 1)) ++sLo;
@@ -810,12 +819,225 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     static_assert(CY == Mesh::SECTIONS * 16, "Abschnitte passen nicht zur Welthöhe");
     m.mask = secMask;
     std::vector<uint8_t> wdep;  // ab 1.79: Wassertiefe je Wasser-Ecke (0 = kein Wasser, 1..7 = 0..6 Blöcke Wasser darunter), in Bit 5-7 der Lichtfarbe
+#ifdef DVH_OKTA
+    // ---------- Stumpfhollow: abgestumpfte Oktaeder statt Würfel (Geometrie und Begriffe: Okta.h) ----------
+    const okta::Tables& OT = okta::tables();
+    auto oktaB = [&BT](uint8_t b) { return BT.opaque[b] != 0 || isLeaves(b); };  // diese Blöcke werden als Oktaeder gezeichnet (Laub deckend)
+    // Füllzelle um die Würfelecke (px, py, pz) (chunk-lokal, px und pz in 0..16): voll, wenn alle acht Würfel darum solche Blöcke sind
+    auto bFullCalc = [&](int px, int py, int pz) {
+        if (py <= 0 || py >= CY) return false;
+        for (int dy = -1; dy <= 0; ++dy)
+            for (int dx = -1; dx <= 0; ++dx)
+                for (int dz = -1; dz <= 0; ++dz)
+                    if (!oktaB(P(px + dx, py + dy, pz + dz))) return false;
+        return true;
+    };
+    constexpr int BW1 = CX + 1;
+    thread_local std::vector<uint8_t> bfLo, bfHi;  // volle Füllzellen der Eckenebenen bfY und bfY + 1 (je Ebene einmal bestimmt)
+    int bfY = INT32_MIN;
+    auto bfLayer = [&](std::vector<uint8_t>& L, int py) {
+        L.resize(size_t(BW1) * BW1);
+        for (int pz = 0; pz <= CZ; ++pz)
+            for (int px = 0; px <= CX; ++px) L[size_t(pz) * BW1 + px] = bFullCalc(px, py, pz) ? 1 : 0;
+    };
+    auto bf = [&](int px, int py, int pz) -> bool { return (py == bfY ? bfLo : bfHi)[size_t(pz) * BW1 + px] != 0; };  // py = bfY oder bfY + 1
+    // Licht in der offenen Füllzelle um eine Ecke: das hellste der angrenzenden nicht festen Würfel
+    auto cornerLight = [&](int px, int py, int pz, float& sl, float& tl) {
+        int sv = 0, tv = 0;
+        for (int dy = -1; dy <= 0; ++dy)
+            for (int dx = -1; dx <= 0; ++dx)
+                for (int dz = -1; dz <= 0; ++dz) {
+                    const int qx = px + dx, qy = py + dy, qz = pz + dz;
+                    if (qy < 0 || BT.opaque[P(qx, qy, qz)]) continue;
+                    sv = std::max(sv, sky.at(qx, qy, qz));
+                    if (lit) tv = std::max(tv, tlight.at(qx, qy, qz));
+                }
+        sl = skyBrightness(float(sv));
+        tl = lit ? torchBrightness(float(tv)) : 0.f;
+    };
+    auto biomeAny = [&](int lx, int lz) -> uint8_t {
+        const int dcx = lx < 0 ? -1 : (lx >= CX ? 1 : 0), dcz = lz < 0 ? -1 : (lz >= CZ ? 1 : 0);
+        const Chunk* nc = (dcx == 0 && dcz == 0) ? &c : w.find(c.cx + dcx, c.cz + dcz);
+        return nc ? nc->biome[(lz - dcz * CZ) * CX + (lx - dcx * CX)] : uint8_t(0);
+    };
+    // Kachel für die Würfelfläche f des Blocks in der Zelle (lx, y, lz), wie in emit (ohne Glas: das bleibt ein Würfel)
+    auto oktaTile = [&](uint8_t b, int f, int lx, int y, int lz, bool& logTurn) -> int {
+        logTurn = false;
+        const int meta = metaAny(lx, y, lz);
+        int t = tileFor(b, f, (isOriented(b) || b == PLASTIC_B || b == POLY_B || b == CRUSHER_B || b == PLAMP_B || b == BASALT_B) ? meta : 0);
+        if (isLog(b)) {
+            const int ax = (meta & 3) % 3;
+            const int faceAx = f < 2 ? 1 : (f < 4 ? 0 : 2);
+            t = tileFor(b, faceAx == ax ? 2 : 0);
+            logTurn = (ax == 1 && f >= 2) || (ax == 2 && f < 2);
+        }
+        if (b == PHANTOM_CHEST) t = phantomChestTile(f, meta);
+        if (b == GRASS && !(meta & GRASS_GREEN)) {
+            const uint8_t bio = biomeAny(lx, lz);
+            if (bio == wgen::RUBY_FOREST) t = t == TILE_GRASS_TOP ? TILE_RUBY_GRASS_TOP : (t == TILE_GRASS_SIDE ? TILE_RUBY_GRASS_SIDE : t);
+            else if (bio == wgen::AZURE_FOREST) t = t == TILE_GRASS_TOP ? TILE_AZURE_GRASS_TOP : (t == TILE_GRASS_SIDE ? TILE_AZURE_GRASS_SIDE : t);
+            else if (bio == wgen::RUST_WOOD) t = t == TILE_GRASS_TOP ? TILE_RUST_GRASS_TOP : (t == TILE_GRASS_SIDE ? TILE_RUST_GRASS_SIDE : t);
+        }
+        if (b == DIRT && (meta & DIRT_WET)) t = TILE_WET_DIRT;
+        if (isLeaves(b)) t = solidLeafTile(t);
+        return t;
+    };
+    // Lage in der Kachel für einen Punkt (Würfelkoordinaten 0..1) auf der Würfelfläche f, wie in emit
+    auto oktaUV = [](int f, const float* q, float& cu, float& cv) {
+        if (f < 2)       { cu = q[2]; cv = 1.f - q[1]; }
+        else if (f >= 4) { cu = q[0]; cv = 1.f - q[1]; }
+        else             { cu = q[0]; cv = q[2]; }
+    };
+    // Ein Viereck: Ecken (Welt), Lage in der Kachel, Helligkeit je Ecke (Flächenrichtung, Fugen und Himmelslicht), Himmels- und Fackellicht
+    auto oq = [&](int t, bool logTurn, int rot, const float p[4][3], const float uv[4][2], const float br[4], float sl, float tl) {
+        const float tx = float(t % ATLAS_N), ty = float(t / ATLAS_N);
+        const uint32_t base = uint32_t(m.vertices.size());
+        for (int k = 0; k < 4; ++k) {
+            float cu = uv[k][0], cv = uv[k][1];
+            if (logTurn) { const float tu = cu; cu = 1.f - cv; cv = tu; }
+            for (int r = 0; r < (rot & 3); ++r) { const float tu = cu; cu = 1.f - cv; cv = tu; }
+            if (rot & 4) cu = 1.f - cu;
+            Vertex vx{p[k][0], p[k][1], p[k][2], (tx + eps + cu * (1.f - 2 * eps)) * inv, (ty + eps + cv * (1.f - 2 * eps)) * inv, br[k], tl};
+            vx.sky = sl;
+            m.vertices.push_back(vx);
+        }
+        if (br[0] + br[2] < br[1] + br[3]) m.indices.insert(m.indices.end(), {base + 1, base + 2, base + 3, base + 1, base + 3, base});
+        else m.indices.insert(m.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    };
+    // Helligkeit der Sechsecke nach Richtung (Bit 0 +x, Bit 1 +y, Bit 2 +z): oben heller als unten, dazu ein leichtes Gefälle
+    // quer, damit man die vier Schrägen eines Blocks unterscheidet. Verdunklung in den Fugen: je weitere Zelle an der Ecke.
+    static const float OSH[8] = {0.68f, 0.74f, 0.83f, 0.91f, 0.72f, 0.78f, 0.89f, 0.97f};
+    static const float OAO[3] = {1.f, 0.85f, 0.70f};
+    const bool texRot = g_texRotate.load(std::memory_order_relaxed);
+    // Blockzelle (x, y, z): Quadrate zu den Achsen-Nachbarn, Sechsecke zu den acht Ecken (wo dort keine volle Füllzelle sitzt)
+    auto emitOktaCell = [&](uint8_t b, int x, int y, int z) {
+        const int wx = ox + x, wz = oz + z;
+        bool cf[8];
+        for (int h = 0; h < 8; ++h) cf[h] = bf(x + (h & 1), y + ((h >> 1) & 1), z + ((h >> 2) & 1));
+        float p[4][3], uv[4][2], br[4];
+        for (int f = 0; f < 6; ++f) {
+            const int ax = x + D[f][0], ay = y + D[f][1], az = z + D[f][2];
+            const uint8_t nb = P(ax, ay, az);
+            if (oktaB(nb)) continue;  // Nachbar ist auch ein Oktaeder: die Quadrate liegen aufeinander
+            if (!(BT.see[nb] != 0 || (isLava(nb) && !isLava(P(ax, ay + 1, az))))) continue;
+            bool logTurn;
+            const int t = oktaTile(b, f, x, y, z, logTurn);
+            const int rot = (texRot && rotatableTile(t)) ? int(texHash(wx, y, wz, f) & 7u) : 0;
+            const float sl = skyAt(ax, ay, az), tl = torchAt(ax, ay, az);
+            for (int k = 0; k < 4; ++k) {
+                const float* q = OT.sq[f][k];
+                p[k][0] = float(wx) + q[0]; p[k][1] = float(y) + q[1]; p[k][2] = float(wz) + q[2];
+                oktaUV(f, q, uv[k][0], uv[k][1]);
+                if ((f == 0 || f == 5) && isOriented(b)) uv[k][0] = 1.f - uv[k][0];
+                br[k] = shade[f] * sl;
+            }
+            oq(t, logTurn, rot, p, uv, br, sl, tl);
+            if (b == MUSH_CAP_B && f == 3)
+                for (size_t k = m.vertices.size() - 4; k < m.vertices.size(); ++k) { m.vertices[k].lamp = 0.80f; m.vertices[k].lampC = 14.f; }
+        }
+        const bool bark = isLog(b);
+        for (int h = 0; h < 8; ++h) {
+            if (cf[h]) continue;  // dort sitzt eine volle Füllzelle
+            const int tf = (h & 2) ? 2 : 3;  // Schrägen nach oben zeigen die Oberseite, nach unten die Unterseite (von oben gesehen: die ganze Kachel)
+            bool logTurn = false;
+            const int t = bark ? tileFor(b, 0) : oktaTile(b, tf, x, y, z, logTurn);  // Stämme: ringsum Rinde
+            const int rot = (!bark && texRot && rotatableTile(t)) ? int(texHash(wx, y, wz, tf) & 7u) : 0;
+            float sl, tl;
+            cornerLight(x + (h & 1), y + ((h >> 1) & 1), z + ((h >> 2) & 1), sl, tl);
+            float P6[6][3], U6[6][2], B6[6];
+            for (int k = 0; k < 6; ++k) {
+                const float* q = OT.hx[h][k];
+                P6[k][0] = float(wx) + q[0]; P6[k][1] = float(y) + q[1]; P6[k][2] = float(wz) + q[2];
+                if (bark) { U6[k][0] = q[2]; U6[k][1] = 1.f - q[1]; }
+                else oktaUV(tf, q, U6[k][0], U6[k][1]);
+                const int fa = OT.hxA[h][k];
+                const int n = (oktaB(P(x + D[fa][0], y + D[fa][1], z + D[fa][2])) ? 1 : 0) + (cf[OT.hxB[h][k]] ? 1 : 0);
+                B6[k] = OSH[h] * OAO[n] * sl;
+            }
+            static const int HQ[2][4] = {{0, 1, 2, 3}, {0, 3, 4, 5}};  // ein Sechseck = zwei Vierecke (alle Flächen bleiben Vierecke)
+            for (const auto& hq : HQ) {
+                for (int k = 0; k < 4; ++k) {
+                    for (int i = 0; i < 3; ++i) p[k][i] = P6[hq[k]][i];
+                    uv[k][0] = U6[hq[k]][0]; uv[k][1] = U6[hq[k]][1];
+                    br[k] = B6[hq[k]];
+                }
+                oq(t, false, rot, p, uv, br, sl, tl);
+            }
+        }
+    };
+    // Quadrat der vollen Füllzelle um die Ecke (px, py, pz) zur leeren Füllzelle in Richtung f (Boden der Mulden zwischen den Blöcken)
+    auto emitBSquare = [&](int px, int py, int pz, int f) {
+        const int qx = px - (f == 0 ? 0 : 1), qy = py - (f == 3 ? 1 : 0), qz = pz - (f == 4 ? 0 : 1);  // ein Würfel an der Fläche gibt das Material
+        bool logTurn;
+        const int t = oktaTile(P(qx, qy, qz), f, qx, qy, qz, logTurn);
+        float sl, tl;
+        cornerLight(px + D[f][0], py + D[f][1], pz + D[f][2], sl, tl);
+        float p[4][3], uv[4][2], br[4];
+        for (int k = 0; k < 4; ++k) {
+            const float* q = OT.sq[f][k];
+            p[k][0] = float(ox + px) + q[0] - 0.5f; p[k][1] = float(py) + q[1] - 0.5f; p[k][2] = float(oz + pz) + q[2] - 0.5f;
+            oktaUV(f, q, uv[k][0], uv[k][1]);
+            br[k] = shade[f] * OAO[2] * sl;
+        }
+        oq(t, logTurn, 0, p, uv, br, sl, tl);
+    };
+    // Blende in einer dünnen Wand: Wo vier feste Blöcke um eine Würfelkante liegen und an beiden Enden der Kante keine volle
+    // Füllzelle sitzt, bliebe zwischen den vier Oktaedern ein Loch zum Durchsehen. Ein kleines Quadrat in der Mitte der Kante
+    // schließt es (von beiden Seiten sichtbar, jede Seite mit dem Licht ihrer Seite). a = Achse der Kante ab (px, py, pz).
+    auto emitMembrane = [&](int a, int px, int py, int pz) {
+        const int qx = px - (a == 0 ? 0 : 1), qy = py - (a == 1 ? 0 : 1), qz = pz - (a == 2 ? 0 : 1);
+        for (int side = 0; side < 2; ++side) {
+            const int f = 2 * a + side;  // side 0 zeigt in +a
+            bool logTurn;
+            const int t = oktaTile(P(qx, qy, qz), f, qx, qy, qz, logTurn);
+            float sl, tl;
+            cornerLight(px + (side == 0 ? D[f][0] : 0), py + (side == 0 ? D[f][1] : 0), pz + (side == 0 ? D[f][2] : 0), sl, tl);
+            float p[4][3], uv[4][2], br[4];
+            for (int k = 0; k < 4; ++k) {
+                const float* q = OT.sq[f][k];
+                // Quadrat der Würfelfläche f, in die Mitte der Kante verschoben
+                const float c3[3] = {q[0] - 0.5f - 0.5f * float(D[f][0]), q[1] - 0.5f - 0.5f * float(D[f][1]), q[2] - 0.5f - 0.5f * float(D[f][2])};
+                p[k][0] = float(ox + px) + (a == 0 ? 0.5f : 0.f) + c3[0];
+                p[k][1] = float(py) + (a == 1 ? 0.5f : 0.f) + c3[1];
+                p[k][2] = float(oz + pz) + (a == 2 ? 0.5f : 0.f) + c3[2];
+                oktaUV(f, q, uv[k][0], uv[k][1]);
+                br[k] = shade[f] * 0.6f * sl;
+            }
+            oq(t, logTurn, 0, p, uv, br, sl, tl);
+        }
+    };
+#endif
     for (int y = 0; y < CY; ++y) {
         if (y % 16 == 0) {
             m.sec[y / 16] = uint32_t(m.indices.size()); m.wsec[y / 16] = uint32_t(m.windices.size());
             m.vsec[y / 16] = uint32_t(m.vertices.size()); m.wvsec[y / 16] = uint32_t(m.wvertices.size());
             if (!(secMask >> (y / 16) & 1)) { y += 15; continue; }  // ab 1.65: Abschnitt wird nicht gebaut
         }
+#ifdef DVH_OKTA
+        if (okta) {  // Füllzellen dieser Ebene: Quadrate zu leeren Nachbar-Füllzellen und Blenden in dünnen Wänden
+            if (bfY == y - 1) std::swap(bfLo, bfHi); else bfLayer(bfLo, y);
+            bfLayer(bfHi, y + 1);
+            bfY = y;
+            auto op = [&](int qx, int qy, int qz) { return qy >= 0 && BT.opaque[P(qx, qy, qz)] != 0; };
+            // (Flächen genau auf der Chunk-Grenze geben beide Chunks aus: der Nachbar ist vielleicht aus Würfeln gebaut)
+            for (int pz = 0; pz <= CZ; ++pz)
+                for (int px = 0; px <= CX; ++px) {
+                    const bool lo = bf(px, y, pz), hi = bf(px, y + 1, pz);
+                    if (lo) {
+                        if (!hi) emitBSquare(px, y, pz, 2);
+                        if (px < CX && !bf(px + 1, y, pz)) emitBSquare(px, y, pz, 0);
+                        if (px > 0 && !bf(px - 1, y, pz)) emitBSquare(px, y, pz, 1);
+                        if (pz < CZ && !bf(px, y, pz + 1)) emitBSquare(px, y, pz, 4);
+                        if (pz > 0 && !bf(px, y, pz - 1)) emitBSquare(px, y, pz, 5);
+                        continue;
+                    }
+                    if (hi) emitBSquare(px, y + 1, pz, 3);
+                    else if (op(px - 1, y, pz - 1) && op(px, y, pz - 1) && op(px - 1, y, pz) && op(px, y, pz)) emitMembrane(1, px, y, pz);
+                    if (px < CX && !bf(px + 1, y, pz) && op(px, y - 1, pz - 1) && op(px, y, pz - 1) && op(px, y - 1, pz) && op(px, y, pz)) emitMembrane(0, px, y, pz);
+                    if (pz < CZ && !bf(px, y, pz + 1) && op(px - 1, y - 1, pz) && op(px, y - 1, pz) && op(px - 1, y, pz) && op(px, y, pz)) emitMembrane(2, px, y, pz);
+                }
+        }
+#endif
         for (int z = 0; z < CZ; ++z)
             for (int x = 0; x < CX; ++x) {
                 uint8_t b = P(x, y, z);
@@ -1261,6 +1483,9 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     }
                     continue;
                 }
+#ifdef DVH_OKTA
+                if (okta && oktaB(b)) { emitOktaCell(b, x, y, z); continue; }
+#endif
                 for (int f = 0; f < 6; ++f) {
                     uint8_t nb = P(x + D[f][0], y + D[f][1], z + D[f][2]);
                     // Laub und Glas sind durchsichtig: feste Blöcke zeigen ihre Fläche auch zu ihnen hin
@@ -1276,6 +1501,13 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     else if (isLeaves(b)) vis = BT.thin[nb] || (isLeaves(nb) && !g_simpleLeaves.load(std::memory_order_relaxed)) || nb == WATER || nb == GLASS;  // ab 1.67 Leistungsmodus: keine Flächen zwischen Laub
                     else if (b == GLASS)  vis = BT.thin[nb] || nb == WATER || isLeaves(nb);
                     else                  vis = see;
+#ifdef DVH_OKTA
+                    // Stumpfhollow, Chunk aus Würfeln: Der Nachbar-Chunk ist vielleicht aus Oktaedern gebaut. An der Chunk-Grenze
+                    // bleibt die Fläche zu einem festen Nachbarn stehen, wo an einer ihrer Ecken keine volle Füllzelle sitzt (dort
+                    // sähe man sonst durch die Mulde des Nachbarn in diesen Chunk hinein).
+                    if (!vis && !okta && BT.opaque[b] && oktaB(nb) && ((f == 0 && x == CX - 1) || (f == 1 && x == 0) || (f == 4 && z == CZ - 1) || (f == 5 && z == 0)))
+                        for (int k = 0; k < 4 && !vis; ++k) vis = !bFullCalc(x + int(F[f][k][0]), y + int(F[f][k][1]), z + int(F[f][k][2]));
+#endif
                     if (!vis) continue;
                     if (b == JELLY_BLOCK || b == DGLASS_B) {  // ab 1.63: halbdurchsichtig, im Wasser-Durchgang gezeichnet (Alpha aus der Textur); ab 1.75 Buntglas
                         const float dark = skyAt(x + D[f][0], y + D[f][1], z + D[f][2]);

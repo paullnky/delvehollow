@@ -32,12 +32,80 @@ inline float playerRightArmAngle(float walk, float walkAmt, float swing, bool ho
     return sw * 0.8f * (holding ? 0.5f : 1.f) + hit * 1.3f + (holding ? 0.35f : 0.f);
 }
 
+// ab 2.23 Tänze: Haltung der ganzen Figur (Winkel im Bogenmaß, 0 = steht aufrecht, Arme hängen). Sie ersetzt beim Tanzen
+// Laufschwung, Schlag und Kopfnicken. Was die Tänze daraus machen, steht in Dance.h.
+struct PlayerPose {
+    float hop = 0.f;                    // ganze Figur angehoben (Blöcke)
+    float turn = 0.f;                   // ganze Figur um die Hochachse gedreht (zusätzlich zur Blickrichtung, positiv = nach links)
+    float tilt = 0.f, pitch = 0.f;      // ganze Figur um die Füße gekippt: nach rechts, nach vorn
+    float sway = 0.f, bend = 0.f;       // Oberkörper (Rumpf, Arme, Kopf) in der Hüfte geneigt: nach rechts, nach vorn
+    float twist = 0.f;                  // Oberkörper um die Hochachse verdreht (positiv = nach links)
+    float headYaw = 0.f, headPitch = 0.f, headRoll = 0.f;  // Kopf: nach links gedreht, nach oben genickt, nach rechts geneigt
+    float armR[2] = {0.f, 0.f}, armL[2] = {0.f, 0.f};      // Arme: [0] nach vorn gehoben, [1] zur Seite abgespreizt (3,14 = ganz oben)
+    float legR[2] = {0.f, 0.f}, legL[2] = {0.f, 0.f};      // Beine: [0] nach vorn geschwungen, [1] zur Seite gespreizt
+};
+inline void playerPoseScale(PlayerPose& q, float w) {  // weich in die Haltung hinein (w 0..1)
+    q.hop *= w; q.turn *= w; q.tilt *= w; q.pitch *= w; q.sway *= w; q.bend *= w; q.twist *= w;
+    q.headYaw *= w; q.headPitch *= w; q.headRoll *= w;
+    for (int i = 0; i < 2; ++i) { q.armR[i] *= w; q.armL[i] *= w; q.legR[i] *= w; q.legL[i] *= w; }
+}
+// Lage der Körperteile zu einer Haltung: je Teil eine 3x4-Matrix im Modell (Blöcke; Füße im Ursprung, vorn = -Z, rechts = +X).
+// Drehsinn wie in mobAddPart: Was am Gelenk nach unten hängt (Arme, Beine), schwingt bei positivem Winkel um X nach vorn; was
+// über dem Gelenk steht (Körper über den Füßen, Kopf über dem Hals), kippt dabei nach hinten.
+struct PlayerAff { float m[12]; };
+inline PlayerAff plAffMul(const PlayerAff& a, const PlayerAff& b) {  // erst b, dann a
+    PlayerAff r;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) r.m[i * 4 + j] = a.m[i * 4] * b.m[j] + a.m[i * 4 + 1] * b.m[4 + j] + a.m[i * 4 + 2] * b.m[8 + j];
+        r.m[i * 4 + 3] = a.m[i * 4] * b.m[3] + a.m[i * 4 + 1] * b.m[7] + a.m[i * 4 + 2] * b.m[11] + a.m[i * 4 + 3];
+    }
+    return r;
+}
+inline PlayerAff plAffRot(int axis, float ang, float px, float py, float pz) {  // Drehung um die Achse (0 X, 1 Y, 2 Z) durch den Punkt
+    const float c = std::cos(ang), s = std::sin(ang);
+    PlayerAff r{{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f}};
+    if (axis == 0) { r.m[5] = c; r.m[6] = -s; r.m[9] = s; r.m[10] = c; }
+    else if (axis == 1) { r.m[0] = c; r.m[2] = s; r.m[8] = -s; r.m[10] = c; }
+    else { r.m[0] = c; r.m[1] = -s; r.m[4] = s; r.m[5] = c; }
+    r.m[3] = px - (r.m[0] * px + r.m[1] * py + r.m[2] * pz);
+    r.m[7] = py - (r.m[4] * px + r.m[5] * py + r.m[6] * pz);
+    r.m[11] = pz - (r.m[8] * px + r.m[9] * py + r.m[10] * pz);
+    return r;
+}
+struct PlayerRig { PlayerAff root, upper, head, armR, armL, legR, legL; };
+inline PlayerRig playerRig(const PlayerPose& q) {
+    const float S = PL_PX, sx = PL_SHOULDER_X * S, sy = PL_SHOULDER_Y * S, hy = 12.f * S, ny = 24.f * S, lx = 2.f * S;
+    PlayerRig g;
+    g.root = plAffRot(1, q.turn, 0.f, 0.f, 0.f);
+    g.root.m[7] += q.hop;
+    g.root = plAffMul(g.root, plAffMul(plAffRot(2, -q.tilt, 0.f, 0.f, 0.f), plAffRot(0, -q.pitch, 0.f, 0.f, 0.f)));
+    g.upper = plAffMul(g.root, plAffMul(plAffRot(1, q.twist, 0.f, hy, 0.f), plAffMul(plAffRot(2, -q.sway, 0.f, hy, 0.f), plAffRot(0, -q.bend, 0.f, hy, 0.f))));
+    g.head = plAffMul(g.upper, plAffMul(plAffRot(1, q.headYaw, 0.f, ny, 0.f), plAffMul(plAffRot(0, q.headPitch, 0.f, ny, 0.f), plAffRot(2, -q.headRoll, 0.f, ny, 0.f))));
+    g.armR = plAffMul(g.upper, plAffMul(plAffRot(0, q.armR[0], sx, sy, 0.f), plAffRot(2, q.armR[1], sx, sy, 0.f)));
+    g.armL = plAffMul(g.upper, plAffMul(plAffRot(0, q.armL[0], -sx, sy, 0.f), plAffRot(2, -q.armL[1], -sx, sy, 0.f)));
+    g.legR = plAffMul(g.root, plAffMul(plAffRot(0, q.legR[0], lx, hy, 0.f), plAffRot(2, q.legR[1], lx, hy, 0.f)));
+    g.legL = plAffMul(g.root, plAffMul(plAffRot(0, q.legL[0], -lx, hy, 0.f), plAffRot(2, -q.legL[1], -lx, hy, 0.f)));
+    return g;
+}
+
 // walk: Laufphase (Bogenmaß), walkAmt 0..1 (Stärke des Beinschwungs), swing 0..1 Schlag des rechten Arms (1 = Ruhe)
+// pose (ab 2.23): beim Tanzen die Haltung; dann gelten walk, swing und headPitch nicht
 inline void playerMesh(float x, float y, float z, float yaw, float headPitch, float walk, float walkAmt, float swing, float light,
-                       std::vector<Vertex>& V, float torch = 0.f, bool holding = false) {
+                       std::vector<Vertex>& V, float torch = 0.f, bool holding = false, const PlayerPose* pose = nullptr) {
     Mob m;
     m.x = x; m.y = y; m.z = z; m.yaw = yaw;
     auto add = [&](const MobPart& p) { mobAddPart(V, p, m, 1.f, 0.f, light, torch); };
+    if (pose) {
+        const PlayerRig g = playerRig(*pose);
+        auto at = [&](MobPart p, const PlayerAff& a) { p.mat = a.m; add(p); };
+        at(playerPart(4, 0.f, 0.f, -2.f, 4.f, 12.f, 2.f, 0.f, 0.f, 0.f, -1, 0.f), g.legR);
+        at(playerPart(5, -4.f, 0.f, -2.f, 0.f, 12.f, 2.f, 0.f, 0.f, 0.f, -1, 0.f), g.legL);
+        at(playerPart(1, -4.f, 12.f, -2.f, 4.f, 24.f, 2.f, 0.f, 0.f, 0.f, -1, 0.f), g.upper);
+        at(playerPart(2, 4.f, 12.f, -2.f, 7.f, 24.f, 2.f, 0.f, 0.f, 0.f, -1, 0.f), g.armR);
+        at(playerPart(3, -7.f, 12.f, -2.f, -4.f, 24.f, 2.f, 0.f, 0.f, 0.f, -1, 0.f), g.armL);
+        at(playerPart(0, -4.f, 24.f, -4.f, 4.f, 32.f, 4.f, 0.f, 0.f, 0.f, -1, 0.f), g.head);
+        return;
+    }
     const float sw = std::sin(walk) * 0.75f * walkAmt;
     add(playerPart(4, 0.f, 0.f, -2.f, 4.f, 12.f, 2.f, 2.f, 12.f, 0.f, 0, -sw));    // rechtes Bein
     add(playerPart(5, -4.f, 0.f, -2.f, 0.f, 12.f, 2.f, -2.f, 12.f, 0.f, 0, sw));   // linkes Bein
@@ -57,12 +125,41 @@ inline MobPart armorPart(int tile, float x0, float y0, float z0, float x1, float
     return p;
 }
 inline void playerArmorMesh(const int tiles[4], float x, float y, float z, float yaw, float headPitch, float walk, float walkAmt, float swing,
-                            float light, std::vector<Vertex>& V, float torch = 0.f, bool holding = false) {
+                            float light, std::vector<Vertex>& V, float torch = 0.f, bool holding = false, const PlayerPose* pose = nullptr) {
     Mob m;
     m.x = x; m.y = y; m.z = z; m.yaw = yaw;
     auto add = [&](const MobPart& p) { mobAddPart(V, p, m, 1.f, 0.f, light, torch); };
     const float sw = std::sin(walk) * 0.75f * walkAmt, e = 0.55f, f = 0.85f;
     const float arm = playerRightArmAngle(walk, walkAmt, swing, holding);
+    if (pose) {  // ab 2.23 beim Tanzen: dieselben Teile, jedes mit der Lage seines Körperteils
+        const PlayerRig g = playerRig(*pose);
+        auto at = [&](int tile, float x0, float y0, float z0, float x1, float y1, float z1, const PlayerAff& a) {
+            MobPart p = armorPart(tile, x0, y0, z0, x1, y1, z1, 0.f, 0.f, 0.f, -1, 0.f);
+            p.mat = a.m;
+            add(p);
+        };
+        if (tiles[0] >= 0) {
+            at(tiles[0], -4.f - e, 29.5f, -4.f - e, 4.f + e, 32.f + e, 4.f + e, g.head);
+            at(tiles[0], -4.f - e, 24.5f, 1.5f, 4.f + e, 29.5f, 4.f + e, g.head);
+            at(tiles[0], 4.f - e * 0.2f, 25.5f, -4.f - e, 4.f + e, 29.5f, 1.5f, g.head);
+            at(tiles[0], -4.f - e, 25.5f, -4.f - e, -4.f + e * 0.2f, 29.5f, 1.5f, g.head);
+        }
+        if (tiles[1] >= 0) {
+            at(tiles[1], -4.f - e, 12.f, -2.f - e, 4.f + e, 24.f + e, 2.f + e, g.upper);
+            at(tiles[1], 4.f - e * 0.2f, 18.f, -2.f - e, 7.f + e, 24.f + e, 2.f + e, g.armR);
+            at(tiles[1], -7.f - e, 18.f, -2.f - e, -4.f + e * 0.2f, 24.f + e, 2.f + e, g.armL);
+        }
+        if (tiles[2] >= 0) {
+            at(tiles[2], -4.f - e, 10.f, -2.f - e, 4.f + e, 13.f, 2.f + e, g.upper);
+            at(tiles[2], 0.f - e * 0.3f, 4.f, -2.f - e, 4.f + e, 12.f, 2.f + e, g.legR);
+            at(tiles[2], -4.f - e, 4.f, -2.f - e, 0.f + e * 0.3f, 12.f, 2.f + e, g.legL);
+        }
+        if (tiles[3] >= 0) {
+            at(tiles[3], 0.f - e * 0.3f, -0.3f, -2.f - f, 4.f + f, 4.f, 2.f + f, g.legR);
+            at(tiles[3], -4.f - f, -0.3f, -2.f - f, 0.f + e * 0.3f, 4.f, 2.f + f, g.legL);
+        }
+        return;
+    }
     if (tiles[0] >= 0) {  // Helm: Kappe, Hinterkopf und Seiten (das Gesicht bleibt frei)
         add(armorPart(tiles[0], -4.f - e, 29.5f, -4.f - e, 4.f + e, 32.f + e, 4.f + e, 0.f, 24.f, 0.f, 0, headPitch));
         add(armorPart(tiles[0], -4.f - e, 24.5f, 1.5f, 4.f + e, 29.5f, 4.f + e, 0.f, 24.f, 0.f, 0, headPitch));

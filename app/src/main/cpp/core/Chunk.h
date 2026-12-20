@@ -237,6 +237,13 @@ inline bool isFlowLiquid(uint8_t b) { return b == WATER || b == OIL || b == SUD;
 // ab 2.20 Welt-Einstellung WASSER: REALISTISCH (core/World.h, fwTick): der Zustand dieser Flüssigkeiten ist dann die fehlende
 // Menge in Achteln (0 = voll, 7 = ein Achtel) statt der Fließstufe. Für den Mesher (läuft in eigenen Threads).
 inline std::atomic<bool> g_finiteWater{false};
+#ifdef DVH_OKTA
+// Stumpfhollow (Versuch, siehe Okta.h): Chunks näher als so viele Chunks am Spieler werden aus abgestumpften Oktaedern gebaut
+// (1 = nur der eigene Chunk, 0 = keiner: alles Würfel), fernere aus Würfeln wie im Spiel. Von weitem ist der Unterschied nicht
+// zu sehen, und Oktaeder brauchen rund zehnmal so viele Dreiecke.
+inline std::atomic<int> g_oktaR{4};
+inline bool (*g_oktaShaped)(uint8_t) = nullptr;  // welche Blöcke als Oktaeder gezeichnet werden (gesetzt in Mesher.h)
+#endif
 
 // ---------- Treppen und Stufen ----------
 // Ab 1.53 hat jeder Block zusätzlich 4 Bit Zustand (Chunk::getMeta). Treppen und Stufen brauchen dadurch nur noch eine

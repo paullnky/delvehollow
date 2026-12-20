@@ -35,6 +35,8 @@ struct MpPeer {
     Stack held;
     int8_t armorT[4] = {-1, -1, -1, -1};
     bool veil = false;  // ab 2.06 trägt den Schleiermond (halb durchsichtig)
+    uint8_t dance = 0;  // ab 2.23 tanzt (Nummer des Tanzes + 1; 0 = nicht)
+    double danceT0 = 0.0;  // seit wann (eigene Uhr)
     std::unique_ptr<net::Conn> conn;   // nur beim Gastgeber
     double lastRecv = 0.0;
     std::vector<uint8_t> invBlob;      // beim Gastgeber: zuletzt gemeldetes Inventar (wird gespeichert)
@@ -409,15 +411,20 @@ void mpReadState(MpPeer& p, net::In& in) {
     p.walk = in.f32(); p.walkAmt = in.f32(); p.swing = in.f32();
     p.held.type = in.u8(); p.held.dmg = in.u16(); p.held.count = p.held.type ? 1 : 0;
     for (int8_t& a : p.armorT) a = int8_t(in.u8());
-    { const uint8_t f = in.u8(); p.dead = (f & 1) != 0; p.veil = (f & 2) != 0; }  // ab 2.06 Bit 2: Schleiermond
+    {   // ab 2.06 Bit 2: Schleiermond; ab 2.23 Bit 2-5: Tanz (0 = keiner)
+        const uint8_t f = in.u8();
+        p.dead = (f & 1) != 0; p.veil = (f & 2) != 0;
+        const uint8_t dn = uint8_t((f >> 2) & 15);
+        if (dn != p.dance) { p.dance = dn; p.danceT0 = now(); }
+    }
     if (!in.ok) return;
     if (!p.hasPos) { p.x = p.tx; p.y = p.ty; p.z = p.tz; p.yaw = p.tyaw; p.pitch = p.tpitch; p.hasPos = true; }
 }
-void mpWriteState(net::Out& o, float x, float y, float z, float yw, float pt, float wk, float wa, float sw, const Stack& held, const Stack armor[4], bool dd, bool veil) {
+void mpWriteState(net::Out& o, float x, float y, float z, float yw, float pt, float wk, float wa, float sw, const Stack& held, const Stack armor[4], bool dd, bool veil, int danceNo = 0) {
     o.f32(x); o.f32(y); o.f32(z); o.f32(yw); o.f32(pt); o.f32(wk); o.f32(wa); o.f32(sw);
     o.u8(held.empty() ? 0 : held.type); o.u16(held.empty() ? 0 : held.dmg);
     for (int k = 0; k < 4; ++k) { ArmorInfo ai; o.u8(uint8_t((!armor[k].empty() && armorInfo(armor[k].type, ai)) ? ai.tier : -1)); }
-    o.u8(uint8_t((dd ? 1 : 0) | (veil ? 2 : 0)));
+    o.u8(uint8_t((dd ? 1 : 0) | (veil ? 2 : 0) | ((danceNo & 15) << 2)));  // ab 2.23 Bit 2-5: Tanz
 }
 void mpSendLoot(MpPeer& p, float x, float y, float z, const std::vector<Stack>& items) {
     net::Out o; o.f32(x); o.f32(y); o.f32(z); o.u16(uint16_t(items.size()));
@@ -583,7 +590,7 @@ void mpHostSendWorldState(double t) {
             if (!to.joined) continue;
             net::Out o;
             uint8_t n = 0; o.u8(0);
-            o.u8(0); mpWriteState(o, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, inv.slots[selected], inv.armor, dead, wearsAcc(ACC_VEIL)); ++n;
+            o.u8(0); mpWriteState(o, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, inv.slots[selected], inv.armor, dead, wearsAcc(ACC_VEIL), danceId + 1); ++n;
             for (const MpPeer& q : mpPeers) {
                 if (!q.joined || q.id == to.id || !q.hasPos) continue;
                 o.u8(q.id);
@@ -592,7 +599,7 @@ void mpHostSendWorldState(double t) {
                 o.f32(q.tx); o.f32(q.ty); o.f32(q.tz); o.f32(q.tyaw); o.f32(q.tpitch); o.f32(q.walk); o.f32(q.walkAmt); o.f32(q.swing);
                 o.u8(q.held.type); o.u16(q.held.dmg);
                 for (int8_t a : q.armorT) o.u8(uint8_t(a));
-                o.u8(uint8_t((q.dead ? 1 : 0) | (q.veil ? 2 : 0)));
+                o.u8(uint8_t((q.dead ? 1 : 0) | (q.veil ? 2 : 0) | ((q.dance & 15) << 2)));
                 ++n;
                 (void)ar; (void)tmp;
             }
@@ -681,7 +688,7 @@ void mpClientPoll() {
         }
         if (t - mpStateT >= 0.05) {
             mpStateT = t;
-            net::Out o; mpWriteState(o, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, inv.slots[selected], inv.armor, dead, wearsAcc(ACC_VEIL));
+            net::Out o; mpWriteState(o, pos.x, pos.y, pos.z, yaw, pitch, bobPhase, bobAmp, swingPh, inv.slots[selected], inv.armor, dead, wearsAcc(ACC_VEIL), danceId + 1);
             mpServer->send(MM_PSTATE, o);
         }
         if (t - mpInvT >= 10.0) { mpInvT = t; std::vector<uint8_t> rec; mpPlayerBlob(rec); mpServer->send(MM_INV, rec); }
@@ -986,12 +993,20 @@ void mpPeerMeshes(std::vector<Vertex>& V, float maxD, std::vector<Vertex>* veilV
         approxLight(p.x, p.y + 1.f, p.z, light, torchL, blueL);
         const size_t v0 = V.size();
         playerTileBase() = TILE_MP_SKIN0 + p.skinSlot * 36;
-        const bool holding = !p.held.empty();
-        playerMesh(p.x, p.y, p.z, p.yaw, p.pitch, p.walk, p.walkAmt, p.swing, light, V, torchL, holding);
+        PlayerPose dposeBuf;  // ab 2.23: der Mitspieler tanzt
+        const PlayerPose* dpose = nullptr;
+        if (p.dance > 0) {
+            const float dt = float(now() - p.danceT0);
+            dposeBuf = dance::pose(p.dance - 1, dt);
+            playerPoseScale(dposeBuf, dance::ease(dt / 0.35f));
+            dpose = &dposeBuf;
+        }
+        const bool holding = !p.held.empty() && !dpose;
+        playerMesh(p.x, p.y, p.z, p.yaw, p.pitch, p.walk, p.walkAmt, p.swing, light, V, torchL, holding, dpose);
         playerTileBase() = TILE_PL0;
         int at[4];
         for (int k = 0; k < 4; ++k) at[k] = p.armorT[k] >= 0 ? TILE_ITEM0 + 131 + p.armorT[k] : -1;
-        playerArmorMesh(at, p.x, p.y, p.z, p.yaw, p.pitch, p.walk, p.walkAmt, p.swing, light, V, torchL, holding);
+        playerArmorMesh(at, p.x, p.y, p.z, p.yaw, p.pitch, p.walk, p.walkAmt, p.swing, light, V, torchL, holding, dpose);
         if (holding) {
             const uint8_t t = p.held.type;
             ToolInfo ti; SwordInfo si;
