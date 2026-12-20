@@ -627,6 +627,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     };
     auto waterH = [&](int x, int y, int z) -> float {  // Höhe der Wasseroberfläche (Quelle 0,9 wie bisher, fließend niedriger)
         if (P(x, y + 1, z) == P(x, y, z)) return 1.f;  // dieselbe Flüssigkeit darüber (ab 1.69 auch Erdöl)
+        if (g_finiteWater.load(std::memory_order_relaxed)) return 0.9f * float(8 - std::min(7, waterMeta(x, y, z))) / 8.f;  // ab 2.20 Wasser mit Menge: Achtel
         const int lv = std::min(3, waterMeta(x, y, z));
         return 0.9f - 0.2f * float(lv);
     };
@@ -669,6 +670,26 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     // ab 1.80 fließendes Wasser: eigene Kachel (die der Shader in Fließrichtung verschiebt); auf der Oberfläche zeigt das Bild
     // nach unten in Fließrichtung (1 +X, 2 -X, 3 +Z, 4 -Z)
     int tileOverride = -1, flowDir = 0;
+    // ab 2.21 Wasseroberfläche ohne Stufen: Höhe der Oberfläche an einer Ecke der Zelle (ex, ez = 0 oder 1) = Mittel über die bis
+    // zu vier Zellen, die sich die Ecke teilen. Dieselbe Flüssigkeit zählt mit ihrer Höhe (steht sie dort auch darüber, ist die
+    // Ecke ganz oben), freie Zellen zählen 0 (zum Rand hin läuft die Fläche flach aus), feste Blöcke zählen nicht mit (an
+    // Wänden bleibt das Wasser eben). Nachbarzellen bekommen an der gemeinsamen Kante dieselben Werte: die Fläche ist dicht.
+    auto waterCorner = [&](uint8_t b, int x, int y, int z, int ex, int ez) -> float {
+        float sum = 0.f;
+        int n = 0;
+        for (int j = 0; j < 2; ++j)
+            for (int i = 0; i < 2; ++i) {
+                const int qx = x + ex - 1 + i, qz = z + ez - 1 + j;
+                const uint8_t q = P(qx, y, qz);
+                if (q == b) {
+                    if (P(qx, y + 1, qz) == b) return 1.f;
+                    sum += waterH(qx, y, qz); ++n;
+                } else if (q == AIR || q == WILD_GRASS) ++n;
+            }
+        return n ? sum / float(n) : waterH(x, y, z);
+    };
+    bool wCornersOn = false;  // die nächste Fläche bekommt je Ecke die Höhe aus wCornerH statt einer einheitlichen (drop)
+    float wCornerH[2][2] = {{1.f, 1.f}, {1.f, 1.f}};
     auto emit = [&](std::vector<Vertex>& V, std::vector<uint32_t>& I, int f, uint8_t b,
                     int wx, int y, int wz, float drop, const float* sl, const int* ao, const float* tl) {
         // ao: Dunkelheit je Ecke in halben Stufen (0 = frei .. 6 = ganz in der Ecke); ab 2.04 verläuft sie der Shader bilinear
@@ -732,7 +753,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
             }
             float u = (tx + eps + cu * (1.f - 2 * eps)) * inv;
             float v = (ty + eps + cv * (1.f - 2 * eps)) * inv;
-            float yy = F[f][k][1] > 0.5f ? 1.f - drop : 0.f;
+            float yy = F[f][k][1] > 0.5f ? (wCornersOn ? wCornerH[F[f][k][0] > 0.5f ? 1 : 0][F[f][k][2] > 0.5f ? 1 : 0] : 1.f - drop) : 0.f;
             br[k] = shade[f] * sl[k];  // ab 2.04 ohne Ecken-Verdunklung (die kommt gepackt in ao)
             Vertex vx{wx + F[f][k][0], y + yy, wz + F[f][k][2], u, v, br[k], tl[k]};
             vx.sky = sl[k];  // ohne Flächenrichtung und Ecken-Verdunklung: sonst wirken dunkle Ecken nachts wie Höhle und leuchten auf
@@ -1247,8 +1268,8 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     // Lava füllt ihre Zelle nicht ganz: angrenzende Flächen bleiben oberhalb der Lava sichtbar
                     if (isLava(nb) && !isLava(P(x + D[f][0], y + D[f][1] + 1, z + D[f][2]))) see = true;
                     bool vis;
-                    if (isWaterLike(b))   vis = (nb == AIR || isShaped(nb) || isLadder(nb) || (isWaterLike(nb) && nb != b) || isFurniture(nb) || isFreePane(nb) ||
-                                                 (nb == b && f != 2 && f != 3 && waterH(x + D[f][0], y + D[f][1], z + D[f][2]) < waterH(x, y, z) - 0.01f));  // ab 1.68: zu niedrigerem Wasser hin; ab 1.69 Erdöl
+                    // (bis 2.20 auch eine Stufe zu niedrigerem Wasser derselben Art; ab 2.21 läuft die Oberfläche schräg durch)
+                    if (isWaterLike(b))   vis = (nb == AIR || isShaped(nb) || isLadder(nb) || (isWaterLike(nb) && nb != b) || isFurniture(nb) || isFreePane(nb));  // ab 1.69 Erdöl
                     else if (b == JELLY_BLOCK) vis = nb != JELLY_BLOCK && !opaque(nb);  // ab 1.63: Geleeblöcke verschmelzen
                     else if (b == DGLASS_B) vis = !opaque(nb) && !(nb == DGLASS_B && plasticColorOf(metaAny(x + D[f][0], y + D[f][1], z + D[f][2])) == plasticColorOf(c.getMeta(x, y, z)));  // ab 1.75 Buntglas gleicher Farbe verschmilzt
                     // Laub zeigt auch Flächen zum Nachbarlaub: Kronen wirken voll, auch von hinten und durch Lücken
@@ -1291,7 +1312,25 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                             }
                         }
                         const size_t sv0 = m.wvertices.size();
-                        emitFlat(m.wvertices, m.windices, f, b, wx, y, wz, drop, dark, tv);
+                        if (f != 3) {  // ab 2.21 Oberfläche ohne Stufen: je Ecke die gemittelte Höhe (auch für die Oberkante der Seiten)
+                            wCornersOn = true;
+                            for (int ex = 0; ex < 2; ++ex)
+                                for (int ez = 0; ez < 2; ++ez) wCornerH[ex][ez] = waterCorner(b, x, y, z, ex, ez);
+                        }
+                        if (f == 2) {
+                            // ab 2.21 dünnes Wasser läuft am Rand durchsichtig aus: je Ecke, wie stark (in den Werten der
+                            // Ecken-Schatten: im Wasser-Durchgang liest der Shader sie als Durchsichtigkeit). So folgt der Rand
+                            // einer Pfütze nicht mehr den Blockkanten, und ihre Ecken sind rund.
+                            int fade[4];
+                            for (int k = 0; k < 4; ++k) {
+                                const float hc = wCornerH[F[f][k][0] > 0.5f ? 1 : 0][F[f][k][2] > 0.5f ? 1 : 0];
+                                const float al = std::min(1.f, std::max(0.f, (hc - 0.045f) / 0.04f));
+                                fade[k] = al >= 1.f ? 0 : std::min(15, int(std::lround((1.f - al) / 0.07f)));
+                            }
+                            const float sl4[4] = {dark, dark, dark, dark}, tl4[4] = {tv, tv, tv, tv};
+                            emit(m.wvertices, m.windices, f, b, wx, y, wz, drop, sl4, fade, tl4);
+                        } else emitFlat(m.wvertices, m.windices, f, b, wx, y, wz, drop, dark, tv);
+                        wCornersOn = false;
                         tileOverride = -1; flowDir = 0;
                         if (b == SUD) for (size_t k = sv0; k < m.wvertices.size(); ++k) { m.wvertices[k].lamp = std::max(m.wvertices[k].lamp, 0.3f); m.wvertices[k].lampC = 15.f; }  // ab 1.81 Sud leuchtet schwach von selbst
                         wdep.resize(m.wvertices.size(), uint8_t(dep));

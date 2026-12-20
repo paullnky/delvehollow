@@ -17,7 +17,7 @@
     <!-- ab 1.73 für Android 16 (API 36): als Spiel eingetragen (bleibt auch auf Tablets und Faltgeräten im Querformat),
          die Zurück-Taste kommt weiter als Tastendruck im Spiel an (ohne vorhersagende Zurück-Geste) -->
     <application
-        android:label="Delvehollow"
+        android:label="${dvhLabel}"
         android:icon="@mipmap/ic_launcher"
         android:hasCode="true"
         android:allowBackup="false"

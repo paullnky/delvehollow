@@ -234,6 +234,9 @@ inline int lavaLevel(uint8_t b) { return b - LAVA; }  // 0 = Quelle, 1..3 = flie
 inline bool isLiquid(uint8_t b) { return b == WATER || isLava(b) || b == OIL || b == SUD; }  // ab 1.69 auch Erdöl, ab 1.81 Schwefelsud
 inline bool isWaterLike(uint8_t b) { return b == WATER || b == OIL || b == SUD; }  // ab 1.69: schwimmen, halbdurchsichtig gezeichnet
 inline bool isFlowLiquid(uint8_t b) { return b == WATER || b == OIL || b == SUD; }  // ab 1.81: fließt mit Fließstufe im Zustand
+// ab 2.20 Welt-Einstellung WASSER: REALISTISCH (core/World.h, fwTick): der Zustand dieser Flüssigkeiten ist dann die fehlende
+// Menge in Achteln (0 = voll, 7 = ein Achtel) statt der Fließstufe. Für den Mesher (läuft in eigenen Threads).
+inline std::atomic<bool> g_finiteWater{false};
 
 // ---------- Treppen und Stufen ----------
 // Ab 1.53 hat jeder Block zusätzlich 4 Bit Zustand (Chunk::getMeta). Treppen und Stufen brauchen dadurch nur noch eine

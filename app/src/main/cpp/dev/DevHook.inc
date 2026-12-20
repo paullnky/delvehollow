@@ -138,6 +138,10 @@ void devSet(const std::string& name, int v) {
     else if (name == "facecull") faceCullOn = v != 0;
     else if (name == "occl") occlusionOn = v != 0;
     else if (name == "remesh") world.markAllChunks();
+    else if (name == "shdefer") shdOn = v != 0;  // ab 2.20 Schattenbild an/aus (Vergleich mit dem Weg bis 2.19)
+    else if (name == "refl") rtReflOff = v == 0;  // Spiegelungen an/aus (Messung)
+    else if (name == "waves") wavesOn = v != 0;  // ab 2.21 Wellen an/aus
+    else if (name == "realwater") { world.setFiniteWater(v != 0); g_finiteWater = v != 0; world.markAllChunks(); }  // ab 2.20 Wasser mit Menge
 #ifdef DVH_HAS_RT
     else if (name == "rt") setRaytracing(v != 0);
 #endif
@@ -176,6 +180,26 @@ void devCmd(const std::string& line) {
         devLog("BLOCKG x=%d z=%d ground=%d", gx, gz, gy);
     } else if (c == "give" && std::sscanf(line.c_str(), "%*s %d", &i1) == 1) { inv.slots[selected] = Stack{uint8_t(i1), uint8_t(i1 ? 1 : 0), 0}; }  // in die gewählte Hand
     else if (c == "cam" && std::sscanf(line.c_str(), "%*s %d", &i1) == 1) camMode = std::max(0, std::min(2, i1));
+    else if (c == "chest" && std::sscanf(line.c_str(), "%*s %f %f %f %d", &f1, &f2, &f3, &i1) >= 3) {  // Truhe setzen: 0 = mit Inhalt, 1 = verschlossene Truhe eines Raums
+        const int x = int(std::floor(f1)), y = int(std::floor(f2)), z = int(std::floor(f3));
+        world.set(x, y, z, CHEST, i1 == 1 ? uint8_t(wgen::Gen::ROOM_CHEST_META) : uint8_t(0));
+        if (i1 != 1) { auto& ch = chests[{x, y, z}]; for (int k = 0; k < 6; ++k) ch.slots[k] = Stack{uint8_t(k % 2 ? COBBLE : PLANKS), uint8_t(5 + k), 0}; }
+        devLog("CHEST x=%d y=%d z=%d locked=%d", x, y, z, i1 == 1 ? 1 : 0);
+    } else if (c == "break" && std::sscanf(line.c_str(), "%*s %f %f %f", &f1, &f2, &f3) == 3) {  // Block abbauen wie der Spieler
+        const int x = int(std::floor(f1)), y = int(std::floor(f2)), z = int(std::floor(f3));
+        const size_t d0 = drops.size();
+        const int b0 = world.get(x, y, z);
+        breakBlock(x, y, z);
+        devLog("BREAK block_before=%d block_after=%d new_drops=%d locked_now=%d", b0, int(world.get(x, y, z)), int(drops.size()) - int(d0), roomChestLocked(x, y, z) ? 1 : 0);
+    } else if (c == "unlock" && std::sscanf(line.c_str(), "%*s %f %f %f", &f1, &f2, &f3) == 3) {  // was der Schlüssel an der Truhe bewirkt
+        const int x = int(std::floor(f1)), y = int(std::floor(f2)), z = int(std::floor(f3));
+        ensureRoomLoot(x, y, z);
+        int filled = 0;
+        auto it = chests.find({x, y, z});
+        if (it != chests.end()) for (const Stack& st : it->second.slots) filled += st.empty() ? 0 : 1;
+        devLog("UNLOCK block=%d meta=%d locked_now=%d slots_filled=%d", int(world.get(x, y, z)), int(world.getMeta(x, y, z)), roomChestLocked(x, y, z) ? 1 : 0, filled);
+    }
+    else if (c == "splash" && std::sscanf(line.c_str(), "%*s %f %f %f", &f1, &f2, &f3) == 3) rip.splash(f1, f2, f3, 1.2f);  // Stoß ins Wasser (x, z, Stärke)
     else if (c == "fly" && std::sscanf(line.c_str(), "%*s %f %f %f", &f1, &f2, &f3) == 3) { devFlyVx = f1; devFlyVz = f2; devFlyEnd = now() + double(f3); if (!devHold) { devHold = true; devHoldPos = pos; } }
     else if (c == "set" && std::sscanf(line.c_str(), "%*s %63s %d", s1, &i1) == 2) devSet(s1, i1);
     else if (c == "vsync" && std::sscanf(line.c_str(), "%*s %d", &i1) == 1) { eglSwapInterval(dpy, i1 ? 1 : 0); if (!i1) fpsLimit = FPS_MAX; devLog("VSYNC %d", i1); }
@@ -188,8 +212,10 @@ void devCmd(const std::string& line) {
         devLog("STAT mode=%d pos=%.1f/%.1f/%.1f yaw=%.0f pitch=%.0f time=%.0f view=%d fullR=%d chunks=%d/%d gpu=%zu mobs=%zu fps=%.1f size=%dx%d",
                int(mode), double(pos.x), double(pos.y), double(pos.z), double(yaw * 180.f / 3.14159265f), double(pitch * 180.f / 3.14159265f),
                double(worldTime), viewR, fullR(), done, tot, gpu.size(), mobs.size(), double(perf.fps), W, H);
+        devLog("WATER finite=%d pending=%zu", world.finiteWater() ? 1 : 0, world.waterPending());
 #ifdef DVH_HAS_RT
-        devLog("RTSTAT on=%d prog=%d now=%d uploads=%d materials_ver=%u", rtOn ? 1 : 0, rtProg ? 1 : 0, rtNow ? 1 : 0, rtUploads, rtMats.version);
+        devLog("RTSTAT on=%d prog=%d now=%d uploads=%d materials_ver=%u lights=%d shd=%d/%d water_prog=%d", rtOn ? 1 : 0, rtProg ? 1 : 0, rtNow ? 1 : 0, rtUploads,
+               rtMats.version, rtLightN, shdProg ? 1 : 0, shdNow ? 1 : 0, progWater ? 1 : 0);
 #endif
     } else if (c == "genhash" && std::sscanf(line.c_str(), "%*s %u %d", &u1, &i2) == 2) devGenHash(u1, std::max(1, std::min(64, i2)));
     else if (c == "genbench" && std::sscanf(line.c_str(), "%*s %u %d", &u1, &i2) == 2) devGenBench(u1, std::max(1, std::min(16, i2)));
@@ -205,6 +231,11 @@ void devTick(float dt) {
         devLog("GL renderer=%s version=%s", rn ? rn : "?", vs ? vs : "?");
         const char* ex = (const char*)glGetString(GL_EXTENSIONS);
         devLog("GL timer_query=%d", (ex && std::strstr(ex, "GL_EXT_disjoint_timer_query")) ? 1 : 0);
+#if !defined(DVH_UWP)
+        // Messungen laufen ohne Berührungen: Die Test-App hält den Bildschirm selbst an (keine Einstellung des Geräts)
+        if (app && app->activity) ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_KEEP_SCREEN_ON, 0);
+#endif
+        devLog("SCREEN %dx%d", W, H);
     }
     if (devHold && mode == Mode::PLAY) {
         if (t < devFlyEnd) { devHoldPos.x += devFlyVx * dt; devHoldPos.z += devFlyVz * dt; }

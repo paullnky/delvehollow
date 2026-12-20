@@ -16,8 +16,8 @@ android {
         applicationId "com.example.delvehollow"
         minSdk 26
         targetSdk 36
-        versionCode 124
-        versionName "2.19"
+        versionCode 126
+        versionName "2.21"
         externalNativeBuild {
             cmake {
                 cppFlags '-std=c++17'
@@ -28,6 +28,10 @@ android {
             }
         }
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        // ab 2.20 Entwickler-Build (gradle -PdvhDev=1, siehe tools/): eigene App "Delvehollow Test" neben dem Spiel, mit eigenen
+        // Daten - Messungen und Tests berühren die Welten des Spiels nicht
+        manifestPlaceholders = [dvhLabel: project.hasProperty('dvhDev') ? 'Delvehollow Test' : 'Delvehollow']
+        if (project.hasProperty('dvhDev')) { applicationIdSuffix '.dev'; versionNameSuffix '-dev' }
     }
     // ab 1.73: NDK fest vorgegeben (passend zum ARM-NDK in AndroidIDE); keine feste CMake-Version, damit die CMake-Installation
     // aus local.properties (cmake.dir) genommen wird

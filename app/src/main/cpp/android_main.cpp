@@ -59,6 +59,7 @@
 #include "Lod.h"  // ab 1.99 Detailstufen ferner Landschaft
 #include "ShadowMap.h"  // ab 2.13 geworfene Schatten über eine Höhenkarte
 #include "RayTrace.h"  // ab 2.19 Option RAYTRACING: Blockgitter der Umgebung für Strahlen
+#include "Ripples.h"   // ab 2.21 Wellen auf dem Wasser
 #include "Stats.h"
 #include "Clouds.h"
 #include "Handbook.h"
@@ -74,6 +75,9 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "delvehollow", __VA_ARGS__)
 #ifdef DVH_DEV
 #include <cstdarg>
+#if !defined(DVH_UWP)
+#include <android/window.h>  // (AWINDOW_FLAG_KEEP_SCREEN_ON: die Test-App hält den Bildschirm an)
+#endif
 #define DVH_UNIFORM_CACHE 1
 #include "dev/DevGl.h"  // nur Entwickler-Builds: zählt GL-Aufrufe
 #endif
@@ -163,6 +167,28 @@ void lookAt(float* m, V3 eye, V3 center, V3 up = V3{0, 1, 0}) {
     m[1] = u.x; m[5] = u.y; m[9]  = u.z; m[13] = -dot(u, eye);
     m[2] = -f.x; m[6] = -f.y; m[10] = -f.z; m[14] = dot(f, eye);
     m[3] = 0; m[7] = 0; m[11] = 0; m[15] = 1;
+}
+// ab 2.20 Kehrmatrix (für das Schattenbild: vom Bildpunkt zurück zur Lage in der Welt); false = nicht umkehrbar
+bool invert4(const float* m, float* out) {
+    double a[4][8];
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) { a[r][c] = double(m[c * 4 + r]); a[r][c + 4] = r == c ? 1.0 : 0.0; }
+    for (int i = 0; i < 4; ++i) {
+        int p = i;
+        for (int r = i + 1; r < 4; ++r) if (std::fabs(a[r][i]) > std::fabs(a[p][i])) p = r;
+        if (std::fabs(a[p][i]) < 1e-12) return false;
+        if (p != i) for (int c = 0; c < 8; ++c) std::swap(a[p][c], a[i][c]);
+        const double d = 1.0 / a[i][i];
+        for (int c = 0; c < 8; ++c) a[i][c] *= d;
+        for (int r = 0; r < 4; ++r) {
+            if (r == i) continue;
+            const double f = a[r][i];
+            if (f != 0.0) for (int c = 0; c < 8; ++c) a[r][c] -= f * a[i][c];
+        }
+    }
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) out[c * 4 + r] = float(a[r][c + 4]);
+    return true;
 }
 void mul(float* r, const float* a, const float* b) {
     for (int c = 0; c < 4; ++c)
@@ -340,14 +366,31 @@ in vec3 v_fogC;
 in vec3 v_wp;
 in vec3 v_rp;
 uniform vec2 u_waterCell;  // ab 2.16 Kachel des stehenden Wassers (lebendige Oberfläche)
+// ab 2.21 Wellen (core/Ripples.h): u_rip = Stärke (0 = aus), u_ripTex = Steigung der Wasseroberfläche um den Spieler
+// (r, g; 128 = eben), 2 Zellen je Block, 256 x 256 umlaufend
+uniform float u_rip;
+uniform mediump sampler2D u_ripTex;
 uniform float u_shadow;
-uniform vec3 u_shL;
 uniform vec2 u_shPl;
-uniform highp sampler2D u_shMap;
-uniform float u_shMaxH;  // ab 2.15
 uniform vec3 u_cam;
 uniform vec3 u_org;
+#ifdef DVH_SHD
+// ab 2.20 Schattenbild: Die geworfenen Schatten (und mit RAYTRACING die Schatten im Licht der Lichtquellen) werden nicht hier
+// für jede gezeichnete Fläche berechnet, sondern danach einmal je Bildpunkt (SHD_FS_MAIN). Die Welt schreibt dafür eine Maske
+// mit: r: obere 3 Bit = Richtung der Fläche (0 nichts, 1..6 die Achsen, 7 schräg), untere 5 Bit = wie stark ein geworfener
+// Schatten diesen Bildpunkt abdunkeln darf; g = Anteil der Lichtquellen an seiner Helligkeit. Dieses Programm enthält dann
+// keine Schatten- und Strahlenfunktionen (der Teil bis SHD_LIB_END geht ins Programm des Schattenbilds).
+layout(location = 0) out vec4 o_color;
+layout(location = 1) out vec4 o_mask;
+#ifdef DVH_RT
+uniform int u_rtLN;
+#endif
+#else
 out vec4 o_color;
+/*SHD_LIB*/
+uniform vec3 u_shL;
+uniform highp sampler2D u_shMap;
+uniform float u_shMaxH;  // ab 2.15
 // ab 2.15 Schatten Spalte für Spalte: Der Strahl vom Pixel Richtung Licht geht durch jede Spalte, die er überquert (keine
 // übersprungenen Säulen), und misst, wie lang sein Weg durch lichtundurchlässige Stücke ist (r oben, g unten, a Laub). Ein Strahl,
 // der eine Kante nur streift, hat einen kurzen Weg: so werden die Ränder weich, die Formen bleiben eckig wie die Blöcke. Laub
@@ -388,14 +431,6 @@ float sunLit(vec3 wp, vec3 n, bool axis) {
     float occ = clamp(acc, 0.0, 1.0);
     return face * (1.0 - occ * occ * (3.0 - 2.0 * occ));
 }
-// ab 2.16 lebendiges stehendes Wasser: weiches Rauschen, das sich langsam verschiebt (ohne Wellen, die Fläche bleibt flach).
-// Gerechnet wird je Texel der Oberfläche (16 je Block), damit es zu den Pixel-Texturen passt. per = Wiederholung des Gitters.
-float wHash(vec2 i, float per) { i = mod(i, per); return fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453); }
-float wNoise(vec2 p, float per) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(wHash(i, per), wHash(i + vec2(1.0, 0.0), per), f.x), mix(wHash(i + vec2(0.0, 1.0), per), wHash(i + vec2(1.0, 1.0), per), f.x), f.y);
-}
 #ifdef DVH_RT
 // ---- ab 2.19 RAYTRACING (Einstellung unter GRAFIK; dieser Teil ist nur dann im Programm): Strahlen durch das Blockgitter der
 // Umgebung (core/RayTrace.h). u_rtVox: ein Byte je Block (0 leer, ab 16 Laub, ab 48 fest), u_rtCoarse: Zellen aus 4 x 4 x 4
@@ -404,17 +439,16 @@ float wNoise(vec2 p, float per) {
 // (x, z in Zeichenkoordinaten) und halbe Kantenlänge des Bereichs, in dem die Daten vollständig sind; u_shMaxH: darüber ist nichts.
 uniform highp sampler3D u_rtVox;
 uniform highp sampler3D u_rtCoarse;
-uniform mediump sampler2D u_rtLut;
+uniform highp sampler3D u_rtL2;
 uniform float u_rt;       // 1 = in diesem Bild mit Strahlen (sonst die Höhenkarte bzw. nichts)
 uniform vec3 u_rtOrg;
 uniform vec3 u_rtBox;
-uniform vec3 u_hor, u_zen, u_glow, u_sunDir;  // (wie im Vertex-Shader)
-uniform float u_glowAmt;
-uniform float u_fogEnd;
 uniform vec4 u_rtL[16];   // die nächsten Lichtquellen: xyz Lage (Zeichenkoordinaten), w = so weit vor ihr endet der Strahl
 uniform int u_rtLN;       // wie viele (0 = keine Schatten von Lichtquellen)
-in mediump vec3 v_light0;
 float rtCoarse(vec3 c4) { return textureLod(u_rtCoarse, (c4.xzy + 0.5) * vec3(1.0 / 64.0, 1.0 / 64.0, 1.0 / 32.0), 0.0).r; }
+// ab 2.20 dritte Stufe: Zellen aus 16 x 16 x 16 Blöcken (Wert wie im groben Gitter). Über offenem Wasser und über dem Gelände
+// überspringt ein Strahl damit 16 Blöcke in einem Schritt statt 4.
+float rtL2(vec3 c16) { return textureLod(u_rtL2, (c16.xzy + 0.5) * vec3(1.0 / 16.0, 1.0 / 16.0, 1.0 / 8.0), 0.0).r; }
 float rtCode(vec3 c) { return textureLod(u_rtVox, (c.xzy + 0.5) * vec3(1.0 / 256.0, 1.0 / 256.0, 1.0 / 128.0), 0.0).r * 255.0; }
 bool rtOut(vec3 p) {
     vec2 q = abs(p.xz - (u_rtBox.xy + u_rtOrg.xz));
@@ -434,11 +468,18 @@ float rtSunLit(vec3 rp, vec3 n, bool axis) {
     vec3 fw = vec3(d.x >= 0.0 ? 1.0 : 0.0, d.y >= 0.0 ? 1.0 : 0.0, d.z >= 0.0 ? 1.0 : 0.0);
     vec3 inv = (fw * 2.0 - 1.0) / max(abs(d), vec3(1e-5));
     float t = 0.0, acc = 0.0;
+    vec3 l16 = vec3(-1e6);  // (die zuletzt gelesene große Zelle: sie wird nur beim Wechsel neu gelesen)
+    float occ16 = 1.0;
     for (int i = 0; i < 40; ++i) {
         vec3 p = o + d * (t + 0.003);
         if (rtOut(p)) break;
-        vec3 c4 = floor(p * 0.25);
         vec3 tt;
+        vec3 c16 = floor(p * 0.0625);
+        if (c16 != l16) { l16 = c16; occ16 = rtL2(c16); }
+        if (occ16 < 0.5) {
+            tt = ((c16 + fw) * 16.0 - o) * inv;  // ab 2.20 nichts in den 16 x 16 x 16 Blöcken
+        } else {
+        vec3 c4 = floor(p * 0.25);
         if (rtCoarse(c4) < 0.5) {
             tt = ((c4 + fw) * 4.0 - o) * inv;
         } else {
@@ -450,6 +491,7 @@ float rtSunLit(vec3 rp, vec3 n, bool axis) {
                 acc += max(tn - t, 0.0) * (code > 47.5 ? 1.0 : 0.5) / (0.3 + 0.05 * t);
                 if (acc >= 1.0) break;
             }
+        }
         }
         t = max(min(tt.x, min(tt.y, tt.z)), t + 0.004);
         if (t > 64.0) break;
@@ -489,11 +531,18 @@ float rtLightVis(vec3 rp, vec3 nrm) {
         vec3 fw = vec3(d.x >= 0.0 ? 1.0 : 0.0, d.y >= 0.0 ? 1.0 : 0.0, d.z >= 0.0 ? 1.0 : 0.0);
         vec3 inv = (fw * 2.0 - 1.0) / max(abs(d), vec3(1e-5));
         float t = 0.0;
+        vec3 l16 = vec3(-1e6);
+        float occ16 = 1.0;
         for (int i = 0; i < 30; ++i) {
             vec3 p = o + d * (t + 0.003);
             if (rtOut(p)) break;
-            vec3 c4 = floor(p * 0.25);
             vec3 tt;
+            vec3 c16 = floor(p * 0.0625);
+            if (c16 != l16) { l16 = c16; occ16 = rtL2(c16); }
+            if (occ16 < 0.5) {
+                tt = ((c16 + fw) * 16.0 - o) * inv;  // ab 2.20 nichts in den 16 x 16 x 16 Blöcken
+            } else {
+            vec3 c4 = floor(p * 0.25);
             if (rtCoarse(c4) < 0.5) {
                 tt = ((c4 + fw) * 4.0 - o) * inv;
             } else {
@@ -506,6 +555,7 @@ float rtLightVis(vec3 rp, vec3 nrm) {
                     if (acc >= 1.0) break;
                 }
             }
+            }
             t = max(min(tt.x, min(tt.y, tt.z)), t + 0.004);
             if (t >= tEnd) break;
         }
@@ -515,6 +565,55 @@ float rtLightVis(vec3 rp, vec3 nrm) {
     // ganz nah an der Quelle kein Schatten: die Fackel selbst und ihr Sockel bleiben hell
     return 1.0 - (e1 / max(es, 1e-4)) * 0.80 * (1.0 - vis) * smoothstep(0.7, 1.4, len);
 }
+#endif
+// wie dunkel ein Pixel wird (0 = gar nicht): Schatten der Sonne und unter Baumkronen und Überhängen ein gedämpftes Licht
+float shadowDark(vec3 wp, vec3 rp, vec3 n) {
+    float ln = length(n);
+    if (!(ln > 1e-12) || isinf(ln)) return 0.0;  // ab 2.18 auch NaN (winzige Dreiecke an Tieren)
+    n /= ln;
+    if (dot(n, u_cam - rp) < 0.0) n = -n;  // Fläche zeigt immer zur Kamera
+    bool axis = max(abs(n.x), max(abs(n.y), abs(n.z))) > 0.9;
+    if (axis) n = abs(n.x) > 0.9 ? vec3(sign(n.x), 0.0, 0.0) : abs(n.y) > 0.9 ? vec3(0.0, sign(n.y), 0.0) : vec3(0.0, 0.0, sign(n.z));  // ab 2.16 genau
+#ifdef DVH_RT
+    float lit;
+    if (u_rt > 0.5) lit = rtSunLit(rp, n, axis);  // ab 2.19 RAYTRACING: Strahl durch die echten Blöcke statt der Höhenkarte
+    else lit = sunLit(wp, n, axis);
+#else
+    float lit = sunLit(wp, n, axis);
+#endif
+    // Kronendach: wie viel über und um das Pixel herum etwas über ihm schwebt (Kronen, Überhänge; ein Hang daneben zählt
+    // nicht), fünf Stellen mit 2,5 Blöcken Abstand
+    vec3 c = wp + n * 0.5;
+    float cov = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        vec2 o = i == 0 ? vec2(0.0) : i == 1 ? vec2(2.5, 0.0) : i == 2 ? vec2(-2.5, 0.0) : i == 3 ? vec2(0.0, 2.5) : vec2(0.0, -2.5);
+        vec4 h = shTap(c.xz + o);
+        cov += smoothstep(c.y + 1.0, c.y + 4.0, h.r) * smoothstep(c.y + 0.5, c.y + 1.5, h.g);
+    }
+    cov *= 0.2;
+    float dark = 1.0 - lit * (1.0 - 0.5 * cov) + 0.2 * cov;  // ab 2.16 etwas heller (Stämme im Schatten wurden fast schwarz)
+    if (wp.y < shTap(wp.xz).b - 0.1) dark *= 0.4;  // unter Wasser streut das Licht
+    return clamp(dark, 0.0, 1.0);
+}
+/*SHD_LIB_END*/
+#endif
+// ab 2.16 lebendiges stehendes Wasser: weiches Rauschen, das sich langsam verschiebt (ohne Wellen, die Fläche bleibt flach).
+// Gerechnet wird je Texel der Oberfläche (16 je Block), damit es zu den Pixel-Texturen passt. per = Wiederholung des Gitters.
+float wHash(vec2 i, float per) { i = mod(i, per); return fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453); }
+float wNoise(vec2 p, float per) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(wHash(i, per), wHash(i + vec2(1.0, 0.0), per), f.x), mix(wHash(i + vec2(0.0, 1.0), per), wHash(i + vec2(1.0, 1.0), per), f.x), f.y);
+}
+#ifdef DVH_RT
+in mediump vec3 v_light0;
+#ifdef DVH_WATERPROG
+// ab 2.20 nur im Programm für das Wasser: Auf manchen Grafikeinheiten kostete dieser Teil in jedem Programm Zeit, das ihn
+// enthielt, auch wo er nie ausgeführt wurde (Gelände, Laub)
+uniform mediump sampler2D u_rtLut;
+uniform vec3 u_hor, u_zen, u_glow, u_sunDir;  // (wie im Vertex-Shader)
+uniform float u_glowAmt;
+uniform float u_fogEnd;
 // Spiegelung: der erste sichtbare Block entlang des Strahls ab o (Gitterkoordinaten). rgb = seine Kachel im Licht light
 // (oben hell, Seiten und Unterseite dunkler), a = 1 und dist = Weg dorthin; a = 0: nichts getroffen (Himmel).
 vec4 rtTrace(vec3 o, vec3 d, vec3 light, out float dist) {
@@ -523,11 +622,18 @@ vec4 rtTrace(vec3 o, vec3 d, vec3 light, out float dist) {
     vec3 ax = vec3(0.0, 1.0, 0.0);  // Achse der zuletzt durchquerten Zellwand
     float t = 0.0;
     dist = 0.0;
+    vec3 l16 = vec3(-1e6);
+    float occ16 = 1.0;
     for (int i = 0; i < 56; ++i) {
         vec3 p = o + d * (t + 0.003);
         if (rtOut(p)) break;
-        vec3 c4 = floor(p * 0.25);
         vec3 tt;
+        vec3 c16 = floor(p * 0.0625);
+        if (c16 != l16) { l16 = c16; occ16 = rtL2(c16); }
+        if (occ16 < 0.1) {
+            tt = ((c16 + fw) * 16.0 - o) * inv;  // ab 2.20 nichts in den 16 x 16 x 16 Blöcken
+        } else {
+        vec3 c4 = floor(p * 0.25);
         if (rtCoarse(c4) < 0.1) {
             tt = ((c4 + fw) * 4.0 - o) * inv;
         } else {
@@ -549,6 +655,7 @@ vec4 rtTrace(vec3 o, vec3 d, vec3 light, out float dist) {
             }
             tt = (c + fw - o) * inv;
         }
+        }
         float tn = min(tt.x, min(tt.y, tt.z));
         ax = vec3(tt.x <= tn ? 1.0 : 0.0, tt.y <= tn ? 1.0 : 0.0, tt.z <= tn ? 1.0 : 0.0);
         t = max(tn, t + 0.004);
@@ -567,38 +674,14 @@ vec3 rtSky(vec3 d) {
     return mix(c, u_glow, clamp(g + band * (0.4 + 0.6 * s), 0.0, 0.92));
 }
 #endif
-// wie dunkel ein Pixel wird (0 = gar nicht): Schatten der Sonne und unter Baumkronen und Überhängen ein gedämpftes Licht
-float shadowDark(vec3 wp, vec3 n) {
-    float ln = length(n);
-    if (!(ln > 1e-12) || isinf(ln)) return 0.0;  // ab 2.18 auch NaN (winzige Dreiecke an Tieren)
-    n /= ln;
-    if (dot(n, u_cam - v_rp) < 0.0) n = -n;  // Fläche zeigt immer zur Kamera
-    bool axis = max(abs(n.x), max(abs(n.y), abs(n.z))) > 0.9;
-    if (axis) n = abs(n.x) > 0.9 ? vec3(sign(n.x), 0.0, 0.0) : abs(n.y) > 0.9 ? vec3(0.0, sign(n.y), 0.0) : vec3(0.0, 0.0, sign(n.z));  // ab 2.16 genau
-#ifdef DVH_RT
-    float lit;
-    if (u_rt > 0.5) lit = rtSunLit(v_rp, n, axis);  // ab 2.19 RAYTRACING: Strahl durch die echten Blöcke statt der Höhenkarte
-    else lit = sunLit(wp, n, axis);
-#else
-    float lit = sunLit(wp, n, axis);
 #endif
-    // Kronendach: wie viel über und um das Pixel herum etwas über ihm schwebt (Kronen, Überhänge; ein Hang daneben zählt
-    // nicht), fünf Stellen mit 2,5 Blöcken Abstand
-    vec3 c = wp + n * 0.5;
-    float cov = 0.0;
-    for (int i = 0; i < 5; ++i) {
-        vec2 o = i == 0 ? vec2(0.0) : i == 1 ? vec2(2.5, 0.0) : i == 2 ? vec2(-2.5, 0.0) : i == 3 ? vec2(0.0, 2.5) : vec2(0.0, -2.5);
-        vec4 h = shTap(c.xz + o);
-        cov += smoothstep(c.y + 1.0, c.y + 4.0, h.r) * smoothstep(c.y + 0.5, c.y + 1.5, h.g);
-    }
-    cov *= 0.2;
-    float dark = 1.0 - lit * (1.0 - 0.5 * cov) + 0.2 * cov;  // ab 2.16 etwas heller (Stämme im Schatten wurden fast schwarz)
-    if (wp.y < shTap(wp.xz).b - 0.1) dark *= 0.4;  // unter Wasser streut das Licht
-    return clamp(dark, 0.0, 1.0);
-}
 void main() {
     vec3 shN = vec3(0.0);
+#ifdef DVH_RT
+    if (u_shadow > 0.0 || u_rtLN > 0) shN = cross(dFdx(v_rp), dFdy(v_rp));  // (für alle Pixel gleich; ab 2.16 aus v_rp: genau)
+#else
     if (u_shadow > 0.0) shN = cross(dFdx(v_rp), dFdy(v_rp));  // (u_shadow ist für alle Pixel gleich; ab 2.16 aus v_rp: genau)
+#endif
     vec4 t;
     vec2 cell = floor(v_uv * 64.0);
     float sp = 0.0;
@@ -614,13 +697,14 @@ void main() {
         t = textureGrad(u_tex, (cell + clamp(l, 0.004, 0.996)) / 64.0, dFdx(v_uv), dFdy(v_uv));
     } else t = texture(u_tex, v_uv);
     float glint = 0.0, fres = 0.0;
-#ifdef DVH_RT
+    vec2 ripG = vec2(0.0);  // ab 2.21 Steigung der Wellen an dieser Stelle
+#ifdef DVH_WATERPROG
     vec3 rtDir = vec3(0.0, 1.0, 0.0);  // ab 2.19 RAYTRACING: Richtung der Spiegelung, Stärke (0 = keine) und Blickwinkel
     float rtK = 0.0, rtCos = 1.0;
 #endif
     if (u_water > 0.5 && sp == 0.0 && all(equal(cell, u_waterCell))) {  // ab 2.16 stehendes Wasser lebendiger
         vec3 wn = cross(dFdx(v_rp), dFdy(v_rp));
-        if (abs(wn.y) > 0.9 * length(wn)) {  // nur die Oberfläche
+        if (abs(wn.y) > 0.7 * length(wn)) {  // nur die Oberfläche (ab 2.21 auch, wo sie schräg zwischen zwei Höhen verläuft)
             vec2 tq = mod(floor(v_wp.xz * 16.0), 1600.0) + 0.5;  // Texel; das Rauschgitter wiederholt sich alle 100 Blöcke nahtlos
             float tm = u_time;
             float n1 = wNoise(tq * 0.1 + vec2(tm * 0.30, tm * 0.11), 160.0);
@@ -628,14 +712,21 @@ void main() {
             float r = n1 * n2;
             t.rgb *= 0.9 + 0.22 * smoothstep(0.12, 0.5, r);       // hellere und dunklere Flecken wandern langsam
             glint = smoothstep(0.58, 0.78, r);                     // kleine Lichtfunken auf den hellsten Stellen
+            if (u_rip > 0.0) {  // ab 2.21 Wellen: eine Flanke heller, die andere dunkler, Lichtfunken auf den steilsten Stellen
+                vec4 rw = texture(u_ripTex, v_wp.xz * (2.0 / 256.0));
+                ripG = (rw.rg - 0.502) * 2.0 * u_rip * (1.0 - smoothstep(46.0, 60.0, distance(v_wp.xz, u_shPl)));
+                t.rgb *= 1.0 + clamp(dot(ripG, vec2(0.6, 0.8)) * 2.2, -0.35, 0.6);
+                glint = max(glint, smoothstep(0.14, 0.42, length(ripG)));
+            }
             vec3 vd = normalize(u_cam - v_rp);
             fres = pow(1.0 - clamp(abs(vd.y), 0.0, 1.0), 4.0);     // flacher Blick: mehr Himmel, steiler Blick: klarer
             t.rgb = mix(vec3(dot(t.rgb, vec3(0.299, 0.587, 0.114))), t.rgb, 0.88);  // etwas weniger satt
-#ifdef DVH_RT
+#ifdef DVH_WATERPROG
             // ab 2.19 RAYTRACING: gespiegelter Blick; die Fläche bleibt flach, das Rauschen lässt die Spiegelung leicht schwanken
             if (u_rt > 0.5 && u_under < 0.5 && vd.y > 0.0) {
-                rtK = 1.0 - smoothstep(76.0, 90.0, distance(v_wp.xz, u_shPl));
-                rtDir = reflect(-vd, normalize(vec3((n1 - 0.5) * 0.07, 1.0, (n2 - 0.5) * 0.07)));
+                // ab 2.20 steil von oben gesehen spiegelt Wasser kaum (unter einem Zehntel): dort ohne Strahl, mit weichem Übergang
+                rtK = (1.0 - smoothstep(76.0, 90.0, distance(v_wp.xz, u_shPl))) * (1.0 - smoothstep(0.62, 0.78, vd.y));
+                rtDir = reflect(-vd, normalize(vec3((n1 - 0.5) * 0.07 - ripG.x * 0.5, 1.0, (n2 - 0.5) * 0.07 - ripG.y * 0.5)));  // ab 2.21 mit den Wellen
                 rtDir.y = max(rtDir.y, 0.02);
                 rtDir = normalize(rtDir);
                 rtCos = vd.y;
@@ -651,18 +742,40 @@ void main() {
         if (n < lo || n >= u_dHi) discard;
     }/*CUT_END*/
     vec3 lit = v_light;
-#ifdef DVH_RT
+    float wFade = 0.0;
+#ifdef DVH_SHD
+    float shM = 0.0, shB = 0.0, shCls = 0.0;  // ab 2.20 Schattenbild: Werte für die Maske (siehe oben)
+#endif
+#if defined(DVH_RT) && !defined(DVH_WATERPROG)
     // ab 2.19 RAYTRACING: Schatten im Licht der Lichtquellen (nur wo dieses Licht überhaupt etwas ausmacht)
     if (u_rtLN > 0 && u_water < 0.5) {
         vec3 dv = v_light - v_light0;
-        if (dot(dv, dv) > 0.0004) lit = mix(v_light0, v_light, rtLightVis(v_rp, cross(dFdx(v_rp), dFdy(v_rp))));
+#ifdef DVH_SHD
+        // ab 2.20 hier nur der Anteil dieses Lichts an der Helligkeit; der Schatten selbst kommt aus dem Schattenbild
+        if (dot(dv, dv) > 0.0004) shB = 1.0 - dot(v_light0, vec3(0.299, 0.587, 0.114)) / max(dot(v_light, vec3(0.299, 0.587, 0.114)), 1e-4);
+#else
+        if (dot(dv, dv) > 0.0004) lit = mix(v_light0, v_light, rtLightVis(v_rp, shN));
+#endif
     }
 #endif
     if (v_ao != vec4(0.0)) {  // ab 2.04 Ecken-Schatten bilinear über die ganze Fläche (ab 2.05 fertige Werte je Ecke)
         vec2 l = clamp(v_uv * 64.0 - cell, 0.0, 1.0);
         float d = mix(mix(v_ao.x, v_ao.y, l.x), mix(v_ao.z, v_ao.w, l.x), l.y);
-        lit *= 1.0 - d * mix(0.35, 1.0, v_sk);  // Fackellicht nur leicht
+        if (u_water > 0.5) wFade = d;  // ab 2.21 im Wasser-Durchgang: so durchsichtig läuft dünnes Wasser am Rand aus (Mesher)
+        else lit *= 1.0 - d * mix(0.35, 1.0, v_sk);  // Fackellicht nur leicht
     }
+#ifdef DVH_SHD
+    if (u_shadow > 0.0 && v_sk > 0.02) shM = smoothstep(0.1, 0.5, v_sk);  // ab 2.20 der Schatten selbst kommt aus dem Schattenbild
+    if (shM > 0.0 || shB > 0.0) {  // Richtung der Fläche
+        float nl = length(shN);
+        if (nl > 1e-12 && !isinf(nl)) {
+            vec3 n = shN / nl;
+            if (dot(n, u_cam - v_rp) < 0.0) n = -n;
+            vec3 an = abs(n);
+            shCls = an.x > 0.9 ? (n.x > 0.0 ? 1.0 : 2.0) : an.y > 0.9 ? (n.y > 0.0 ? 3.0 : 4.0) : an.z > 0.9 ? (n.z > 0.0 ? 5.0 : 6.0) : 7.0;
+        } else { shM = 0.0; shB = 0.0; }
+    }
+#elif !defined(DVH_WATERPROG)
     if (u_shadow > 0.0 && v_sk > 0.02) {  // ab 2.13 geworfene Schatten: dämpfen nur den Anteil des Himmelslichts
 #ifdef DVH_RT
         // ab 2.19 mit RAYTRACING reichen die Schatten so weit wie die Blockdaten (core/RayTrace.h: FADE0, FADE1)
@@ -673,7 +786,7 @@ void main() {
         if (fd > 0.0) {  // ab 2.14 weich; im Schatten etwas kühler, wie vom blauen Himmel beleuchtet
             // ab 2.16 Himmelsanteil nur grob: v_sk ändert sich von Ecke zu Ecke, und über die zwei Dreiecke einer Fläche
             // gemittelt zeichnete das diagonale Muster in die Schatten
-            float k = u_shadow * fd * smoothstep(0.1, 0.5, v_sk) * shadowDark(v_wp, shN);
+            float k = u_shadow * fd * smoothstep(0.1, 0.5, v_sk) * shadowDark(v_wp, v_rp, shN);
             // ab 2.18 abgesichert: ein ungültiger Wert (NaN) machte auf Direct3D (Xbox) ganze Flächen schwarz, z. B. Tiere unter
             // Bäumen; ganz schwarz wird ein Schatten nie
             if (isnan(k) || isinf(k)) k = 0.0;
@@ -681,13 +794,20 @@ void main() {
             lit *= (1.0 - k) * mix(vec3(1.0), vec3(0.93, 0.97, 1.07), min(k * 2.0, 1.0));
         }
     }
-    if (v_ext.y > 1.5) lit = max(lit, vec3(texture(u_emit, v_uv).r));  // leuchtet, ohne Licht auszusenden
+#endif
+    if (v_ext.y > 1.5) {  // leuchtet, ohne Licht auszusenden
+        float em = texture(u_emit, v_uv).r;
+        lit = max(lit, vec3(em));
+#ifdef DVH_SHD
+        shM *= 1.0 - em; shB *= 1.0 - em;  // (was selbst leuchtet, dunkelt ein Schatten nicht ab)
+#endif
+    }
     vec3 c = t.rgb * lit * u_tint;
     float ta = t.a > 0.99 ? 1.0 : t.a;  // ab 1.63: halbdurchsichtige Kacheln (Geleeblock) im Wasser-Durchgang
-    float a = u_alpha * ta * min(v_ext.y, 1.18);  // ab 1.79 tiefes Wasser dichter
+    float a = u_alpha * ta * min(v_ext.y, 1.18) * (1.0 - wFade);  // ab 1.79 tiefes Wasser dichter
     if (glint > 0.0 || fres > 0.0) {  // ab 2.16 Wasser: Funken (folgen dem Licht, nachts kaum), Himmel bei flachem Blick
         c += glint * 0.28 * lit * vec3(0.95, 0.98, 1.0);
-#ifdef DVH_RT
+#ifdef DVH_WATERPROG
         if (rtK > 0.0) {
             // ab 2.19 RAYTRACING: Das Wasser spiegelt, was der gespiegelte Strahl trifft: einen Block (im Licht der Wasserfläche,
             // mit dem Nebel der ganzen Strecke) oder den Himmel samt Sonne bzw. Mond. Flach gesehen spiegelt es stark, von oben
@@ -725,7 +845,15 @@ void main() {
     if (u_under > 0.5) {  // naher blauer Nebel (ab 1.96 ohne Lichtflecken bzw. Lichtnetze: entfernt)
         fogC = u_waterFog; fg = v_fog;
     }
-    o_color = vec4(mix(c, fogC, max(fg, 1.0 - u_fade)), a);
+    float fogK = max(fg, 1.0 - u_fade);
+    vec3 fin = mix(c, fogC, fogK);
+    o_color = vec4(fin, a);
+#ifdef DVH_SHD
+    // Der Schatten nimmt nur vom Licht der Fläche, nicht vom Nebel davor: Anteil der Fläche an der fertigen Farbe (Helligkeit)
+    const vec3 LUM = vec3(0.299, 0.587, 0.114);
+    float shR = (1.0 - fogK) * dot(c, LUM) / max(dot(fin, LUM), 1e-4);
+    o_mask = vec4((shCls * 32.0 + floor(clamp(shM * shR, 0.0, 1.0) * 31.0 + 0.5)) / 255.0, clamp(shB * shR, 0.0, 1.0), 0.0, 0.0);
+#endif
 })";
 
 // ab 2.10 ferne Landschaft (LOD): eigener, schlanker Fragment-Shader. Farbe aus der Palette, Licht und Nebelfarbe wie im
@@ -791,10 +919,108 @@ uniform vec3 u_off;
 uniform float u_gammaInv;  // ab 2.18 Gamma: Farbe hoch u_gammaInv (1 = unverändert)
 out vec4 o_color;
 void main() {
-    vec3 c = clamp(texture(u_tex, v_uv).rgb * (vec3(1.0) + u_gain) - u_off, 0.0, 1.0);
+    // ab 2.20 wie ohne Zwischenbild (drawColorCurve): dort wird schon nach dem ersten Schritt auf 1 begrenzt. Vorher war der
+    // helle Himmel mit Zwischenbild eine Spur anders gefärbt als ohne.
+    vec3 c = clamp(min(texture(u_tex, v_uv).rgb * (vec3(1.0) + u_gain), 1.0) - u_off, 0.0, 1.0);
     o_color = vec4(pow(c, vec3(u_gammaInv)), 1.0);
 }
 )";
+
+// ab 2.20 Schattenbild (Einstellungen SCHATTEN und RAYTRACING). Bis 2.19 rechnete der Welt-Shader den geworfenen Schatten für
+// jedes Pixel jeder gezeichneten Dreiecksfläche: bei den vielen kleinen Flächen in der Ferne mehrfach je Bildpunkt (die
+// Grafikeinheit rechnet immer in Vierergruppen von Pixeln) und auch für Flächen, die später verdeckt werden. Jetzt:
+//   1. Die Welt wird in ein Zwischenbild gezeichnet und schreibt eine Maske mit (WORLD_FS, DVH_SHD).
+//   2. SHD_FS_MAIN: ein Durchgang in halber Auflösung berechnet aus der Tiefe jedes Bildpunkts dessen Lage und daraus den
+//      Schatten: genau einmal je Bildpunkt, mit denselben Funktionen wie bisher (der Teil /*SHD_LIB*/ aus WORLD_FS).
+//      Ausgabe: r = Schatten (0 keiner), g und b = Entfernung (16 Bit, in 256 Blöcken), a = Schatten im Licht der
+//      Lichtquellen (mit RAYTRACING: ein Strahl zur stärksten Quelle, rtLightVis).
+//   3. SHD_APPLY_FS: legt das Ergebnis in voller Auflösung auf das Bild (abdunkeln). Zwischen den Stützstellen wird gemittelt,
+//      aber nur über solche in ähnlicher Entfernung: Kanten vor einem fernen Hintergrund bleiben scharf.
+const char* SHD_FS_HEAD = R"(#version 300 es
+precision highp float;
+uniform vec2 u_shPl;
+uniform vec3 u_cam;
+uniform vec3 u_org;
+)";
+const char* SHD_FS_MAIN = R"(
+uniform highp sampler2D u_gDepth;
+uniform mediump sampler2D u_gMask;
+uniform mat4 u_invVP;  // Bildschirm -> Zeichenkoordinaten
+uniform vec2 u_gSize;  // Größe des Zwischenbilds in Bildpunkten
+uniform vec2 u_zNF;    // nahe und ferne Grenze der Tiefe
+out vec4 o_color;
+void main() {
+    ivec2 q = min(ivec2(gl_FragCoord.xy) * 2, ivec2(u_gSize) - 1);
+    vec2 mk = texelFetch(u_gMask, q, 0).rg;
+    float b = floor(mk.r * 255.0 + 0.5);
+    float cls = floor(b / 32.0);
+    float zn = texelFetch(u_gDepth, q, 0).r * 2.0 - 1.0;
+    float lin = 2.0 * u_zNF.x * u_zNF.y / (u_zNF.x + u_zNF.y - zn * (u_zNF.y - u_zNF.x));
+    float zq = floor(clamp(lin * (1.0 / 256.0), 0.0, 1.0) * 65535.0 + 0.5);
+    float zh = floor(zq / 256.0);
+    float k = 0.0, lk = 0.0;
+    if (cls > 0.5) {
+        vec4 h = u_invVP * vec4((vec2(q) + 0.5) / u_gSize * 2.0 - 1.0, zn, 1.0);
+        vec3 rp = h.xyz / h.w;
+        vec3 wp = rp + u_org;
+        vec3 n = cls < 1.5 ? vec3(1.0, 0.0, 0.0) : cls < 2.5 ? vec3(-1.0, 0.0, 0.0) : cls < 3.5 ? vec3(0.0, 1.0, 0.0) :
+                 cls < 4.5 ? vec3(0.0, -1.0, 0.0) : cls < 5.5 ? vec3(0.0, 0.0, 1.0) : cls < 6.5 ? vec3(0.0, 0.0, -1.0) : vec3(0.577);
+        if (b - cls * 32.0 > 0.5) {
+            float dist = distance(wp.xz, u_shPl);
+#ifdef DVH_RT
+            float fd = u_rt > 0.5 ? 1.0 - smoothstep(76.0, 90.0, dist) : 1.0 - smoothstep(96.0, 120.0, dist);
+#else
+            float fd = 1.0 - smoothstep(96.0, 120.0, dist);
+#endif
+            if (fd > 0.0) k = fd * shadowDark(wp, rp, n);
+            if (isnan(k) || isinf(k)) k = 0.0;
+        }
+#ifdef DVH_RT
+        // schräge Flächen (Pflanzen) haben für die Lichtquelle keine Vorder- und Rückseite
+        if (mk.g > 0.003 && u_rtLN > 0) lk = 1.0 - rtLightVis(rp, cls > 6.5 ? vec3(0.0) : n);
+        if (isnan(lk) || isinf(lk)) lk = 0.0;
+#endif
+    }
+    o_color = vec4(clamp(k, 0.0, 1.0), zh * (1.0 / 255.0), (zq - zh * 256.0) * (1.0 / 255.0), clamp(lk, 0.0, 1.0));
+})";
+const char* SHD_APPLY_FS = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D u_gDepth;
+uniform mediump sampler2D u_gMask;
+uniform mediump sampler2D u_shBuf;
+uniform vec2 u_zNF;
+uniform float u_str;  // Stärke des Schattens (Tageszeit)
+out vec4 o_color;
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec2 mk = texelFetch(u_gMask, p, 0).rg;
+    float b = floor(mk.r * 255.0 + 0.5);
+    float cls = floor(b / 32.0);
+    float m = (b - cls * 32.0) * (1.0 / 31.0);
+    if (cls < 0.5 || (m <= 0.0 && mk.g <= 0.003)) discard;
+    float zn = texelFetch(u_gDepth, p, 0).r * 2.0 - 1.0;
+    float lin = clamp(2.0 * u_zNF.x * u_zNF.y / (u_zNF.x + u_zNF.y - zn * (u_zNF.y - u_zNF.x)) * (1.0 / 256.0), 0.0, 1.0);
+    ivec2 b0 = p / 2;
+    ivec2 odd = p - b0 * 2;  // gerade: genau auf einer Stützstelle, ungerade: in der Mitte zwischen zweien
+    ivec2 hmax = textureSize(u_shBuf, 0) - 1;
+    float tol = 0.004 + lin * 0.03;  // gut ein Block und 3 % der Entfernung
+    vec2 sum = vec2(0.0), bestS = vec2(0.0);
+    float ws = 0.0, bestD = 1e9;
+    for (int j = 0; j < 2; ++j)
+        for (int i = 0; i < 2; ++i) {
+            if ((i == 1 && odd.x == 0) || (j == 1 && odd.y == 0)) continue;
+            vec4 t = texelFetch(u_shBuf, min(b0 + ivec2(i, j), hmax), 0);
+            float dz = abs((t.g * 65280.0 + t.b * 255.0) * (1.0 / 65535.0) - lin);
+            float w = max(1.0 - dz / tol, 0.0);
+            sum += t.ra * w; ws += w;
+            if (dz < bestD) { bestD = dz; bestS = t.ra; }
+        }
+    vec2 s = ws > 0.001 ? sum / ws : bestS;
+    // wie im Welt-Shader: nie ganz schwarz, im Schatten etwas kühler (wie vom blauen Himmel beleuchtet)
+    float k = clamp(u_str * s.x * m, 0.0, 0.85);
+    vec3 f = (1.0 - k) * mix(vec3(1.0), vec3(0.93, 0.97, 1.07), min(k * 2.0, 1.0));
+    o_color = vec4(f * (1.0 - s.y * mk.g), 1.0);  // dazu der Schatten im Licht der Lichtquellen: nimmt nur deren Anteil
+})";
 
 // ab 1.65: Farbe, Deckkraft und "mit Kachel" je Ecke, damit die ganze Oberfläche in wenigen Zeichenaufrufen aus einem Puffer kommt
 const char* UI_VS = R"(#version 300 es
@@ -1066,6 +1292,7 @@ struct Game {
     std::string worldFsSource() const {
         std::string fs = WORLD_FS;
         if (rtProg) fs.insert(fs.find('\n') + 1, "#define DVH_RT 1\n");
+        if (shdProg) fs.insert(fs.find('\n') + 1, "#define DVH_SHD 1\n");  // ab 2.20 Schattenbild: die Maske mitschreiben
         return fs;
     }
     std::string worldVsSource() const {
@@ -1174,6 +1401,252 @@ struct Game {
     float shStrNow = 0.f;   // Stärke im letzten Bild (für Tests)
     static constexpr int SHADOW_UNIT = 7;
     GLint uShadow = -1, uShL = -1, uShPl = -1, uShMaxH = -1;
+    // ----- ab 2.20 Schattenbild (siehe SHD_FS_MAIN): die geworfenen Schatten einmal je Bildpunkt und in halber Auflösung -----
+    bool shdOn = true;       // (für Vergleiche abschaltbar: dann rechnet der Welt-Shader wie bis 2.19)
+    bool shdProg = false;    // die Welt-Programme schreiben die Maske (DVH_SHD) und die beiden Programme unten gibt es
+    bool shdFailed = false;  // auf diesem Gerät nicht möglich: Schatten wie bis 2.19
+    bool shdNow = false;     // in diesem Bild
+    GLuint progShd = 0, progShdApply = 0;
+    GLuint shdMask = 0, shdDepthTex = 0, shdFboB = 0, shdFbo = 0, shdTex = 0;  // Maske, Tiefe als Textur, Bild ohne Tiefe, Schattenbild
+    int shdW = 0, shdH = 0;
+    std::vector<USync> shdSync;
+    GLint uShdInvVP = -1, uShdSize = -1, uShdZ = -1, uShaZ = -1, uShaStr = -1;
+    // Werte der Strahlen und Schatten für dieses Bild. Mehrere Programme brauchen sie (Welt nur ohne Schattenbild, Schattenbild,
+    // Wasser), aber nicht jedes hat jede dieser Uniforms: jedes bekommt sie direkt (shuApply) statt aus dem Welt-Programm.
+    struct ShU { GLint rt = -1, rtOrg = -1, rtBox = -1, rtL = -1, rtLN = -1, shL = -1, shPl = -1, shMaxH = -1; };
+    ShU shuWorld, shuShd, shuWater;
+    float frRt = 0.f, frRtOrg[3] = {0.f, 0.f, 0.f}, frRtBox[3] = {0.f, 0.f, 0.f}, frShL[3] = {0.f, 1.f, 0.f}, frShPl[2] = {0.f, 0.f}, frShMaxH = 0.f;
+    int frRtLN = 0;
+    static ShU shuLookup(GLuint prog) {
+        ShU u;
+        u.rt = glGetUniformLocation(prog, "u_rt"); u.rtOrg = glGetUniformLocation(prog, "u_rtOrg"); u.rtBox = glGetUniformLocation(prog, "u_rtBox");
+        u.rtL = glGetUniformLocation(prog, "u_rtL"); u.rtLN = glGetUniformLocation(prog, "u_rtLN");
+        u.shL = glGetUniformLocation(prog, "u_shL"); u.shPl = glGetUniformLocation(prog, "u_shPl"); u.shMaxH = glGetUniformLocation(prog, "u_shMaxH");
+        return u;
+    }
+    // ab 2.20 mit RAYTRACING: eigenes Programm für das Wasser. Nur es enthält die Spiegelungen, und es hat kein discard
+    // (durchsichtige Stellen blendet die Mischung ohnehin aus): verdecktes Wasser fällt so vor der Rechnung weg.
+    GLuint progWater = 0;
+    // ----- ab 2.21 Wellen auf dem Wasser (core/Ripples.h): Einstellung WELLEN unter GRAFIK, Vorgabe AN -----
+    bool wavesOn = true;
+    ripple::Field rip;
+    GLuint ripTex = 0;
+    bool ripTexDirty = true;
+    GLint uRip = -1;
+    static constexpr int RIP_UNIT = 12;
+    uint32_t ripMapVer = ~0u;
+    double ripWetT = 0.0;
+    float ripStepT = 0.f, ripRainAcc = 0.f;
+    bool ripInWater = false;
+    // einmal je Bild im Spiel: Fenster dem Spieler nachführen, Stöße einsammeln, weiterrechnen
+    void ripUpdate(float dt) {
+        if (!wavesOn) { world.fwSplashes.clear(); return; }
+        rip.recenter(pos.x, pos.z);
+        const double t = now();
+        if ((rip.wetMoved(16) || ripMapVer != shMap.version) && t - ripWetT > 0.3) {  // wo ist Wasser? (aus der Höhenkarte)
+            ripMapVer = shMap.version; ripWetT = t;
+            rip.refreshWet([&](int bx, int bz) { return shMap.at(bx, bz, 2) > 0; });
+        }
+        for (const auto& e : world.fwSplashes) rip.splash(float(e[0]) + 0.5f, float(e[2]) + 0.5f, 0.35f, 0.8f);  // auftreffendes Wasser
+        world.fwSplashes.clear();
+        for (const Mob& m : mobs)  // Tiere im Wasser
+            if (m.inWater && frand() < dt * 1.5f) rip.splash(m.x, m.z, 0.22f, 0.7f);
+        const float rain = wx.local[weather::RAIN];
+        if (rain > 0.3f) {  // Regentropfen
+            ripRainAcc += dt * 45.f * rain;
+            while (ripRainAcc >= 1.f) { ripRainAcc -= 1.f; rip.splash(pos.x + (frand() - 0.5f) * 90.f, pos.z + (frand() - 0.5f) * 90.f, 0.16f, 0.4f); }
+        }
+        if (rip.update(dt)) ripTexDirty = true;
+    }
+    // Textur anlegen bzw. den neuen Stand hochladen (vor dem Wasser-Durchgang)
+    void ripBind() {
+        glActiveTexture(GL_TEXTURE0 + RIP_UNIT);
+        if (!ripTex) {
+            glGenTextures(1, &ripTex);
+            glBindTexture(GL_TEXTURE_2D, ripTex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ripple::N, ripple::N, 0, GL_RGBA, GL_UNSIGNED_BYTE, rip.px.data());
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            ripTexDirty = false;
+        } else {
+            glBindTexture(GL_TEXTURE_2D, ripTex);
+            if (ripTexDirty) { glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ripple::N, ripple::N, GL_RGBA, GL_UNSIGNED_BYTE, rip.px.data()); ripTexDirty = false; }
+        }
+        glActiveTexture(GL_TEXTURE0);
+    }
+    bool rtReflOff = false;  // (für Messungen: Wasser ohne Spiegelungen zeichnen)
+    GLint uWaterPosOff = -1, uWaterFade = -1;
+    std::vector<USync> waterSync;
+    void initWaterProgram() {
+        if (progWater) glDeleteProgram(progWater);
+        progWater = 0; waterSync.clear(); shuWater = ShU();
+        if (!rtProg) return;
+        std::string fs = WORLD_FS;
+        fs.insert(fs.find('\n') + 1, "#define DVH_RT 1\n#define DVH_WATERPROG 1\n");
+        const size_t at = fs.find("/*CUT*/"), end = fs.find("/*CUT_END*/");
+        if (at == std::string::npos || end == std::string::npos || end < at) return;
+        fs.erase(at, end + 11 - at);
+        progWater = buildProgram(worldVsSource().c_str(), fs.c_str());
+        GLint ok = 0;
+        if (progWater) glGetProgramiv(progWater, GL_LINK_STATUS, &ok);
+        if (!ok) {
+            if (progWater) glDeleteProgram(progWater);
+            progWater = 0;
+            LOGE("RAYTRACING: Programm fuer das Wasser nicht moeglich, Wasser ohne Spiegelungen");
+            return;
+        }
+        glUseProgram(progWater);
+        uWaterPosOff = glGetUniformLocation(progWater, "u_posOff"); uWaterFade = glGetUniformLocation(progWater, "u_fade");
+        glUniform1i(glGetUniformLocation(progWater, "u_rtVox"), RT_VOX_UNIT);
+        glUniform1i(glGetUniformLocation(progWater, "u_rtCoarse"), RT_COARSE_UNIT);
+        glUniform1i(glGetUniformLocation(progWater, "u_rtL2"), RT_L2_UNIT);
+        glUniform1i(glGetUniformLocation(progWater, "u_ripTex"), RIP_UNIT);  // ab 2.21
+        glUniform1i(glGetUniformLocation(progWater, "u_rtLut"), RT_LUT_UNIT);
+        glUniform1i(glGetUniformLocation(progWater, "u_shMap"), SHADOW_UNIT);
+        shuWater = shuLookup(progWater);
+        buildSync(progWater, waterSync);
+    }
+    static constexpr int SHD_DEPTH_UNIT = 8, SHD_MASK_UNIT = 9, SHD_BUF_UNIT = 10;
+    void shdFreeTargets() {
+        if (shdFboB) glDeleteFramebuffers(1, &shdFboB);
+        if (shdFbo) glDeleteFramebuffers(1, &shdFbo);
+        if (shdMask) glDeleteTextures(1, &shdMask);
+        if (shdDepthTex) glDeleteTextures(1, &shdDepthTex);
+        if (shdTex) glDeleteTextures(1, &shdTex);
+        shdMask = shdDepthTex = shdFboB = shdFbo = shdTex = 0; shdW = shdH = 0;
+    }
+    // Die beiden Programme bauen (nach progWorld, mit dessen Stand von rtProg). false = nicht möglich
+    bool shdBuildPrograms() {
+        if (progShd) glDeleteProgram(progShd);
+        if (progShdApply) glDeleteProgram(progShdApply);
+        progShd = progShdApply = 0;
+        const std::string w = WORLD_FS;
+        const size_t a = w.find("/*SHD_LIB*/"), e = w.find("/*SHD_LIB_END*/");
+        if (a == std::string::npos || e == std::string::npos || e < a) return false;
+        const std::string fs = std::string(SHD_FS_HEAD) + (rtProg ? "#define DVH_RT 1\n" : "") + w.substr(a, e - a) + SHD_FS_MAIN;
+        progShd = buildProgram(BLIT_VS, fs.c_str());
+        progShdApply = buildProgram(BLIT_VS, SHD_APPLY_FS);
+        GLint ok1 = 0, ok2 = 0;
+        if (progShd) glGetProgramiv(progShd, GL_LINK_STATUS, &ok1);
+        if (progShdApply) glGetProgramiv(progShdApply, GL_LINK_STATUS, &ok2);
+        if (!ok1 || !ok2) {
+            if (progShd) glDeleteProgram(progShd);
+            if (progShdApply) glDeleteProgram(progShdApply);
+            progShd = progShdApply = 0;
+            LOGE("Schattenbild: Shader auf diesem Geraet nicht moeglich, Schatten wie bis 2.19");
+            return false;
+        }
+        glUseProgram(progShd);
+        uShdInvVP = glGetUniformLocation(progShd, "u_invVP"); uShdSize = glGetUniformLocation(progShd, "u_gSize"); uShdZ = glGetUniformLocation(progShd, "u_zNF");
+        glUniform1i(glGetUniformLocation(progShd, "u_gDepth"), SHD_DEPTH_UNIT);
+        glUniform1i(glGetUniformLocation(progShd, "u_gMask"), SHD_MASK_UNIT);
+        glUniform1i(glGetUniformLocation(progShd, "u_shMap"), SHADOW_UNIT);
+        if (rtProg) {
+            glUniform1i(glGetUniformLocation(progShd, "u_rtVox"), RT_VOX_UNIT);
+            glUniform1i(glGetUniformLocation(progShd, "u_rtCoarse"), RT_COARSE_UNIT);
+            glUniform1i(glGetUniformLocation(progShd, "u_rtL2"), RT_L2_UNIT);
+        }
+        shuShd = shuLookup(progShd);
+        glUseProgram(progShdApply);
+        uShaZ = glGetUniformLocation(progShdApply, "u_zNF"); uShaStr = glGetUniformLocation(progShdApply, "u_str");
+        glUniform1i(glGetUniformLocation(progShdApply, "u_gDepth"), SHD_DEPTH_UNIT);
+        glUniform1i(glGetUniformLocation(progShdApply, "u_gMask"), SHD_MASK_UNIT);
+        glUniform1i(glGetUniformLocation(progShdApply, "u_shBuf"), SHD_BUF_UNIT);
+        return true;
+    }
+    // Maske, Tiefe als Textur und das Schattenbild für ein Zwischenbild der Größe w x h; hängt Maske und Tiefe an fbo
+    // (dessen Farbtextur fboColor es schon gibt). false = auf diesem Gerät nicht möglich (alles wieder freigegeben)
+    bool shdCreateTargets(GLuint fboMain, GLuint color, int w, int h) {
+        auto tex2d = [](GLuint& t, GLenum internal, int tw, int th, GLenum fmt, GLenum type) {
+            glGenTextures(1, &t);
+            glBindTexture(GL_TEXTURE_2D, t);
+            glTexImage2D(GL_TEXTURE_2D, 0, GLint(internal), tw, th, 0, fmt, type, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        };
+        shdFreeTargets();
+        shdW = (w + 1) / 2; shdH = (h + 1) / 2;
+        tex2d(shdDepthTex, GL_DEPTH_COMPONENT24, w, h, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT);
+        tex2d(shdMask, GL_RG8, w, h, GL_RG, GL_UNSIGNED_BYTE);
+        tex2d(shdTex, GL_RGBA8, shdW, shdH, GL_RGBA, GL_UNSIGNED_BYTE);
+        glBindFramebuffer(GL_FRAMEBUFFER, fboMain);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, shdMask, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shdDepthTex, 0);
+        bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glGenFramebuffers(1, &shdFboB);
+        glBindFramebuffer(GL_FRAMEBUFFER, shdFboB);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+        ok = ok && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glGenFramebuffers(1, &shdFbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, shdFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shdTex, 0);
+        ok = ok && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        if (!ok) {
+            glBindFramebuffer(GL_FRAMEBUFFER, fboMain);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+            shdFreeTargets();
+            LOGE("Schattenbild: Zwischenbild mit Maske nicht moeglich, Schatten wie bis 2.19");
+        }
+        return ok;
+    }
+    void shdDrawBuffers(bool mask) {
+        static const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+        glDrawBuffers(mask ? 2 : 1, both);
+    }
+    // Nach der Welt (Maske und Tiefe stehen): Schatten berechnen und auf das Bild legen. Danach ist wieder das Zwischenbild
+    // der Welt das Ziel und progWorld in Benutzung; der Zustand ist wie nach endChunks.
+    void shdCompose(const float* mvpWorld, float zNear, float zFar) {
+        float inv[16];
+        if (!invert4(mvpWorld, inv)) return;
+        const GLboolean cull = glIsEnabled(GL_CULL_FACE);
+        glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_BLEND);
+        glDepthMask(GL_FALSE);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        for (int i = 1; i < 7; ++i) glDisableVertexAttribArray(GLuint(i));
+        glEnableVertexAttribArray(0);
+        static const float Q[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, Q);
+        glActiveTexture(GL_TEXTURE0 + SHD_DEPTH_UNIT); glBindTexture(GL_TEXTURE_2D, shdDepthTex);
+        glActiveTexture(GL_TEXTURE0 + SHD_MASK_UNIT); glBindTexture(GL_TEXTURE_2D, shdMask);
+        glActiveTexture(GL_TEXTURE0 + SHD_BUF_UNIT); glBindTexture(GL_TEXTURE_2D, 0);
+        // 1. Schatten je Bildpunkt, halbe Auflösung
+        glBindFramebuffer(GL_FRAMEBUFFER, shdFbo);
+        glViewport(0, 0, shdW, shdH);
+        glUseProgram(progShd);
+        syncFromWorld(shdSync);
+        shuApply(shuShd);
+        glUniformMatrix4fv(uShdInvVP, 1, GL_FALSE, inv);
+        glUniform2f(uShdSize, float(fboW), float(fboH));
+        glUniform2f(uShdZ, zNear, zFar);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        // 2. auf das Bild der Welt legen
+        glBindFramebuffer(GL_FRAMEBUFFER, shdFboB);
+        glViewport(0, 0, fboW, fboH);
+        glBindTexture(GL_TEXTURE_2D, shdTex);
+        glUseProgram(progShdApply);
+        glUniform2f(uShaZ, zNear, zFar);
+        glUniform1f(uShaStr, shStrNow);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ZERO, GL_SRC_COLOR);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glDisable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        // zurück zur Welt
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glActiveTexture(GL_TEXTURE0);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_DEPTH_TEST);
+        if (cull) glEnable(GL_CULL_FACE);
+        for (int i = 1; i < 5; ++i) glEnableVertexAttribArray(GLuint(i));
+        glUseProgram(progWorld);
+    }
     // ab 2.15 höchste Spalte im Schattenbereich (130 Blöcke um den Spieler); neu berechnet, wenn sich die Karte geändert hat
     // oder der Spieler 8 Blöcke weiter ist
     float shMaxH = float(CY);
@@ -1235,6 +1708,8 @@ struct Game {
     rt::Materials rtMats;
     rt::Slot rtSlots[rt::CN * rt::CN];
     static constexpr int RT_VOX_UNIT = 2, RT_COARSE_UNIT = 3, RT_LUT_UNIT = 4;
+    static constexpr int RT_L2_UNIT = 11;  // ab 2.20 dritte Stufe (16 x 16 x 16 Blöcke je Zelle)
+    GLuint rtL2Tex = 0;
     GLint uRt = -1, uRtOrg = -1, uRtBox = -1;
     int rtUploads = 0;       // (für Tests und Messungen)
     // die nächsten Lichtquellen um die Kamera (Fackeln, Lampen, Leuchtpilze, Schwefelkristalle, brennende Öfen) und das Licht in
@@ -1243,6 +1718,16 @@ struct Game {
     GLint uRtL = -1, uRtLN = -1;
     float rtLights[RT_LIGHTS * 4] = {};
     int rtLightN = 0;
+    void shuApply(const ShU& u) {
+        glUniform1f(u.rt, frRt);
+        glUniform3fv(u.rtOrg, 1, frRtOrg);
+        glUniform3fv(u.rtBox, 1, frRtBox);
+        if (frRtLN > 0) glUniform4fv(u.rtL, RT_LIGHTS, rtLights);
+        glUniform1i(u.rtLN, frRtLN);
+        glUniform3fv(u.shL, 1, frShL);
+        glUniform2fv(u.shPl, 1, frShPl);
+        glUniform1f(u.shMaxH, frShMaxH);
+    }
     void rtGatherLights(const V3& cam) {
         struct Cand { float d2, x, y, z, w; };
         static std::vector<Cand> cand;
@@ -1282,9 +1767,9 @@ struct Game {
     bool rtBehind = true;    // beim letzten Bild fehlten noch Chunks: mehr je Bild nachholen
     void rtResetSlots() { for (rt::Slot& sl : rtSlots) sl = rt::Slot(); rtBehind = true; }
     // neuer Grafik-Kontext: die Texturen sind weg
-    void rtLoseGL() { rtVoxTex = rtCoarseTex = rtLutTex = 0; rtLutVer = 0; rtResetSlots(); }
+    void rtLoseGL() { rtVoxTex = rtCoarseTex = rtLutTex = rtL2Tex = 0; rtLutVer = 0; rtResetSlots(); }
     void rtFreeTextures() {
-        if (rtVoxTex) { glDeleteTextures(1, &rtVoxTex); glDeleteTextures(1, &rtCoarseTex); glDeleteTextures(1, &rtLutTex); }
+        if (rtVoxTex) { glDeleteTextures(1, &rtVoxTex); glDeleteTextures(1, &rtCoarseTex); glDeleteTextures(1, &rtLutTex); glDeleteTextures(1, &rtL2Tex); }
         rtLoseGL();
     }
     // Texturen anlegen (leer) und an ihre Einheiten binden; dort bleiben sie (alles andere nutzt die Einheiten 0, 1, 5, 6, 7)
@@ -1305,6 +1790,7 @@ struct Game {
         };
         tex3(rtVoxTex, RT_VOX_UNIT, rt::N, CY);
         tex3(rtCoarseTex, RT_COARSE_UNIT, rt::N / rt::BRICK, CY / rt::BRICK);
+        tex3(rtL2Tex, RT_L2_UNIT, rt::N / 16, CY / 16);
         glGenTextures(1, &rtLutTex);
         glActiveTexture(GL_TEXTURE0 + RT_LUT_UNIT);
         glBindTexture(GL_TEXTURE_2D, rtLutTex);
@@ -1332,6 +1818,18 @@ struct Game {
         glActiveTexture(GL_TEXTURE0 + RT_COARSE_UNIT);
         glBindTexture(GL_TEXTURE_3D, rtCoarseTex);
         glTexSubImage3D(GL_TEXTURE_3D, 0, x0 / rt::BRICK, z0 / rt::BRICK, 0, CX / rt::BRICK, CZ / rt::BRICK, CY / rt::BRICK, GL_RED, GL_UNSIGNED_BYTE, q);
+        {   // ab 2.20 dritte Stufe: je 16 Blöcke Höhe der größte Wert des groben Gitters im ganzen Chunk
+            static_assert(CX == 16 && CZ == 16 && rt::BRICK == 4 && CY % 16 == 0, "eine Zelle der dritten Stufe je Chunk und 16 Blöcken Höhe");
+            uint8_t l2[CY / 16];
+            for (int j = 0; j < CY / 16; ++j) {
+                uint8_t mx = 0;
+                for (int i = 0; i < 4 * 16; ++i) mx = std::max(mx, q[size_t(j) * 64 + size_t(i)]);
+                l2[j] = mx;
+            }
+            glActiveTexture(GL_TEXTURE0 + RT_L2_UNIT);
+            glBindTexture(GL_TEXTURE_3D, rtL2Tex);
+            glTexSubImage3D(GL_TEXTURE_3D, 0, x0 / 16, z0 / 16, 0, 1, 1, CY / 16, GL_RED, GL_UNSIGNED_BYTE, l2);
+        }
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         glActiveTexture(GL_TEXTURE0);
         rt::Slot& sl = rtSlots[rt::slotIndex(cx, cz)];
@@ -1865,7 +2363,7 @@ struct Game {
         if (mode == Mode::MENU) {  // ab 1.68 Hauptmenü
             for (int i = 0; i < MAIN_BTNS; ++i) { float bx, by, bw, bh; mainBtnRect(i, bx, by, bw, bh); add(bx, by, bw, bh); }
         } else if (mode == Mode::MULTI) {  // ab 2.03
-            if (kbOpen) { for (const Key& k : keyboardKeys()) add(k.x, k.y, k.w, k.h); return; }
+            if (kbOpen) { for (const Key& k : keyboardKeys()) add(k.x, k.y, k.w, k.h); add(ax, ay, as, as); return; }  // (ab 2.21 auch der Pfeil zurück)
             add(ax, ay, as, as);
             const MpGeo g = mpGeo();
             if (mpMenuPick) { const MenuGeo m = mpPickGeo(); for (int i = 0; i < NUM_WORLDS; ++i) { float sx, sy, sw, sh; slotRect(m, i, sx, sy, sw, sh); add(sx, sy, sw, sh); } }
@@ -1930,7 +2428,7 @@ struct Game {
                 const CreateGeo g = createGeo();
                 add(g.x, g.nameY, g.w, g.h);
                 for (int c = 0; c < 2; ++c)
-                    for (int r = 0; r < CREATE_ROWS; ++r) add(g.colX[c], g.rowY[r], g.colW, g.h);  // ab 1.72 zwei Zellen in Zeile 5
+                    for (int r = 0; r < CREATE_ROWS; ++r) if (!(r == 5 && c == 1)) add(g.colX[c], g.rowY[r], g.colW, g.h);  // ab 1.72 zwei Zellen in Zeile 5; ab 2.20 Zeile 6 nur links
                 add(g.createX, g.btnY, g.btnW, H * 0.085f);
                 if (createExisting) { if (g.exportX >= 0.f) add(g.exportX, g.btnY, g.btnW, H * 0.085f); add(g.deleteX, g.btnY, g.btnW, H * 0.085f); }  // ab 2.06 / 2.11
             }
@@ -2419,7 +2917,7 @@ struct Game {
     int createSlot = -1;                       // Welt, die gerade auf dem Erstellen-/Einstellungs-Bildschirm eingerichtet wird
     bool createExisting = false;               // true = Einstellungen einer vorhandenen Welt (Zahnrad), false = neue Welt
     // ab 1.47: peaceful = Schwierigkeit "friedlich" (Tiere greifen nicht an); biome = beim Erstellen gewähltes Start-Biom (-1 = zufällig)
-    struct WorldCfg { bool craft = false, immortal = false, keep = false, peaceful = false, noclip = false, xray = false; int dayMode = 0; int weather = 0; int biome = -1;  // noclip/xray ab 1.70, dayMode ab 1.71, weather ab 1.72
+    struct WorldCfg { bool craft = false, immortal = false, keep = false, peaceful = false, noclip = false, xray = false; bool realWater = false /* ab 2.20 Wasser mit Menge */; int dayMode = 0; int weather = 0; int biome = -1;  // noclip/xray ab 1.70, dayMode ab 1.71, weather ab 1.72
                        int terrain = -1; std::string name;
                        long long lastPlayed = 0; double playSec = 0.0; };  // name ab 1.68; lastPlayed (Unix-Zeit) und playSec ab 2.09  // terrain (ab 1.63 als mountains=1): Geländestand der Welt, -1/0 = wie bis 1.62
     WorldCfg newCfg;
@@ -2445,6 +2943,7 @@ struct Game {
                 if (std::sscanf(line, "immortal=%d", &v) == 1) c.immortal = v != 0;
                 if (std::sscanf(line, "keepinv=%d", &v) == 1) c.keep = v != 0;
                 if (std::sscanf(line, "peaceful=%d", &v) == 1) c.peaceful = v != 0;
+                if (std::sscanf(line, "realwater=%d", &v) == 1) c.realWater = v != 0;  // ab 2.20
                 if (std::sscanf(line, "noclip=%d", &v) == 1) c.noclip = v != 0;  // ab 1.70
                 if (std::sscanf(line, "xray=%d", &v) == 1) c.xray = v != 0;
                 if (std::sscanf(line, "daymode=%d", &v) == 1) c.dayMode = std::max(0, std::min(2, v));  // ab 1.71
@@ -2481,6 +2980,7 @@ struct Game {
         std::fprintf(f, "craft=%d\nimmortal=%d\nkeepinv=%d\npeaceful=%d\nbiome=%d\nmountains=%d\nterrain=%d\n", c.craft ? 1 : 0, c.immortal ? 1 : 0, c.keep ? 1 : 0,
                      c.peaceful ? 1 : 0, c.biome, c.terrain >= 1 ? 1 : 0, std::max(0, c.terrain));
         std::fprintf(f, "noclip=%d\nxray=%d\ndaymode=%d\nweather=%d\n", c.noclip ? 1 : 0, c.xray ? 1 : 0, c.dayMode, c.weather);  // ab 1.70, daymode ab 1.71, weather ab 1.72
+        if (c.realWater) std::fprintf(f, "realwater=1\n");  // ab 2.20
         if (!c.name.empty()) std::fprintf(f, "name=%s\n", c.name.c_str());  // ab 1.68
         if (c.lastPlayed > 0) std::fprintf(f, "lastplayed=%lld\n", c.lastPlayed);  // ab 2.09
         if (c.playSec > 0.0) std::fprintf(f, "playtime=%.0f\n", c.playSec);
@@ -2570,6 +3070,7 @@ struct Game {
                 if (std::sscanf(line, "contrast=%d", &v) == 1) contrastHigh = v != 0;  // ab 2.06
                 if (std::sscanf(line, "shadows=%d", &v) == 1) shadowsOn = v != 0;  // ab 2.13
                 if (std::sscanf(line, "raytracing=%d", &v) == 1) rtOn = v != 0;  // ab 2.19
+                if (std::sscanf(line, "waves=%d", &v) == 1) wavesOn = v != 0;  // ab 2.21
                 if (std::sscanf(line, "mapplayers=%d", &v) == 1) mapShowPlayers = v != 0;  // ab 2.04
                 if (std::strncmp(line, "name=", 5) == 0) {  // ab 2.03 Name im Mehrspieler
                     std::string nm(line + 5);
@@ -2612,6 +3113,7 @@ struct Game {
         std::fprintf(f, "contrast=%d\n", contrastHigh ? 1 : 0);  // ab 2.06
         std::fprintf(f, "shadows=%d\n", shadowsOn ? 1 : 0);  // ab 2.13
         std::fprintf(f, "raytracing=%d\n", rtOn ? 1 : 0);  // ab 2.19
+        std::fprintf(f, "waves=%d\n", wavesOn ? 1 : 0);  // ab 2.21
         if (!playerName.empty()) std::fprintf(f, "name=%s\n", playerName.c_str());  // ab 2.03
         std::fprintf(f, "mapplayers=%d\n", mapShowPlayers ? 1 : 0);  // ab 2.04
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, perfLevel, texRotate ? 1 : 0, invertLook ? 1 : 0);
@@ -2724,6 +3226,16 @@ struct Game {
         for (LodProg& L : lodProg) { if (L.prog) glDeleteProgram(L.prog); L = LodProg(); }
         progSolid = 0;
         progWorld = buildProgram(worldVsSource().c_str(), worldFsSource().c_str());
+        if (shdProg) {  // ab 2.20 Schattenbild: geht die Fassung mit Maske auf diesem Gerät nicht, dann Schatten wie bis 2.19
+            GLint ok = 0;
+            glGetProgramiv(progWorld, GL_LINK_STATUS, &ok);
+            if (!ok) {
+                LOGE("Schattenbild: Welt-Shader mit Maske nicht moeglich, Schatten wie bis 2.19");
+                glDeleteProgram(progWorld);
+                shdProg = false; shdFailed = true;
+                progWorld = buildProgram(worldVsSource().c_str(), worldFsSource().c_str());
+            }
+        }
         if (rtProg) {  // kann das Gerät die Fassung mit Strahlen nicht übersetzen: ohne weiter, die Einstellung geht aus
             GLint ok = 0;
             glGetProgramiv(progWorld, GL_LINK_STATUS, &ok);
@@ -2733,6 +3245,16 @@ struct Game {
                 rtProg = false; rtOn = false;
                 progWorld = buildProgram(worldVsSource().c_str(), worldFsSource().c_str());
             }
+        }
+        if (shdProg && !shdBuildPrograms()) {  // ab 2.20 (nach progWorld: mit dem endgültigen Stand von rtProg)
+            shdProg = false; shdFailed = true;
+            glDeleteProgram(progWorld);
+            progWorld = buildProgram(worldVsSource().c_str(), worldFsSource().c_str());
+        }
+        if (!shdProg) {
+            if (progShd) glDeleteProgram(progShd);
+            if (progShdApply) glDeleteProgram(progShdApply);
+            progShd = progShdApply = 0;
         }
         initSolidProgram();  // ab 1.96
         initLodPrograms();   // ab 2.10
@@ -2751,6 +3273,9 @@ struct Game {
         uTime = glGetUniformLocation(progWorld, "u_time");  // ab 1.79
         uFlowCells = glGetUniformLocation(progWorld, "u_flowCells");  // ab 1.80
         uWaterCell = glGetUniformLocation(progWorld, "u_waterCell");  // ab 2.16
+        uRip = glGetUniformLocation(progWorld, "u_rip");  // ab 2.21 Wellen
+        glUniform1f(uRip, 0.f);
+        glUniform1i(glGetUniformLocation(progWorld, "u_ripTex"), RIP_UNIT);
         uFlowCells2 = glGetUniformLocation(progWorld, "u_flowCells2"); uMistCell = glGetUniformLocation(progWorld, "u_mistCell");  // ab 1.81
         uCaveFog = glGetUniformLocation(progWorld, "u_caveFog");
         uWaterFog = glGetUniformLocation(progWorld, "u_waterFog");
@@ -2796,15 +3321,23 @@ struct Game {
             glUniform1i(uRtLN, 0);
             glUniform1i(glGetUniformLocation(progWorld, "u_rtVox"), RT_VOX_UNIT);
             glUniform1i(glGetUniformLocation(progWorld, "u_rtCoarse"), RT_COARSE_UNIT);
+            glUniform1i(glGetUniformLocation(progWorld, "u_rtL2"), RT_L2_UNIT);
             glUniform1i(glGetUniformLocation(progWorld, "u_rtLut"), RT_LUT_UNIT);
             glUniform1f(uRt, 0.f);
         }
+        shuWorld = shuLookup(progWorld);  // ab 2.20
+        shdSync.clear();
+        if (shdProg) buildSync(progShd, shdSync);
+        initWaterProgram();
+        glUseProgram(progWorld);
     }
     // Einstellung RAYTRACING umschalten; die Programme werden vor dem nächsten Bild neu gebaut (siehe frame)
     void setRaytracing(bool on) { rtOn = on; }
     void applyRaytracing() {
-        if (!ready || rtProg == rtOn) return;
-        rtProg = rtOn;
+        if (!ready) return;
+        const bool wantShd = shdOn && !shdFailed && (shadowsOn || rtOn);  // ab 2.20 Schattenbild: nur wenn Schatten gezeichnet werden
+        if (rtProg == rtOn && shdProg == wantShd) return;
+        rtProg = rtOn; shdProg = wantShd;
         initWorldPrograms();
         if (!rtProg) rtFreeTextures();
     }
@@ -2857,6 +3390,7 @@ struct Game {
 #endif
 
         glu::reset();  // ab 2.19 Uniform-Speicher: neuer Kontext, neue Programme
+        progShd = progShdApply = progWater = 0;  // ab 2.20 (Namen aus dem alten Kontext)
         progWorld = progSolid = 0;  // (Namen aus einem früheren Kontext gelten nicht mehr)
         for (LodProg& L : lodProg) L = LodProg();
         rtProg = rtOn;  // ab 2.19 RAYTRACING: Welt-Programme gleich in der passenden Fassung
@@ -2929,6 +3463,8 @@ struct Game {
         rtLoseGL();  // ab 2.19 ebenso die Texturen der Strahlen (werden neu gefüllt)
         lodLoseGL();  // ab 1.99 ebenso die LOD-Kacheln und -Texturen
         fbo = fboColor = fboDepth = 0; fboW = fboH = 0; fboOn = false; fboFailed = false;  // ab 1.79 Zwischenbild neu anlegen
+        fboGbuf = false; shdMask = shdDepthTex = shdFboB = shdFbo = shdTex = 0; shdW = shdH = 0;  // ab 2.20 ebenso die Ziele des Schattenbilds
+        ripTex = 0; ripTexDirty = true;  // ab 2.21 und die Textur der Wellen
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;  // Wolken neu aufbauen
         skyVbo = skyIbo = 0;  // ab 2.19 Himmelsgitter ebenso
         loseStreamGL();  // ab 2.11
@@ -4102,6 +4638,7 @@ struct Game {
         noclip = wc.noclip; xray = wc.xray; g_xray = xray;  // ab 1.70 (vor dem ersten Mesh)
         dayMode = wc.dayMode;  // ab 1.71
         weatherMode = wc.weather;  // ab 1.72
+        g_finiteWater = wc.realWater;  // ab 2.20 Wasser mit Menge (vor dem ersten Mesh; die Welten bekommen es unten nach reset)
         wx.init(uint32_t(now() * 1000.0) ^ 0x5bd1e995u);
         wxH = weather::Heights();
         const bool existing = mpJoinBlob ? true : slotInfo[slot].exists;
@@ -4113,6 +4650,7 @@ struct Game {
         world.setWorldMode(wgen::Gen::WM_OVERWORLD);  // ab 1.85 zwei Welten: Oberwelt und Schwefeltiefe
         otherWorld.reset(seed);
         otherWorld.setWorldMode(wgen::Gen::WM_SULFUR);
+        world.setFiniteWater(wc.realWater); otherWorld.setFiniteWater(wc.realWater);  // ab 2.20
         otherMobs.clear(); otherDrops.clear(); otherBalloons.clear(); travelLoad = 0; wardensDone.clear(); wardenHpLeft.clear(); rewardMsgUntil = -1.0;
         // ab 1.63: Berge nur in Welten, die mit 1.63 oder neuer angelegt wurden (in älteren Welten würden unveränderte Chunks
         // sonst anders neu entstehen und an bebauten Stellen Kanten bilden)
@@ -4170,7 +4708,7 @@ struct Game {
         }
         loadExisting = false;
         resetRecipeKnowledge(false);  // ab 1.93: neue Welt, Rezepte schalten sich mit den Zutaten frei
-        if (existing) { world.reset(seed); world.setTerrain(std::max(0, wc.terrain)); world.setWorldMode(wgen::Gen::WM_OVERWORLD); otherWorld.reset(seed); otherWorld.setWorldMode(wgen::Gen::WM_SULFUR); }  // beschädigter Spielstand: gleiche Welt, neuer Anfang
+        if (existing) { world.reset(seed); world.setTerrain(std::max(0, wc.terrain)); world.setWorldMode(wgen::Gen::WM_OVERWORLD); otherWorld.reset(seed); otherWorld.setWorldMode(wgen::Gen::WM_SULFUR); world.setFiniteWater(wc.realWater); otherWorld.setFiniteWater(wc.realWater); }  // beschädigter Spielstand: gleiche Welt, neuer Anfang
         spawnSearch = World::SpawnSearch();
         biomeFind = World::BiomeFind();
         startBiome = fromCreate ? pendingBiome : -1;
@@ -4454,6 +4992,7 @@ struct Game {
     GLuint fbo = 0, fboColor = 0, fboDepth = 0;
     int fboW = 0, fboH = 0;
     bool fboOn = false, fboFailed = false;
+    bool fboGbuf = false;  // ab 2.20 das Zwischenbild hat Maske und Tiefe als Textur (Schattenbild)
     // Zeichenbereich: im Zwischenbild dessen ganze Fläche, sonst der sichere Bereich des Bildschirms
     void screenViewport() {
         if (fboOn) glViewport(0, 0, fboW, fboH);
@@ -4463,12 +5002,13 @@ struct Game {
         if (fbo) glDeleteFramebuffers(1, &fbo);
         if (fboColor) glDeleteTextures(1, &fboColor);
         if (fboDepth) glDeleteRenderbuffers(1, &fboDepth);
-        fbo = fboColor = fboDepth = 0; fboW = fboH = 0;
+        shdFreeTargets();  // ab 2.20
+        fbo = fboColor = fboDepth = 0; fboW = fboH = 0; fboGbuf = false;
     }
     int fboDepthBits = 0;  // ab 2.01 (Tests)
-    bool ensureFbo(int w, int h) {
+    bool ensureFbo(int w, int h, bool gbuf = false) {
         if (fboFailed) return false;
-        if (fbo && fboW == w && fboH == h) return true;
+        if (fbo && fboW == w && fboH == h && fboGbuf == gbuf) return true;
         freeFbo();
         glGenTextures(1, &fboColor);
         glActiveTexture(GL_TEXTURE0);
@@ -4482,7 +5022,13 @@ struct Game {
         // auseinander sind, auf demselben Tiefenwert und flimmerten beim Bewegen gegeneinander (vor allem in der fernen Landschaft)
         glGenFramebuffers(1, &fbo);
         bool ok = false;
-        for (GLenum df : {GLenum(GL_DEPTH_COMPONENT24), GLenum(GL_DEPTH_COMPONENT16)}) {
+        // ab 2.20 fürs Schattenbild: Tiefe als Textur (lesbar) und eine Maske als zweites Ziel
+        if (gbuf) {
+            ok = shdCreateTargets(fbo, fboColor, w, h);
+            if (ok) { fboDepthBits = 24; glBindFramebuffer(GL_FRAMEBUFFER, fbo); shdDrawBuffers(false); }
+            else { gbuf = false; shdFailed = true; }
+        }
+        if (!ok) for (GLenum df : {GLenum(GL_DEPTH_COMPONENT24), GLenum(GL_DEPTH_COMPONENT16)}) {
             if (fboDepth) { glDeleteRenderbuffers(1, &fboDepth); fboDepth = 0; }
             glGenRenderbuffers(1, &fboDepth);
             glBindRenderbuffer(GL_RENDERBUFFER, fboDepth);
@@ -4496,7 +5042,7 @@ struct Game {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindTexture(GL_TEXTURE_2D, tex);
         if (!ok) { LOGE("Zwischenbild nicht moeglich: volle Aufloesung"); freeFbo(); fboFailed = true; return false; }
-        fboW = w; fboH = h;
+        fboW = w; fboH = h; fboGbuf = gbuf;
         return true;
     }
     // vor dem Zeichnen der Welt: ins Zwischenbild umlenken (bei 100 % nichts)
@@ -4543,13 +5089,14 @@ struct Game {
     }
     // ab 2.18 auch bei 100 %, wenn Gamma nicht 100 ist (die Kurve rechnet der Vergrößerungs-Shader) oder die dynamische
     // Auflösung gerade weniger zeichnet
-    bool worldTargetNeeded() const { return worldPct() < 100 || gammaPct != 100; }
+    bool worldTargetNeeded() const { return worldPct() < 100 || gammaPct != 100 || shdNow; }  // ab 2.20 auch fürs Schattenbild
     void beginWorldTarget() {
         fboOn = false;
-        if (!worldTargetNeeded() || W <= 0 || H <= 0) return;
+        if (!worldTargetNeeded() || W <= 0 || H <= 0) { shdNow = false; return; }
         const int pct = worldPct();
         const int rw = std::max(16, W * pct / 100), rh = std::max(16, H * pct / 100);
-        if (!ensureFbo(rw, rh)) return;
+        if (!ensureFbo(rw, rh, shdNow)) { shdNow = false; return; }
+        if (!fboGbuf) shdNow = false;  // (Schattenbild auf diesem Gerät nicht möglich)
         fboOn = true;
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glDisable(GL_SCISSOR_TEST);
@@ -5118,6 +5665,17 @@ struct Game {
         const uint8_t bodyB = world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.5f), (int)std::floor(pos.z));
         const bool inLava = isLava(bodyB) || isLava(world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.05f), (int)std::floor(pos.z)));
         bool inWater = isWaterLike(bodyB);  // ab 1.69 schwimmt man auch in Erdöl (langsamer)
+        if (wavesOn) {  // ab 2.21 Wellen: Eintauchen und Bewegen im Wasser stoßen es an
+            const bool feetWet = isWaterLike(world.get((int)std::floor(pos.x), (int)std::floor(pos.y + 0.1f), (int)std::floor(pos.z)));
+            if (feetWet && !ripInWater) rip.splash(pos.x, pos.z, std::min(2.f, 0.5f + std::fabs(vy) * 0.12f), 1.3f);
+            ripInWater = feetWet;
+            ripStepT -= dt;
+            if (feetWet && ripStepT <= 0.f && moveX * moveX + moveY * moveY > 0.05f) { ripStepT = 0.14f; rip.splash(pos.x, pos.z, 0.30f, 0.8f); }
+        }
+        if (inWater && world.finiteWater()) {  // ab 2.20 Wasser mit Menge: seichtes Wasser, das nicht bis zur Körpermitte reicht, trägt nicht (man watet)
+            const int wy = (int)std::floor(pos.y + 0.5f);
+            inWater = world.fluidTop((int)std::floor(pos.x), wy, (int)std::floor(pos.z)) > pos.y + 0.5f - float(wy);
+        }
         const bool inOil = bodyB == OIL;
         // volle Glasit-Rüstung: 30 % schneller (ab 1.31); Bernsteinkette im Schmuckplatz: weitere 20 % (ab 1.61, vorher 10 %; beides zusammen 56 %)
         const bool amber = wearsJewel(AMBER_NECKLACE);
@@ -9293,6 +9851,7 @@ struct Game {
     // ----- Angeln -----
     static bool isFishWater(uint8_t b) { return b == WATER; }
     void splash(float x, float y, float z, int n) {
+        if (wavesOn) rip.splash(x, z, 0.5f + 0.08f * float(n), 1.0f);  // ab 2.21: wo es spritzt, läuft auch ein Ring über das Wasser
         if (lowPerf) n = std::max(1, n / 3);  // ab 1.67 Leistungsmodus
         const float invN = 1.f / ATLAS_N;
         const int tile = tileFor(WATER, 2);
@@ -12041,7 +12600,11 @@ struct Game {
         float ms = -1.f;  // Mittel der letzten halben Sekunde, -1 = nicht messbar / noch nichts
     } gpuT;
     void gpuTimerBegin() {
+#ifdef DVH_DEV
+        if (!showPerf && !devB.on) { gpuT.open = -1; return; }  // (Entwickler-Build: auch während einer Messung)
+#else
         if (!showPerf) { gpuT.open = -1; return; }
+#endif
         if (gpuT.state == 0) {
             const char* ext = (const char*)glGetString(GL_EXTENSIONS);
             gpuT.get64 = (ext && std::strstr(ext, "GL_EXT_disjoint_timer_query")) ? (PfnGetQueryObjectui64v)eglGetProcAddress("glGetQueryObjectui64vEXT") : nullptr;
@@ -13844,7 +14407,7 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 16, OPT_TABS = 3;  // ab 2.19 Schalter 15: Raytracing  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 17 /* ab 2.21 Schalter 16: Wellen */, OPT_TABS = 3;  // ab 2.19 Schalter 15: Raytracing  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
@@ -13854,7 +14417,7 @@ struct Game {
     static const std::vector<int>& tabToggles(int t) {
         // ab 2.19 RAYTRACING (15) unter GRAFIK neben SCHATTEN; dafür steht die FPS-ANZEIGE (3) jetzt unter ALLGEMEIN bei Uhr und
         // Koordinaten (GRAFIK bleibt bei zwei vollen Reihen)
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 3, 2, 7, 11}, {5, 6, 10, 12, 13, 15, 14, 9}, {8}};  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 3, 2, 7, 11, 9}, {5, 6, 10, 12, 13, 15, 14, 16}, {8}};  // ab 2.21 WELLEN unter GRAFIK, dafür die Leistungsanzeige unter ALLGEMEIN  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
         return T[t];
     }
     struct OptGeo {
@@ -13984,12 +14547,13 @@ struct Game {
         else if (i == 13) { name = "SCHATTEN"; value = shadowsOn ? "AN" : "AUS"; }  // ab 2.13
         else if (i == 14) { name = "AUTO-AUFLOESUNG"; value = dynResOn ? "AN" : "AUS"; }  // ab 2.18
         else if (i == 15) { name = "RAYTRACING"; value = rtOn ? "AN" : "AUS"; }  // ab 2.19
+        else if (i == 16) { name = "WELLEN"; value = wavesOn ? "AN" : "AUS"; }  // ab 2.21
         else { name = "BLICK UMKEHREN"; value = invertLook ? "AN" : "AUS"; }
     }
     bool optToggleOn(int i) const {
         switch (i) {
             case 0: return showCoords; case 1: return true; case 2: return autoJump; case 3: return showFps;
-            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; case 13: return shadowsOn; case 14: return dynResOn; case 15: return rtOn; default: return invertLook;
+            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; case 13: return shadowsOn; case 14: return dynResOn; case 15: return rtOn; case 16: return wavesOn; default: return invertLook;
         }
     }
     // ab 1.48: feste Schriftgröße für eine Gruppe von Knöpfen. gen(out) liefert alle Texte, die dort je stehen können
@@ -14047,7 +14611,7 @@ struct Game {
             line(bxp + c, ty + c - d, bxp + c, ty + c + d, th, 1, 1, 1, 1.f);
         }
         const float togPx = stablePx([&](std::vector<std::string>& o) {  // alle Namen und alle möglichen Werte
-            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE", "LOD", "SPIELERNAME", "AUTO-AUFLOESUNG", "KONTRAST", "SCHATTEN", "RAYTRACING", "HOCH", "MITTEL",
+            for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE", "LOD", "SPIELERNAME", "AUTO-AUFLOESUNG", "KONTRAST", "SCHATTEN", "RAYTRACING", "WELLEN", "HOCH", "MITTEL",
                                   "AN", "AUS", "DEUTSCH", "ENGLISCH", "MUSIK", "NORMAL", "IMMER"}) o.push_back(lang::tr(s));
         }, g.togW * 0.88f, std::floor(H * 0.0072f));
         for (int i = 0; i < OPT_TOGGLES; ++i) {  // Schalter (ab 1.97 alle grau)
@@ -14095,6 +14659,7 @@ struct Game {
                 else if (i == 13) shadowsOn = !shadowsOn;  // ab 2.13
                 else if (i == 14) { dynResOn = !dynResOn; dynPct = renderPct; }  // ab 2.18
                 else if (i == 15) setRaytracing(!rtOn);  // ab 2.19 (die Shader werden vor dem nächsten Bild neu gebaut)
+                else if (i == 16) wavesOn = !wavesOn;  // ab 2.21
                 else if (i == 11) { kbFor = 3; kbText = playerName; kbOpen = true; pad.fsel = -1; sfx.playFx(FX_CLICK, 0.6f); return; }  // ab 2.03 Name
                 else invertLook = !invertLook;  // ab 1.68
                 saveOptions();
@@ -14262,7 +14827,7 @@ struct Game {
     // ----- Neue Welt erstellen bzw. Einstellungen einer Welt (Zahnrad) -----
     // ab 1.47 zwei Spalten: links alle Rohstoffe / unsterblich / Inventar behalten, rechts Schwierigkeit / Start-Biom / Seed.
     // Start-Biom und Seed gibt es nur beim Erstellen; der Seed wird über einen Ziffernblock eingegeben (leer = zufällig).
-    static constexpr int CREATE_ROWS = 5, NUM_START_BIOMES = 8;  // ab 1.70 vierte Zeile: Noclip, X-Ray; ab 1.71 fünfte: Tag/Nacht (eine breite Zelle)  // Start-Biom: zufällig + 7 Biome
+    static constexpr int CREATE_ROWS = 6 /* ab 2.20 sechste: Wasser (nur die linke Zelle) */, NUM_START_BIOMES = 8;  // ab 1.70 vierte Zeile: Noclip, X-Ray; ab 1.71 fünfte: Tag/Nacht (eine breite Zelle)  // Start-Biom: zufällig + 7 Biome
     static int startBiomeId(int i) {
         static const int ID[NUM_START_BIOMES] = {-1, int(wgen::FOREST), int(wgen::SAVANNA), int(wgen::DESERT), int(wgen::RUBY_FOREST),
                                                  int(wgen::AZURE_FOREST), int(wgen::RUST_WOOD), int(wgen::TUNDRA)};  // ab 1.89 Rosthain statt Ascheöde
@@ -14290,7 +14855,7 @@ struct Game {
         const float gap = H * 0.04f;
         g.colW = (g.w - gap) * 0.5f; g.colX[0] = g.x; g.colX[1] = g.x + g.colW + gap;
         g.nameY = H * 0.228f;
-        for (int r = 0; r < CREATE_ROWS; ++r) g.rowY[r] = H * (0.33f + 0.095f * float(r));
+        for (int r = 0; r < CREATE_ROWS; ++r) g.rowY[r] = H * (0.33f + 0.088f * float(r));  // ab 2.20 sechs Zeilen: etwas enger (vorher 0,095)
         g.btnW = H * 0.50f; g.btnY = H * 0.885f;
         g.createX = (W - g.btnW) * 0.5f;
         g.exportX = g.deleteX = -1.f;
@@ -14311,6 +14876,11 @@ struct Game {
     void createCell(int c, int r, char* buf, size_t n, bool& on, bool& enabled) const {
         using lang::tr;
         enabled = true;
+        if (r == 5) {  // ab 2.20 Wasser mit Menge (core/World.h, fwTick)
+            on = newCfg.realWater;
+            std::snprintf(buf, n, "%s: %s", tr("WASSER"), tr(on ? "REALISTISCH" : "NORMAL"));
+            return;
+        }
         if (r == 4 && c == 1) {  // ab 1.72 Wetter
             static const char* M[3] = {"NORMAL", "IMMER AN", "IMMER AUS"};
             on = newCfg.weather != 0;
@@ -14361,6 +14931,7 @@ struct Game {
             for (const char* n : {"NORMAL", "IMMER TAG", "IMMER NACHT"}) two("TAG/NACHT", n);
             for (const char* n : {"NORMAL", "IMMER AN", "IMMER AUS"}) two("WETTER", n);
             two("SCHWIERIGKEIT", "FRIEDLICH"); two("SCHWIERIGKEIT", "NORMAL");
+            two("WASSER", "NORMAL"); two("WASSER", "REALISTISCH");
             for (int i = 0; i < NUM_START_BIOMES; ++i) two("START-BIOM", startBiomeName(startBiomeId(i)));
             two("SEED", "ZUFAELLIG"); o.push_back("SEED: 4294967295");
         }, g.colW * 0.88f, std::floor(H * 0.0072f));
@@ -14380,6 +14951,7 @@ struct Game {
         }
         for (int c = 0; c < 2; ++c)
             for (int r = 0; r < CREATE_ROWS; ++r) {
+                if (r == 5 && c == 1) continue;  // ab 2.20 in der sechsten Zeile nur die linke Zelle
                 bool on = false, en = true;
                 createCell(c, r, buf, sizeof buf, on, en);  // ab 1.72: Zeile 5 = Tag/Nacht und Wetter nebeneinander
                 const float x = g.colX[c], y = g.rowY[r], cw = g.colW;
@@ -14427,8 +14999,9 @@ struct Game {
         }
         for (int c = 0; c < 2; ++c)
             for (int r = 0; r < CREATE_ROWS; ++r) {
-                if (!in(g.colX[c], g.rowY[r], g.colW, g.h)) continue;
-                if (r == 4 && c == 1) newCfg.weather = (newCfg.weather + 1) % 3;  // ab 1.72: normal -> immer an -> immer aus
+                if ((r == 5 && c == 1) || !in(g.colX[c], g.rowY[r], g.colW, g.h)) continue;
+                if (r == 5) newCfg.realWater = !newCfg.realWater;  // ab 2.20
+                else if (r == 4 && c == 1) newCfg.weather = (newCfg.weather + 1) % 3;  // ab 1.72: normal -> immer an -> immer aus
                 else if (r == 4) newCfg.dayMode = (newCfg.dayMode + 1) % 3;  // ab 1.71: normal -> immer Tag -> immer Nacht
                 else if (r == 3) { bool& v = c == 0 ? newCfg.noclip : newCfg.xray; v = !v; }  // ab 1.70
                 else if (c == 0) { bool& v = r == 0 ? newCfg.craft : (r == 1 ? newCfg.immortal : newCfg.keep); v = !v; }
@@ -16511,6 +17084,14 @@ struct Game {
         sulfurView = inSulfurNow();
         rtNow = false;
         if (rtProg && !sulfurView && !xray) { int rcx, rcz; playerChunk(rcx, rcz); rtNow = rtUpdate(rcx, rcz); }
+        // ab 2.20 Schattenbild: Werden in diesem Bild Schatten geworfen, geht die Welt in ein Zwischenbild mit Maske und lesbarer Tiefe
+        shdNow = false;
+        if (shdProg && !shdFailed && (shadowsOn || rtNow) && !sulfurView && !xray) {
+            float sun[3], sl[3];
+            daynight::sunDir(worldTime, sun);
+            // (Lichtquellen: Stand des letzten Bildes; sie werden erst mit der Kamera dieses Bildes gesammelt)
+            shdNow = shadowmap::lightFor(sun, sl) > 0.f || (rtNow && rtLightN > 0);
+        }
         glViewport(insL, insB, W, H);  // ab 1.73 sicherer Bereich
         beginWorldTarget();  // ab 1.79 Renderqualität
         // ab 2.07: Ecken ohne eigenes Ecken-Schatten-Attribut (Tiere, Spieler, Gegenstand in der Hand, Partikel) bekommen 0 = kein
@@ -16538,7 +17119,12 @@ struct Game {
         const uint8_t eyeB = world.get((int)std::floor(pos.x), (int)std::floor(pos.y + EYE_H), (int)std::floor(pos.z));
         // ab 1.94: Kopf in Lava wie unter Wasser, nur mit glühend orangem Nebel nach gut zwei Blöcken: durch Wände sieht man nichts mehr
         const bool underL = isLava(eyeB) && !dead;
-        const bool underW = eyeB == WATER || underL;
+        bool eyeWet = eyeB == WATER;
+        if (eyeWet && world.finiteWater()) {  // ab 2.20 Wasser mit Menge: nur wenn der Spiegel in der Zelle über den Augen liegt
+            const int ey = (int)std::floor(pos.y + EYE_H);
+            eyeWet = world.fluidTop((int)std::floor(pos.x), ey, (int)std::floor(pos.z)) > pos.y + EYE_H - float(ey);
+        }
+        const bool underW = eyeWet || underL;
         const float nvNow = nightVision();
         float waterFog[3] = {0.045f, 0.18f, 0.27f};
         for (int i = 0; i < 3; ++i) waterFog[i] *= (0.22f + 0.78f * ds.dl) * wxLight + nvNow * 0.5f;
@@ -16546,6 +17132,12 @@ struct Game {
         if (underW) glClearColor(waterFog[0], waterFog[1], waterFog[2], 1.f);
         else glClearColor(sky[0], sky[1], sky[2], 1.f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        if (shdNow) {  // ab 2.20 die Maske leeren (0 = kein Schatten); geschrieben wird sie nur von den Chunks
+            static const float none[4] = {0.f, 0.f, 0.f, 0.f};
+            shdDrawBuffers(true);
+            glClearBufferfv(GL_COLOR, 1, none);
+            shdDrawBuffers(false);
+        }
 
         V3 eye{pos.x, pos.y + EYE_H, pos.z};  // echte Augenposition (Zielen, Fadenkreuz)
         // Kamera wippt beim Laufen leicht: etwas auf und ab, seitlich und mit minimaler Neigung
@@ -16650,35 +17242,34 @@ struct Game {
         updateFaceClasses(fading, 0);
         // ab 2.19 RAYTRACING (rtNow, siehe oben): die Schatten gehen durch die echten Blöcke (auch ohne die Einstellung SCHATTEN),
         // stehendes Wasser spiegelt
-        if (rtProg) {
-            glUniform1f(uRt, rtNow ? 1.f : 0.f);
-            if (rtNow) {
-                auto wrap = [](float v) { const int i = int(v) % rt::N; return float(i < 0 ? i + rt::N : i); };
-                glUniform3f(uRtOrg, wrap(rOrg[0]), 0.f, wrap(rOrg[2]));
-                glUniform3f(uRtBox, pos.x - rOrg[0], pos.z - rOrg[2], rt::CLIP);
-                glUniform2f(uShPl, pos.x, pos.z);
-                glUniform1f(uShMaxH, std::min(shadowMaxHeight(pos.x, pos.z), float(CY)));
-                rtGatherLights(cam);  // Schatten im Licht der nächsten Lichtquellen
-                glUniform4fv(uRtL, RT_LIGHTS, rtLights);
-            }
-            glUniform1i(uRtLN, rtNow ? rtLightN : 0);
-        }
+        // ab 2.20 als Werte dieses Bildes (frRt ...): das Welt-Programm, das Schattenbild und das Wasser bekommen sie je für sich
+        frRt = rtNow ? 1.f : 0.f;
+        frRtLN = 0;
+        frShPl[0] = pos.x; frShPl[1] = pos.z;
+        const bool shAny = (shadowsOn || rtNow) && !sulfurView && !xray;
+        if (shAny) frShMaxH = std::min(shadowMaxHeight(pos.x, pos.z), float(CY));
+        if (rtNow) {
+            auto wrap = [](float v) { const int i = int(v) % rt::N; return float(i < 0 ? i + rt::N : i); };
+            frRtOrg[0] = wrap(rOrg[0]); frRtOrg[1] = 0.f; frRtOrg[2] = wrap(rOrg[2]);
+            frRtBox[0] = pos.x - rOrg[0]; frRtBox[1] = pos.z - rOrg[2]; frRtBox[2] = rt::CLIP;
+            rtGatherLights(cam);  // Schatten im Licht der nächsten Lichtquellen
+            frRtLN = rtLightN;
+        } else rtLightN = 0;
         shStrNow = 0.f;  // ab 2.13 geworfene Schatten (nicht in der Schwefeltiefe: dort gibt es keinen Himmel)
-        if ((shadowsOn || rtNow) && !sulfurView && !xray) {
-            float sun[3], L[3];
+        if (shAny) {
+            float sun[3];
             daynight::sunDir(worldTime, sun);
-            shStrNow = shadowmap::lightFor(sun, L);
+            shStrNow = shadowmap::lightFor(sun, frShL);
             if (shStrNow > 0.f) {
                 shadowBind();
                 glActiveTexture(GL_TEXTURE0 + SHADOW_UNIT);
                 glBindTexture(GL_TEXTURE_2D, shTex);
                 glActiveTexture(GL_TEXTURE0);
-                glUniform3f(uShL, L[0], L[1], L[2]);
-                glUniform2f(uShPl, pos.x, pos.z);
-                glUniform1f(uShMaxH, std::min(shadowMaxHeight(pos.x, pos.z), float(CY)));
             }
         }
+        shuApply(shuWorld);
         glUniform1f(uShadow, shStrNow);
+        if (shdNow) shdDrawBuffers(true);  // ab 2.20 Schattenbild: die Chunks schreiben die Maske mit
         const bool twoPass = progSolid != 0;
         if (twoPass) {
             glUseProgram(progSolid);
@@ -16697,9 +17288,11 @@ struct Game {
             }
             glUniform1f(uDith, 0.f); glUniform1f(uDHi, 1.f);
         }
+        if (shdNow) shdDrawBuffers(false);
         if (shStrNow > 0.f) glUniform1f(uShadow, 0.f);  // ab 2.13 nur für die Chunks (Tiere, Wasser, Teilchen ohne)
         lodDraw(frustum);  // ab 1.99 ferne Landschaft
         endChunks();
+        if (shdNow) shdCompose(mvpR, 0.1f, std::max(300.f, viewR * 16.f + 120.f));  // ab 2.20 Schatten berechnen und auflegen
         glUniform1f(uEmitAll, 1.f);  // ab 1.79: Tiere, Teilchen, Gegenstände lesen die Leuchtmaske immer (Augen)
         drawShadows(frustum);  // ab 1.79
 
@@ -16880,6 +17473,8 @@ struct Game {
         glEnable(GL_CULL_FACE);
         glUniform1f(uAlpha, 0.80f);  // Wasser: weniger durchsichtig (bis 1.25: 0,65)
         glUniform1f(uWater, 1.f);    // ab 1.79 tiefes Wasser dunkler und dichter
+        if (wavesOn) ripBind();      // ab 2.21 Wellen
+        glUniform1f(uRip, wavesOn ? 1.f : 0.f);
         glUniform1f(uEmitAll, 0.f);
         beginChunks();
         auto waterOne = [&](int cx, int cz, const GpuChunk& g, uint8_t sm) {
@@ -16889,6 +17484,10 @@ struct Game {
             if (part) { glUniform1f(uDith, 0.f); glUniform1f(uDHi, 1.f); }
         };
         for (auto& t : fading) if (t.first->wcount) waterOne(t.second[0], t.second[1], *t.first, uint8_t(t.second[2]));  // (weiter weg: zuerst)
+        // ab 2.20 mit RAYTRACING das Programm fürs Wasser (Spiegelungen). Überblendende Chunks oben bleiben beim Welt-Programm:
+        // sie liegen an der Sichtgrenze, weit außerhalb der Spiegelungen.
+        const bool waterProg = progWater != 0 && rtNow && !rtReflOff;
+        if (waterProg) { glUseProgram(progWater); syncFromWorld(waterSync); shuApply(shuWater); dcPosOff = uWaterPosOff; dcFade = uWaterFade; }
         for (auto o = offsets.rbegin(); o != offsets.rend(); ++o) {
             const int cx = pcx + o->first, cz = pcz + o->second;
             auto g = gpu.find(ckey(cx, cz));
@@ -16898,6 +17497,7 @@ struct Game {
             if (!sm) continue;
             waterOne(cx, cz, g->second, sm);
         }
+        if (waterProg) { glUseProgram(progWorld); dcPosOff = uPosOff; dcFade = uFade; }
         endChunks();
         glUniform1f(uWater, 0.f);
         glDepthMask(GL_TRUE);
@@ -16908,7 +17508,7 @@ struct Game {
             if (thumbNextT == 0.0 && !menuAfterThumb) thumbNextT = clockT + 8.0;  // nicht gleich beim Betreten (Chunks laden noch)
             else { captureThumb(); thumbNextT = clockT + 60.0; }
         }
-        if (rtProg) glUniform1i(uRtLN, 0);  // ab 2.19: die Hand hat eigene Koordinaten (keine Strahlen zu Lichtquellen der Welt)
+        if (rtProg) glUniform1i(shuWorld.rtLN, 0);  // ab 2.19: die Hand hat eigene Koordinaten (keine Strahlen zu Lichtquellen der Welt)
         if (!invOpen && !dead && !thirdPersonOn()) draw3DHand(sky);  // Gegenstand in der Hand, räumlich, vor allem anderen
         gradeInBlit = false;
         endWorldTarget();  // ab 1.79
@@ -16951,9 +17551,14 @@ struct Game {
         if (dead) {
             drawDeathScreen();
         } else if (!invOpen) {
-            float cx = W * 0.5f, cy = H * 0.5f, s = H * 0.012f * hudK();
-            rect(cx - s * 2, cy - s * 0.25f, s * 4, s * 0.5f, 1, 1, 1, 0.8f);
-            rect(cx - s * 0.25f, cy - s * 2, s * 0.5f, s * 4, 1, 1, 1, 0.8f);
+            // ab 2.21 Fadenkreuz: ein kleiner quadratischer Punkt in der Gegenfarbe des Bildes dahinter (vorher ein weißes Kreuz).
+            // Gegenfarbe über die Mischung: Ergebnis = 1 - Bild. So hebt er sich vor hellem wie vor dunklem Hintergrund ab.
+            {
+                const float cs = std::max(4.f, std::floor(H * 0.010f * hudK()));
+                uiFlush();
+                rect(std::floor(W * 0.5f - cs * 0.5f), std::floor(H * 0.5f - cs * 0.5f), cs, cs, 1, 1, 1, 1);
+                uiFlushBlend(GL_ONE_MINUS_DST_COLOR, GL_ZERO, GL_FUNC_ADD);
+            }
 
             // Springen (Pfeil nach oben): grau, heller solange gedrückt
             // ab 2.18 auf der Xbox ohne die Touch-Knöpfe Springen und Höhensteuerung (A springt bzw. steigt, X sinkt)
@@ -17034,6 +17639,7 @@ struct Game {
 #endif
         applyRaytracing();  // ab 2.19: wurde RAYTRACING umgeschaltet, die Welt-Programme jetzt neu bauen
         if (mode == Mode::PLAY) {
+            ripUpdate(float(dt));  // ab 2.21 Wellen auf dem Wasser
             if (needsSave && t - lastSaveT > 30.0) saveGame();  // Autosave alle 30 s nach Änderungen
             const double t1 = now();
             update(dt);

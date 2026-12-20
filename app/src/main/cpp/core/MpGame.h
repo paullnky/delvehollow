@@ -292,7 +292,7 @@ void mpHostHello(MpPeer& p, net::In& in) {
     buildSave(save);
     net::Out o;
     o.u8(p.id); o.str(p.name); o.u32(world.seed());
-    o.u8(uint8_t((wc.craft ? 1 : 0) | (wc.immortal ? 2 : 0) | (wc.keep ? 4 : 0) | (wc.peaceful ? 8 : 0)));
+    o.u8(uint8_t((wc.craft ? 1 : 0) | (wc.immortal ? 2 : 0) | (wc.keep ? 4 : 0) | (wc.peaceful ? 8 : 0) | (wc.realWater ? 16 : 0)));  // 16 ab 2.20: Wasser mit Menge
     o.u8(uint8_t(wc.dayMode)); o.u8(uint8_t(wc.weather)); o.i32(world.terrain()); o.str(worldName(curSlot));
     o.blob(save);
     auto it = mpPlayerStore.find(p.name);
@@ -723,6 +723,7 @@ void mpClientHandle(uint8_t type, const std::vector<uint8_t>& data) {
             mpMyId = in.u8(); const std::string myName = in.str(); const uint32_t seed = in.u32();
             const uint8_t fl = in.u8();
             WorldCfg wc; wc.craft = fl & 1; wc.immortal = (fl & 2) != 0; wc.keep = (fl & 4) != 0; wc.peaceful = (fl & 8) != 0;
+            wc.realWater = (fl & 16) != 0;  // ab 2.20 (das Wasser rechnet der Gastgeber; hier zählt es für die Höhe der Wasserflächen)
             wc.dayMode = in.u8(); wc.weather = in.u8(); wc.terrain = in.i32(); mpWorldName = in.str();
             mpJoinBuf = in.blob(); mpMyRecord = in.blob();
             const float sx = in.f32(), sy = in.f32(), sz = in.f32();
@@ -1102,8 +1103,10 @@ void drawMulti() {
     mpDrawNote();
 }
 void multiTap(float x, float y) {
-    if (kbOpen && (kbFor == 3 || kbFor == 4)) { keyboardTap(x, y); return; }
+    // ab 2.21 der Pfeil oben links geht auch bei offener Tastatur zurück (vorher bekam die Tastatur jede Berührung: Wer beim
+    // ersten Mal noch keinen Namen festlegen wollte, kam mit dem Pfeil nicht mehr heraus). Ohne Namen führt er ins Hauptmenü.
     if (backArrowHit(x, y)) { multiBack(); return; }
+    if (kbOpen && (kbFor == 3 || kbFor == 4)) { keyboardTap(x, y); return; }
     const MpGeo g = mpGeo();
     auto in = [&](float ry, float rh) { return x >= g.x && x <= g.x + g.w && y >= ry && y <= ry + rh; };
     if (mpMenuPick) {

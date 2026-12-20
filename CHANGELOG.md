@@ -2,6 +2,107 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.21 – 20.12.2026
+
+### Wasser
+- **Oberfläche ohne Stufen.** Die Höhe der Wasseroberfläche wird je Ecke einer Zelle aus den bis zu vier Zellen gemittelt, die
+  sich die Ecke teilen (Mesher, `waterCorner`): dieselbe Flüssigkeit zählt mit ihrer Höhe, freie Zellen zählen 0, feste Blöcke
+  zählen nicht mit. Zwischen Wasser verschiedener Höhe verläuft die Fläche damit schräg statt in Stufen, an Wänden bleibt sie
+  eben, und zum freien Rand hin läuft sie flach aus. Die senkrechten Flächen zwischen Wasser verschiedener Höhe entfallen.
+  Gilt für fließendes Wasser mit WASSER: NORMAL ebenso wie für WASSER: REALISTISCH.
+- **Dünnes Wasser läuft am Rand durchsichtig aus.** Je Ecke der Oberfläche steht, wie durchsichtig sie dort ist (in den Werten
+  der Ecken-Schatten; im Wasser-Durchgang liest der Shader sie so). Der Rand einer Pfütze folgt nicht mehr den Blockkanten,
+  und ihre Ecken sind rund.
+- **Neue Einstellung WELLEN unter GRAFIK (Vorgabe AN)**, neu: `core/Ripples.h`. Um den Spieler liegt ein Raster über der
+  Wasseroberfläche (256 x 256 Zellen, 2 je Block, also 128 x 128 Blöcke), auf dem die Wellengleichung gerechnet wird: Ein Stoß
+  läuft als Ring nach außen, Ringe überlagern sich, Ufer und Pfeiler werfen sie zurück, und nach einigen Sekunden sind sie
+  abgeklungen. Stöße kommen vom Eintauchen und Bewegen des Spielers, von Tieren im Wasser, von Spritzern (Eimer), vom Regen und
+  von auftreffendem Wasser (WASSER: REALISTISCH). Der Welt-Shader bekommt die Steigung der Oberfläche als Textur: eine Flanke
+  der Welle wird heller, die andere dunkler, auf den steilsten Stellen sitzen Lichtfunken, und mit RAYTRACING schwankt die
+  Spiegelung mit. Die Blöcke bleiben, wo sie sind: die Wellen sind gezeichnet, nicht gebaut.
+  Gerechnet wird nur, solange sich etwas bewegt: ein Schritt (30 je Sekunde) dauert auf dem Entwicklungsrechner 0,13 ms, dazu
+  kommt die Textur (256 KB). Auf dem Handy noch nicht gemessen.
+
+### Bedienung
+- **Fadenkreuz:** ein kleiner quadratischer Punkt in der Gegenfarbe des Bildes dahinter (vorher ein weißes Kreuz). Vor hellem
+  Hintergrund ist er dunkel, vor dunklem hell.
+- **Mehrspieler zum ersten Mal:** Der Pfeil oben links geht jetzt auch bei offener Tastatur zurück. Vorher bekam die Tastatur
+  jede Berührung, und wer noch keinen Namen festlegen wollte, kam nur mit der Zurück-Geste des Geräts heraus. Ein Name bleibt
+  Bedingung für den Mehrspieler; ohne ihn führt der Pfeil ins Hauptmenü. Ebenso bei der Eingabe der Adresse.
+- Die LEISTUNGSANZEIGE steht jetzt unter ALLGEMEIN (neben der FPS-ANZEIGE); GRAFIK hat dafür den Schalter WELLEN.
+
+### Geprüft, ohne Änderung
+- Truhen: Eine abgebaute Truhe lässt ihren ganzen Inhalt fallen, und eine verschlossene Truhe der unterirdischen Räume lässt
+  sich nicht abbauen, bis der Silberschlüssel sie geöffnet hat; danach ist sie eine normale Truhe. Beides war schon so
+  (seit 2.06 bzw. 2.09) und ist im Emulator nachgeprüft: Truhe mit 6 Stapeln abgebaut = 7 Gegenstände am Boden; verschlossene
+  Truhe bleibt stehen; nach dem Öffnen normale Truhe mit Beute, abgebaut = Beute und Truhe am Boden.
+
+### Handbuch
+- GRAFIK UND LEISTUNG: neuer Absatz WELLEN; die LEISTUNGSANZEIGE steht unter ALLGEMEIN.
+
+## 2.20 – 20.12.2026
+
+### Leistung
+- **Geworfene Schatten einmal je Bildpunkt (Schattenbild).** Bis 2.19 rechnete der Welt-Shader den Schatten der Einstellungen
+  SCHATTEN und RAYTRACING für jedes Pixel jeder gezeichneten Dreiecksfläche. Auf einem echten Handy (Galaxy A55, Xclipse 530)
+  zeigte sich, was das kostet: Bei den vielen kleinen Flächen in der Ferne wird je Bildpunkt mehrfach gerechnet (die
+  Grafikeinheit rechnet immer in Vierergruppen von Pixeln), dazu für Flächen, die danach verdeckt werden. SCHATTEN kostete dort
+  am Ufer 23 ms je Bild, RAYTRACING 42 ms. Jetzt:
+  1. Mit Schatten zeichnet die Welt in ein Zwischenbild und schreibt eine Maske mit (Richtung der Fläche, und wie stark ein
+     Schatten den Bildpunkt abdunkeln darf).
+  2. Ein Durchgang in halber Auflösung rechnet aus der Tiefe jedes Bildpunkts seine Lage und daraus den Schatten, mit denselben
+     Funktionen wie bisher (Höhenkarte bzw. Strahlen): genau einmal je Bildpunkt.
+  3. Ein zweiter Durchgang legt das Ergebnis in voller Auflösung aufs Bild. Zwischen den Stützstellen mittelt er nur über solche
+     in ähnlicher Entfernung, Kanten vor einem fernen Hintergrund bleiben scharf.
+  Das Bild ist dasselbe (im Emulator Stelle für Stelle verglichen: nahe Flächen gleich bis auf 1 bis 3 von 255 Helligkeitsstufen).
+  Gemessen auf dem Galaxy A55 (2251 x 1041, Sichtweite 8, ohne FPS-Limit, dieselbe Welt und dieselben Stellen), 2.19 gegen 2.20:
+  am Ufer mit SCHATTEN 24,6 → 44,8 Bilder pro Sekunde (Grafikchip 39,1 → 22,8 ms), am Ufer mit RAYTRACING 16,6 → 35,0
+  (58,9 → 27,3 ms), aus der Höhe mit RAYTRACING 32,5 → 63,2 (32,7 → 15,6 ms). Ohne Schatten bleibt es bei 59 bis 89.
+  Kann ein Gerät das Zwischenbild mit Maske nicht anlegen, rechnet der Welt-Shader wie bis 2.19.
+- **RAYTRACING: Programme aufgeteilt.** Die Spiegelungen stehen nur noch in einem eigenen Programm für das Wasser (ohne discard:
+  verdecktes Wasser fällt vor der Rechnung weg). Die Schatten im Licht der Lichtquellen entstehen ebenfalls im Schattenbild
+  (die Welt schreibt dafür den Anteil dieses Lichts an der Helligkeit in die Maske). Mit Schattenbild enthalten die Programme
+  für Gelände, Laub, Tiere und Hand keinen Strahlen-Code mehr.
+- **RAYTRACING: dritte Stufe im Blockgitter.** Zu den Blöcken und den Zellen aus 4 x 4 x 4 Blöcken kommen Zellen aus
+  16 x 16 x 16: Über offenem Wasser und über dem Gelände überspringt ein Strahl leere Luft in Schritten von 16 statt 4 Blöcken.
+  Die Spiegelungen einer Meeresfläche, die fast das ganze Bild füllt, kosten auf dem A55 damit 3,7 statt 8,6 ms.
+- Spiegelungen: Steil von oben gesehen spiegelt Wasser unter einem Zehntel; dort läuft kein Strahl mehr (weicher Übergang).
+- Die Farbkurve rechnet mit Zwischenbild jetzt genau wie ohne (dort begrenzt der Bildschirm schon nach dem ersten Schritt auf
+  volle Helligkeit): Vorher war der helle Himmel mit kleinerer RENDERQUALITAET eine Spur anders gefärbt als bei 100.
+
+### Welt
+- **Neue Einstellung der Welt: WASSER, NORMAL oder REALISTISCH** (Vorgabe NORMAL; auf dem Bildschirm NEUE WELT bzw. EINSTELLUNGEN,
+  jederzeit änderbar). Mit REALISTISCH hat Wasser eine Menge (ebenso Erdöl und Schwefelsud): Jede Zelle hält 1 bis 8 Achtel
+  eines Blocks, und beim Fließen geht nichts verloren (core/World.h, fwTick):
+  - Wasser fällt, solange darunter Platz ist, und sammelt sich von unten nach oben.
+  - Auf festem Grund oder vollem Wasser gleicht es sich mit den Nachbarn aus, läuft über Kanten ab, und der letzte Rest eines
+    Rinnsals findet eine Kante in der Nähe. Ein letzter dünner Film trocknet nach einiger Zeit weg.
+  - Becken: Die Oberfläche eines zusammenhängenden Gewässers wird nach jeder Bewegung eingeebnet. Öffnet man die Wand eines
+    Teichs, läuft er aus, sein Spiegel sinkt vom Abfluss her, und unten füllt sich, was tiefer liegt.
+  - Unter dem Spiegel drückt das Wasser von oben nach: Ein Durchbruch unter Wasser läuft mit vollem Strahl, und es fehlt oben
+    an der Oberfläche.
+  - Gewässer mit mehr als 4096 Zellen Oberfläche (Meer, große Seen) sind unerschöpflich: ihr Spiegel füllt sich nach, und was
+    auf ihre Oberfläche fällt, geht in ihnen auf.
+  - Ein Eimer nimmt eine volle Zelle auf und gießt eine volle Zelle aus; ohne Becken verteilt sie sich und trocknet weg.
+  - Wasser aus der Weltentstehung, das schon an Luft grenzt (eine Höhle schneidet einen See an), bleibt stehen, bis sich daneben
+    etwas ändert: sonst liefen beim Laden einer Welt überall Seen in die Höhlen.
+  - Seichtes Wasser, das nicht bis zur Körpermitte reicht, trägt nicht (man watet), und unter Wasser ist man erst, wenn der
+    Spiegel über den Augen liegt.
+  Der Blockzustand ist dabei die fehlende Menge in Achteln (0 = voll, wie alles vorhandene Wasser); der Mesher zeichnet die
+  Höhe entsprechend. Im Mehrspieler rechnet wie bisher der Gastgeber; die Einstellung geht beim Beitreten mit.
+  Grenzen: Wasser steigt nicht von selbst in einem Schacht auf, der unter dem Spiegel abzweigt (kein Druck nach oben).
+  Geprüft im Emulator (Teich auf einer Plattform geöffnet; trockene Grube im See geöffnet; speichern und neu laden), noch nicht
+  über längere Zeit in einer bebauten Welt.
+
+### Handbuch
+- WELT-EINSTELLUNGEN ZUM TESTEN: neuer Absatz WASSER: REALISTISCH. GRAFIK UND LEISTUNG, RAYTRACING: Schatten der Lichtquellen ergänzt.
+
+### Entwicklung
+- Der Entwickler-Build (`gradle -PdvhDev=1`) ist jetzt eine eigene App "Delvehollow Test" (Paket `com.example.delvehollow.dev`)
+  neben dem Spiel, mit eigenen Daten: Messungen und Tests berühren die Welten des Spiels nicht. Er hält den Bildschirm an und
+  misst die Zeit des Grafikchips während jeder Messung.
+- Nicht geprüft: Xbox-Build (Zwischenbild mit zwei Zielen und Tiefe als Textur laufen dort über ANGLE/Direct3D 11).
+
 ## 2.19 – 19.12.2026
 
 ### Leistung
@@ -43,9 +144,12 @@ Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer 
     Einstellung SCHATTEN, bis etwa 90 Blöcke um den Spieler.
   - **Spiegelungen** auf stehendem Wasser: die Blöcke der Umgebung mit ihren Texturen, der Himmel, Sonne und Mond. Flach
     gesehen spiegelt das Wasser stark, von oben kaum; nachts schwächer. Tiere, Gegenstände und Mitspieler erscheinen nicht.
-  - **Schatten im Licht von Lichtquellen:** Die 16 nächsten Fackeln, Lampen, Leuchtpilze, Schwefelkristalle und
-    brennenden Öfen sowie das Licht in der Hand werfen Schatten: Säulen, Wände und Stämme stehen dunkel gegen das Licht.
-    Das Licht selbst bleibt das gespeicherte Blocklicht, es entsteht nur sein Schatten; Lava wirft keinen.
+  - **Schatten im Licht von Lichtquellen:** Fackeln, Kunststofflampen, Leuchtpilze, Schwefelkristalle, Schwefellöcher,
+    brennende Öfen und das Licht in der Hand werfen Schatten: Säulen, Wände und Stämme stehen dunkel gegen das Licht.
+    Gerechnet wird mit den 16 nächsten Quellen (bis 30 Blöcke weit): Je Bildpunkt geht ein Strahl zu der Quelle, die
+    dort am meisten beiträgt, und im Schatten fällt ihr Anteil am Licht bis auf ein Fünftel weg. Das Licht selbst
+    bleibt das gespeicherte Blocklicht; Licht von Lava bekommt keinen eigenen Schatten.
+  Im Schwefelbruch und in Welten, in denen man nur Erze sieht (xray), bleibt die Option ohne Wirkung.
   Der Strahlen-Code steht hinter `#ifdef DVH_RT` und ist nur in den Shader-Programmen, wenn die Option an ist; aus kostet
   sie nichts. An kostet sie im Emulator in voller Auflösung etwa 8 bis 11 ms Grafikchip-Zeit je Bild (72 → 46 bzw.
   71 → 39 Bilder pro Sekunde an zwei Teststellen; die Option SCHATTEN allein: 54 bzw. 47) und rund 8,5 MB
