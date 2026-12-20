@@ -2,6 +2,32 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.22 – 20.12.2026
+
+### Wasser
+- **Wellen laufen in alle Richtungen gleich schnell** (`core/Ripples.h`, `step`). Bis 2.21 wurde jede Zelle der
+  Wellenrechnung nur zu ihren vier direkten Nachbarn hingezogen. Auf so einem Raster laufen Wellen schräg zu den Achsen etwas
+  schneller als entlang der Achsen (bei 4 Blöcken Wellenlänge 1,3 %, bei 2 Blöcken rund 6 %): Ringe waren nicht ganz rund.
+  Jetzt zählen auch die vier Nachbarn über Eck (Kanten mit 4/6, Ecken mit 1/6). Entlang der Achsen rechnen beide Formen
+  gleich: Tempo und Abklingen der Ringe bleiben, wie sie waren. Ein Nachbar über Eck zählt nur, wenn mindestens eine der
+  beiden Zellen dazwischen Wasser ist: durch eine Wand aus Blöcken, die sich nur an den Ecken berühren, läuft keine Welle
+  (nachgerechnet: hinter so einer Wand bleibt die Fläche bei genau 0).
+- **Gefunden und nachgemessen mit einem Doppelspalt-Versuch.** Das Programm dazu liegt im Projektordner
+  (`tools/dev/double-slit.cpp`, nicht im Zip) und rechnet mit `Ripples.h`, wie es im Spiel ist: Eine ebene Welle mit 4 Blöcken
+  Wellenlänge trifft auf eine Wand mit zwei Spalten (2 Blöcke breit, 12 Blöcke auseinander). 40 Blöcke dahinter wird
+  gemessen, wie stark die Fläche im Mittel schwingt, und mit der Wellentheorie verglichen. Helle und dunkle Streifen
+  entstanden schon in 2.21 (die dunklen bei 0,3 % und 1 % der Helligkeit der Mitte), lagen aber 5 bis 10 % zu weit
+  auseinander. Abstand von der Mitte in Blöcken, Theorie / 2.21 / 2.22: erster dunkler Streifen 6,9 / 7,6 / 6,9; erster heller
+  Streifen 13,9 / 15,2 / 13,9; zweiter dunkler Streifen 23,5 / 25,0 / 23,5; zweiter heller Streifen 33,6 / 35,2 / 33,4.
+  Übereinstimmung der ganzen Kurve mit der Theorie (Korrelation): 0,944 in 2.21, 0,999 in 2.22. Wellenlänge und Abklingen
+  treffen den Wert, den die Rechenregel vorhersagt (8,085 gegen 8,084 Zellen; 0,0150 gegen 0,0149 je Zelle).
+- Kosten: Ein Rechenschritt dauert auf dem Galaxy A55 0,19 ms statt 0,10 ms (auf dem Entwicklungsrechner 0,09 statt
+  0,05 ms), bei 30 Schritten je Sekunde und nur, solange sich etwas bewegt: je Bild rund 0,05 ms mehr. Im Spiel auf dem A55
+  (Sichtweite 8, ohne Schatten, gleiche Ansicht): 88 Bilder je Sekunde mit WELLEN AUS, 86 mit laufenden Ringen.
+- Geprüft im Emulator: Ringe auf dem See von der Seite und von oben, nach 16 Sekunden ist die Fläche wieder glatt, keine
+  Fehlermeldungen. Die erzeugte Welt ist bitgleich mit 2.21 (vier Prüfsummen). Auf dem Galaxy A55: Ringe am Ufer, keine
+  Fehlermeldungen.
+
 ## 2.21 – 20.12.2026
 
 ### Wasser

@@ -2,7 +2,7 @@
 // ab 2.21 Wellen auf dem Wasser (Einstellung WELLEN unter GRAFIK, Vorgabe AN).
 // Um den Spieler liegt ein Raster über der Wasseroberfläche: N x N Zellen, PER_BLOCK je Block (128 x 128 Blöcke), umlaufend wie
 // die Höhenkarte (Weltzelle cx, cz -> Zelle cx & 255, cz & 255). Jede Zelle hat eine Auslenkung h und eine Geschwindigkeit v.
-// Gerechnet wird die Wellengleichung (jede Zelle wird zu ihren vier Nachbarn hingezogen): Ein Stoß an einer Stelle läuft als
+// Gerechnet wird die Wellengleichung (jede Zelle wird zu ihren acht Nachbarn hingezogen): Ein Stoß an einer Stelle läuft als
 // Ring nach außen, Ringe überlagern sich, an Ufern und Pfeilern werden sie zurückgeworfen (dort gibt es kein Wasser: die Welle
 // hat an der Wand keine Steigung), und mit der Zeit klingen sie ab. Stöße kommen vom Spieler und von Tieren im Wasser, von
 // Spritzern (Eimer, hineinfallendes Wasser), vom Regen und von Wasser, das mit der Welt-Einstellung WASSER: REALISTISCH fließt.
@@ -20,7 +20,7 @@ namespace ripple {
 constexpr int N = 256;          // Zellen je Achse
 constexpr int PER_BLOCK = 2;    // Zellen je Block
 constexpr float STEP = 1.f / 30.f;  // ein Rechenschritt
-constexpr float C2 = 0.26f;     // Kopplung an die Nachbarn je Schritt (unter 0,5: stabil); bestimmt das Tempo der Ringe
+constexpr float C2 = 0.26f;     // Kopplung an die Nachbarn je Schritt (unter 0,75: stabil); bestimmt das Tempo der Ringe
 constexpr float DAMP = 0.986f;  // Abklingen je Schritt (ein Ring ist nach wenigen Sekunden verschwunden)
 constexpr float PULL = 0.004f;  // Rückstellkraft zur ebenen Fläche je Schritt (ohne sie bliebe eine eingedrückte Fläche für immer tiefer)
 static_assert((N & (N - 1)) == 0, "umlaufend per Bitmaske");
@@ -100,15 +100,26 @@ struct Field {
     }
     // Ein Schritt. Ohne Verzweigung je Zelle (wm ist 1 oder 0), damit der Compiler mehrere Zellen auf einmal rechnet:
     // ein Nachbar ohne Wasser zählt wie die Zelle selbst (Wand), eine Zelle ohne Wasser bleibt bei 0.
+    // ab 2.22 acht Nachbarn statt vier: die vier an den Kanten zählen 4/6, die vier über Eck 1/6. Mit nur vier Nachbarn liefen
+    // Wellen schräg zum Raster schneller als entlang der Achsen (bei 4 Blöcken Wellenlänge 1,3 %, bei 2 Blöcken rund 6 %):
+    // Ringe waren nicht ganz rund, und im Doppelspalt-Versuch (tools/dev/double-slit.cpp im Projektordner, Werte im CHANGELOG
+    // unter 2.22) lagen die Streifen 5 bis 10 % zu weit auseinander. Entlang der Achsen rechnen beide Formen gleich, das Tempo
+    // der Ringe bleibt also.
+    // Ein Nachbar über Eck zählt nur, wenn mindestens eine der beiden Zellen zwischen ihm und der Zelle Wasser ist: durch eine
+    // Wand aus Blöcken, die sich nur an den Ecken berühren, läuft keine Welle.
     void step() {
+        constexpr float KE = C2 * 4.f / 6.f, KC = C2 / 6.f;
         for (int z = 0; z < N; ++z) {
             const size_t zz = size_t(z) * N, zu = size_t((z - 1) & (N - 1)) * N, zd = size_t((z + 1) & (N - 1)) * N;
             const float *hc = &h[zz], *hu = &h[zu], *hd = &h[zd], *mc = &wm[zz], *mu = &wm[zu], *md = &wm[zd];
             float* vc = &v[zz];
             auto cell = [&](int x, int xl, int xr) {
                 const float c = hc[x];
-                const float lap = mc[xl] * (hc[xl] - c) + mc[xr] * (hc[xr] - c) + mu[x] * (hu[x] - c) + md[x] * (hd[x] - c);
-                vc[x] = (vc[x] + C2 * lap - PULL * c) * DAMP * mc[x];
+                const float ml = mc[xl], mr = mc[xr], mt = mu[x], mb = md[x];
+                const float edge = ml * (hc[xl] - c) + mr * (hc[xr] - c) + mt * (hu[x] - c) + mb * (hd[x] - c);
+                const float diag = mu[xl] * std::max(ml, mt) * (hu[xl] - c) + mu[xr] * std::max(mr, mt) * (hu[xr] - c)
+                                 + md[xl] * std::max(ml, mb) * (hd[xl] - c) + md[xr] * std::max(mr, mb) * (hd[xr] - c);
+                vc[x] = (vc[x] + KE * edge + KC * diag - PULL * c) * DAMP * mc[x];
             };
             cell(0, N - 1, 1);
             for (int x = 1; x < N - 1; ++x) cell(x, x - 1, x + 1);
