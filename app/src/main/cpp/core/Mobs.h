@@ -257,6 +257,13 @@ inline void mobUpdateStep(Mob& m, float dt, const S& solid, const L& liquid, con
 struct MobPart { Box b; int tile[6]; float px, py, pz; int axis; float angle; float texel = 0.f; int anchor = 0; bool flipU = false; float yaw2 = 0.f, qx = 0.f, qz = 0.f;
                  const float* mat = nullptr; };  // mat (ab 2.23, Tänze): fertige Lage des Teils im Modell (3x4, zeilenweise) statt der Gelenkwinkel
 
+// ab 2.24 RAYTRACING: ULTRA: Ist g_rtBoxSink gesetzt, schreibt mobAddPart jeden Quader mit (Ecke o und die drei Kanten u, v, w
+// in der Welt, dazu, was für die Lage in der Kachel nötig ist). Daraus werden die Schatten und Spiegelbilder der Tiere und
+// Spieler (android_main.cpp, rtxCollectObjects). group = g_rtBoxGroup beim Mitschreiben (trennt mehrere Figuren).
+struct RtBox { float o[3], u[3], v[3], w[3], dim[3], texel; int tile[6], anchor, group; bool flipU; };
+inline std::vector<RtBox>* g_rtBoxSink = nullptr;
+inline int g_rtBoxGroup = 0;
+
 inline void mobAddPart(std::vector<Vertex>& V, const MobPart& p, const Mob& m, float sc, float roll, float light, float glow = 0.f) {
     static const float F[6][4][3] = {
         {{1,0,0},{1,1,0},{1,1,1},{1,0,1}}, {{0,0,1},{0,1,1},{0,1,0},{0,0,0}}, {{0,1,1},{1,1,1},{1,1,0},{0,1,0}},
@@ -289,6 +296,19 @@ inline void mobAddPart(std::vector<Vertex>& V, const MobPart& p, const Mob& m, f
         oz = m.z - x * sy + z * cy;
         oy = m.y + y - m.sink * 0.22f - (m.vanish > 0.f ? m.vanish : 0.f);  // eingegrabene Krabbe sitzt halb im Sand; Geist versinkt
     };
+    if (g_rtBoxSink) {  // ab 2.24 (siehe RtBox)
+        RtBox r;
+        float ex[3], ey[3], ez[3];
+        xf(p.b.x0, p.b.y0, p.b.z0, r.o[0], r.o[1], r.o[2]);
+        xf(p.b.x1, p.b.y0, p.b.z0, ex[0], ex[1], ex[2]);
+        xf(p.b.x0, p.b.y1, p.b.z0, ey[0], ey[1], ey[2]);
+        xf(p.b.x0, p.b.y0, p.b.z1, ez[0], ez[1], ez[2]);
+        for (int k = 0; k < 3; ++k) { r.u[k] = ex[k] - r.o[k]; r.v[k] = ey[k] - r.o[k]; r.w[k] = ez[k] - r.o[k]; }
+        r.dim[0] = p.b.x1 - p.b.x0; r.dim[1] = p.b.y1 - p.b.y0; r.dim[2] = p.b.z1 - p.b.z0;
+        for (int f = 0; f < 6; ++f) r.tile[f] = p.tile[f];
+        r.texel = p.texel; r.anchor = p.anchor; r.flipU = p.flipU; r.group = g_rtBoxGroup;
+        g_rtBoxSink->push_back(r);
+    }
     for (int f = 0; f < 6; ++f) {
         const int t = p.tile[f];
         const float tx = float(t % ATLAS_N), ty = float(t / ATLAS_N);

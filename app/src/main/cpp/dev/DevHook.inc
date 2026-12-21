@@ -7,10 +7,15 @@
 //   menu                      zurück ins Hauptmenü
 //   tp X Y Z | look GIER NEIGUNG (Grad) | time SEKUNDE | noclip 0/1
 //   block X Y Z ID [ZUSTAND] | blockg X Z ID HOEHE (über dem Boden) | give ID (in die Hand) | cam 0/1/2 (Perspektive)
+//   mob ART X Y Z             ein Tier hinstellen (ab 2.24, für Tests der Schatten und Spiegelungen)
+//   key CODE 0/1              Taste der Tastatur loslassen bzw. drücken (ab 2.25; CODE = AKEYCODE_..., z. B. 51 = W)
 //   hold 0/1                  an der Stelle schweben bleiben (ohne Noclip: Verdeckungsprüfung und Richtungsgruppen bleiben an)
 //   fly VX VZ SEKUNDEN        mit fester Geschwindigkeit fliegen (Blöcke je Sekunde; schaltet hold ein)
 //   set NAME WERT             view, lod, shadows, render, fps, perf, showperf, showfps, contrast, dynres, fov, daymode, weather, rt,
 //                             facecull, occl (Richtungsgruppen bzw. Verdeckungsprüfung aus/an), remesh (alle Chunks neu bauen)
+//                             ab 2.24: rt 2 = ULTRA; rtxgi, rtxshaft, rtxrefl, rtxcaust, rtxobj, rtxcloud, rtxrefr 0/1 (Teile der
+//                             Stufe ULTRA einzeln), rtxgik, rtxshadowk, rtxshaftk N (Stärken in Hundertsteln)
+//                             ab 2.26: rtxgin N (über so viele Bilder wird das zurückgeworfene Licht gemittelt)
 //   vsync 0/1                 Bildausgabe ohne/mit Warten auf den Bildschirm (0 = so schnell wie möglich)
 //   bench SEKUNDEN NAME       Bildzeiten und Aufrufe so lange sammeln und als eine Zeile ausgeben
 //   stat                      Lage, Zahl der Chunks, Bildrate
@@ -146,7 +151,18 @@ void devSet(const std::string& name, int v) {
 #endif
     else if (name == "realwater") { world.setFiniteWater(v != 0); g_finiteWater = v != 0; world.markAllChunks(); }  // ab 2.20 Wasser mit Menge
 #ifdef DVH_HAS_RT
-    else if (name == "rt") setRaytracing(v != 0);
+    else if (name == "rt") setRtLevel(v);  // ab 2.24: 2 = ULTRA
+    else if (name == "rtxgi") rtxGiOn = v != 0;        // ab 2.24 Teile der Stufe ULTRA einzeln (Tests, Messungen)
+    else if (name == "rtxshaft") rtxShaftOn = v != 0;
+    else if (name == "rtxrefl") rtxReflOn = v != 0;
+    else if (name == "rtxcaust") rtxCaustOn = v != 0;
+    else if (name == "rtxobj") rtxObjOn = v != 0;
+    else if (name == "rtxcloud") rtxCloudOn = v != 0;
+    else if (name == "rtxrefr") rtxRefrOn = v != 0;
+    else if (name == "rtxgik") rtxGiK = float(v) * 0.01f;        // Stärken in Hundertsteln
+    else if (name == "rtxgin") rtxGiN = float(v);                // ab 2.26: über so viele Bilder wird gemittelt
+    else if (name == "rtxshadowk") rtxShadowK = float(v) * 0.01f;
+    else if (name == "rtxshaftk") rtxShaftK = float(v) * 0.01f;
 #endif
     else { devLog("SET unbekannt: %s", name.c_str()); return; }
     applyOptions();
@@ -184,6 +200,16 @@ void devCmd(const std::string& line) {
         devLog("BLOCKG x=%d z=%d ground=%d", gx, gz, gy);
     } else if (c == "give" && std::sscanf(line.c_str(), "%*s %d", &i1) == 1) { inv.slots[selected] = Stack{uint8_t(i1), uint8_t(i1 ? 1 : 0), 0}; }  // in die gewählte Hand
     else if (c == "cam" && std::sscanf(line.c_str(), "%*s %d", &i1) == 1) camMode = std::max(0, std::min(2, i1));
+    else if (c == "key" && std::sscanf(line.c_str(), "%*s %d %d", &i1, &i2) == 2) {  // ab 2.25 Taste drücken (1) bzw. loslassen (0): key AKEYCODE 0/1
+        const bool used = keyEvent(i1, i2 != 0, false);
+        devLog("KEY code=%d down=%d used=%d sel=%d inv=%d cam=%d dance=%d", i1, i2, used ? 1 : 0, selected, invOpen ? 1 : 0, camMode, danceId);
+    }
+    else if (c == "mob" && std::sscanf(line.c_str(), "%*s %d %f %f %f", &i1, &f1, &f2, &f3) == 4) {  // ab 2.24 ein Tier hinstellen (Tests): mob ART X Y Z
+        Mob m;
+        m.type = uint8_t(i1); m.x = f1; m.y = f2; m.z = f3;
+        m.yaw = 0.8f; m.targetYaw = m.yaw; m.idleT = 600.f; m.rng = 12345u;
+        mobs.push_back(m);
+    }
     else if (c == "chest" && std::sscanf(line.c_str(), "%*s %f %f %f %d", &f1, &f2, &f3, &i1) >= 3) {  // Truhe setzen: 0 = mit Inhalt, 1 = verschlossene Truhe eines Raums
         const int x = int(std::floor(f1)), y = int(std::floor(f2)), z = int(std::floor(f3));
         world.set(x, y, z, CHEST, i1 == 1 ? uint8_t(wgen::Gen::ROOM_CHEST_META) : uint8_t(0));
@@ -220,6 +246,8 @@ void devCmd(const std::string& line) {
 #ifdef DVH_HAS_RT
         devLog("RTSTAT on=%d prog=%d now=%d uploads=%d materials_ver=%u lights=%d shd=%d/%d water_prog=%d", rtOn ? 1 : 0, rtProg ? 1 : 0, rtNow ? 1 : 0, rtUploads,
                rtMats.version, rtLightN, shdProg ? 1 : 0, shdNow ? 1 : 0, progWater ? 1 : 0);
+        devLog("RTXSTAT level=%d prog=%d failed=%d now=%d shapes=%d groups=%d boxes=%d hist=%d q=%dx%d shaft=%.3f", rtLevel(), rtxProg ? 1 : 0, rtxFailed ? 1 : 0,
+               rtxNow ? 1 : 0, rtShapes.next - 1, rtxObN, rtxObBoxes, rtxHistOk ? 1 : 0, rtxQW, rtxQH, double(rtxShaftNow));
 #endif
     } else if (c == "genhash" && std::sscanf(line.c_str(), "%*s %u %d", &u1, &i2) == 2) devGenHash(u1, std::max(1, std::min(64, i2)));
     else if (c == "genbench" && std::sscanf(line.c_str(), "%*s %u %d", &u1, &i2) == 2) devGenBench(u1, std::max(1, std::min(16, i2)));

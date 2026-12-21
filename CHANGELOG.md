@@ -2,6 +2,153 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.26 – 21.12.2026
+
+### RAYTRACING: ULTRA
+- **Die Seiten der Blöcke flimmern nicht mehr.** Mit ULTRA änderte sich das Licht, das von beschienenen Flächen
+  zurückfällt, von Bild zu Bild um ein paar Prozent. Auf den Oberseiten in der Sonne fiel das nicht auf; an den schattigen
+  Seiten von Blöcken und an Wänden, wo dieses Licht einen großen Teil der Helligkeit ausmacht, lag ein feines, unruhiges
+  Rauschen auf den Flächen (auch im Standbild als Körnung zu sehen). Mit AN und AUS gab es das nicht.
+  - Gemessen im Emulator bei stehender Kamera (mittlerer Unterschied zweier Bilder nacheinander, in Stufen von 255;
+    2.25 → 2.26): Hüttenwand nachmittags 1,53 → 0,17, dieselbe mittags 1,82 → 0,21, in der Hütte 1,02 → 0,19,
+    Kunststoffwand 1,32 → 0,28, Seite eines Marmorblocks aus der Nähe 2,32 → 0,41, Turm 0,70 → 0,14, Lavanische
+    1,08 → 0,31 (die Lava selbst bewegt sich), Wald 0,72 → 0,35 (darin bewegtes Wasser), Hüttenwand nachts
+    0,56 → 0,06. Ohne das zurückgeworfene Licht, mit AN und mit AUS liegt der Wert bei 0,001 bis 0,002. Helligkeit und
+    Aussehen der Bilder sind gleich geblieben (mittlere Helligkeit der Ansichten auf 0,1 bis 0,5 % gleich; im Wald 1,6 %
+    heller, weil die Schatten der Pflanzen in der Ferne weicher sind, siehe unten).
+  - Ursache: je Bildpunkt (ein Viertel der Auflösung) ein Strahl in eine rein zufällige Richtung, gemittelt über rund zehn
+    Bilder und 5 × 5 Nachbarn. Das reichte nicht.
+  - Jetzt: Die Richtungen sind geschichtet (16 Felder; jeder Bildpunkt durchläuft sie in 16 Bildern, und 4 × 4 Nachbarn
+    haben in jedem Bild alle 16). Gemittelt wird über bis zu 20 Bilder zu gleichen Teilen (die Zahl steht je Bildpunkt
+    dabei: eine neu sichtbare Stelle wird schnell ruhig; nach einem Lichtwechsel ist das Bild nach einer Drittelsekunde
+    wieder ruhig). Geglättet wird breiter (15 × 15 statt 5 × 5, in zwei Durchgängen: nebeneinander, dann übereinander),
+    aber nur innerhalb derselben Fläche: gleiche Richtung und gleiche Ebene. Beim Auflegen aufs Bild nimmt jeder Bildpunkt
+    nur Werte seiner eigenen Fläche, das Licht einer Fläche läuft an den Kanten nicht mehr auf die Nachbarfläche über. Das
+    Ergebnis des letzten Bildes wird genau an der alten Stelle gelesen (vorher um einen halben Bildpunkt versetzt: bei
+    stehender Kamera wanderte das Licht langsam) und nur von derselben Fläche übernommen.
+- **Laubschatten auf Wänden**: Wo die Sonne eine Fläche nur streift (Wände und Seiten von Blöcken, morgens und abends auch
+  der Boden), zog sie jede Lücke im Laub zu langen, harten Streifen, die wie Bildfehler aussahen. Dort wird die Laubkachel
+  jetzt gemittelt gelesen: ein weicher Halbschatten. Steil beschienener Boden behält seine einzelnen Lichtflecken. Die
+  Schatten von Gras und anderen Pflanzen werden in der Ferne und bei streifendem Licht ebenfalls weicher (vorher immer
+  hart).
+- Kosten im Emulator (Grafikzeit je Bild mit ULTRA, 2.25 → 2.26; die Tiere dabei aus den Strahlen genommen, weil ihre
+  Zahl die Messung sonst verschiebt): Bühne 9,60 → 9,84 ms, Ufer 10,10 → 10,50 ms, Wald 8,40 → 8,58 ms, von oben
+  8,68 → 8,89 ms. Das zurückgeworfene Licht allein (an gegen aus im selben Lauf, Bühne): 0,20 → 0,37 ms. Zwischen zwei
+  Starts derselben Fassung schwankt die Messung an der Bühne um bis zu 0,6 ms; die Zahlen sind also nur ein Anhalt.
+- Technik (`android_main.cpp`): `RTX_GI_MAIN` (Schichten `rxOrder`, Mittel mit Bildzahl in `o_aux.a`, Richtung der Fläche
+  in `o_aux.b`, altes Ergebnis aus vier Viertel-Bildpunkten derselben Fläche, zufälliges Runden auf 8 Bit), `RTX_BLUR_FS`
+  (zwei Durchgänge mit `u_dir`, Ebene aus Entfernung und Blickstrahl `u_ray0/X/Y`), `RTX_APPLY_FS` (Auflegen je Fläche;
+  im Inneren einer Fläche ein einziger gemittelter Zugriff, nur an Kanten jeder der vier einzeln), `rtxCompose`
+  (Blickstrahlen, zweites Zwischenbild `rtxBlur2Tex`), `rtxGrazeLod` und `rtxShapeOcc` (Laub und Pflanzen). Die Stufe AN
+  und das Spiel ohne Raytracing sind unverändert.
+- Geprüft im Emulator: stehend und im Flug an einer Wand entlang, nachmittags, mittags und nachts, in der Hütte (Licht
+  durch Tür, Fenster und Dachloch), an der Lava, im Wald; Wechsel der Stufen AUS, AN, ULTRA, Renderqualität 60,
+  AUTO-AUFLOESUNG, LEISTUNGSMODUS, HOME und zurück: keine Fehler. Nicht geprüft: ein Handy (dort ist ULTRA weiterhin nicht
+  gemessen), die Xbox, zwei Geräte im Mehrspieler.
+
+### Entwicklung
+- Entwickler-Haken: `set rtxgin N` (über so viele Bilder wird das zurückgeworfene Licht gemittelt, Vorgabe 20).
+
+## 2.25 – 21.12.2026
+
+### Tastatur und Maus
+- **Delvehollow lässt sich mit einer Tastatur spielen** (angeschlossene oder Bluetooth-Tastatur am Handy oder Tablet,
+  Chromebook, Android-Emulator am Rechner). Bisher kannte das Spiel nur Finger und Controller; mit einer Maus allein konnte
+  man entweder laufen oder sich umsehen.
+  - Im Spiel: W A S D laufen, Pfeiltasten umsehen (kurz angetippt langsam, gehalten schneller), Leertaste springen (im Ballon
+    und mit Noclip steigen, Umschalttaste sinken), Q halten abbauen bzw. Tiere im Visier angreifen, F setzen und benutzen
+    (gehalten wiederholt es sich), E Inventar auf und zu, 1 bis 8 Platz in der Schnellleiste (Komma und Punkt bzw. Bild auf
+    und ab: einen Platz zurück oder weiter), R essen, verbinden oder gießen, X aufstehen bzw. aus Ballon oder Floß
+    aussteigen, V Perspektive, T tanzen (jedes Mal der nächste Tanz, noch einmal: aufhören), M Karte, O Einstellungen (das
+    Spiel hält solange an). Auf dem Todesbildschirm belebt Leertaste oder Eingabetaste wieder.
+  - Die Maus bleibt der Finger: ziehen sieht sich um, ein Klick setzt oder benutzt, gedrückt halten baut ab. Menüs,
+    Inventar und Knöpfe bedient sie wie bisher. Mit Tasten und Maus zusammen kann man jetzt gleichzeitig laufen und sich
+    umsehen.
+  - Wo die Bildschirmtastatur offen ist (Name einer Welt, Wegpunkt, Spielername, Adresse, Rezeptsuche), schreiben die
+    Tasten direkt hinein (Buchstaben, Ziffern, Leerzeichen, Minus, Punkt, Löschen, Eingabe = OK); im Ziffernblock für den
+    Seed ebenso die Ziffern.
+- Technik: `Game::keyEvent` und `Game::keyPlay` in `android_main.cpp`, aufgerufen aus `onInput` für Tasten, die nicht von
+  einem Controller kommen (nicht zusammen mit Strg, Alt oder der Befehlstaste). Einzelne Aktionen laufen beim Tastendruck,
+  gehaltene Tasten (laufen, umsehen, springen, abbauen, setzen) je Schritt des Spielers nach Finger und Controller. Die
+  Bildschirmtastatur und der Ziffernblock haben dafür je eine Funktion für ein Zeichen bekommen (`kbChar`, `seedDigit`),
+  die auch ihre eigenen Tasten benutzen. Verlorener Fokus und jeder Wechsel des Bildschirms lassen alle Tasten los. Auf der
+  Xbox ist der Teil nicht enthalten (`#if !defined(DVH_UWP)`: dort gibt es nur den Controller, und die dortige
+  Anpassungsschicht kennt die Tastencodes nicht).
+- Geprüft im Emulator mit echten Tastenereignissen (über das Tastaturgerät des Emulators bzw. `adb shell input keyevent`):
+  laufen, umsehen, springen, mit Noclip steigen und sinken, abbauen, setzen, Inventar, Karte, Einstellungen, Schnellleiste,
+  Perspektive, Tanz, Schreiben in die Bildschirmtastatur. Nicht ausprobiert: R (essen, gießen), X (aussteigen), die
+  Ziffern im Seed-Block, Wiederbeleben per Taste, eine echte Tastatur an einem Handy.
+
+### Handbuch
+- Neuer Eintrag TASTATUR UND MAUS (vor CONTROLLER UND XBOX; auf der Xbox ausgeblendet).
+
+### Entwicklung
+- Entwickler-Haken: `key CODE 0/1` lässt eine Taste los bzw. drückt sie (Zeile `KEY` im Protokoll).
+- `tools/emulator.sh play` im Projektordner: Emulator mit Fenster und Ton, quer gedreht, startet das Spiel.
+
+## 2.24 – 21.12.2026
+
+### RAYTRACING: ULTRA
+- **Die Einstellung RAYTRACING hat eine dritte Stufe: AUS, AN, ULTRA** (GRAFIK; der Schalter geht reihum, in `options.cfg`
+  steht `raytracing=2`). AUS und AN sind unverändert. Mit ULTRA sehen die Strahlen alles, was in der Welt steht, und es
+  kommen Licht- und Wassereffekte dazu, die es bisher nicht gab. Shader: `RTX_LIB`, `RTX_DIRECT_MAIN`, `RTX_GI_MAIN`,
+  `RTX_BLUR_FS`, `RTX_APPLY_FS`, `RTX_REFL_FS`, `RTX_SHAFT_FS` in `android_main.cpp` und die Teile hinter `#ifdef DVH_RTX`
+  im Welt-Shader; Daten: `core/RayTrace.h`.
+- **Alles wirft Schatten und erscheint in den Spiegelungen:**
+  - Blöcke, die kein ganzer Würfel sind. Jeder Block hat jetzt zwei Bytes (Code, Form): Form 0 ist der ganze Würfel, sonst
+    die Nummer einer Form aus bis zu sechs Quadern (Treppen samt Ecken und umgedrehten, Stufen, Türen, Zäune und Tore mit
+    ihren Verbindungen, Scheiben, Gitter, Leitern, Fackeln, Möbel, Amboss, Grabstein, Respawnkern) oder aus zwei gekreuzten
+    Flächen (Wildgras, Setzlinge, Baumwolle, Gemüse, Pilze, Ranken, Spinnweben, Kristalle), durchsichtig, wo ihre Kachel es
+    ist (`rt::fillChunkX`, `rt::shapeOf`, `rt::Shapes`; im Shader `rtxShapeOcc`, `rtxShapeHit`). Bis 2.23 waren Treppen und
+    Stufen für die Strahlen ganze Würfel und alles andere davon Luft.
+  - Tiere, Mitspieler, Ballons, Flöße und die eigene Figur, auch in der Ich-Sicht: Du siehst deinen Schatten und dein
+    Spiegelbild, beim Tanzen tanzt der Schatten mit. `mobAddPart` schreibt dafür auf Wunsch jeden Quader mit (`RtBox` in
+    `core/Mobs.h`); die 16 nächsten Figuren gehen je Bild als kleine Textur an den Shader (`rtxCollectObjects`; je Strahl
+    erst die Kugel um eine Figur, dann ihre Quader, in den Spiegelungen mit ihren Kacheln). Die runden Schatten unter
+    diesen Tieren entfallen. Geister werfen keinen Schatten.
+  - Wolken: Sie ziehen als Schatten über das Land und stehen in den Spiegelungen (`rtxCloudUpdate`).
+  - Laub hält das Licht nur ab, wo seine Kachel deckt: Unter Bäumen liegen Lichtflecken statt eines gleichmäßigen
+    Halbschattens (aus der Nähe einzelne Lücken, in der Ferne gemittelt). In Spiegelungen sieht man durch Laub und Glas
+    hindurch, was dahinter liegt.
+- **Licht, das zurückfällt.** Von jedem Bildpunkt geht ein Strahl in eine zufällige Richtung über seiner Fläche. Trifft er
+  einen Block, zählt dessen Farbe mal dem Licht, das dort ankommt (Sonne oder Mond mit eigenem Schattenstrahl, ein Rest
+  Himmelslicht) oder sein eigenes Leuchten (Lava, Lampen): Beschienener Boden hellt die Wand daneben auf, farbige Wände
+  färben ab, Lava leuchtet an die Decke. Gerechnet in einem Viertel der Auflösung und über die Bilder gemittelt (die
+  Stelle im letzten Bild wird nachgerechnet und verworfen, wo dort etwas anderes zu sehen war), danach geglättet.
+- **Lichtstrahlen in der Luft**, wo Licht und Schatten sich abwechseln (Wald, Höhleneingang, Loch im Dach), ganz im Freien
+  nur ein leichter Schein um die Sonne. Unter Wasser fallen Strahlen von der Oberfläche herab.
+- **Wasser ist durchsichtig:** Hinter stehendem Wasser steht das Bild der Welt ohne Wasser, leicht versetzt (Brechung, die
+  Wellen verschieben es); je länger der Weg des Blicks durch das Wasser, desto dunkler und blauer. Am Grund flacher
+  Gewässer wandern Lichtmuster, in denen sich auch die Wellen aus 2.21 zeigen.
+- **Spiegelnde Blöcke:** Kunststoff (auch Kunststoffmöbel und -lampen) und Marmor, bei Regen in Pfützen auch der Boden.
+- Die Schatten sind mit ULTRA kräftiger (1,35-fach, das zurückgeworfene Licht hellt sie wieder auf), und Tiere und Figuren
+  werden im Schatten dunkler (ein Strahl je Figur auf dem Prozessor, `rtxSunAt`). Die Schatten der Lichtquellen laufen
+  zum Rand ihrer Reichweite hin aus.
+- Ablauf je Bild (`rtxCompose`): Schatten und Spiegelungen in halber Auflösung (zwei Ziele), zurückgeworfenes Licht und
+  Lichtstrahlen in einem Viertel, glätten, auf das Bild legen (jetzt als Bild mal zwei mal Ausgabe, damit es auch heller
+  werden kann); vor dem Wasser eine Kopie des Bildes in halber Auflösung, am Ende die Lichtstrahlen. Die Maske der Welt hat
+  dafür vier statt zwei Werte (dazu Helligkeit der Fläche und ihr Anteil am Bildpunkt).
+- Kann ein Gerät die Programme oder Zwischenbilder der Stufe nicht, bleibt es von selbst bei AN (Meldung im Protokoll).
+  Solange die Blockdaten noch geladen werden, zeichnet ULTRA wie AN ohne Strahlen bzw. mit den Schatten der Höhenkarte.
+- Kosten, gemessen im Android-Emulator (Grafikeinheit eines Mac, je Bild, AUS / AN / ULTRA): am Ufer 6,9 / 9,1 / 10,1 ms,
+  im Wald 6,1 / 6,7 / 8,1 ms, aus der Höhe 5,7 / 7,1 / 8,4 ms. Die Strahlen kosten mit ULTRA also etwa das Anderthalb- bis
+  Dreieinhalbfache von AN. **Auf einem Handy ist ULTRA noch nicht gemessen**; dort hat AN in 2.20 am Ufer schon rund 11 ms
+  je Bild gekostet. Für schwächere Geräte gilt wie bei AN: RENDERQUALITAET senken oder AUTO-AUFLOESUNG einschalten.
+- Grenzen: Die Strahlen reichen wie bisher etwa 90 Blöcke; die ferne Landschaft spiegelt sich nicht. Gegenstände am
+  Boden, Teilchen und der Gegenstand in der Hand sind für die Strahlen nicht da. Getönte Scheiben färben das Licht nicht.
+  Mit zwei Geräten (Mitspieler) und auf der Xbox nicht ausprobiert.
+- Geprüft im Emulator: AUS und AN zeichnen dieselben Bildpunkte wie 2.23 (stehende Zeit, Landflächen im Vergleich) und
+  die Welt entsteht gleich (Prüfsummen); mit ULTRA Umschalten der Stufen im Spiel, andere RENDERQUALITAET,
+  AUTO-AUFLOESUNG, LEISTUNGSMODUS, App verlassen und zurück, Nacht, Regen, unter Wasser: keine Fehlermeldungen.
+
+### Handbuch
+- GRAFIK UND LEISTUNG: RAYTRACING nennt die beiden Stufen, neuer Absatz RAYTRACING: ULTRA.
+
+### Entwicklung
+- Entwickler-Haken: `set rt 2` (ULTRA), `set rtxgi / rtxshaft / rtxrefl / rtxcaust / rtxobj / rtxcloud / rtxrefr 0/1` schalten
+  die Teile einzeln (Messungen), `set rtxgik / rtxshadowk / rtxshaftk N` stellen die Stärken (in Hundertsteln), neue Zeile
+  `RTXSTAT` bei `stat`, `mob ART X Y Z` stellt ein Tier hin.
+
 ## 2.23 – 20.12.2026
 
 ### Tänze

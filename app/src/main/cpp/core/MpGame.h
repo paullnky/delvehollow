@@ -991,7 +991,9 @@ void mpPeerMeshes(std::vector<Vertex>& V, float maxD, std::vector<Vertex>* veilV
         if (hiddenByTerrain(p.x, p.y - 0.2f, p.y + 2.2f, p.z, 1.f)) continue;  // ab 2.13 hinter Gelände (Namensschild bleibt)
         float light, torchL, blueL;
         approxLight(p.x, p.y + 1.f, p.z, light, torchL, blueL);
+        light *= rtxFigureShade(p.x, p.y + 1.f, p.z);  // ab 2.24 RAYTRACING: ULTRA: im Schatten dunkler
         const size_t v0 = V.size();
+        ++g_rtBoxGroup;  // ab 2.24 (RAYTRACING: ULTRA, core/Mobs.h): jeder Mitspieler ist eine eigene Figur
         playerTileBase() = TILE_MP_SKIN0 + p.skinSlot * 36;
         PlayerPose dposeBuf;  // ab 2.23: der Mitspieler tanzt
         const PlayerPose* dpose = nullptr;
