@@ -492,12 +492,18 @@ inline bool deserializeChests(const uint8_t*& p, const uint8_t* e, ChestMap& m) 
     return true;
 }
 
-// Grabsteine: 48 Plätze (6 Reihen à 8), entstehen beim Tod und nehmen alle Sachen des Spielers auf; gespeichert je Blockposition
-constexpr int GRAVE_SLOTS = 48;
+// Grabsteine: entstehen beim Tod und nehmen alle Sachen des Spielers auf; gespeichert je Blockposition
+// ab 2.32: 96 Plätze (16 x 6), genug für alles, was man tragen kann: Inventar 40, Rucksack 32, Rüstung 4, Ketten 8, Zweithand,
+// Rucksack selbst und den Stapel in der Hand (87). Bis 2.31: 48 Plätze, der Rest kam in einen zweiten Grabstein darüber.
+constexpr int GRAVE_SLOTS = 96;
+constexpr int GRAVE_SLOTS_OLD = 48;      // Spielstände bis 2.31
+constexpr uint32_t GRAVE_FMT2 = 0xF6A2E002u;  // ab 2.32: Kennung vor der Anzahl der Plätze je Grabstein
 struct Grave { Stack slots[GRAVE_SLOTS]; };
 using GraveMap = std::map<std::array<int, 3>, Grave>;
 
 inline void serializeGraves(std::vector<uint8_t>& out, const GraveMap& m) {
+    putU32(out, GRAVE_FMT2);  // ab 2.32: Kennung und Plätze je Grabstein (bis 2.31 stand hier gleich die Anzahl, je 48 Plätze)
+    putU32(out, uint32_t(GRAVE_SLOTS));
     putU32(out, uint32_t(m.size()));
     for (auto& kv : m) {
         for (int i = 0; i < 3; ++i) putU32(out, uint32_t(kv.first[i]));
@@ -505,14 +511,20 @@ inline void serializeGraves(std::vector<uint8_t>& out, const GraveMap& m) {
     }
 }
 inline bool deserializeGraves(const uint8_t*& p, const uint8_t* e, GraveMap& m) {
-    uint32_t n;
-    if (!getU32(p, e, n) || n > 10000) return false;
+    uint32_t n, per = GRAVE_SLOTS_OLD;
+    if (!getU32(p, e, n)) return false;
+    if (n == GRAVE_FMT2) { if (!getU32(p, e, per) || per == 0 || per > 4096 || !getU32(p, e, n)) return false; }
+    if (n > 10000) return false;
     GraveMap tmp;
     for (uint32_t k = 0; k < n; ++k) {
         std::array<int, 3> key{};
         for (int i = 0; i < 3; ++i) { uint32_t u; if (!getU32(p, e, u)) return false; key[i] = int(u); }
         Grave g;
-        for (auto& st : g.slots) if (!getStack(p, e, st)) return false;
+        for (uint32_t i = 0; i < per; ++i) {
+            Stack st;
+            if (!getStack(p, e, st)) return false;
+            if (i < uint32_t(GRAVE_SLOTS)) g.slots[i] = st;
+        }
         tmp[key] = g;
     }
     m = tmp;

@@ -2,6 +2,65 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.32 – 21.12.2026
+
+### Wasser
+- **Die Welt-Einstellung WASSER: REALISTISCH ist entfernt** (samt der Rechnung für Wasser mit Menge in `core/World.h`).
+  Wasser fließt wieder in allen Welten wie mit NORMAL. Die schräge, stufenlose Oberfläche von fließendem Wasser aus 2.21
+  bleibt. Welten, die mit REALISTISCH gespielt wurden, laden normal; `realwater=1` in der Weltkonfiguration wird nicht mehr
+  gelesen, im Mehrspieler bleibt das Bit frei. Die Seite NEUE WELT bzw. EINSTELLUNGEN hat wieder fünf Zeilen.
+- **WELLEN unter GRAFIK, Vorgabe jetzt AUS.** Damit die neue Vorgabe auch für gespeicherte Einstellungen gilt, steht der
+  Schalter unter einem neuen Namen in `options.cfg` (`waves2`).
+- **Kein Streifenmuster mehr auf fernem Wasser.** Das feine Rauschen der Wasseroberfläche (1/16 Block) und die Wellen
+  (1/2 Block) wurden auch dort gezeichnet, wo ein Bildpunkt viel mehr Fläche abdeckt: In der Ferne und bei flachem Blick
+  entstanden Streifen und Ringe (Moiré), am deutlichsten in den Spiegelungen, deren Richtung das Rauschen leicht dreht.
+  Beide blenden jetzt nach der Fläche je Bildpunkt aus (`fwidth` der Weltlage, einmal am Anfang des Welt-Shaders).
+
+### Optionen
+- **Der Reiter EFFEKTE ist entfernt.** GLÜHEN, FILMLOOK, LICHTFARBEN, NEBEL und WIND stehen nicht mehr in den Optionen und
+  bleiben aus (auch wenn sie in einer älteren `options.cfg` an waren). **WOLKEN** steht jetzt unter GRAFIK, Vorgabe
+  REALISTISCH (gespeichert als `clouds2`); mit NORMAL gibt es die einfachen flachen Wolken.
+- **SCHATTEN ist entfernt:** Schatten kommen von RAYTRACING (AN und ULTRA). Ohne RAYTRACING gibt es keine geworfenen
+  Schatten mehr.
+- **AUTO-AUFLÖSUNG ist entfernt** und immer aus, auch auf der Xbox: Die Welt wird stets in der eingestellten Renderqualität
+  gezeichnet. Die dynamische Auflösung machte das Bild auf dem Fernseher weicher.
+- **SPIEL VERLASSEN:** Sind die Einstellungen aus dem Spiel geöffnet (Zahnrad im Inventar, Menü-Taste am Controller), steht
+  unten in der Mitte der Knopf SPIEL VERLASSEN. Er speichert und führt ins Hauptmenü. Der Inhalt der Reiter endet dafür
+  etwas höher.
+- GRAFIK hat damit sieben Schalter: LEISTUNGSMODUS, TEXTURDREHUNG, LOD, KONTRAST, RAYTRACING, WOLKEN, WELLEN.
+
+### Controller und Xbox
+- **LB und RB wechseln die Reiter** in den Einstellungen und im Handbuch.
+- **Navigation zu den Reglern:** Von einem Schalter am Rand führte „hoch“ auf einen Reiter statt auf den Regler darüber.
+  Die Auswahl misst den seitlichen Abstand jetzt bis zum Rand eines Ziels statt bis zu seiner Mitte; ein Regler über die
+  ganze Breite liegt damit über jedem Schalter.
+- **Deutlich sichtbare Auswahl:** Der gewählte Knopf wird klar heller, bekommt einen breiten weißen Rand mit dunkler Kante
+  und vier leicht pulsierende Eckwinkel. Gilt für Menüs, Inventar und Handbuch auf allen Geräten.
+- **Kleinere Spielanzeige auf der Xbox:** GRÖSSE DER ANZEIGE ist dort jetzt 70 (gespeichert als `hudx`, damit eine
+  gespeicherte 100 nicht weiter gilt).
+- **Einstieg in eine Welt:** Beim Aufholen der Raytracing-Daten werden je Bild höchstens 14 statt 28 Chunks geschrieben;
+  die ersten Sekunden ruckeln weniger, die Spiegelungen erscheinen dafür einen Moment später.
+- **LOD:** Echte Chunks reichen auf der Xbox bis 12 Chunks (sonst weiter 8). Ein Chunk am Rand bleibt echt, bis er einen
+  ganzen Chunk weiter draußen liegt: Bis 2.31 wechselte Gelände am Rand bei jedem Schritt vor und zurück zwischen echt und
+  LOD, etwa ein Berg mit Höhle, der im LOD als glatte Wand erscheint.
+
+### Grabstein
+- **Ein Grabstein fasst alles, was man tragen kann:** 96 Plätze (16 x 6) statt 48. Inventar, Rucksack samt Inhalt, Rüstung,
+  Ketten, Zweithand und der Stapel in der Hand sind zusammen höchstens 87 Stapel; bis 2.31 kam der Rest in einen zweiten
+  Grabstein darüber. Im Spielstand steht vor den Grabsteinen jetzt eine Kennung mit der Zahl der Plätze; Grabsteine aus
+  älteren Spielständen (48 Plätze) werden gelesen wie bisher.
+- Der Bildschirm des Grabsteins zeigt die 16 Plätze je Reihe mittig über dem Inventar, mit etwas kleineren Feldern und frei
+  von den Knöpfen oben rechts.
+
+### Handbuch
+- **BLÖCKE zeigt jetzt alle Blöcke** (132 statt 41 Seiten): Nach den Blöcken mit eigener Seite folgen Gras, Erde, Stein,
+  Sand, Kies, die Stämme, Laub, Bretter und Setzlinge aller Holzarten, alle Gesteine, Ziegel, Treppen und Stufen und das
+  Zauntor, je mit einem Text nach ihrer Art, ihren Werten (Stapelgröße, Brennstoff, Ofen) und dem Rezept, falls es eins
+  gibt.
+- Angepasst: GRAFIK UND LEISTUNG (ohne EFFEKTE, SCHATTEN und AUTO-AUFLÖSUNG; WOLKEN und WELLEN mit den neuen Vorgaben),
+  WELT-EINSTELLUNGEN ZUM TESTEN (ohne WASSER), LOD, Controller (LB/RB, SPIEL VERLASSEN), Tod und Grabstein.
+- Fünf Stellen mit Zeichen, die die Pixelschrift nicht hat (Semikolon, Klammern, Apostroph), umformuliert.
+
 ## 2.31 – 21.12.2026
 
 ### RAYTRACING: Spiegelungen der fernen Landschaft

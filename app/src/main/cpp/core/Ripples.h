@@ -5,7 +5,7 @@
 // Gerechnet wird die Wellengleichung (jede Zelle wird zu ihren acht Nachbarn hingezogen): Ein Stoß an einer Stelle läuft als
 // Ring nach außen, Ringe überlagern sich, an Ufern und Pfeilern werden sie zurückgeworfen (dort gibt es kein Wasser: die Welle
 // hat an der Wand keine Steigung), und mit der Zeit klingen sie ab. Stöße kommen vom Spieler und von Tieren im Wasser, von
-// Spritzern (Eimer, hineinfallendes Wasser), vom Regen und von Wasser, das mit der Welt-Einstellung WASSER: REALISTISCH fließt.
+// Spritzern (Eimer, hineinfallendes Wasser) und vom Regen.
 // Diese Datei rechnet nur. Das Ergebnis geht als Textur an den Welt-Shader (r, g = Steigung der Oberfläche in x und z,
 // b = Auslenkung): Er hellt und dunkelt die Flanken der Wellen, setzt Lichtfunken auf die Kämme und lässt mit RAYTRACING die
 // Spiegelung mitschwanken. Die Blöcke bleiben, wo sie sind: die Wellen sind gezeichnet, nicht gebaut.

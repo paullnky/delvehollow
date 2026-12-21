@@ -647,7 +647,6 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     };
     auto waterH = [&](int x, int y, int z) -> float {  // Höhe der Wasseroberfläche (Quelle 0,9 wie bisher, fließend niedriger)
         if (P(x, y + 1, z) == P(x, y, z)) return 1.f;  // dieselbe Flüssigkeit darüber (ab 1.69 auch Erdöl)
-        if (g_finiteWater.load(std::memory_order_relaxed)) return 0.9f * float(8 - std::min(7, waterMeta(x, y, z))) / 8.f;  // ab 2.20 Wasser mit Menge: Achtel
         const int lv = std::min(3, waterMeta(x, y, z));
         return 0.9f - 0.2f * float(lv);
     };

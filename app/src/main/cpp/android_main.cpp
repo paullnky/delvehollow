@@ -753,6 +753,7 @@ vec4 farWater(vec3 rp, float wy, vec3 d, float camD) {
 #endif
 void main() {
     vec3 shN = vec3(0.0);
+    vec2 wpFw = fwidth(v_wp.xz);  // ab 2.32 Blöcke je Bildpunkt (für alle Pixel gerechnet; das Wasser blendet damit sein feines Muster aus)
 #if defined(DVH_RTX) && defined(DVH_SHD)
     shN = cross(dFdx(v_rp), dFdy(v_rp));  // ab 2.24 ULTRA: jede Fläche braucht ihre Richtung
 #elif defined(DVH_RT)
@@ -792,11 +793,18 @@ void main() {
             float n1 = wNoise(tq * 0.1 + vec2(tm * 0.30, tm * 0.11), 160.0);
             float n2 = wNoise(tq * 0.15 - vec2(tm * 0.09, tm * 0.27), 240.0);
             float r = n1 * n2;
-            t.rgb *= 0.9 + 0.22 * smoothstep(0.12, 0.5, r);       // hellere und dunklere Flecken wandern langsam
-            glint = smoothstep(0.58, 0.78, r);                     // kleine Lichtfunken auf den hellsten Stellen
+            // ab 2.32: Ist ein Texel des Rauschens (1/16 Block) kleiner als ein Bildpunkt, wird das Muster ausgeblendet. Bis 2.31
+            // entstanden in der Ferne und bei flachem Blick Streifen und Ringe (Moire), vor allem in den Spiegelungen, deren
+            // Richtung das Rauschen leicht dreht. Ebenso die Wellen (ein Feld je halben Block).
+            float pxB = max(wpFw.x, wpFw.y);
+            float nAA = 1.0 - smoothstep(0.035, 0.11, pxB);
+            float rAA = 1.0 - smoothstep(0.25, 0.7, pxB);
+            n1 = mix(0.5, n1, nAA); n2 = mix(0.5, n2, nAA);
+            t.rgb *= mix(0.96, 0.9 + 0.22 * smoothstep(0.12, 0.5, r), nAA);  // hellere und dunklere Flecken wandern langsam
+            glint = smoothstep(0.58, 0.78, r) * nAA;               // kleine Lichtfunken auf den hellsten Stellen
             if (u_rip > 0.0) {  // ab 2.21 Wellen: eine Flanke heller, die andere dunkler, Lichtfunken auf den steilsten Stellen
                 vec4 rw = texture(u_ripTex, v_wp.xz * (2.0 / 256.0));
-                ripG = (rw.rg - 0.502) * 2.0 * u_rip * (1.0 - smoothstep(46.0, 60.0, distance(v_wp.xz, u_shPl)));
+                ripG = (rw.rg - 0.502) * 2.0 * u_rip * rAA * (1.0 - smoothstep(46.0, 60.0, distance(v_wp.xz, u_shPl)));
                 t.rgb *= 1.0 + clamp(dot(ripG, vec2(0.6, 0.8)) * 2.2, -0.35, 0.6);
                 glint = max(glint, smoothstep(0.14, 0.42, length(ripG)));
             }
@@ -3049,7 +3057,7 @@ struct Game {
     // (durchsichtige Stellen blendet die Mischung ohnehin aus): verdecktes Wasser fällt so vor der Rechnung weg.
     GLuint progWater = 0;
     // ----- ab 2.21 Wellen auf dem Wasser (core/Ripples.h): Einstellung WELLEN unter GRAFIK, Vorgabe AN -----
-    bool wavesOn = true;
+    bool wavesOn = false;  // ab 2.32 Vorgabe AUS (2.21 bis 2.31: AN)
     ripple::Field rip;
     GLuint ripTex = 0;
     bool ripTexDirty = true;
@@ -3061,15 +3069,13 @@ struct Game {
     bool ripInWater = false;
     // einmal je Bild im Spiel: Fenster dem Spieler nachführen, Stöße einsammeln, weiterrechnen
     void ripUpdate(float dt) {
-        if (!wavesOn) { world.fwSplashes.clear(); return; }
+        if (!wavesOn) return;
         rip.recenter(pos.x, pos.z);
         const double t = now();
         if ((rip.wetMoved(16) || ripMapVer != shMap.version) && t - ripWetT > 0.3) {  // wo ist Wasser? (aus der Höhenkarte)
             ripMapVer = shMap.version; ripWetT = t;
             rip.refreshWet([&](int bx, int bz) { return shMap.at(bx, bz, 2) > 0; });
         }
-        for (const auto& e : world.fwSplashes) rip.splash(float(e[0]) + 0.5f, float(e[2]) + 0.5f, 0.35f, 0.8f);  // auftreffendes Wasser
-        world.fwSplashes.clear();
         for (const Mob& m : mobs)  // Tiere im Wasser
             if (m.inWater && frand() < dt * 1.5f) rip.splash(m.x, m.z, 0.22f, 0.7f);
         const float rain = wx.local[weather::RAIN];
@@ -3553,7 +3559,7 @@ struct Game {
         if (rtMats.ext != rtxProg) { rtMats.reset(rtxProg); rtShapes.reset(); rtResetSlots(); }
         rtEnsureTextures();
         const int R = rt::REACH + 1;
-        int budget = rtBehind ? 28 : 6;
+        int budget = rtBehind ? 14 : 6;  // ab 2.32 beim Aufholen 14 statt 28 Chunks je Bild (der Einstieg in eine Welt ruckelte stark)
         bool complete = true;
         for (int ring = 0; ring <= R; ++ring)
             for (int dz = -ring; dz <= ring; ++dz)
@@ -4798,7 +4804,10 @@ struct Game {
             if (i == cur || !rectOf(i, x, y, w, h)) continue;
             const float dx = x + w * 0.5f - cx, dy = y + h * 0.5f - cy;
             const float along = dir == 0 ? dx : dir == 1 ? -dx : dir == 2 ? dy : -dy;
-            const float across = (dir < 2) ? std::fabs(dy) : std::fabs(dx);
+            // ab 2.32 quer gemessen bis zum Rand des Ziels, nicht bis zu seiner Mitte: Überdeckt ein Ziel die eigene Spalte bzw. Zeile
+            // (z. B. ein Regler über die ganze Breite), zählt quer 0. Bis 2.31 sprang man von einem Schalter am Rand nach oben auf
+            // einen Reiter statt auf den Regler darüber, weil dessen Mitte weit seitlich lag.
+            const float across = (dir < 2) ? std::max(0.f, std::max(y - cy, cy - (y + h))) : std::max(0.f, std::max(x - cx, cx - (x + w)));
             if (along < cs * 0.3f) continue;
             const float score = along + across * 2.5f;
             if (score < best) { best = score; bi = i; }
@@ -4866,6 +4875,7 @@ struct Game {
                 T.push_back({g.x0, top, g.w, ty + g.btn - top, W * 0.5f, ty + g.btn * 0.5f, i});
             }
             for (int i = 0; i < OPT_TOGGLES; ++i) if (g.tVis[i]) add(g.togX[i], g.togYs[i], g.togW, g.togH);
+            if (g.quitW > 0.f) add(g.quitX, g.quitY, g.quitW, g.quitH);  // ab 2.32 SPIEL VERLASSEN
         } else if (mode == Mode::CREATE) {
             if (delAsk) {  // ab 2.11 Rückfrage
                 const DelAskGeo d = delAskGeo();
@@ -4881,7 +4891,7 @@ struct Game {
                 const CreateGeo g = createGeo();
                 add(g.x, g.nameY, g.w, g.h);
                 for (int c = 0; c < 2; ++c)
-                    for (int r = 0; r < CREATE_ROWS; ++r) if (!(r == 5 && c == 1)) add(g.colX[c], g.rowY[r], g.colW, g.h);  // ab 1.72 zwei Zellen in Zeile 5; ab 2.20 Zeile 6 nur links
+                    for (int r = 0; r < CREATE_ROWS; ++r) add(g.colX[c], g.rowY[r], g.colW, g.h);  // ab 1.72 zwei Zellen in Zeile 5
                 add(g.createX, g.btnY, g.btnW, H * 0.085f);
                 if (createExisting) { if (g.exportX >= 0.f) add(g.exportX, g.btnY, g.btnW, H * 0.085f); add(g.deleteX, g.btnY, g.btnW, H * 0.085f); }  // ab 2.06 / 2.11
             }
@@ -4915,6 +4925,19 @@ struct Game {
             if (padPressed(PB_Y)) { closeInventory(); return; }
         }
         if (mode == Mode::OPTIONS && optFromGame && !kbOpen && padPressed(PB_START)) { leaveOptions(); return; }  // ab 2.18 Menü-Taste: zurück ins Spiel
+        // ab 2.32 LB/RB wechseln die Reiter (Optionen, Handbuch); die Auswahl steht dann auf dem neuen Reiter
+        if (mode == Mode::OPTIONS && !kbOpen && (padPressed(PB_LB) || padPressed(PB_RB))) {
+            optTab = (optTab + (padPressed(PB_RB) ? 1 : OPT_TABS - 1)) % OPT_TABS;
+            optDrag = -1; pad.fsel = 1 + optTab;  // Ziele: Pfeil, dann die Reiter
+            sfx.playFx(FX_CLICK, 0.5f);
+            return;
+        }
+        if (mode == Mode::HANDBOOK && (padPressed(PB_LB) || padPressed(PB_RB))) {
+            hbCat = (hbCat + (padPressed(PB_RB) ? 1 : HB_CATS - 1)) % HB_CATS;
+            hbPage = 0; hbSel = 0; hbTextPage = 0; pad.fsel = -1;
+            sfx.playFx(FX_CLICK, 0.5f);
+            return;
+        }
         padTargets(padT);
         const int n = int(padT.size());
         if (n == 0) { if (padPressed(PB_B)) onBack(); return; }
@@ -4962,15 +4985,26 @@ struct Game {
         rect(x, y + t, t, h - 2.f * t, r, g, b, a);
         rect(x + w - t, y + t, t, h - 2.f * t, r, g, b, a);
     }
+    // ab 2.32 deutlich kräftiger (in 2.18 bis 2.31 auf dem Fernseher kaum zu sehen): Der Knopf wird klar heller, ein breiter weißer
+    // Rand mit dunkler Kante außen hebt ihn von hellen wie dunklen Knöpfen ab, und vier Eckwinkel pulsieren leicht nach außen.
     void drawFocusGlow(float x, float y, float w, float h) {
-        const float p = 0.5f + 0.5f * std::sin(float(std::fmod(now(), 1000.0)) * 4.0f);
-        rect(x, y, w, h, 1.f, 1.f, 1.f, 0.10f + 0.06f * p);
-        const float b = std::max(2.f, std::floor(H * 0.0030f));
-        for (int r = 3; r >= 1; --r) {
-            const float o = b * (1.f + 1.5f * float(r));
-            outlineRect(x - o, y - o, w + 2.f * o, h + 2.f * o, b * 1.5f, 1.f, 0.96f, 0.86f, (0.20f - 0.05f * float(r)) * (0.65f + 0.35f * p));
+        const float p = 0.5f + 0.5f * std::sin(float(std::fmod(now(), 1000.0)) * 4.5f);
+        rect(x, y, w, h, 1.f, 1.f, 1.f, 0.22f + 0.10f * p);
+        const float b = std::max(3.f, std::floor(H * 0.0042f));
+        for (int r = 3; r >= 1; --r) {  // weicher Schein
+            const float o = b * (1.2f + 1.4f * float(r));
+            outlineRect(x - o, y - o, w + 2.f * o, h + 2.f * o, b * 1.4f, 1.f, 0.97f, 0.90f, (0.26f - 0.06f * float(r)) * (0.7f + 0.3f * p));
         }
-        outlineRect(x - b, y - b, w + 2.f * b, h + 2.f * b, b, 1.f, 1.f, 1.f, 0.95f);
+        outlineRect(x - 2.f * b, y - 2.f * b, w + 4.f * b, h + 4.f * b, b, 0.f, 0.f, 0.f, 0.55f);  // dunkle Kante außen
+        outlineRect(x - b, y - b, w + 2.f * b, h + 2.f * b, b, 1.f, 1.f, 1.f, 1.f);               // weißer Rand
+        // Eckwinkel
+        const float o = b * (3.f + 1.5f * p), L = std::max(3.f * b, std::min(w, h) * 0.32f), t = b * 1.4f;
+        const float x0 = x - o, y0 = y - o, x1 = x + w + o, y1 = y + h + o;
+        auto corner = [&](float cx, float cy, float sx, float sy) {
+            rect(sx > 0 ? cx : cx - L, sy > 0 ? cy : cy - t, L, t, 1.f, 1.f, 1.f, 1.f);
+            rect(sx > 0 ? cx : cx - t, sy > 0 ? cy : cy - L, t, L, 1.f, 1.f, 1.f, 1.f);
+        };
+        corner(x0, y0, 1.f, 1.f); corner(x1, y0, -1.f, 1.f); corner(x0, y1, 1.f, -1.f); corner(x1, y1, -1.f, -1.f);
     }
     void drawPadFocus() {
         if (!padRecent() || !padCursorMode() || padSlotNav()) return;
@@ -5330,7 +5364,13 @@ struct Game {
     // ----- Optionen (Hauptmenü): Sichtweite 4-16 Chunks, Lautstärke 0-100; gespeichert in options.cfg -----
     int viewR = 8;
     // Radius der geladenen Chunks (= Sichtweite); ab 1.99 mit LOD höchstens 8 Chunks, dahinter die Detailstufen
-    int fullR() const { return lodActive() ? std::min(viewR, lod::REAL_CHUNKS) : viewR; }
+    // ab 2.32 auf der Xbox echte Chunks bis 12 (sonst 8): der Wechsel zum LOD liegt weiter weg
+#if defined(DVH_UWP)
+    static constexpr int kRealChunks = 12;
+#else
+    static constexpr int kRealChunks = lod::REAL_CHUNKS;
+#endif
+    int fullR() const { return lodActive() ? std::min(viewR, kRealChunks) : viewR; }
     bool lodOn = true;  // ab 1.99 Option LOD (Grafik); ab 2.11 Vorgabe AN
     bool lodActive() const { return lodOn; }  // ab 2.12 auch im Schwefelbruch (bis 2.11 dort aus: alles bis zur Sichtweite echt)
     int volumePct = 80;
@@ -5355,7 +5395,15 @@ struct Game {
     bool invertLook = false;    // ab 1.68: Blick nach oben/unten umkehren
     int uiTransPct = 0;         // ab 1.69: Transparenz der Oberfläche (0 = deckend wie bisher, 100 = sehr durchsichtig)
     static constexpr float LAVA_VIEW = 2.2f;  // ab 1.94 Sichtweite in Lava (Blöcke)
+    // ab 2.32 auf der Xbox Vorgabe 70 (auf dem Fernseher war 100 viel zu groß); dort unter eigenem Namen gespeichert ("hudx"),
+    // damit die neue Vorgabe auch gilt, wenn schon eine Einstellung mit 100 gespeichert war
+#if defined(DVH_UWP)
+    int hudPct = 70;
+    static constexpr const char* HUD_KEY = "hudx";
+#else
     int hudPct = 100;           // ab 1.91: Größe der Spielanzeige (Hotbar, Leben, Knöpfe, Joystick) in Prozent
+    static constexpr const char* HUD_KEY = "hud";
+#endif
     static constexpr int HUD_MIN = 60, HUD_MAX = 140;
     float hudK() const { return float(hudPct) / 100.f; }
     static constexpr int RENDER_MIN = 50;  // ab 1.79 Renderqualität: 50..100 % (siehe renderPct)
@@ -5366,11 +5414,8 @@ struct Game {
     float gammaInv() const { return 100.f / float(std::max(GAMMA_MIN, std::min(GAMMA_MAX, gammaPct))); }
     // ab 2.18 dynamische Auflösung (Grafik): die Welt wird nur so fein gezeichnet, dass die Bildrate gehalten wird (zwischen 50 %
     // und der Renderqualität); die Bedienelemente bleiben immer in voller Auflösung. Vorgabe auf der Xbox AN, sonst AUS.
-#if defined(DVH_UWP)
-    bool dynResOn = true;
-#else
+    // ab 2.32 nicht mehr in den Optionen und immer aus (auch auf der Xbox): die Welt wird stets in der Renderqualität gezeichnet
     bool dynResOn = false;
-#endif
     int dynPct = 100;                        // gerade benutzte Auflösung der Welt in Prozent (höchstens renderPct)
     int dynFrames = 0, dynMiss = 0, dynCalm = 0, dynDrop = 0;
     float dynDropMiss = 0.f;
@@ -5403,7 +5448,7 @@ struct Game {
     int createSlot = -1;                       // Welt, die gerade auf dem Erstellen-/Einstellungs-Bildschirm eingerichtet wird
     bool createExisting = false;               // true = Einstellungen einer vorhandenen Welt (Zahnrad), false = neue Welt
     // ab 1.47: peaceful = Schwierigkeit "friedlich" (Tiere greifen nicht an); biome = beim Erstellen gewähltes Start-Biom (-1 = zufällig)
-    struct WorldCfg { bool craft = false, immortal = false, keep = false, peaceful = false, noclip = false, xray = false; bool realWater = false /* ab 2.20 Wasser mit Menge */; int dayMode = 0; int weather = 0; int biome = -1;  // noclip/xray ab 1.70, dayMode ab 1.71, weather ab 1.72
+    struct WorldCfg { bool craft = false, immortal = false, keep = false, peaceful = false, noclip = false, xray = false; int dayMode = 0; int weather = 0; int biome = -1;  // noclip/xray ab 1.70, dayMode ab 1.71, weather ab 1.72
                        int terrain = -1; std::string name;
                        long long lastPlayed = 0; double playSec = 0.0; };  // name ab 1.68; lastPlayed (Unix-Zeit) und playSec ab 2.09  // terrain (ab 1.63 als mountains=1): Geländestand der Welt, -1/0 = wie bis 1.62
     WorldCfg newCfg;
@@ -5429,7 +5474,7 @@ struct Game {
                 if (std::sscanf(line, "immortal=%d", &v) == 1) c.immortal = v != 0;
                 if (std::sscanf(line, "keepinv=%d", &v) == 1) c.keep = v != 0;
                 if (std::sscanf(line, "peaceful=%d", &v) == 1) c.peaceful = v != 0;
-                if (std::sscanf(line, "realwater=%d", &v) == 1) c.realWater = v != 0;  // ab 2.20
+                // "realwater=1" (2.20 bis 2.31, WASSER: REALISTISCH) wird ab 2.32 nicht mehr gelesen: Wasser fließt wieder normal
                 if (std::sscanf(line, "noclip=%d", &v) == 1) c.noclip = v != 0;  // ab 1.70
                 if (std::sscanf(line, "xray=%d", &v) == 1) c.xray = v != 0;
                 if (std::sscanf(line, "daymode=%d", &v) == 1) c.dayMode = std::max(0, std::min(2, v));  // ab 1.71
@@ -5466,7 +5511,6 @@ struct Game {
         std::fprintf(f, "craft=%d\nimmortal=%d\nkeepinv=%d\npeaceful=%d\nbiome=%d\nmountains=%d\nterrain=%d\n", c.craft ? 1 : 0, c.immortal ? 1 : 0, c.keep ? 1 : 0,
                      c.peaceful ? 1 : 0, c.biome, c.terrain >= 1 ? 1 : 0, std::max(0, c.terrain));
         std::fprintf(f, "noclip=%d\nxray=%d\ndaymode=%d\nweather=%d\n", c.noclip ? 1 : 0, c.xray ? 1 : 0, c.dayMode, c.weather);  // ab 1.70, daymode ab 1.71, weather ab 1.72
-        if (c.realWater) std::fprintf(f, "realwater=1\n");  // ab 2.20
         if (!c.name.empty()) std::fprintf(f, "name=%s\n", c.name.c_str());  // ab 1.68
         if (c.lastPlayed > 0) std::fprintf(f, "lastplayed=%lld\n", c.lastPlayed);  // ab 2.09
         if (c.playSec > 0.0) std::fprintf(f, "playtime=%.0f\n", c.playSec);
@@ -5554,15 +5598,12 @@ struct Game {
                 if (std::sscanf(line, "showperf=%d", &v) == 1) showPerf = v != 0;  // ab 1.96
                 if (std::sscanf(line, "lod=%d", &v) == 1) lodOn = v != 0;  // ab 1.99
                 if (std::sscanf(line, "contrast=%d", &v) == 1) contrastHigh = v != 0;  // ab 2.06
-                if (std::sscanf(line, "shadows=%d", &v) == 1) shadowsOn = v != 0;  // ab 2.13
+                // ab 2.32 ohne "shadows" (SCHATTEN ist entfernt, Schatten kommen von RAYTRACING), "dynres", "glow", "filmlook",
+                // "lightcolors", "fog" und "wind" (nicht mehr in den Optionen); WELLEN und WOLKEN unter neuen Namen, damit die neuen
+                // Vorgaben gelten (WELLEN aus, WOLKEN realistisch)
                 if (std::sscanf(line, "raytracing=%d", &v) == 1) { rtOn = v != 0; rtUltra = v >= 2; }  // ab 2.19; ab 2.24: 2 = ULTRA
-                if (std::sscanf(line, "waves=%d", &v) == 1) wavesOn = v != 0;  // ab 2.21
-                if (std::sscanf(line, "glow=%d", &v) == 1) fxGlowOn = v != 0;  // ab 2.28 GLUEHEN, FILMLOOK, LICHTFARBEN, NEBEL
-                if (std::sscanf(line, "filmlook=%d", &v) == 1) fxFilmOn = v != 0;
-                if (std::sscanf(line, "lightcolors=%d", &v) == 1) fxLightOn = v != 0;
-                if (std::sscanf(line, "fog=%d", &v) == 1) fxFogOn = v != 0;
-                if (std::sscanf(line, "clouds=%d", &v) == 1) fxCloudsOn = v != 0;  // ab 2.29 WOLKEN (1 = REALISTISCH), WIND
-                if (std::sscanf(line, "wind=%d", &v) == 1) fxWindOn = v != 0;
+                if (std::sscanf(line, "waves2=%d", &v) == 1) wavesOn = v != 0;  // ab 2.32 (2.21 bis 2.31: waves)
+                if (std::sscanf(line, "clouds2=%d", &v) == 1) fxCloudsOn = v != 0;  // ab 2.32 (2.29 bis 2.31: clouds)
                 if (std::sscanf(line, "mapplayers=%d", &v) == 1) mapShowPlayers = v != 0;  // ab 2.04
                 if (std::strncmp(line, "name=", 5) == 0) {  // ab 2.03 Name im Mehrspieler
                     std::string nm(line + 5);
@@ -5576,10 +5617,10 @@ struct Game {
                 if (std::sscanf(line, "texrot=%d", &v) == 1) texRotate = v != 0;
                 if (std::sscanf(line, "invert=%d", &v) == 1) invertLook = v != 0;
                 if (std::sscanf(line, "uitrans=%d", &v) == 1) uiTransPct = std::max(0, std::min(100, v));
-                if (std::sscanf(line, "hud=%d", &v) == 1) hudPct = std::max(HUD_MIN, std::min(HUD_MAX, v));  // ab 1.91
+                if (std::strncmp(line, HUD_KEY, std::strlen(HUD_KEY)) == 0 && line[std::strlen(HUD_KEY)] == '=' &&
+                    std::sscanf(line + std::strlen(HUD_KEY) + 1, "%d", &v) == 1) hudPct = std::max(HUD_MIN, std::min(HUD_MAX, v));  // ab 1.91 (ab 2.32 Xbox: hudx)
                 if (std::sscanf(line, "render=%d", &v) == 1) renderPct = std::max(RENDER_MIN, std::min(100, v));  // ab 1.79
                 if (std::sscanf(line, "gamma=%d", &v) == 1) gammaPct = std::max(GAMMA_MIN, std::min(GAMMA_MAX, v));  // ab 2.18
-                if (std::sscanf(line, "dynres=%d", &v) == 1) dynResOn = v != 0;  // ab 2.18
                 int c;
                 if (std::sscanf(line, "snd%d=%d", &c, &v) == 2 && c >= 0 && c < SND_CATS) sndPct[c] = std::max(0, std::min(100, v));
                 if (std::sscanf(line, "lang=%d", &v) == 1) lang::current() = (v == lang::EN) ? lang::EN : lang::DE;
@@ -5603,19 +5644,16 @@ struct Game {
         std::fprintf(f, "showperf=%d\n", showPerf ? 1 : 0);  // ab 1.96
         std::fprintf(f, "lod=%d\n", lodOn ? 1 : 0);  // ab 1.99
         std::fprintf(f, "contrast=%d\n", contrastHigh ? 1 : 0);  // ab 2.06
-        std::fprintf(f, "shadows=%d\n", shadowsOn ? 1 : 0);  // ab 2.13
         std::fprintf(f, "raytracing=%d\n", rtOn ? (rtUltra ? 2 : 1) : 0);  // ab 2.19; ab 2.24: 2 = ULTRA
-        std::fprintf(f, "waves=%d\n", wavesOn ? 1 : 0);  // ab 2.21
-        std::fprintf(f, "glow=%d\nfilmlook=%d\nlightcolors=%d\nfog=%d\n", fxGlowOn ? 1 : 0, fxFilmOn ? 1 : 0, fxLightOn ? 1 : 0, fxFogOn ? 1 : 0);  // ab 2.28
-        std::fprintf(f, "clouds=%d\nwind=%d\n", fxCloudsOn ? 1 : 0, fxWindOn ? 1 : 0);  // ab 2.29
+        std::fprintf(f, "waves2=%d\nclouds2=%d\n", wavesOn ? 1 : 0, fxCloudsOn ? 1 : 0);  // ab 2.32
         if (!playerName.empty()) std::fprintf(f, "name=%s\n", playerName.c_str());  // ab 2.03
         std::fprintf(f, "mapplayers=%d\n", mapShowPlayers ? 1 : 0);  // ab 2.04
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, perfLevel, texRotate ? 1 : 0, invertLook ? 1 : 0);
         for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
         std::fprintf(f, "uitrans=%d\n", uiTransPct);
-        std::fprintf(f, "hud=%d\n", hudPct);  // ab 1.91
+        std::fprintf(f, "%s=%d\n", HUD_KEY, hudPct);  // ab 1.91 (ab 2.32 Xbox: hudx)
         std::fprintf(f, "render=%d\n", renderPct);
-        std::fprintf(f, "gamma=%d\ndynres=%d\n", gammaPct, dynResOn ? 1 : 0);  // ab 2.18
+        std::fprintf(f, "gamma=%d\n", gammaPct);  // ab 2.18
         std::fprintf(f, "musicalways=%d\n", musicAlways ? 1 : 0);  // ab 1.85
         for (uint32_t fk : bookFavs) std::fprintf(f, "fav=%u\n", unsigned(fk));  // ab 1.74 Lieblingsrezepte
         std::fprintf(f, "view=%d\nvolume=%d\nkeepinv=%d\ncoords=%d\nfps=%d\nautojump=%d\nlang=%d\nmusic=%d\nbright=%d\n", viewR, volumePct, legacyKeepInv ? 1 : 0,
@@ -7170,7 +7208,6 @@ struct Game {
         noclip = wc.noclip; xray = wc.xray; g_xray = xray;  // ab 1.70 (vor dem ersten Mesh)
         dayMode = wc.dayMode;  // ab 1.71
         weatherMode = wc.weather;  // ab 1.72
-        g_finiteWater = wc.realWater;  // ab 2.20 Wasser mit Menge (vor dem ersten Mesh; die Welten bekommen es unten nach reset)
         wx.init(uint32_t(now() * 1000.0) ^ 0x5bd1e995u);
         wxH = weather::Heights();
         const bool existing = mpJoinBlob ? true : slotInfo[slot].exists;
@@ -7182,7 +7219,6 @@ struct Game {
         world.setWorldMode(wgen::Gen::WM_OVERWORLD);  // ab 1.85 zwei Welten: Oberwelt und Schwefeltiefe
         otherWorld.reset(seed);
         otherWorld.setWorldMode(wgen::Gen::WM_SULFUR);
-        world.setFiniteWater(wc.realWater); otherWorld.setFiniteWater(wc.realWater);  // ab 2.20
         otherMobs.clear(); otherDrops.clear(); otherBalloons.clear(); travelLoad = 0; wardensDone.clear(); wardenHpLeft.clear(); rewardMsgUntil = -1.0;
         // ab 1.63: Berge nur in Welten, die mit 1.63 oder neuer angelegt wurden (in älteren Welten würden unveränderte Chunks
         // sonst anders neu entstehen und an bebauten Stellen Kanten bilden)
@@ -7240,7 +7276,7 @@ struct Game {
         }
         loadExisting = false;
         resetRecipeKnowledge(false);  // ab 1.93: neue Welt, Rezepte schalten sich mit den Zutaten frei
-        if (existing) { world.reset(seed); world.setTerrain(std::max(0, wc.terrain)); world.setWorldMode(wgen::Gen::WM_OVERWORLD); otherWorld.reset(seed); otherWorld.setWorldMode(wgen::Gen::WM_SULFUR); world.setFiniteWater(wc.realWater); otherWorld.setFiniteWater(wc.realWater); }  // beschädigter Spielstand: gleiche Welt, neuer Anfang
+        if (existing) { world.reset(seed); world.setTerrain(std::max(0, wc.terrain)); world.setWorldMode(wgen::Gen::WM_OVERWORLD); otherWorld.reset(seed); otherWorld.setWorldMode(wgen::Gen::WM_SULFUR); }  // beschädigter Spielstand: gleiche Welt, neuer Anfang
         spawnSearch = World::SpawnSearch();
         biomeFind = World::BiomeFind();
         startBiome = fromCreate ? pendingBiome : -1;
@@ -7623,12 +7659,13 @@ struct Game {
             if (++dynCalm >= 3 && t >= dynHold && dynPct < renderPct) { dynPct = std::min(renderPct, dynPct + 5); dynLastUp = t; dynCalm = 0; }
         } else dynCalm = 0;
     }
-    // ----- ab 2.28 vier Einstellungen unter GRAFIK (Vorgabe je AUS), siehe den Kommentar vor ATMO_PRE_FS -----
+    // ----- ab 2.28 Einstellungen GLUEHEN, FILMLOOK, LICHTFARBEN, NEBEL und (2.29) WIND, siehe den Kommentar vor ATMO_PRE_FS.
+    // Ab 2.32 nicht mehr in den Optionen (der Reiter EFFEKTE ist entfernt): sie bleiben aus. Nur noch WOLKEN steht unter GRAFIK. -----
     bool fxGlowOn = false;    // GLUEHEN (options.cfg: glow)
     bool fxFilmOn = false;    // FILMLOOK (filmlook)
     bool fxLightOn = false;   // LICHTFARBEN (lightcolors)
     bool fxFogOn = false;     // NEBEL (fog)
-    bool fxCloudsOn = false;  // ab 2.29 WOLKEN: REALISTISCH (clouds=1) statt der flachen Kästen
+    bool fxCloudsOn = true;   // ab 2.29 WOLKEN: REALISTISCH statt der flachen Kästen; ab 2.32 unter GRAFIK, Vorgabe REALISTISCH (options.cfg: clouds2)
     bool fxWindOn = false;    // ab 2.29 WIND (wind): Pflanzen und Laub bewegen sich
     GLint uWind = -1;
     float windK = 1.f;        // (Entwickler-Haken: set windk, in Hundertsteln)
@@ -8820,10 +8857,6 @@ struct Game {
             ripInWater = feetWet;
             ripStepT -= dt;
             if (feetWet && ripStepT <= 0.f && moveX * moveX + moveY * moveY > 0.05f) { ripStepT = 0.14f; rip.splash(pos.x, pos.z, 0.30f, 0.8f); }
-        }
-        if (inWater && world.finiteWater()) {  // ab 2.20 Wasser mit Menge: seichtes Wasser, das nicht bis zur Körpermitte reicht, trägt nicht (man watet)
-            const int wy = (int)std::floor(pos.y + 0.5f);
-            inWater = world.fluidTop((int)std::floor(pos.x), wy, (int)std::floor(pos.z)) > pos.y + 0.5f - float(wy);
         }
         const bool inOil = bodyB == OIL;
         // volle Glasit-Rüstung: 30 % schneller (ab 1.31); Bernsteinkette im Schmuckplatz: weitere 20 % (ab 1.61, vorher 10 %; beides zusammen 56 %)
@@ -14555,7 +14588,12 @@ struct Game {
             const int cx = int(kv.first >> 32), cz = int(int32_t(uint32_t(kv.first & 0xffffffffu)));
             const int dx = cx - pcx, dz = cz - pcz;
             GpuChunk& g = kv.second;
-            if (dx * dx + dz * dz <= r * r + r) {
+            // ab 2.32 mit Abstand beim Ausblenden: ein echter Chunk bleibt, bis er einen ganzen Chunk weiter draußen liegt (Meshes
+            // gibt es bis r + 1). Bis 2.31 wechselte ein Chunk am Rand bei jedem Schritt vor und zurück zwischen echtem Gelände und
+            // LOD, etwa ein Berg mit Höhle, der im LOD als glatte Wand erscheint.
+            const int d2 = dx * dx + dz * dz, r1 = r + 1;
+            const bool keep = g.realA > 0.f && d2 <= r1 * r1 + r1 && r < viewR;
+            if (d2 <= r * r + r || keep) {
                 // ab 2.00: liegt dort (noch) kein LOD, blendet der Chunk wie früher billig aus der Himmelsfarbe ein (ohne Dithering)
                 if (g.realA <= 0.f && !lodShownAt(cx, cz)) { g.realA = 1.f; g.skyFade = true; }
                 else g.realA = std::min(1.f, g.realA + dt / lod::FADE_S);
@@ -15434,19 +15472,22 @@ struct Game {
     // Links das Inventar (4 Reihen Rucksack, darunter die Hotbar), rechts Crafting-Gitter + Ergebnis oder Ofen.
     // Truhen-Bildschirm: oben die Truhe (3 Reihen), darunter Rucksack und Hotbar
     void layoutChest(std::vector<UiSlot>& L, float* panel) {
-        const bool grave = screenMode == 6;  // Grabstein: 6 Reihen statt 3, Felder etwas kleiner
+        const bool grave = screenMode == 6;  // Grabstein: 6 Reihen statt 3, Felder etwas kleiner; ab 2.32 je 16 Plätze breit
         const bool bagScr = screenMode == 7;  // Rucksack: 4 Reihen
         const bool recScr = screenMode == 8;  // Recycler: oben 8 Eingänge, darunter (nach einer Lücke mit Fortschritt) 16 Ausgänge
-        const int rows = grave ? GRAVE_SLOTS / 8 : (bagScr ? Inventory::BAG_SLOTS / 8 : CHEST_SLOTS / 8);
-        const float s = grave ? H * 0.056f : H * 0.066f, g = grave ? H * 0.006f : H * 0.008f, step = s + g, rowGap = H * 0.02f;
+        const int GW = grave ? 16 : 8;  // ab 2.32 Plätze je Reihe oben (Grabstein 16, sonst 8)
+        const int rows = grave ? GRAVE_SLOTS / GW : (bagScr ? Inventory::BAG_SLOTS / 8 : CHEST_SLOTS / 8);
+        const float s = grave ? H * 0.050f : H * 0.066f, g = grave ? H * 0.006f : H * 0.008f, step = s + g, rowGap = H * 0.02f;  // ab 2.32 Grabstein 0,050 (vorher 0,056)
         const float invW = HOTBAR_N * s + (HOTBAR_N - 1) * g;
         const float totalW = invW + s + 3 * g;
         const float x0 = W * 0.5f - totalW * 0.5f + (step + g * 2.f) * 0.5f;  // links daneben die Zweithand
+        // ab 2.32 Grabstein: 16 Plätze breit, mittig über dem Inventar (bis 2.31 acht breit wie dieses)
+        const float gx0 = grave ? W * 0.5f - (float(GW) * step - g + step + g) * 0.5f : x0;
         const float recGap = recScr ? s * 0.55f : 0.f;                         // Platz für den Fortschrittsbalken
         const float blockH = rows * s + (rows - 1) * g + recGap;                // Truhe: 3 Reihen, Grabstein: 6
         const float backH = (INV_ROWS - 1) * s + (INV_ROWS - 2) * g;             // Rucksack: 4 Reihen
         const float panelH = blockH + rowGap + backH + rowGap + s;
-        const float top = H * 0.5f - panelH * 0.5f - H * 0.035f;
+        const float top = H * 0.5f - panelH * 0.5f - (grave ? -H * 0.02f : H * 0.035f);  // ab 2.32 Grabstein etwas tiefer: frei von den Knöpfen oben rechts
         if (recScr) {
             Recycler& r = recyclers[recyclerKey];
             for (int i = 0; i < Recycler::IN; ++i) L.push_back({x0 + i * step, top, s, &r.in[i], 0});
@@ -15455,9 +15496,9 @@ struct Game {
             recBarX = x0; recBarY = top + s + g + (recGap - g) * 0.3f; recBarW = invW; recBarH = (recGap - g) * 0.4f;
         } else {
             Stack* cs = grave ? graves[graveKey].slots : (bagScr ? inv.bag : openChest().slots);
-            for (int i = 0; i < rows * 8; ++i) L.push_back({x0 + (i % 8) * step, top + (i / 8) * step, s, &cs[i], 0});
+            for (int i = 0; i < rows * GW; ++i) L.push_back({gx0 + (i % GW) * step, top + (i / GW) * step, s, &cs[i], 0});
         }
-        if (grave) L.push_back({x0 + invW + 3 * g, top, s, nullptr, 8});  // "Alles nehmen"
+        if (grave) L.push_back({gx0 + GW * step + g, top, s, nullptr, 8});  // "Alles nehmen" (ab 2.32 rechts neben den 16 Reihen)
         if (bagScr) {  // oben rechts: zurück zum Inventar; darunter die Pfeile: alles (ohne Hotbar) hinein bzw. heraus
             L.push_back({x0 + invW + 3 * g, top, s, nullptr, 12});
             L.push_back({x0 + invW + 3 * g, top + step + g, s, nullptr, 10});
@@ -15482,6 +15523,10 @@ struct Game {
             float p = H * 0.02f;
             const float ext = step + g * 2.f;
             panel[0] = x0 - ext - p; panel[1] = top - p; panel[2] = totalW + ext + 2 * p; panel[3] = panelH + 2 * p;
+            if (grave) {  // ab 2.32 so breit, dass die 16 Plätze des Grabsteins und sein Knopf hineinpassen
+                const float l = std::min(panel[0], gx0 - p), r = std::max(panel[0] + panel[2], gx0 + float(GW) * step + g + s + p);
+                panel[0] = l; panel[2] = r - l;
+            }
         }
     }
 
@@ -17751,6 +17796,62 @@ struct Game {
         }
         return s;
     }
+    // ab 2.32: Unter BLOECKE standen bis 2.31 nur die Blöcke mit eigener Seite (41), es fehlten Gras, Erde, Stein, die Hölzer,
+    // Gesteine, Ziegel, Treppen und Stufen. Jetzt folgt auf die eigenen Seiten jeder weitere Block (isBlockType), mit einem Text
+    // nach seiner Art, den Angaben aus hbFacts und, falls es eins gibt, dem Rezept.
+    static bool hbNameHas(const char* nm, const char* part) { return nm && std::strstr(nm, part) != nullptr; }
+    std::string hbAutoBlockText(uint8_t t, bool en) const {
+        const char* nm = stackName(Stack{t, 1, 0});
+        const char* de = nullptr; const char* e2 = nullptr;
+        if (t == GRASS || isGrassB(t)) { de = "Erde, auf der Gras waechst. Abgebaut gibt es Erde. Das Gras breitet sich auf benachbarte Erde aus, wenn Licht darauf faellt."; e2 = "Dirt with grass growing on it. Mined, it gives dirt. The grass spreads to neighbouring dirt that gets light."; }
+        else if (t == DIRT) { de = "Der Boden unter dem Gras. Mit der Schaufel geht es am schnellsten. Liegt Erde im Licht neben Gras, waechst es darauf."; e2 = "The ground under the grass. Fastest with a shovel. Dirt in the light next to grass gets overgrown."; }
+        else if (t == STONE) { de = "Das Gestein unter der Erde. Braucht eine Spitzhacke und gibt dann Bruchstein."; e2 = "The rock under the dirt. Needs a pickaxe and then gives cobblestone."; }
+        else if (t == COBBLE) { de = "Was beim Abbauen von Stein uebrig bleibt. Guter Baublock und Zutat fuer Werkzeuge, Ofen und Treppen."; e2 = "What is left when you mine stone. A good building block and ingredient for tools, furnace and stairs."; }
+        else if (t == SAND) { de = "Liegt an Straenden und in der Wueste. Mit der Schaufel am schnellsten."; e2 = "Found on beaches and in the desert. Fastest with a shovel."; }
+        else if (t == GRAVEL) { de = "Lockeres Gestein an Ufern und in Hoehlen. Mit der Schaufel am schnellsten."; e2 = "Loose rock on shores and in caves. Fastest with a shovel."; }
+        else if (t == GLASS) { de = "Durchsichtiger Block aus Sand, im Ofen gebrannt. Fuer Fenster. Daraus auch Glasscheiben, Glastreppen und Glasstufen."; e2 = "See-through block of sand fired in the furnace. For windows. Also makes glass panes, glass stairs and glass slabs."; }
+        else if (t == SANDSTONE) { de = "Fester Stein aus Sand, unter der Wueste und am Strand. Mit der Spitzhacke abbauen."; e2 = "Solid rock of sand, under the desert and on beaches. Mine it with a pickaxe."; }
+        else if (isLog(t)) { de = "Stamm eines Baums. Mit der Axt geht es schneller. An der Werkbank werden daraus Bretter."; e2 = "Trunk of a tree. Faster with an axe. At the crafting table it makes planks."; }
+        else if (isLeaves(t)) { de = "Laub eines Baums. Faellt der Stamm, verwelkt es nach und nach. Laesst manchmal einen Setzling fallen."; e2 = "Leaves of a tree. When the trunk is gone, they wither bit by bit. Sometimes drop a sapling."; }
+        else if (isPlanks(t)) { de = "Bretter aus Holz: Baublock und Zutat fuer Stoecke, Werkbank, Truhen, Tueren, Treppen, Stufen und Moebel."; e2 = "Wooden planks: a building block and ingredient for sticks, crafting table, chests, doors, stairs, slabs and furniture."; }
+        else if (isSaplingB(t)) { de = "Auf Gras oder Erde gepflanzt waechst daraus mit der Zeit ein Baum dieser Art."; e2 = "Planted on grass or dirt it grows into a tree of this kind over time."; }
+        else if (isGate(t)) { de = "Tor fuer Zaeune: verbindet sich mit ihnen und geht beim Antippen auf und zu."; e2 = "Gate for fences: connects to them and opens and closes when you tap it."; }
+        else if (isStairs(t)) { de = "Treppe: Man geht sie ohne Springen hinauf. Haengt auch umgedreht an der Decke und bildet an Ecken Eckstuecke."; e2 = "Stairs: you walk up them without jumping. Can also hang upside down from the ceiling and form corner pieces."; }
+        else if (isSlab(t)) { de = "Halber Block: fuer flache Daecher, Wege und Absaetze."; e2 = "Half block: for flat roofs, paths and ledges."; }
+        else if (hbNameHas(nm, "ZIEGEL")) { de = "Gemauerte Ziegel aus dem Gestein: ein Baublock fuer Mauern und Haeuser. Daraus auch Treppen und Stufen."; e2 = "Bricks made from the rock: a building block for walls and houses. Also makes stairs and slabs."; }
+        else if (isOreB(t)) { de = "Erz im Gestein. Braucht eine Spitzhacke, die stark genug ist."; e2 = "Ore in the rock. Needs a strong enough pickaxe."; }
+        else { de = "Gestein beziehungsweise Baublock. Mit der Spitzhacke abbauen. Daraus entstehen Ziegel, Treppen und Stufen."; e2 = "Rock or building block. Mine it with a pickaxe. It makes bricks, stairs and slabs."; }
+        std::string body = en ? e2 : de;
+        const std::string f = hbFacts(t);
+        if (!f.empty()) body += "\n" + f;
+        return body;
+    }
+    void hbAutoBlocks(std::vector<HbItem>& L) const {
+        const bool en = hbEn();
+        std::set<std::pair<int, int>> have;
+        std::set<std::string> names;
+        for (const HbItem& h : L) { if (h.item) have.insert({int(h.item), int(h.dmg)}); names.insert(h.title); }
+        std::vector<uint8_t> T;
+        for (int t = 1; t < 256; ++t) {
+            const uint8_t b = uint8_t(t);
+            if (!isBlockType(b) || isItem(b) || have.count({t, 0})) continue;
+            const char* nm = stackName(Stack{b, 1, 0});
+            if (!nm || !*nm) continue;
+            const std::string title = en ? lang::trTo(nm, lang::EN) : nm;
+            if (names.count(title)) continue;  // hat schon eine eigene Seite (über die Kachel)
+            T.push_back(b);
+        }
+        std::stable_sort(T.begin(), T.end(), [](uint8_t a, uint8_t b) { return bookSortKey(a) < bookSortKey(b); });
+        for (uint8_t t : T) {
+            HbItem h;
+            h.item = t;
+            const char* nm = stackName(Stack{t, 1, 0});
+            h.title = en ? lang::trTo(nm, lang::EN) : nm;
+            h.body = hbAutoBlockText(t, en);
+            h.recipe = hbRecipe(t, 0) != nullptr;
+            L.push_back(h);
+        }
+    }
     std::vector<HbItem> hbList(int cat) const {
         const bool en = hbEn();
         std::vector<HbItem> L;
@@ -17774,6 +17875,7 @@ struct Game {
                 if (kMac && cat == 0 && e.titleDe && std::strcmp(e.titleDe, "DELVEHOLLOW AUF DEM MAC") == 0) { L.insert(L.begin(), h); continue; }  // ab 2.27 Mac: diese Seite vorn
                 L.push_back(h);
             }
+            if (cat == 2) hbAutoBlocks(L);  // ab 2.32 alle übrigen Blöcke
         } else if (cat == 1) {
             std::vector<uint8_t> T;
             for (int t = 1; t < 256; ++t) if (isItem(uint8_t(t))) T.push_back(uint8_t(t));
@@ -18043,23 +18145,24 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 23 /* ab 2.21 Schalter 16: Wellen; ab 2.28 Schalter 17 bis 20: Glühen, Filmlook, Lichtfarben, Nebel; ab 2.29 Schalter 21 und 22: Wolken, Wind */, OPT_TABS = 4 /* ab 2.29 eigener Reiter EFFEKTE */;  // ab 2.19 Schalter 15: Raytracing  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 23 /* ab 2.21 Schalter 16: Wellen; ab 2.28 Schalter 17 bis 20: Glühen, Filmlook, Lichtfarben, Nebel; ab 2.29 Schalter 21 und 22: Wolken, Wind */, OPT_TABS = 3 /* 2.29 bis 2.31 vier mit EFFEKTE */;  // ab 2.19 Schalter 15: Raytracing  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
-    static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "EFFEKTE", "SOUND"}; return N[t]; }
+    static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
-        static const std::vector<int> S[OPT_TABS] = {{6, 16, 13}, {0, 15, 3, 4, 17, 5}, {}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};  // ab 2.18 Größe der Anzeige und Transparenz unter ALLGEMEIN, Gamma unter GRAFIK  // Regler 16 (ab 1.91): Größe der Anzeige, ab 1.92 unter GRAFIK
+        static const std::vector<int> S[OPT_TABS] = {{6, 16, 13}, {0, 15, 3, 4, 17, 5}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};  // ab 2.18 Größe der Anzeige und Transparenz unter ALLGEMEIN, Gamma unter GRAFIK  // Regler 16 (ab 1.91): Größe der Anzeige, ab 1.92 unter GRAFIK
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
         // ab 2.19 RAYTRACING (15) unter GRAFIK neben SCHATTEN; dafür steht die FPS-ANZEIGE (3) jetzt unter ALLGEMEIN bei Uhr und
         // Koordinaten (GRAFIK bleibt bei zwei vollen Reihen)
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 3, 2, 7, 11, 9}, {5, 6, 10, 12, 13, 15, 14, 16}, {17, 18, 19, 20, 21, 22}, {8}};  // ab 2.29 eigener Reiter EFFEKTE für GLUEHEN, FILMLOOK, LICHTFARBEN, NEBEL (in 2.28 als dritte Reihe unter GRAFIK), WOLKEN und WIND; GRAFIK hat wieder zwei volle Reihen  // ab 2.21 WELLEN unter GRAFIK, dafür die Leistungsanzeige unter ALLGEMEIN  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 3, 2, 7, 11, 9}, {5, 6, 10, 12, 15, 21, 16}, {8}};  // ab 2.32 ohne SCHATTEN (13), AUTO-AUFLOESUNG (14) und den Reiter EFFEKTE; WOLKEN (21) unter GRAFIK  // ab 2.29 eigener Reiter EFFEKTE für GLUEHEN, FILMLOOK, LICHTFARBEN, NEBEL (in 2.28 als dritte Reihe unter GRAFIK), WOLKEN und WIND; GRAFIK hat wieder zwei volle Reihen  // ab 2.21 WELLEN unter GRAFIK, dafür die Leistungsanzeige unter ALLGEMEIN  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
         return T[t];
     }
     struct OptGeo {
         float x0, w, rowY[OPT_SLIDERS], trackY, trackH, btn, togX[OPT_TOGGLES], togYs[OPT_TOGGLES], togW, togH, k = 1.f;  // k ab 1.85: Größe der Regler
         bool sVis[OPT_SLIDERS], tVis[OPT_TOGGLES];
         float tabX[OPT_TABS], tabY, tabW, tabH;
+        float quitX = 0.f, quitY = 0.f, quitW = 0.f, quitH = 0.f;  // ab 2.32 SPIEL VERLASSEN (nur aus dem Spiel geöffnet; quitW 0 = keiner)
     };
     OptGeo optGeo() const {
         OptGeo g;
@@ -18082,8 +18185,11 @@ struct Game {
         const size_t togRows = (T.size() + perRow - 1) / perRow;
         const float togArea = T.empty() ? 0.f : H * 0.035f + float(togRows) * g.togH + float(togRows - 1) * H * 0.025f;
         const float y0 = H * 0.175f, nS = float(std::max<size_t>(1, S.size()));
-        const float stepFree = std::min(H * 0.098f, (H * 0.925f - y0) / nS);  // ab 1.73: 9 Regler im Sound-Reiter
-        const float step = std::min(stepFree, (H * 0.925f - togArea - y0) / nS);
+        // ab 2.32 aus dem Spiel geöffnet: unten mittig SPIEL VERLASSEN, der Inhalt endet dafür etwas höher
+        const float yEnd = optFromGame ? H * 0.835f : H * 0.925f;
+        if (optFromGame) { g.quitW = std::min(H * 0.52f, g.w * 0.5f); g.quitH = H * 0.075f; g.quitX = (W - g.quitW) * 0.5f; g.quitY = H * 0.895f; }
+        const float stepFree = std::min(H * 0.098f, (yEnd - y0) / nS);  // ab 1.73: 9 Regler im Sound-Reiter
+        const float step = std::min(stepFree, (yEnd - togArea - y0) / nS);
         g.k = std::max(0.6f, step / stepFree);
         g.trackY *= g.k; g.trackH *= g.k; g.btn *= g.k;
         for (size_t k = 0; k < S.size(); ++k) { g.rowY[S[k]] = y0 + float(k) * step; g.sVis[S[k]] = true; }
@@ -18224,6 +18330,11 @@ struct Game {
     void drawOptions() {
         const OptGeo g = optGeo();
         drawBackArrow();
+        if (g.quitW > 0.f) {  // ab 2.32 SPIEL VERLASSEN: speichert und führt ins Hauptmenü
+            bevel(g.quitX, g.quitY, g.quitW, g.quitH, 0.62f, 0.22f, 0.20f, 1.f);
+            const float qp = fitPx(lang::tr("SPIEL VERLASSEN"), g.quitW * 0.86f, std::floor(H * 0.0070f));
+            drawTextShadowC("SPIEL VERLASSEN", g.quitX + g.quitW * 0.5f, g.quitY + (g.quitH - 7.f * qp) * 0.5f, qp, 1.f, 1.f, 1.f);
+        }
         const float tabPx = stablePx([&](std::vector<std::string>& o) { for (int t = 0; t < OPT_TABS; ++t) o.push_back(lang::tr(optTabName(t))); },
                                      g.tabW * 0.82f, std::floor(H * 0.0080f));
         for (int t = 0; t < OPT_TABS; ++t) {  // Reiter: gewählter grün, die anderen grau
@@ -18281,6 +18392,13 @@ struct Game {
         const OptGeo g = optGeo();
         auto in = [&](float rx, float ry, float rw, float rh) { return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh; };
         if (backArrowHit(x, y)) { leaveOptions(); return; }
+        if (g.quitW > 0.f && in(g.quitX, g.quitY, g.quitW, g.quitH)) {  // ab 2.32 SPIEL VERLASSEN
+            leaveOptions();       // zurück ins Spiel (speichert die Einstellungen) ...
+            if (invOpen) closeInventory();
+            pad.fsel = -1;
+            goMenuSoon();         // ... und von dort gespeichert ins Hauptmenü
+            return;
+        }
         for (int t = 0; t < OPT_TABS; ++t)
             if (in(g.tabX[t], g.tabY, g.tabW, g.tabH)) {
                 if (t != optTab) { optTab = t; pad.fsel = -1; }
@@ -18477,7 +18595,7 @@ struct Game {
     // ----- Neue Welt erstellen bzw. Einstellungen einer Welt (Zahnrad) -----
     // ab 1.47 zwei Spalten: links alle Rohstoffe / unsterblich / Inventar behalten, rechts Schwierigkeit / Start-Biom / Seed.
     // Start-Biom und Seed gibt es nur beim Erstellen; der Seed wird über einen Ziffernblock eingegeben (leer = zufällig).
-    static constexpr int CREATE_ROWS = 6 /* ab 2.20 sechste: Wasser (nur die linke Zelle) */, NUM_START_BIOMES = 8;  // ab 1.70 vierte Zeile: Noclip, X-Ray; ab 1.71 fünfte: Tag/Nacht (eine breite Zelle)  // Start-Biom: zufällig + 7 Biome
+    static constexpr int CREATE_ROWS = 5 /* 2.20 bis 2.31 sechste Zeile WASSER (ab 2.32 entfernt) */, NUM_START_BIOMES = 8;  // ab 1.70 vierte Zeile: Noclip, X-Ray; ab 1.71 fünfte: Tag/Nacht (eine breite Zelle)  // Start-Biom: zufällig + 7 Biome
     static int startBiomeId(int i) {
         static const int ID[NUM_START_BIOMES] = {-1, int(wgen::FOREST), int(wgen::SAVANNA), int(wgen::DESERT), int(wgen::RUBY_FOREST),
                                                  int(wgen::AZURE_FOREST), int(wgen::RUST_WOOD), int(wgen::TUNDRA)};  // ab 1.89 Rosthain statt Ascheöde
@@ -18505,7 +18623,7 @@ struct Game {
         const float gap = H * 0.04f;
         g.colW = (g.w - gap) * 0.5f; g.colX[0] = g.x; g.colX[1] = g.x + g.colW + gap;
         g.nameY = H * 0.228f;
-        for (int r = 0; r < CREATE_ROWS; ++r) g.rowY[r] = H * (0.33f + 0.088f * float(r));  // ab 2.20 sechs Zeilen: etwas enger (vorher 0,095)
+        for (int r = 0; r < CREATE_ROWS; ++r) g.rowY[r] = H * (0.33f + 0.095f * float(r));  // ab 2.32 wieder fünf Zeilen (2.20 bis 2.31: sechs, 0,088)
         g.btnW = H * 0.50f; g.btnY = H * 0.885f;
         g.createX = (W - g.btnW) * 0.5f;
         g.exportX = g.deleteX = -1.f;
@@ -18526,11 +18644,6 @@ struct Game {
     void createCell(int c, int r, char* buf, size_t n, bool& on, bool& enabled) const {
         using lang::tr;
         enabled = true;
-        if (r == 5) {  // ab 2.20 Wasser mit Menge (core/World.h, fwTick)
-            on = newCfg.realWater;
-            std::snprintf(buf, n, "%s: %s", tr("WASSER"), tr(on ? "REALISTISCH" : "NORMAL"));
-            return;
-        }
         if (r == 4 && c == 1) {  // ab 1.72 Wetter
             static const char* M[3] = {"NORMAL", "IMMER AN", "IMMER AUS"};
             on = newCfg.weather != 0;
@@ -18581,7 +18694,6 @@ struct Game {
             for (const char* n : {"NORMAL", "IMMER TAG", "IMMER NACHT"}) two("TAG/NACHT", n);
             for (const char* n : {"NORMAL", "IMMER AN", "IMMER AUS"}) two("WETTER", n);
             two("SCHWIERIGKEIT", "FRIEDLICH"); two("SCHWIERIGKEIT", "NORMAL");
-            two("WASSER", "NORMAL"); two("WASSER", "REALISTISCH");
             for (int i = 0; i < NUM_START_BIOMES; ++i) two("START-BIOM", startBiomeName(startBiomeId(i)));
             two("SEED", "ZUFAELLIG"); o.push_back("SEED: 4294967295");
         }, g.colW * 0.88f, std::floor(H * 0.0072f));
@@ -18601,7 +18713,6 @@ struct Game {
         }
         for (int c = 0; c < 2; ++c)
             for (int r = 0; r < CREATE_ROWS; ++r) {
-                if (r == 5 && c == 1) continue;  // ab 2.20 in der sechsten Zeile nur die linke Zelle
                 bool on = false, en = true;
                 createCell(c, r, buf, sizeof buf, on, en);  // ab 1.72: Zeile 5 = Tag/Nacht und Wetter nebeneinander
                 const float x = g.colX[c], y = g.rowY[r], cw = g.colW;
@@ -18649,9 +18760,8 @@ struct Game {
         }
         for (int c = 0; c < 2; ++c)
             for (int r = 0; r < CREATE_ROWS; ++r) {
-                if ((r == 5 && c == 1) || !in(g.colX[c], g.rowY[r], g.colW, g.h)) continue;
-                if (r == 5) newCfg.realWater = !newCfg.realWater;  // ab 2.20
-                else if (r == 4 && c == 1) newCfg.weather = (newCfg.weather + 1) % 3;  // ab 1.72: normal -> immer an -> immer aus
+                if (!in(g.colX[c], g.rowY[r], g.colW, g.h)) continue;
+                if (r == 4 && c == 1) newCfg.weather = (newCfg.weather + 1) % 3;  // ab 1.72: normal -> immer an -> immer aus
                 else if (r == 4) newCfg.dayMode = (newCfg.dayMode + 1) % 3;  // ab 1.71: normal -> immer Tag -> immer Nacht
                 else if (r == 3) { bool& v = c == 0 ? newCfg.noclip : newCfg.xray; v = !v; }  // ab 1.70
                 else if (c == 0) { bool& v = r == 0 ? newCfg.craft : (r == 1 ? newCfg.immortal : newCfg.keep); v = !v; }
@@ -20774,11 +20884,7 @@ struct Game {
         const uint8_t eyeB = world.get((int)std::floor(pos.x), (int)std::floor(pos.y + EYE_H), (int)std::floor(pos.z));
         // ab 1.94: Kopf in Lava wie unter Wasser, nur mit glühend orangem Nebel nach gut zwei Blöcken: durch Wände sieht man nichts mehr
         const bool underL = isLava(eyeB) && !dead;
-        bool eyeWet = eyeB == WATER;
-        if (eyeWet && world.finiteWater()) {  // ab 2.20 Wasser mit Menge: nur wenn der Spiegel in der Zelle über den Augen liegt
-            const int ey = (int)std::floor(pos.y + EYE_H);
-            eyeWet = world.fluidTop((int)std::floor(pos.x), ey, (int)std::floor(pos.z)) > pos.y + EYE_H - float(ey);
-        }
+        const bool eyeWet = eyeB == WATER;
         const bool underW = eyeWet || underL;
         const float nvNow = nightVision();
         float waterFog[3] = {0.045f, 0.18f, 0.27f};

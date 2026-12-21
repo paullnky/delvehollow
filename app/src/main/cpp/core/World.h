@@ -126,10 +126,6 @@ public:
                     uint8_t b = c->get(lx, y, lz);
                     if (b == EGG_SAC_B) { c->set(lx, y, lz, AIR); b = AIR; }  // ab 1.77 gibt es keine Eiersäcke mehr (alte Spielstände)
                     const int wx = X0 + lx, wz = Z0 + lz;
-                    if (finiteWater_) {  // ab 2.20 Wasser mit Menge: volle Zellen ruhen, bis sich neben ihnen etwas ändert (siehe fwTick)
-                        if (isFlowLiquid(b) && c->getMeta(lx, y, lz) > 0) waterNext_.push_back({wx, y, wz});
-                        continue;
-                    }
                     if (isFlowLiquid(b)) {  // ab 1.81 auch Schwefelsud
                         bool open = waterCanFill(c->get(lx, y - 1, lz));
                         for (auto& d : D4) {
@@ -239,7 +235,7 @@ public:
         auto skyKind = [](uint8_t v) { return (v == AIR || isTorch(v) || isCrossPlant(v) || isLadder(v) || v == GLASS || v == DGLASS_B || isShaped(v) || isConnBlock(v) ||
                                                v == ANVIL || v == RESPAWN_CORE || v == GRAVE || isDoor(v)) ? 0 : (isLeaves(v) ? 1 : (v == WATER ? 2 : (isLava(v) ? 3 : 4))); };
         // (ab 2.20 nicht für jede Zelle, die Wasser mit Menge gerade füllt oder leert: sonst baute jeder Schritt neun Chunks neu)
-        const bool skyChange = !quietFluid_ && skyKind(old) != skyKind(b) && y >= surfaceHeight(x, z) - 15;
+        const bool skyChange = skyKind(old) != skyKind(b) && y >= surfaceHeight(x, z) - 15;
         // ab 1.65 nur die betroffenen Höhenabschnitte: +-15 Blöcke (Lichtweite); fällt Himmelslicht neu hinein (oder nicht mehr),
         // ändert sich die ganze Säule darunter
         uint8_t mask = Chunk::sectionsNear(y);
@@ -619,9 +615,8 @@ public:
     // aus und weicht ohne Nachschub zurück. Trifft es auf Lava, wird diese zu Stein.
     bool tickWater(float dt) {
         waterClock_ += dt;
-        if (waterClock_ < (finiteWater_ ? FW_TICK : WATER_TICK)) return false;
+        if (waterClock_ < WATER_TICK) return false;
         waterClock_ = 0.f;
-        if (finiteWater_) return fwTick();  // ab 2.20 Welt-Einstellung WASSER: REALISTISCH
         if (waterNext_.empty()) return false;
         std::vector<std::array<int, 3>> cur;
         cur.swap(waterNext_);
@@ -636,19 +631,14 @@ public:
     int waterLevel(int x, int y, int z) const { return get(x, y, z) == WATER ? int(getMeta(x, y, z)) : -1; }  // -1 = kein Wasser
     int fluidLevel(uint8_t f, int x, int y, int z) const { return get(x, y, z) == f ? int(getMeta(x, y, z)) : -1; }  // ab 1.69 (Wasser, Erdöl)
     size_t waterPending() const { return waterNext_.size(); }
-    // ---------- ab 2.20: Wasser mit Menge (Welt-Einstellung WASSER: REALISTISCH; die Regeln stehen bei fwTick) ----------
-    void setFiniteWater(bool on) { finiteWater_ = on; }
-    std::vector<std::array<int, 3>> fwSplashes;  // ab 2.21: hier ist in diesem Schritt Wasser aufgetroffen (für die Wellen; das Spiel leert die Liste)
-    bool finiteWater() const { return finiteWater_; }
-    // Menge der Flüssigkeit f in einer Zelle in Achteln (0 = keine)
-    int fwVol(uint8_t f, int x, int y, int z) const { return get(x, y, z) == f ? FW_FULL - std::min(7, int(getMeta(x, y, z))) : 0; }
+    // (2.20 bis 2.31 gab es die Welt-Einstellung WASSER: REALISTISCH, Wasser mit Menge; ab 2.32 wieder entfernt)
     // Höhe der Oberfläche in einer Zelle (0 = keine Flüssigkeit, 1 = Flüssigkeit auch darüber): fürs Schwimmen
     float fluidTop(int x, int y, int z) const {
         const uint8_t f = get(x, y, z);
         if (!isWaterLike(f)) return 0.f;
         if (get(x, y + 1, z) == f) return 1.f;
         const int m = getMeta(x, y, z);
-        return finiteWater_ ? 0.9f * float(FW_FULL - std::min(7, m)) / float(FW_FULL) : 0.9f - 0.2f * float(std::min(3, m));
+        return 0.9f - 0.2f * float(std::min(3, m));
     }
 
     // Chunks weit weg vom Spieler freigeben. Unveränderte werden bei Bedarf identisch neu erzeugt. ab 1.99 werden auch vom Spieler
@@ -891,288 +881,6 @@ private:
             if (waterCanFill(n) || nl > lv + 1) { setFluid(f, nx, y, nz, lv + 1); changed = true; }
             else if (isLava(n)) { set(nx, y, nz, f == SUD ? uint8_t(BASALT_B) : uint8_t(STONE)); changed = true; }
         }
-        return changed;
-    }
-
-    // ---------- ab 2.20: Wasser mit Menge (Welt-Einstellung WASSER: REALISTISCH) ----------
-    // Jede Zelle mit Wasser (ebenso Erdöl und Schwefelsud) hält 1 bis 8 Achtel eines Blocks. Die Menge steht im Blockzustand
-    // (0 = voll, wie alles Wasser aus der Weltentstehung; 7 = ein Achtel) und geht beim Fließen nicht verloren:
-    //  * Wasser fällt, solange darunter Platz ist (ein Block je Schritt), und sammelt sich von unten nach oben.
-    //  * Auf festem Grund oder vollem Wasser gleicht es sich mit den Nachbarn aus (bis auf ein Achtel Unterschied), läuft über
-    //    Kanten ab, und der letzte Rest eines Rinnsals findet eine Kante in der Nähe.
-    //  * Becken: Die Oberfläche eines zusammenhängenden Gewässers wird nach jeder Bewegung eingeebnet (fwLevelPools). Öffnet
-    //    man die Wand eines Teichs, läuft er aus, sein Spiegel sinkt, und unten füllt sich, was tiefer liegt.
-    //  * Gewässer mit mehr als FW_POOL Zellen Oberfläche (Meer, große Seen) gelten als unerschöpflich.
-    //  * Ein letzter dünner Film auf festem Grund trocknet nach einiger Zeit weg.
-    // Wasser aus der Weltentstehung, das schon an Luft grenzt (eine Höhle schneidet einen See an), bleibt stehen, bis sich
-    // daneben etwas ändert: sonst liefen beim Laden einer Welt überall Seen in die Höhlen (siehe wakeFluids).
-    static constexpr float FW_TICK = 0.25f;
-    static constexpr int FW_FULL = 8;
-    static constexpr size_t FW_POOL = 4096;
-    bool finiteWater_ = false;
-    bool quietFluid_ = false;  // gerade läuft ein Schritt des Wassers mit Menge (siehe set)
-    std::vector<std::array<int, 3>> fwChanged_, fwOutlets_, fwFilms_, fwPool_;
-    std::vector<int> fwVols_, fwOrder_;
-    std::unordered_set<uint64_t> fwSeen_;
-    uint32_t fwRand_ = 0x9E3779B9u;
-    uint32_t fwTickNo_ = 0;  // (wechselt die Reihenfolge von Schritt zu Schritt: das Wasser breitet sich so nach allen Seiten gleich aus)
-    uint32_t fwRnd() { fwRand_ ^= fwRand_ << 13; fwRand_ ^= fwRand_ >> 17; fwRand_ ^= fwRand_ << 5; return fwRand_; }
-    static uint64_t fwKey(int x, int y, int z) { return (uint64_t(uint32_t(x) & 0x3FFFFFFu) << 34) | (uint64_t(uint32_t(z) & 0x3FFFFFFu) << 8) | uint64_t(uint32_t(y) & 0xFFu); }
-    void fwPut(uint8_t f, int x, int y, int z, int vol) {
-        if (vol <= 0) set(x, y, z, AIR);
-        else set(x, y, z, f, uint8_t(FW_FULL - std::min(vol, FW_FULL)));
-        fwChanged_.push_back({x, y, z});
-    }
-    // In diese freie Zelle fiele Wasser weiter nach unten (kein Boden, oder Wasser darunter mit Platz)
-    bool fwDrop(uint8_t f, int x, int y, int z) const {
-        if (y <= 0) return false;
-        const uint8_t b = get(x, y - 1, z);
-        return waterCanFill(b) || (b == f && fwVol(f, x, y - 1, z) < FW_FULL);
-    }
-    // Der Rest eines Rinnsals (ein Achtel): die nächste Kante über höchstens 4 freie Zellen suchen. Liefert die Richtung des
-    // ersten Schritts (0..3 wie H4) oder -1.
-    int fwCreepDir(uint8_t f, int x, int y, int z) const {
-        static const int H4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        int8_t first[9][9];
-        std::memset(first, -1, sizeof first);
-        struct Q { int8_t dx, dz, d; } q[81];
-        int qh = 0, qt = 0;
-        first[4][4] = 4;
-        q[qt++] = Q{0, 0, 0};
-        while (qh < qt) {
-            const Q c = q[qh++];
-            if (c.d >= 4) continue;
-            for (int k = 0; k < 4; ++k) {
-                const int dx = c.dx + H4[k][0], dz = c.dz + H4[k][1];
-                if (dx < -4 || dx > 4 || dz < -4 || dz > 4 || first[dx + 4][dz + 4] >= 0) continue;
-                const int nx = x + dx, nz = z + dz;
-                if (!loaded(nx, nz) || !waterCanFill(get(nx, y, nz))) continue;
-                const int8_t fs = c.d == 0 ? int8_t(k) : first[c.dx + 4][c.dz + 4];
-                first[dx + 4][dz + 4] = fs;
-                if (fwDrop(f, nx, y, nz)) return fs;
-                q[qt++] = Q{int8_t(dx), int8_t(dz), int8_t(c.d + 1)};
-            }
-        }
-        return -1;
-    }
-    bool fwStep(int x, int y, int z) {
-        const uint8_t f = get(x, y, z);
-        if (!isFlowLiquid(f) || !loaded(x, z)) return false;
-        const int vIn = FW_FULL - std::min(7, int(getMeta(x, y, z)));
-        int v = vIn;
-        bool changed = false, onFluid = false;
-        if (y > 0) {  // 1. fallen
-            const uint8_t below = get(x, y - 1, z);
-            if (isLava(below)) { set(x, y - 1, z, f == SUD ? uint8_t(BASALT_B) : uint8_t(STONE)); return true; }
-            if (waterCanFill(below)) {  // alles einen Block tiefer
-                fwPut(f, x, y, z, 0);
-                fwPut(f, x, y - 1, z, v);
-                if (fwSplashes.size() < 64 && !waterCanFill(get(x, y - 2, z))) fwSplashes.push_back({x, y - 1, z});  // aufgetroffen
-                return true;
-            }
-            if (below == f) {
-                onFluid = true;
-                const int vb = fwVol(f, x, y - 1, z);
-                if (vb < FW_FULL) {
-                    const int t = std::min(v, FW_FULL - vb);
-                    fwPut(f, x, y - 1, z, vb + t);
-                    if (fwSplashes.size() < 64) fwSplashes.push_back({x, y - 1, z});
-                    v -= t;
-                    if (v == 0) { fwPut(f, x, y, z, 0); return true; }
-                    changed = true;
-                }
-            }
-        }
-        // 2. zur Seite
-        static const int H4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        int nv[4] = {0, 0, 0, 0}, nv0[4];
-        bool open[4] = {false, false, false, false}, spill[4] = {false, false, false, false};
-        for (int k = 0; k < 4; ++k) {
-            const int nx = x + H4[k][0], nz = z + H4[k][1];
-            if (!loaded(nx, nz)) continue;
-            const uint8_t n = get(nx, y, nz);
-            if (isLava(n)) { set(nx, y, nz, f == SUD ? uint8_t(BASALT_B) : uint8_t(STONE)); changed = true; continue; }
-            if (waterCanFill(n)) { open[k] = true; spill[k] = fwDrop(f, nx, y, nz); }
-            else if (n == f) { open[k] = true; nv[k] = FW_FULL - std::min(7, int(getMeta(nx, y, nz))); }
-        }
-        for (int k = 0; k < 4; ++k) nv0[k] = nv[k];
-        const int vSide = v;
-        // (bei gleichen Nachbarn beginnt die Verteilung jedes Mal mit einer anderen Seite)
-        const int o = int((uint32_t(x) * 7u + uint32_t(z) * 13u + uint32_t(y) * 3u + fwTickNo_) & 3u);
-        // a) über eine Kante: alles, was da ist (bei mehreren Kanten geteilt)
-        int edges = 0;
-        for (int k = 0; k < 4; ++k) edges += spill[k] ? 1 : 0;
-        for (int i = 0; i < 4 && v > 0 && edges > 0; ++i) {
-            const int k = (i + o) & 3;
-            if (spill[k]) { const int t = (v + edges - 1) / edges; nv[k] += t; v -= t; --edges; }
-        }
-        if (v != vSide) fwOutlets_.push_back({x, y, z});
-        // b) angleichen: solange ein Nachbar mindestens zwei Achtel niedriger steht, bekommt der niedrigste eins. Liegt die Zelle
-        // unter dem Spiegel (Wasser darüber), drückt das Wasser von oben nach: der Nachbar läuft voll, die Zelle selbst bleibt
-        // voll, und es fehlt oben an der Oberfläche ihrer Säule (je Schritt höchstens deren oberste Zelle).
-        const bool head = v > 0 && get(x, y + 1, z) == f;
-        int topY = y, topV = 0, topV0 = 0;
-        if (head) {
-            topY = y + 1;
-            while (topY + 1 < CY && get(x, topY + 1, z) == f) ++topY;
-            topV = topV0 = fwVol(f, x, topY, z);
-        }
-        for (;;) {
-            int best = -1;
-            for (int i = 0; i < 4; ++i) {
-                const int k = (i + o) & 3;
-                if (open[k] && !spill[k] && nv[k] < FW_FULL && (best < 0 || nv[k] < nv[best])) best = k;
-            }
-            if (best < 0) break;
-            if (head) { if (topV <= 0) break; ++nv[best]; --topV; }
-            else { if (v - nv[best] < 2) break; ++nv[best]; --v; }
-        }
-        if (topV != topV0) { fwPut(f, x, topY, z, topV); changed = true; }
-        // c) der letzte Rest auf festem Grund sucht eine Kante in der Nähe; findet er keine, ist er ein Film, der wegtrocknet
-        if (v == 1 && vSide == 1 && !onFluid) {
-            const int k = fwCreepDir(f, x, y, z);
-            if (k >= 0 && open[k] && nv[k] == 0) { nv[k] = 1; v = 0; }
-            else fwFilms_.push_back({x, y, z});
-        }
-        for (int k = 0; k < 4; ++k)
-            if (nv[k] != nv0[k]) { fwPut(f, x + H4[k][0], y, z + H4[k][1], nv[k]); changed = true; }
-        if (v != vIn) { fwPut(f, x, y, z, v); changed = true; }
-        return changed;
-    }
-    // Gehört die Zelle zur Ebene eines Beckens? 1 = Oberfläche (Wasser ohne Wasser darüber), 2 = frei über vollem Wasser
-    // (dorthin kann sich die Ebene ausbreiten), 0 = nein
-    int fwBasinCell(uint8_t f, int x, int y, int z) const {
-        const uint8_t b = get(x, y, z);
-        if (b == f) return get(x, y + 1, z) == f ? 0 : 1;
-        if (waterCanFill(b) && y > 0 && get(x, y - 1, z) == f && getMeta(x, y - 1, z) == 0) return 2;
-        return 0;
-    }
-    // Becken einebnen. Für jede Oberflächen-Zelle, die sich in diesem Schritt bewegt hat: die zusammenhängende Ebene sammeln
-    // (Oberfläche und freie Zellen über vollem Wasser, bis FW_POOL Zellen) und die Menge gleich verteilen. Was nicht aufgeht,
-    // liegt zusammenhängend: beim Auslaufen am weitesten vom Abfluss (der Spiegel sinkt vom Abfluss her), der letzte Rest einer
-    // Ebene dagegen am Abfluss (er läuft ganz ab), und ohne Abfluss an der Stelle, an der sich etwas bewegt hat.
-    // Reicht die Ebene weiter (Meer) oder über das geladene Gebiet hinaus, ist das Gewässer unerschöpflich: Zellen unter seinem
-    // Spiegel füllen sich nach, und was auf seine volle Oberfläche fällt, geht in ihm auf.
-    void fwLevelPools() {
-        if (fwChanged_.empty()) return;
-        static const int H4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        std::vector<std::array<int, 3>> starts;
-        starts.swap(fwChanged_);
-        fwSeen_.clear();
-        int pools = 0;
-        size_t visited = 0;
-        for (const auto& s0 : starts) {
-            if (pools >= 8 || visited > 16000) break;
-            const int y = s0[1];
-            const uint8_t f = get(s0[0], y, s0[2]);
-            if (!isFlowLiquid(f) || get(s0[0], y + 1, s0[2]) == f) continue;  // keine Oberfläche (mehr)
-            if (!fwSeen_.insert(fwKey(s0[0], y, s0[2])).second) continue;       // schon mit einem anderen Start erfasst
-            auto& P = fwPool_;
-            P.clear();
-            P.push_back({s0[0], y, s0[2]});
-            bool big = false;
-            for (size_t i = 0; i < P.size() && !big; ++i)
-                for (const auto& d : H4) {
-                    const int nx = P[i][0] + d[0], nz = P[i][2] + d[1];
-                    if (!loaded(nx, nz)) { big = true; break; }
-                    if (!fwBasinCell(f, nx, y, nz) || !fwSeen_.insert(fwKey(nx, y, nz)).second) continue;
-                    if (P.size() >= FW_POOL) { big = true; break; }
-                    P.push_back({nx, y, nz});
-                }
-            visited += P.size();
-            ++pools;
-            const int N = int(P.size());
-            fwVols_.resize(size_t(N));
-            int total = 0, hi = 0, wet = 0;
-            for (int i = 0; i < N; ++i) {
-                const int v = fwVol(f, P[size_t(i)][0], y, P[size_t(i)][2]);
-                fwVols_[size_t(i)] = v; total += v; hi = std::max(hi, v);
-                if (v > 0) ++wet;
-            }
-            if (big) {
-                int n = 0;
-                if (wet * 2 >= N) {  // die Oberfläche des großen Gewässers: nahe der Störung füllt sie sich sofort wieder bis zum Spiegel
-                    for (int i = 0; i < N && n < 32; ++i)
-                        if (fwVols_[size_t(i)] < hi) { fwPut(f, P[size_t(i)][0], y, P[size_t(i)][2], hi); ++n; }
-                } else {             // Wasser auf seiner vollen Oberfläche: geht in ihm auf
-                    for (int i = 0; i < N && n < 24; ++i)
-                        if (fwVols_[size_t(i)] > 0) { fwPut(f, P[size_t(i)][0], y, P[size_t(i)][2], 0); ++n; }
-                }
-                continue;
-            }
-            if (N < 2) continue;
-            // Bezugspunkt: ein Abfluss in dieser Ebene, sonst der Start
-            int ax = s0[0], az = s0[2];
-            bool outlet = false;
-            for (const auto& o : fwOutlets_)
-                if (o[1] == y && fwSeen_.count(fwKey(o[0], y, o[2]))) {
-                    bool in = false;
-                    for (int i = 0; i < N && !in; ++i) in = P[size_t(i)][0] == o[0] && P[size_t(i)][2] == o[2];
-                    if (in) { ax = o[0]; az = o[2]; outlet = true; break; }
-                }
-            const int q = total / N, r = total - q * N;
-            bool flat = true;
-            for (int i = 0; i < N && flat; ++i) flat = fwVols_[size_t(i)] == q;
-            if (flat) continue;
-            // nach Abstand vom Bezugspunkt ordnen (nah zuerst)
-            fwOrder_.resize(size_t(N));
-            for (int i = 0; i < N; ++i) fwOrder_[size_t(i)] = i;
-            std::sort(fwOrder_.begin(), fwOrder_.end(), [&](int a, int b) {
-                const long long da = (long long)(P[size_t(a)][0] - ax) * (P[size_t(a)][0] - ax) + (long long)(P[size_t(a)][2] - az) * (P[size_t(a)][2] - az);
-                const long long db = (long long)(P[size_t(b)][0] - ax) * (P[size_t(b)][0] - ax) + (long long)(P[size_t(b)][2] - az) * (P[size_t(b)][2] - az);
-                if (da != db) return da < db;
-                return P[size_t(a)][0] != P[size_t(b)][0] ? P[size_t(a)][0] < P[size_t(b)][0] : P[size_t(a)][2] < P[size_t(b)][2];
-            });
-            const bool nearGetsMore = !outlet || q == 0;
-            for (int k = 0; k < N; ++k) {
-                const int i = fwOrder_[size_t(k)];
-                const int want = q + ((nearGetsMore ? k < r : k >= N - r) ? 1 : 0);
-                if (want != fwVols_[size_t(i)]) fwPut(f, P[size_t(i)][0], y, P[size_t(i)][2], want);
-            }
-        }
-        fwChanged_.clear();  // (was das Einebnen bewegt hat, löst kein weiteres Einebnen aus)
-    }
-    // Dünne Filme (ein Achtel auf festem Grund, nichts darüber, kein nachfließender Nachbar) trocknen im Lauf der Zeit weg
-    void fwDryFilms() {
-        static const int H4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        if (fwFilms_.size() > 4096) fwFilms_.erase(fwFilms_.begin(), fwFilms_.begin() + long(fwFilms_.size() - 4096));
-        const size_t n = std::min<size_t>(fwFilms_.size(), 48);
-        for (size_t i = 0; i < n && !fwFilms_.empty(); ++i) {
-            const size_t j = fwRnd() % fwFilms_.size();
-            const std::array<int, 3> p = fwFilms_[j];
-            const uint8_t f = get(p[0], p[1], p[2]);
-            bool film = isFlowLiquid(f) && loaded(p[0], p[2]) && getMeta(p[0], p[1], p[2]) == 7 && get(p[0], p[1] + 1, p[2]) != f && get(p[0], p[1] - 1, p[2]) != f;
-            for (int k = 0; k < 4 && film; ++k) film = fwVol(f, p[0] + H4[k][0], p[1], p[2] + H4[k][1]) < 2;
-            if (film && (fwRnd() & 31u) != 0u) continue;  // noch nicht
-            if (film) set(p[0], p[1], p[2], AIR);
-            fwFilms_[j] = fwFilms_.back();
-            fwFilms_.pop_back();
-        }
-    }
-    bool fwTick() {
-        quietFluid_ = true;
-        fwDryFilms();
-        bool changed = false;
-        if (!waterNext_.empty()) {
-            std::vector<std::array<int, 3>> cur;
-            cur.swap(waterNext_);
-            // von unten nach oben: eine fallende Säule rückt so in einem Schritt geschlossen nach. In der Ebene wechselt die
-            // Richtung der Reihenfolge von Schritt zu Schritt (sonst liefe das Wasser in eine Richtung schneller)
-            ++fwTickNo_;
-            const bool rx = (fwTickNo_ & 1u) != 0u, rz = (fwTickNo_ & 2u) != 0u;
-            std::sort(cur.begin(), cur.end(), [rx, rz](const std::array<int, 3>& a, const std::array<int, 3>& b) {
-                if (a[1] != b[1]) return a[1] < b[1];
-                if (a[0] != b[0]) return rx ? a[0] > b[0] : a[0] < b[0];
-                return rz ? a[2] > b[2] : a[2] < b[2];
-            });
-            cur.erase(std::unique(cur.begin(), cur.end()), cur.end());
-            const size_t MAXN = 1500;
-            if (cur.size() > MAXN) { waterNext_.insert(waterNext_.end(), cur.begin() + long(MAXN), cur.end()); cur.resize(MAXN); }
-            fwChanged_.clear(); fwOutlets_.clear();
-            for (const auto& p : cur) changed |= fwStep(p[0], p[1], p[2]);
-            fwLevelPools();
-        }
-        quietFluid_ = false;
         return changed;
     }
 
