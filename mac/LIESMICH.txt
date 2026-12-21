@@ -1,0 +1,33 @@
+Delvehollow für den Mac
+=======================
+
+Einrichten
+1. "Delvehollow" auf "Programme" ziehen (beides in diesem Fenster).
+2. Delvehollow im Ordner Programme starten.
+
+Beim ersten Start meldet macOS, das Programm lasse sich nicht überprüfen: Es ist nicht bei Apple angemeldet. Dann einmalig
+   Systemeinstellungen > Datenschutz & Sicherheit > ganz unten bei "Delvehollow" auf "Dennoch öffnen".
+Auf älterem macOS geht auch: Rechtsklick auf Delvehollow > Öffnen > Öffnen.
+
+Steuerung
+- W A S D laufen, Leertaste springen, Maus umsehen
+- linke Maustaste abbauen und angreifen, rechte Maustaste setzen und benutzen, Mausrad Platz in der Schnellleiste
+- E Inventar, M Karte, O Einstellungen, V Perspektive, T tanzen, R essen, X aufstehen oder aussteigen
+- Esc gibt die Maus frei (dann bedient sie alles wie ein Finger am Handy), Tab fängt sie wieder
+- Ctrl-Cmd-F Vollbild
+Alles Weitere steht im Spiel im Handbuch unter "DELVEHOLLOW AUF DEM MAC".
+
+Spielstände liegen in ~/Library/Application Support/Delvehollow. Welten lassen sich im Spiel als Datei exportieren und
+importieren (EINZELSPIELER), auch zwischen Handy und Mac.
+
+----------------------------------------------------------------------------------------------------
+
+Delvehollow for the Mac
+
+Setup: drag "Delvehollow" onto "Programme" (the Applications folder), then start it from there. On first start macOS says the
+app cannot be verified, because it is not registered with Apple. Once: System Settings > Privacy & Security > at the bottom
+next to "Delvehollow" choose "Open Anyway". (Older macOS: right-click Delvehollow > Open > Open.)
+
+Controls: W A S D walk, Space jump, mouse look, left button mine and attack, right button place and use, wheel hotbar slot,
+E inventory, M map, O settings. Esc releases the mouse, Tab captures it again. Ctrl-Cmd-F full screen. More in the in-game
+handbook under "DELVEHOLLOW ON THE MAC".

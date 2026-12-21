@@ -2,6 +2,375 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.31 – 21.12.2026
+
+### RAYTRACING: Spiegelungen der fernen Landschaft
+- **Ferne Spiegelungen tauchen nicht mehr schlagartig auf.** Bisher kannten die Strahlen der Spiegelungen nur die Blöcke
+  bis 94 Blöcke um den Spieler (die Blockdaten). Was dahinter lag, etwa ein Gebirge hinter einem großen See, fehlte im
+  Wasser: dort spiegelte nur der Himmel. Kam man näher, erschien die Spiegelung mit harter Kante, sobald das Gelände in
+  die Blockdaten geriet, bei einer Bergwand quer zur Laufrichtung auf einen Schlag.
+- **Jetzt spiegelt das Wasser die Landschaft bis etwa 240 Blöcke weit**, mit beiden Stufen (AN und ULTRA). Ein Strahl,
+  der die Blockdaten ohne Treffer verlässt, geht über die neue Fernkarte weiter (`FAR_LIB`, `farTrace`): je Spalte die
+  Höhen von Boden, Baumkrone und schwebender Insel samt Farben, 512 x 512 Spalten in vier Lagen einer Textur. Drei gröbere
+  Stufen (je 4, 16 und 64 Blöcke) sagen, wie hoch der Boden dort aufragt und von wo bis wo etwas darüber schwebt: Leere
+  Luft überspringt der Strahl damit in großen Schritten, auch unter einer schwebenden Insel hindurch.
+  - Die Karte entsteht aus den Zusammenfassungen, die das LOD ohnehin führt (`core/Lod.h`, `farUpdate`). Geladene Chunks,
+    die verändert wurden, fasst das Spiel aus ihrem echten Inhalt zusammen: Ein selbst gebauter Turm am anderen Ufer
+    spiegelt sich auch jenseits der Blockdaten. Mit LOD: AUS kommen alle Spalten aus den geladenen Chunks.
+  - Der Nebel der Strecke liegt über der fernen Spiegelung wie über der nahen, zum Rand der Karte hin (ab etwa 200 Blöcken)
+    blendet sie weich aus. Bei Sichtweite 6 verdeckt der Nebel alles jenseits der Blockdaten: Dort bleibt die Karte aus.
+  - Glänzende Flächen der Stufe ULTRA (glänzende Blöcke, nasser Boden) suchen mit derselben Funktion weiter.
+- **Kosten.** Für die Wasserfläche sucht nicht jeder Bildpunkt selbst (das kostete bei einem See, der das halbe Bild füllt,
+  17 Prozent der Bildzeit). Stattdessen entsteht die ferne Spiegelung einmal je Bild in einem Viertel der Auflösung, für
+  die Höhe des Wasserspiegels in der Nähe (`FARBUF_MAIN`, `farBufPass`, `farPlaneUpdate`). Das Wasser liest das Bild dort,
+  wohin seine Spiegelrichtung zeigt (`farWater`): Die Spiegelung schwankt mit den Wellen wie bisher. Wasser auf anderer
+  Höhe (ein Teich am Berg) sucht je Bildpunkt selbst und stimmt damit ebenfalls.
+  - Gemessen auf dem Mac (M4 Max, ULTRA, 9600 x 4320 Bildpunkte, ein See füllt das halbe Bild): 26,6 ms ohne und 27,3 ms
+    mit ferner Spiegelung (2 bis 3 Prozent mehr). Im Android-Emulator bei 2264 x 1080 kein messbarer Unterschied.
+  - Ohne offenes Wasser in der Nähe entfällt der Durchgang.
+- Lässt sich das Programm für das Wasser auf einem Gerät damit nicht bauen, spiegelt das Wasser wie bis 2.30.
+- HANDBUCH: der Abschnitt RAYTRACING nennt die ferne Spiegelung.
+- Geprüft auf dem Mac und im Android-Emulator, mit AN und ULTRA: Gang auf ein fernes Ufer zu (nichts taucht mehr auf),
+  Übergang von den Blockdaten zur Fernkarte (dieselben Bäume und Hänge einmal nah, einmal fern gerechnet), Sonnenuntergang
+  und Nacht, Blick von oben, Kamera hinter dem Spieler, ein Teich über dem Meeresspiegel, ein gebauter Turm in
+  110 Blöcken Entfernung, Sprung über 3000 Blöcke und zurück (keine fremden Einträge in der Karte), LOD: AUS,
+  Sichtweite 6, 8, 16 und 24, App verlassen und zurück. Nicht geprüft: ein Handy, die Xbox, und im Bild die ferne
+  Spiegelung auf glänzenden Blöcken (dort nur, dass das Programm damit läuft).
+
+### Xbox
+- Die neuen Shader-Texte bleiben unter der Grenze des Microsoft-Compilers (`xbox/zeichenketten-pruefen.py` meldet 0). Das
+  mittlere Stück von `WORLD_FS` war auf 15 KB gewachsen und ist an anderer Stelle geteilt (Inhalt unverändert).
+
+### Entwickler
+- `set far 0/1` (ferne Spiegelung), `set farbuf 0/1` (aus: jeder Bildpunkt sucht selbst), `set rtclip N` (die Blockdaten
+  der Strahlen enden früher: Vergleich nah und fern); `stat` gibt dazu die Zeile `FARSTAT` aus.
+
+## 2.30 – 21.12.2026
+
+### WOLKEN: REALISTISCH
+- **Das feine Raster in den Wolken ist weg.** In 2.29 lag auf den Wolken ein regelmäßiges, kreuzweise schraffiertes Muster,
+  am deutlichsten an ihren Rändern und auf großen Bildschirmen (auf dem Mac in voller Auflösung gut zu sehen; in den
+  verkleinerten Vergleichsbildern von 2.29 fiel es nicht auf, in voller Größe waren sie nicht geprüft).
+  - Ursache: Die Wolken werden in einem Viertel der Auflösung gerechnet, je Bildpunkt 14 Schritte durch die Schicht. Damit
+    keine Stufen entstehen, setzt jeder Bildpunkt seine Schritte nach einem festen Muster etwas anders. An dünnen Stellen
+    entscheidet dieser Versatz, ob ein Schritt die Wolke trifft: Dort war das Muster selbst zu sehen, vergrößert auf
+    4 x 4 Bildpunkte.
+  - Jetzt wird das Wolkenbild vor dem Auflegen über je 3 x 3 Nachbarn gemittelt (`ATMO_CLOUDBLUR_FS`, ein weiterer kleiner
+    Durchgang in `atmoCloudPass`). Das Muster ist so gebaut, dass 3 x 3 Nachbarn zusammen alle Versätze gleichmäßig
+    abdecken: Gemittelt bleibt davon nichts, und jeder Bildpunkt hat die Güte von neunmal so vielen Schritten. Die Ränder
+    der Wolken sind dadurch eine Spur weicher.
+  - Geprüft in voller Auflösung (Ausschnitte 1:1 und zehnfach verstärkt) auf dem Mac und im Android-Emulator: mittags,
+    morgens, bei Sonnenuntergang und nachts.
+
+## 2.29 – 21.12.2026
+
+### Grafik: realistische Wolken, Wind und ein eigener Reiter EFFEKTE
+- **Neuer Reiter EFFEKTE in den Optionen** (zwischen GRAFIK und SOUND) mit sechs Schaltern, jeder für sich: GLUEHEN, FILMLOOK,
+  LICHTFARBEN und NEBEL aus 2.28 (dort standen sie als dritte Reihe unter GRAFIK) und neu WOLKEN und WIND. GRAFIK hat
+  wieder zwei Reihen Schalter, und die Regler dort sind wieder so groß wie bis 2.27. Fünf Schalter je Reihe wären auf einem
+  Handy zu klein beschriftet gewesen. Im LEISTUNGSMODUS bleiben alle sechs ohne Wirkung. Sind alle aus bzw. auf NORMAL,
+  zeichnet das Spiel dieselben Bildpunkte wie 2.27.
+- **WOLKEN: NORMAL oder REALISTISCH** (Vorgabe NORMAL; in `options.cfg`: `clouds=1`). Mit REALISTISCH ziehen statt der
+  flachen Kästen weiche, bauschige Wolken über den Himmel.
+  - Eine 14 Blöcke dicke Schicht über der Baugrenze (y 128 bis 142), unten flach, oben rund. Wo Wolken stehen, sagt
+    dieselbe Karte aus Wolkenzellen, aus der die Kästen gebaut werden und aus der mit RAYTRACING: ULTRA die Wolkenschatten
+    kommen: Die Schatten ziehen also weiter unter den Wolken her. Die Karte wird dafür geglättet (einzelne Zellen ergeben
+    keine Wolke mehr) und leicht verschoben gelesen, ein Rauschen gibt Buckel und ausgefranste Ränder; die Wolken
+    verändern sich langsam im Ziehen.
+  - Licht: von Sonne bzw. Mond mit Schatten in der Wolke selbst (zwei Proben Richtung Licht), heller Rand gegen das Licht,
+    dünne Stellen heller; von oben das Licht des Himmels, unten grauer. Steht die Sonne tief, trifft ihr Licht die
+    Unterseiten: Morgens und abends färben sich die Wolken. Bei Regen, Schneefall und Sandsturm zieht es zu, und die
+    Wolken werden dunkler.
+  - Sie reichen gut 500 Blöcke weit (die Kästen nur bis zum Rand der Sichtweite, bei SICHTWEITE 6 also 90 Blöcke) und
+    verlieren sich zum Horizont hin im Dunst. Gelände am Rand der Sichtweite, das in der Himmelsfarbe aufgeht, lässt die
+    Wolken dahinter in demselben Maß durchscheinen. Über der Schicht (wer so hoch fliegt) liegen die Wolken unter einem.
+  - Gerechnet in einem Viertel der Auflösung: je Bildpunkt 14 Schritte durch die Schicht. Mit GLUEHEN strahlt die Sonne
+    hinter Wolken entsprechend schwächer.
+  - Grenzen: Die Spiegelungen im Wasser und die Wolkenschatten der Stufe ULTRA rechnen weiter mit den Zellen (in der
+    Spiegelung also eckige Wolken). Ohne ULTRA werfen Wolken wie bisher keine Schatten. Unter Wasser und im Schwefelbruch
+    bleibt es bei den bisherigen Wolken bzw. keinen.
+- **WIND** (Vorgabe AUS; `wind=1`). Wildgras, Setzlinge, Baumwolle und Gemüse wiegen sich, die Spitze am meisten (knapp ein
+  Zehntel Block, die obere Hälfte der Baumwolle weiter), der Fuß steht fest. Baumkronen wiegen sich leicht mit, jede Ecke
+  zittert dazu ein wenig. Der Wind weht wie die Wolken nach +X und kommt in Böen, die über das Land ziehen; bei Regen,
+  Schneefall und im Sandsturm ist er bis gut doppelt so kräftig. In Höhlen bewegt sich nichts (dort fehlt das
+  Himmelslicht). Pilze, Ranken, Spinnweben und Kristalle bleiben still.
+  - Grenzen: Die Schatten der Pflanzen und die Markierung des angezielten Blocks bewegen sich nicht mit. Die ferne
+    Landschaft (LOD) bewegt sich nicht.
+- **GLUEHEN: die Sonne ist jetzt eine runde, helle Scheibe.** In 2.28 blieb um das Glühen der gelbe Rand der gezeichneten
+  Sonnenkachel als Ring stehen (deutlich bei tiefer Sonne und hinter dünnen Wolken). Mit GLUEHEN wird die Kachel nicht mehr
+  gezeichnet, sondern eine weich berandete Scheibe, zum Horizont hin orange; der Mond behält seine Kachel. Ohne GLUEHEN ist
+  die Sonne unverändert.
+- Kosten im Android-Emulator (2264 x 1080, RAYTRACING: ULTRA, Blick mit viel Himmel; Grafikzeit je Bild): ohne 9,9 bis 10,0
+  ms; WOLKEN REALISTISCH +0,0 bis +0,5 ms (die Kästen entfallen dafür), WIND +0,0 bis +0,1 ms, alle sechs Schalter zusammen
+  +0,15 bis +0,25 ms. Auf dem Mac (M4 Max) blieb derselbe Blick mit allen sechs bei der Grenze von 120 Bildern je Sekunde
+  (4800 x 2160 Bildpunkte). **Auf einem Handy ist nichts davon gemessen.**
+- Technik:
+  - WOLKEN: `ATMO_CLOUD_FS` (`atmoCloudPass`, Zwischenbild in einem Viertel der Auflösung; Rauschen 128 x 128 aus
+    `atmoEnsureCloudTarget`), geglättete Zellen in `rtxCloudUpdate` (läuft jetzt auch ohne ULTRA), Auflegen in
+    `ATMO_FOG_FS` (derselbe Durchgang wie der NEBEL; ohne NEBEL läuft er nur für die Wolken), `drawClouds` entfällt dann.
+  - WIND: Der Mesher merkt je Ecke, ob sie sich bewegen darf (`core/Mesher.h`: Pflanzen beim Bauen, Laub nach der Kachel,
+    `tileIsLeaf`), in Bit 6 und 7 der Lichtfarbe; Bit 5 heißt weiter „kann leuchten“ (`WORLD_VS` liest dafür jetzt nur
+    dieses Bit). Bewegt wird im Vertex-Shader (`u_wind`), nur nach der Lage in der Welt: Ecken, die aufeinanderliegen,
+    bewegen sich gleich. Die Markierungen stehen immer im Mesh; beim Umschalten wird nichts neu gebaut.
+  - Sonne: `ATMO_SUN_FS` in zwei Durchgängen (Scheibe zeichnen, dann markieren; hinter Wolken trägt die Markierung, wie
+    viel durchkommt). Selbst leuchtende Blöcke stehen jetzt mit 0,7 bis 0,4 in der Deckkraft des Bildes, 0 bis 0,3 gehört
+    der Sonne.
+  - Optionen: vierter Reiter (`OPT_TABS`, `optTabName`, `tabSliders`, `tabToggles`; die Breite der Reiter rechnet mit
+    ihrer Zahl).
+- Geprüft auf dem Mac (ANGLE auf Metal, unsichtbarer Testlauf) und im Android-Emulator (ANGLE auf Vulkan): Wolken mittags,
+  morgens, bei Sonnenuntergang und nachts, von unten, aus der Schicht und von oben; Wind an Pflanzen und Kronen (auch
+  dreifach verstärkt: keine Risse im Laub); alle sechs Schalter zusammen und WOLKEN und WIND allein; RAYTRACING AUS, AN und
+  ULTRA; RENDERQUALITAET 60; LEISTUNGSMODUS (keine Wolken, kein Wind, wie vorgesehen); Regen (der Himmel zieht zu, die
+  Wolken werden dunkelgrau); der neue Reiter samt Speichern und Laden; im Emulator HOME und zurück. Keine Fehlermeldungen.
+  Mit allem aus sind die Landflächen im Vergleich mit 2.27 Bildpunkt für Bildpunkt gleich.
+- **Nicht geprüft:** ein Handy, die Xbox (siehe 2.28: ob sie baut, zeigt erst der Workflow), Schneefall und Sandsturm mit
+  den neuen Wolken, der Schwefelbruch, zwei Geräte im Mehrspieler.
+
+### Handbuch
+- GRAFIK UND LEISTUNG: GLUEHEN, FILMLOOK, LICHTFARBEN und NEBEL stehen jetzt „unter EFFEKTE“, neue Absätze WOLKEN und WIND
+  (deutsch und englisch).
+
+### Entwicklung
+- Entwickler-Haken: `set clouds 0/1`, `set wind 0/1`, `set fxall 0/1` (alle sechs Schalter), `set windk N` und
+  `set cloudden N` (Stärke des Windes, Dichte der Wolken; in Hundertsteln).
+
+## 2.28 – 21.12.2026
+
+### Grafik: vier neue Einstellungen für ein natürlicheres Bild
+- **Unter GRAFIK gibt es vier neue Schalter, jeder für sich: GLUEHEN, FILMLOOK, LICHTFARBEN und NEBEL** (Vorgabe je AUS; in
+  `options.cfg`: `glow`, `filmlook`, `lightcolors`, `fog`). Sie wirken mit jeder Stufe von RAYTRACING und SCHATTEN und
+  ergänzen sich; am meisten zeigen sie zusammen mit RAYTRACING: ULTRA. Im LEISTUNGSMODUS bleiben alle vier ohne Wirkung.
+  Die Seite GRAFIK hat damit eine dritte Reihe Schalter, die Regler darüber rücken etwas zusammen. Sind alle vier aus,
+  zeichnet das Spiel dieselben Bildpunkte wie 2.27.
+- **GLUEHEN.** Was sehr hell ist oder selbst leuchtet, strahlt in seine Umgebung aus.
+  - Hell heißt: ab gut drei Vierteln der vollen Helligkeit auf dem Bildschirm, wobei Rot voll zählt, Grün und Blau weniger
+    (Glut, Feuer, Lampen und Glanzlichter auf dem Wasser glühen, der blaue Himmel und Wiesen nicht).
+  - Selbst leuchtend heißt: Lava und alles aus der Leuchtmaske (Erzadern, Leuchtpilze, die Punkte der Großpilze). Diese
+    Stellen glühen auch, wenn sie im Bild gar nicht hell sind. Lava ist nachts im Bild nur dunkelrot (40 % Helligkeit); mit
+    GLUEHEN wird sie zur Mitte hin gelb und wirft einen Schein auf den Stein daneben.
+  - Sonne und Mond bekommen eine runde, sehr helle Scheibe mit Hof (die Sonne bis zum Achtfachen von Weiß, tief am Horizont
+    schwächer und orange; der Mond bläulich). Sie strahlt nur, wo sie zu sehen ist: nicht durch Berge, Bäume, Wolken oder
+    die eigene Hand.
+  - Im Dunkeln (nachts, in Höhlen) glüht schon weniger Helles, und der Schein ist bis zu dreimal so kräftig, wie wenn sich
+    das Auge an die Dunkelheit gewöhnt hat.
+- **FILMLOOK.** Sehr helle Stellen laufen weich aus, statt hart weiß zu werden: Bis 60 % der Lichtmenge von Weiß (auf dem
+  Bildschirm gut drei Viertel der vollen Helligkeit) bleibt das Bild, wie es ist; darüber nähert sich jede Farbe dem vollen
+  Wert, ohne ihn zu erreichen. Reines Weiß erscheint dadurch etwas gedämpfter (92 % statt 100 %), dafür haben helle Stellen
+  und das Glühen Luft nach oben: Glut geht von Rot über Orange nach Gelbweiß, und der Hof der Sonne hat keinen harten Rand.
+  Ohne FILMLOOK wird das Glühen einfach dazugezählt und bei Weiß abgeschnitten.
+- **LICHTFARBEN.**
+  - Himmel: oben ein tieferes Blau, am Horizont etwas heller; um die Sonne liegt auch am Tag ein heller Hof. In der
+    Dämmerung färbt sich vor allem die Seite der Sonne (gelb-orange statt tiefrot), der übrige Horizont nur zart, und der
+    Himmel darüber bleibt bläulich-violett. Der große Fleck mit hartem Rand um die tief stehende Sonne ist weg (der Hof
+    erreichte seinen Höchstwert schon weit vor der Mitte). Nebel und Spiegelungen nehmen die neuen Farben mit.
+  - Licht (nur mit SCHATTEN oder RAYTRACING, weil nur dort für jeden Bildpunkt feststeht, ob die Sonne ihn trifft): Wo die
+    Sonne hinkommt, ist das Licht leicht warm (Rot 107 %, Blau 90 %), in der Dämmerung golden (Rot 116 %, Blau 78 %), im
+    Mondlicht bläulich; Schatten sind deutlich kühler als bisher. Ohne ULTRA kann das Programm, das die Schatten auflegt,
+    nur abdunkeln: Dort bleibt Rot, wie es ist, und Grün und Blau werden entsprechend dunkler.
+- **NEBEL.** Am Boden liegt Nebel, der nach oben dünner wird, dazu überall ein Hauch Dunst.
+  - Wann: am dichtesten um den Sonnenaufgang (etwa zwei Spielstunden davor und danach), mittags fast keiner, um den
+    Sonnenuntergang und nachts etwas, bei Regen und Schneefall mehr. In Höhlen keiner, unter Wasser und im Schwefelbruch
+    bleibt es beim bisherigen Nebel.
+  - Wo: Die Dichte gilt auf Höhe des Meeresspiegels (y 62) und halbiert sich alle knapp 8 Blöcke nach oben. Über Seen und
+    in Tälern steht der Nebel am dichtesten, von einem Berg schaut man auf ihn hinab. Auf Höhe des Meeresspiegels bleibt
+    morgens nach 30 Blöcken gut ein Drittel des Bildes übrig, mittags nach 100 Blöcken noch gut zwei Drittel. Der bisherige
+    Nebel am Rand der Sichtweite bleibt, wie er ist.
+  - Licht: Der Nebel nimmt die Farbe des Himmels in Blickrichtung an und streut das Licht von Sonne bzw. Mond, gegen das
+    Licht gesehen am stärksten. Tief stehende Sonne im Morgennebel gibt das helle, warme Gegenlicht.
+  - Mit RAYTRACING: ULTRA wirft alles Schatten in den Nebel: Zehn Proben je Blickstrahl (ein Viertel der Auflösung, über
+    die Bilder gemittelt) messen auf den ersten 64 Blöcken, welcher Teil des Nebels im Licht liegt. Zwischen Bäumen, unter
+    Dächern und in Höhleneingängen stehen Lichtstrahlen im Nebel. Die Lichtstrahlen der Stufe ULTRA aus 2.24 bleiben
+    dabei, wie sie waren. Ohne ULTRA gilt der Nebel überall als beschienen.
+  - Der Nebel endet an der Wasserfläche: Dafür werden die Wasserflächen ein zweites Mal gezeichnet, nur in die Tiefe.
+- Kosten, alle Messungen mit ULTRA, Blick übers Ufer am Mittag:
+  - Mac (M4 Max) bei 4800 x 2160 Bildpunkten ohne Bildratengrenze, Zeit je Bild: ohne 10,6 bis 11,2 ms; GLUEHEN +0,2 bis
+    0,3 ms, FILMLOOK +0,1 ms, NEBEL +0,4 ms, LICHTFARBEN nicht messbar, alle vier zusammen +0,5 bis 0,8 ms (5 bis 7 %).
+  - Android-Emulator bei 2264 x 1080 (Grafikzeit je Bild): ohne 10,6 bis 10,8 ms; GLUEHEN +0,3 bis 0,5 ms, FILMLOOK +0,1 ms,
+    NEBEL +0,3 bis 0,4 ms, LICHTFARBEN nicht messbar, alle vier zusammen +0,5 bis 1,2 ms.
+  - **Auf einem Handy ist nichts davon gemessen.** GLUEHEN braucht sieben kleine Zwischenbilder je Bild, NEBEL einen
+    Durchgang über das ganze Bild und das Wasser ein zweites Mal; mit GLUEHEN, FILMLOOK oder NEBEL geht die Welt immer in
+    ein Zwischenbild (wie schon mit SCHATTEN und RAYTRACING).
+- Unruhe von Bild zu Bild (stehende Kamera im Wald, mittlerer Unterschied zweier Bilder nacheinander in Stufen von 255):
+  alle vier aus 0,25 bis 0,29, alle vier an 0,32 bis 0,43, mit erzwungenem dichtem Nebel 0,31 bis 0,37; nachts an einer Wand
+  0,06 gegen 0,07 bis 0,08. In den verstärkten Unterschiedsbildern liegt die Bewegung wie bisher im Wasser, bei Tieren und
+  an Laubkanten, nicht flächig im Nebel oder im Schein.
+- Grenzen: Der Nebel kennt nur Sonne und Mond; Fackeln, Lampen und Lava beleuchten ihn nicht (ihr Schein kommt von
+  GLUEHEN). Schatten im Nebel reichen 64 Blöcke weit. Die Wolken sind weiter die flachen Kästen. Die Augen der Gegner
+  glühen nur, soweit sie im Bild hell sind. Die Sonne bleibt die eckige Scheibe, nur ihr Schein ist rund.
+- Technik (`android_main.cpp`):
+  - GLUEHEN: Die Blöcke schreiben in die Deckkraft des Weltbilds, wie stark sie selbst leuchten (`WORLD_FS`, `u_emitA`,
+    `u_lavaCell`; 1 = gar nicht, 0,7 bis 0,1 = leuchtet). Alles, was danach deckend gezeichnet wird, schreibt wieder 1,
+    halb Durchsichtiges lässt den Wert über 0,75. `ATMO_SUN_FS` markiert vor der Hand die sichtbare Scheibe von Sonne
+    bzw. Mond mit 0 (`atmoSunMark`; die Hand löscht die Tiefe). `ATMO_PRE_FS` sucht die glühenden Stellen heraus (ein
+    Viertel der Auflösung), `ATMO_DOWN_FS` halbiert dreimal, `ATMO_UP_FS` legt die Stufen zusammen (`atmoBloom`; gespeichert
+    wird die Wurzel aus Lichtmenge / 16). Das Auflegen der Schatten, der Spiegelungen und der Lichtstrahlen
+    (`RTX_APPLY_FS`, `RTX_SHAFT_FS`, `rtxCompose`) lässt die Deckkraft des Bildes jetzt unberührt.
+  - FILMLOOK und das Zusammenzählen: `ATMO_FINAL_FS` statt `BLIT_FS` in `endWorldTarget`, mit einem feinen festen Raster
+    gegen Stufen in dunklen Verläufen.
+  - LICHTFARBEN: `atmoSky` (Himmelsfarben statt der Werte aus `core/DayNight.h`, vor dem Wetter), `u_atmo` in
+    `SHD_APPLY_FS` und `RTX_APPLY_FS` (`atmoLightUniform`).
+  - NEBEL: `ATMO_FOG_FS` (`atmoFog`; geschlossene Formel für die Nebelmenge je Blickstrahl, Mischen als Bild mal Durchlass
+    plus gestreutes Licht), `u_fog` in `RTX_GI_MAIN` (beschienener Anteil statt der Lichtstrahlen im selben Kanal), Dichte
+    und Farben je Bild in `atmoFrame`.
+  - Gemeinsam: `atmoPrepare`, `atmoResolve`, `atmoBuildPrograms`, `atmoEnsureTargets`, `atmoLoseGL`; das Zwischenbild der
+    Welt bekommt dafür immer lesbare Tiefe (`beginWorldTarget`). Kann ein Gerät die Programme oder Zwischenbilder nicht,
+    bleiben GLUEHEN, FILMLOOK und NEBEL ohne Wirkung (Meldung im Protokoll).
+- Geprüft auf dem Mac (ANGLE auf Metal, unsichtbarer Testlauf) und im Android-Emulator (ANGLE auf Vulkan): jede
+  Einstellung allein und alle zusammen; RAYTRACING AUS, AN und ULTRA; SCHATTEN an; RENDERQUALITAET 60; LEISTUNGSMODUS (ohne
+  Wirkung, wie vorgesehen); Tag, Dämmerung, Nacht, Morgennebel, unter Wasser, in der Hütte, im Schnee, Fackel und
+  Geleeblock in der Hand; Schalter im Menü, Speichern und Laden der Einstellungen; im Emulator HOME und zurück. Keine
+  Fehlermeldungen. Mit allen vier aus sind die Landflächen im Vergleich mit 2.27 Bildpunkt für Bildpunkt gleich (mit
+  RAYTRACING AN, mit SCHATTEN und ohne beides; Unterschiede nur, wo sich etwas bewegt: Wasser, ein Insekt, eine Lampe).
+- **Nicht geprüft:** ein Handy (Aussehen und Bildrate), die Xbox, der Schwefelbruch, zwei Geräte im Mehrspieler.
+
+### Xbox
+- **Die Xbox-Fassung ließ sich seit 2.19 nach allem, was die Beschreibung des Compilers sagt, nicht mehr übersetzen.** Der
+  Compiler von Visual Studio nimmt eine Zeichenkette nur bis 16380 Bytes am Stück (Fehler C2026). Der Welt-Shader
+  `WORLD_FS` ist mit RAYTRACING, dem Schattenbild und ULTRA von 11,8 KB (2.18, die letzte Fassung, die für die Xbox gebaut
+  wurde) auf 33,6 KB gewachsen, und mit 2.24 kam `RTX_LIB` mit 23 KB dazu. Die Compiler für Android und den Mac kennen die
+  Grenze nicht, und die Xbox-Fassung wurde seit 2.18 nicht mehr gebaut: Deshalb fiel es nicht auf. Beide Shader stehen
+  jetzt in Stücken unter 14 KB, die der Compiler wieder zu einer Zeichenkette zusammenfügt (`)" R"(` am Zeilenanfang trennt
+  zwei Stücke). Der Text der Shader ist Byte für Byte derselbe, auf Android und dem Mac ändert sich nichts.
+- Neu: `xbox/zeichenketten-pruefen.py` prüft alle Zeichenketten des Spielcodes gegen diese Grenze und gegen die für
+  zusammengesetzte Zeichenketten (65535 Bytes, Fehler C1091). Aufruf ohne Angaben im Projektordner; es meldet auch, was
+  der Grenze nahe kommt.
+- Die vier neuen Einstellungen stecken im gemeinsamen Code und sind damit auch in der Xbox-Fassung. Der seit 2.18
+  dazugekommene Code ist auf Schreibweisen durchgesehen, die der Microsoft-Compiler nicht kennt (nichts gefunden); das
+  ersetzt keinen Bau.
+- **Nicht geprüft: ob die Xbox-Fassung jetzt tatsächlich baut und läuft.** Auf dem Mac gibt es keinen Compiler für die Xbox;
+  das zeigt erst der Workflow `zip-zu-xbox.yml` auf GitHub. Ebenso offen ist, ob die Shader von RAYTRACING, ULTRA und der
+  neuen Einstellungen auf Direct3D laufen (gehen sie nicht, schaltet sich die jeweilige Einstellung von selbst ab).
+
+### Handbuch
+- GRAFIK UND LEISTUNG: neue Absätze GLUEHEN, FILMLOOK, LICHTFARBEN und NEBEL (deutsch und englisch).
+
+### Entwicklung
+- Entwickler-Haken: `set glow / film / lightcol / fog 0/1` schalten die vier Einstellungen, `set atmo 0/1` alle zusammen.
+  Stellwerte in Hundertsteln: `set atmothr`, `atmothrw`, `atmobloom`, `atmoknee`, `atmosat`, `atmosun`, `atmoemit`,
+  `atmolight`, `atmofogk`; `set atmomist N` erzwingt den Nebel (0 bis 100, -1 = nach Tageszeit und Wetter).
+
+## 2.27 – 21.12.2026
+
+### Delvehollow für den Mac
+- **Delvehollow gibt es jetzt als Programm für den Mac** (macOS 12 oder neuer, Apple-Chip und Intel-Prozessor), gebaut aus
+  demselben Spielcode wie die Android- und die Xbox-Fassung. Die Anpassung steckt im neuen Ordner `mac/`, aufgebaut wie
+  `xbox/`: `mac/compat/` stellt die Android-Schnittstellen bereit, die das Spiel benutzt, `mac/src/` setzt sie um:
+  `MacApp.mm` (Programm, Fenster, Menüleiste und Eingabe mit Cocoa; es spielt die Rolle von `android_native_app_glue`),
+  `MacAudio.cpp` (AAudio mit Core Audio), `MacPlatform.cpp` (Dateien im Programmpaket, Protokoll, Thread-Priorität,
+  Speicherangaben). Die Grafik läuft wie auf der Xbox über ANGLE, hier auf Metal: Das Spiel zeichnet mit denselben Shadern
+  wie auf dem Handy, auch RAYTRACING AN und ULTRA.
+- **Steuerung wie am Rechner üblich.** Im Spiel gehört die Maus dem Blick (gefangen, ohne Zeiger): bewegen sieht sich um,
+  die linke Taste baut ab und greift an, die rechte setzt und benutzt, das Mausrad wählt den Platz in der Schnellleiste.
+  Dazu die Tasten aus 2.25 (W A S D, Leertaste, E, M, O ...). Esc gibt die Maus frei, Tab fängt sie wieder. Mit freier Maus
+  ist sie der Finger wie am Handy (Menüs, Inventar, alle Knöpfe; im Spiel ziehen, klicken, halten), die rechte Taste setzt
+  auch dann, und Esc geht einen Schritt zurück. Im Inventar, auf der Karte, in Menüs und auf dem Todesbildschirm ist die
+  Maus von selbst frei. Solange sie gefangen ist, fehlen die Knöpfe, die nur zum Antippen da sind (Springen, Höhe,
+  Inventar). Ein kurzer Hinweis zeigt den Wechsel an.
+  - Technisch: Die gefangene Maus meldet ihre Tasten als Q und F und das Mausrad als Bild auf bzw. Bild ab, also über die
+    Tastatur aus 2.25; ihre Bewegung holt `keyPlay` je Schritt ab (`dvhMacMouseLook`, 0,003 rad je Punkt mal
+    Blickempfindlichkeit). `macFrame` meldet der Mac-Schicht je Bild, ob gerade gespielt wird. `touchHud()` ersetzt
+    `kTouchUi` an den vier Stellen der Knöpfe zum Antippen; auf Android und der Xbox ergibt es denselben festen Wert wie
+    bisher.
+- **Schreiben mit der eigenen Tastaturbelegung:** Wo die Bildschirmtastatur offen ist, zählt auf dem Mac das Zeichen, das
+  die Taste erzeugt (`dvhMacTextKey`), nicht ihre Lage: Y und Z einer deutschen Tastatur kommen richtig an. Die Tasten zum
+  Spielen zählen nach ihrer Lage.
+- **Fenster:** frei in der Größe (das Spiel passt sich an, auch an sehr breite Bildschirme), in voller Auflösung auf
+  Retina-Bildschirmen, Vollbild mit Ctrl-Cmd-F. Liegt das Fenster nicht vorn, hält das Spiel an und speichert (wie die App
+  im Hintergrund auf dem Handy). Beenden über Cmd-Q, das Schließen des Fensters oder SPIEL VERLASSEN speichert vorher.
+- **Spielstände** liegen in `~/Library/Application Support/Delvehollow`, dort auch das Protokoll `delvehollow.log`.
+  **Welten exportieren und importieren** geht mit den Dialogen von macOS (Sichern unter, Öffnen); die `.dvw`-Dateien sind
+  dieselben wie auf dem Handy.
+- Die Welt aus einem Seed entsteht auf dem Mac bitgleich wie unter Android, für beide Prozessortypen (GENHASH für den Seed
+  20261219, 144 Chunks je Welt: `d2609f4d6fae89e8` und `8d8fae8de79a81ba`, dieselben Werte wie im Android-Emulator).
+  Übersetzt wird wie dort mit -O2 und ohne zusammengefasste Rechenschritte.
+- Die Leistungsanzeige nennt den Mac statt des Handys und zeigt dessen Arbeitsspeicher. Die Bildwiederholrate für die
+  automatische Auflösung kommt vom Bildschirm (`dvhMacRefreshHz`).
+- Ein Controller wird über GameController.framework gelesen und wie unter Android belegt.
+- Im Spielcode gibt es dafür wenige Stellen mit `#if defined(DVH_MAC)`: EGL-Anzeige, Bildwiederholrate, Dateidialoge,
+  Schreiben, Maus (`macFrame`, `touchHud`, `keyPlay`), Speicheranzeige. Die Priorität der Welt- und LOD-Threads
+  (`setpriority` mit `SYS_gettid`) lenkt `mac/compat/dvh_mac_prefix.h` auf die Dienstgüteklassen von macOS um. Unter
+  Android und auf der Xbox ändert sich am Spiel gegenüber 2.26 nichts.
+
+### Bauen
+- `mac/build.sh` baut `Delvehollow.app` (beide Prozessortypen in einem Programm), signiert sie ohne Entwicklerkonto und
+  erzeugt mit `--dmg` das Speicherabbild zum Weitergeben. Gebraucht werden nur die Command Line Tools von Xcode und die
+  beiden ANGLE-Bibliotheken; das Skript nimmt sie aus dem Ordner hinter `--angle`, sonst aus `build/angle` (dorthin gehören
+  dieselben wie im Workflow, siehe `mac/ANLEITUNG-MAC.md`), sonst aus Programmen auf dem Mac, die sie mitbringen. Auf einem
+  M4 Max dauert das etwa 40 Sekunden. Das Abbild erzeugt es mit bis zu fünf Versuchen: `hdiutil` scheitert auf den
+  Mac-Rechnern von GitHub gelegentlich mit „Resource busy“, und ein neuer Versuch gelingt dann in der Regel.
+- Neuer Workflow `.github/workflows/zip-zu-mac.yml` (muss wie der Xbox-Workflow einmal von Hand ins Repo, siehe
+  `mac/ANLEITUNG-MAC.md`): baut bei jedem Release aus der Projekt-ZIP `Delvehollow-Mac-v<Version>.dmg` und hängt es an das
+  Release. ANGLE baut er nicht selbst, sondern nimmt die fertigen Bibliotheken aus dem Electron-Release v43.8.9, für beide
+  Prozessortypen und geprüft gegen feste Prüfsummen. Das Abbild heißt bewusst nicht `.zip`, weil die Workflows für APK und
+  Xbox die letzte ZIP am Release als Projekt-ZIP nehmen.
+- Programmsymbol (`mac/Delvehollow.icns`, aus dem Symbol der Android-App, erzeugt mit `mac/mkicon.swift`), Lizenzen von
+  ANGLE (`mac/LIZENZEN.txt`, liegt im Programm), Kurzanleitung im Abbild (`mac/LIESMICH.txt`).
+
+### Handbuch
+- Neuer Eintrag DELVEHOLLOW AUF DEM MAC (auf dem Mac ganz vorn, auf der Xbox ausgeblendet).
+
+### Entwicklung
+- Entwickler-Haken: `shot DATEI` schreibt das nächste fertige Bild als BMP in eine Datei (auf allen Plattformen).
+- Mac-Entwickler-Build (`mac/build.sh --dev`): eigener Name und eigene Spielstände; `--headless` (kein sichtbares Fenster)
+  und `--focus` für Tests, Eingaben über die Datei `mac.cmd` (Mausklicks, Mausbewegung, Tasten, Fokus, Fenstergröße),
+  beschrieben in `MacApp.mm`.
+
+### Geprüft und nicht geprüft
+- **Mac, geprüft** auf einem MacBook mit M4 Max (macOS 26), die Fassung für Intel über Rosetta. Überwiegend mit dem
+  Entwickler-Build ohne sichtbares Fenster: Bilder über `shot`, Eingaben über `mac.cmd` durch die Eingabefunktionen der
+  Ansicht.
+  - Start, Hauptmenü, SKINS, Handbuch, Welt anlegen (Name und Seed mit Tasten geschrieben, auch Y und Z der deutschen
+    Belegung), laden und spielen, Todesbildschirm (Maus frei, Leertaste belebt wieder), SPIEL VERLASSEN.
+  - RAYTRACING AUS, AN und ULTRA, auf der Testbühne aus 2.24 (Schatten, Spiegelungen, durchsichtiges Wasser, Glanz,
+    Lavalicht), bei Nacht und unter Wasser; kein GL-Fehler. Mit ULTRA bei 2400 × 1080 gleichmäßig 60 Bilder je Sekunde,
+    4 bis 6 ms Grafikzeit je Bild.
+  - Die Korrektur aus 2.26 wirkt auf dem Mac genauso (die neuen Shader laufen über Metal): mittlerer Unterschied zweier
+    Bilder nacheinander, stehend, in Stufen von 255, ohne → mit Korrektur: Hüttenwand 1,44 → 0,22, Lavanische
+    1,30 → 0,26, Kunststoffwand 1,00 → 0,28, in der Hütte 0,55 → 0,19; ohne das zurückgeworfene Licht 0,000. Die
+    Helligkeit ist gleich (Hüttenwand ohne Wolkenschatten 95,3 und 95,1).
+  - Maus und Tasten: umsehen mit gefangener Maus, linke und rechte Taste, Mausrad, Esc und Tab, E (Inventar auf, Maus
+    frei; Esc schließt es, Maus wieder gefangen), W A S D, Leertaste, Umschalttaste, Pfeiltasten; freie Maus als Finger
+    (ziehen sieht sich um, Menüs und Knöpfe).
+  - Fenster nicht vorn: speichert und hält an (Prozessorlast unter 1 %), läuft danach weiter. Beenden speichert; nach dem
+    Neustart stehen Ort und Blick wie zuvor.
+  - Welt exportieren und wieder importieren (ohne die Dialoge selbst, siehe unten).
+  - Fenster von 4:3 bis 21:9; auf dem Retina-Bildschirm 1280 × 720 Bildpunkte für 640 × 360 Punkte.
+  - Ton: Core Audio holt die Abtastwerte im richtigen Takt ab, und das Spiel liefert welche (stumm geschaltet gemessen).
+  - 200 Sekunden Flug mit ULTRA über 2000 Blöcke (vor der Korrektur aus 2.26 gemessen): Der Speicher bleibt bei rund
+    0,5 GB, keine Fehler.
+  - GENHASH wie oben, außerdem für die Seeds 4711 und 99.
+- **Mac, nicht ausprobiert.** Dafür hätte das Programm Bildschirm, Maus oder Lautsprecher des Rechners übernehmen müssen,
+  oder das Gerät fehlte:
+  - ob das Spiel nach dem Start aus dem Finder gleich losläuft. Bei einem Start des fertigen Programms aus dem Terminal kam
+    das Fenster nach vorn und das Programm wurde das aktive; was das Spiel dann zeigte, ist nicht festgehalten. Bei einem
+    früheren Start über `open` ließ macOS das Programm nicht nach vorn; ohne Fokus wartet das Spiel wie vorgesehen
+    (schwarzes Fenster, bis man es anklickt).
+  - eine echte Maus und eine echte Tastatur (die Eingaben kamen aus dem Testprogramm), das Verstecken und Festhalten des
+    Mauszeigers, Vollbild, ob Größe und Lage des Fensters für den nächsten Start bleiben.
+  - hörbarer Ton, die Dialoge Sichern unter und Öffnen, ein Controller, Mehrspieler (nur übersetzt).
+  - ein Mac mit Intel-Prozessor, macOS 12 bis 15.
+  - R (essen, gießen) und X (aussteigen) auf dem Mac.
+- **Workflow: auf dem Mac durchgelaufen, auf GitHub noch nicht.** Die Schritte von `zip-zu-mac.yml` vom Entpacken der ZIP
+  bis zum fertigen Abbild liefen auf dem Mac so, wie sie im Workflow stehen (mit bash 3.2 und nur den Programmen des
+  Systems): Electron v43.8.9 für beide Prozessortypen geladen (124 und 128 MB), beide Prüfsummen stimmen, die Bibliotheken
+  herausgeholt und zusammengefügt, Programm und Abbild gebaut. Nicht gelaufen sind die beiden Schritte, die das Release auf
+  GitHub brauchen (ZIP holen, Abbild anhängen), und der Rechner von GitHub selbst: Übersetzt und gebunden wurde hier mit den
+  Command Line Tools 26 und zusätzlich gegen die SDKs von macOS 13.3, 14.4 und 15.4, jeweils ohne Warnung; der Compiler auf
+  GitHub kann ein anderer sein. Die Wiederholung beim Erzeugen des Abbilds ist mit einem Stellvertreter für `hdiutil`
+  geprüft, der zweimal bzw. immer scheitert.
+- **Bibliotheken aus dem Electron-Paket** (ANGLE 2.1.28051): Mit ihnen lief das Spiel wie mit denen aus Visual Studio Code
+  (gleiche Electron-Version, von Microsoft gebaut), mit denen die Prüfungen oben liefen: Hauptmenü, Testbühne mit
+  RAYTRACING AUS, AN und ULTRA bei 60 Bildern je Sekunde, kein GL-Fehler. Die Bilder sind gleich: Helligkeit auf die
+  Nachkommastelle gleich, Unterschied zwischen beiden Fassungen so groß wie der zwischen zwei Bildern nacheinander (0,2 bis
+  0,35 von 255; ohne das zurückgeworfene Licht 0,003), gleiches Maß an Unruhe (0,21 bis 0,29). Die Fassung für Intel lief
+  über Rosetta, GENHASH ist gleich. Der Spielcode im Programm ist bei beiden Fassungen Byte für Byte derselbe.
+- **Android, geprüft** im Emulator (frisch angelegtes Gerät): Entwickler-Build und Release-APK 2.27, also mit der
+  Korrektur aus 2.26. Die vier GENHASH-Zeilen von `tools/dev/bench.sh` und die für den Seed 20261219 stimmen mit den
+  früheren Versionen überein. Welt anlegen und laden, RAYTRACING ULTRA aktiv bei 60 Bildern je Sekunde, die Knöpfe zum
+  Antippen sind da, E öffnet das Inventar, HOME und zurück, keine Fehlermeldungen. Nicht auf einem Handy.
+- **Xbox:** nicht gebaut. Am gemeinsamen Code betrifft sie nur `touchHud()` (dort weiter der feste Wert `kTouchUi`) und die
+  ausgeblendete Handbuch-Seite.
+
 ## 2.26 – 21.12.2026
 
 ### RAYTRACING: ULTRA

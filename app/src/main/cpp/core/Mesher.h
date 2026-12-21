@@ -520,6 +520,17 @@ inline uint32_t texHash(int x, int y, int z, int f) {
 // - Laub und Wasser: Fläche nur zu Luft/Wasser; Wasseroberfläche liegt 0,1 unter der Blockkante.
 // - Weiche Ecken-Verdunklung (Ambient Occlusion) an festen Blöcken, Himmelslicht für Höhlen/Überhänge.
 // Alle Nachbarabfragen laufen über eine lokale Kopie (Chunk + 1 Block Rand), daher schnell.
+// ab 2.29 Einstellung WIND: Kacheln des Laubs (ihre Flächen wiegen sich im Wind, siehe WORLD_VS)
+inline bool tileIsLeaf(int t) {
+    static const std::vector<uint8_t> T = [] {
+        std::vector<uint8_t> v(size_t(ATLAS_N) * ATLAS_N, 0);
+        for (int b = 0; b < 256; ++b)
+            if (isLeaves(uint8_t(b)))
+                for (int f = 0; f < 6; ++f) { const int tt = tileFor(uint8_t(b), f); if (tt >= 0 && tt < int(v.size())) v[size_t(tt)] = 1; }
+        return v;
+    }();
+    return t >= 0 && t < int(T.size()) && T[size_t(t)] != 0;
+}
 // ab 1.79: Kacheln, auf denen leuchtende Pixel liegen können (Erze, Leuchtpilz, Hut der Großpilze)
 inline bool tileMayGlow(int t) {
     static const std::vector<uint8_t> T = [] {
@@ -818,6 +829,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     const int ox = c.cx * CX, oz = c.cz * CZ;
     static_assert(CY == Mesh::SECTIONS * 16, "Abschnitte passen nicht zur Welthöhe");
     m.mask = secMask;
+    std::vector<uint8_t> wind;  // ab 2.29: Wind je Ecke (0 = bewegt sich nicht, 1 = Spitze einer Pflanze, 2 = Laub, 3 = Spitze einer zwei Blöcke hohen Pflanze), in Bit 6-7 der Lichtfarbe
     std::vector<uint8_t> wdep;  // ab 1.79: Wassertiefe je Wasser-Ecke (0 = kein Wasser, 1..7 = 0..6 Blöcke Wasser darunter), in Bit 5-7 der Lichtfarbe
 #ifdef DVH_OKTA
     // ---------- Stumpfhollow: abgestumpfte Oktaeder statt Würfel (Geometrie und Begriffe: Okta.h) ----------
@@ -1151,6 +1163,11 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     // hängende Ranken und Kristalle)
                     const bool rooted = b != COBWEB_B && b != VIOLET_VINE_B && b != SULFUR_CRYSTAL_B && y > 0 && opaque(P(x, y - 1, z));
                     const float plantFoot = rooted ? 0.62f : 1.f;
+                    // ab 2.29 Wind: Gras, Setzlinge, Baumwolle und Gemüse wiegen sich an der Spitze, der Fuß steht fest. Die obere
+                    // Hälfte der Baumwolle bewegt sich unten wie die Spitze der unteren und oben weiter. Pilze, Spinnweben,
+                    // Ranken und Kristalle bewegen sich nicht.
+                    const bool sways = b != COBWEB_B && b != VIOLET_VINE_B && b != SULFUR_CRYSTAL_B && b != MUSHROOM_B;
+                    const uint8_t windTop = !sways ? 0 : (b == COTTON_UPPER ? 3 : 1), windBot = (sways && b == COTTON_UPPER) ? 1 : 0;
                     auto plane = [&](float ax, float az, float bx, float bz) {
                         for (int side = 0; side < 2; ++side) {  // Vorder- und Rückseite (gegenläufige Reihenfolge)
                             const float sx = side ? bx : ax, sz = side ? bz : az, ex = side ? ax : bx, ez = side ? az : bz;
@@ -1160,6 +1177,10 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                             m.vertices.push_back({ex, y1, ez, u1, v0, shadeS, tvS, shadeS});
                             m.vertices.push_back({ex, y0, ez, u1, v1, shadeS * plantFoot, tvS, shadeS});
                             m.indices.insert(m.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+                            if (windTop | windBot) {
+                                wind.resize(m.vertices.size(), 0);
+                                wind[base] = wind[base + 3] = windBot; wind[base + 1] = wind[base + 2] = windTop;
+                            }
                         }
                     };
                     const size_t v0i = m.vertices.size();
@@ -1663,9 +1684,13 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
     wdep.resize(m.wvertices.size(), 0);
     for (size_t k = 0; k < m.wvertices.size(); ++k) if (wdep[k]) m.wvertices[k].lampC += 32.f * float(wdep[k]);  // ab 1.79 Wassertiefe
     // ab 1.79: Flächen, deren Kachel leuchtende Pixel haben kann, bekommen Bit 5 der Lichtfarbe (nur sie lesen die Leuchtmaske)
+    // ab 2.29: Ecken, die sich im Wind bewegen dürfen, bekommen Bit 6 und 7 (Pflanzen: oben gemerkt; Laub: nach der Kachel)
+    wind.resize(m.vertices.size(), 0);
     for (size_t k = 0; k + 3 < m.vertices.size(); k += 4) {
         const float cu = (m.vertices[k].u + m.vertices[k + 2].u) * 0.5f, cv = (m.vertices[k].v + m.vertices[k + 2].v) * 0.5f;
         const int t = int(cu * ATLAS_N) + int(cv * ATLAS_N) * ATLAS_N;
         if (tileMayGlow(t)) for (size_t q = k; q < k + 4; ++q) m.vertices[q].lampC += 32.f;
+        if (tileIsLeaf(t)) for (size_t q = k; q < k + 4; ++q) wind[q] = 2;
     }
+    for (size_t k = 0; k < m.vertices.size(); ++k) if (wind[k]) m.vertices[k].lampC += 64.f * float(wind[k]);
 }

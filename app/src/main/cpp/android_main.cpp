@@ -93,6 +93,19 @@ EGLDisplay dvhUwpEglDisplay();  // ab 2.17 Xbox: Direct3D 11 über ANGLE (xbox/s
 double dvhUwpRefreshHz();          // ab 2.18 Bildwiederholrate des Fernsehers (60, 120 ...)
 ANativeWindow* dvhUwpPlainWindow();  // ab 2.18 das CoreWindow ohne Größenvorgabe (falls 4K nicht geht)
 #endif
+#if defined(DVH_MAC)
+// ab 2.27 Mac (Ordner mac/, siehe mac/compat/README.md): Gegenstücke aus mac/src
+EGLDisplay dvhMacEglDisplay();   // Metal über ANGLE (MacApp.mm)
+double dvhMacRefreshHz();        // Bildwiederholrate des Bildschirms, auf dem das Fenster liegt
+bool dvhMacWorldFile(bool exportIt, const char* path, const char* name);  // Welt sichern unter ... bzw. öffnen ... (Dialoge von macOS)
+int dvhMacTextKey(int code);     // Taste beim Schreiben nach der Tastaturbelegung (z. B. Y und Z einer deutschen Tastatur)
+void dvhMacPlayState(bool inPlay);            // einmal je Bild: wird gerade gespielt (dann darf die Maus gefangen sein)?
+bool dvhMacMouseCaptured();                   // die Maus ist gefangen (umsehen ohne Zeiger)
+bool dvhMacMouseLook(float* dx, float* dy);   // Bewegung der gefangenen Maus seit dem letzten Aufruf
+int dvhMacTakeMouseNote();                    // 1 = gerade gefangen, 2 = gerade freigegeben (für den Hinweis), sonst 0
+long dvhMacRssMb();              // belegter Arbeitsspeicher des Spiels (MacPlatform.cpp)
+long dvhMacMemTotalMb();         // Arbeitsspeicher des Macs
+#endif
 
 namespace {
 
@@ -232,6 +245,10 @@ uniform float u_water;   // ab 1.79 1 = Wasser-Durchgang
 uniform float u_emitAll; // ab 1.79 1 = Leuchtmaske immer lesen (Tiere, Teilchen)
 uniform float u_camOpen; // ab 1.79 1 = Kamera draußen
 uniform vec3 u_org;      // ab 1.99 Ursprung der Zeichenkoordinaten in der Welt (für die Chunk-Maske der Überblendung)
+// ab 2.29 Einstellung WIND: x = Stärke (0 = aus), y = Zeit in Sekunden, zw = Richtung, in die der Wind weht. Welche Ecken sich
+// bewegen dürfen, steht in Bit 6 und 7 von a_lamp.y (core/Mesher.h): 1 = Spitze einer Pflanze, 2 = Laub, 3 = Spitze einer
+// zwei Blöcke hohen Pflanze. Bit 5 heißt weiter: die Kachel kann leuchten.
+uniform vec4 u_wind;
 out vec2 v_uv;
 out vec3 v_light;  // ab 1.66: fertiges Licht je Ecke (die Rechnung samt pow lief bis 1.65 für jedes Pixel)
 out float v_fog;
@@ -264,13 +281,30 @@ vec3 skyDir(vec3 d) {
 void main() {
     vec3 p = a_pos * u_posScale + u_posOff;
     v_ao = a_ao;
+    float flag = floor(a_lamp.y / 32.0 + 0.01);
+    if (u_wind.x > 0.0 && u_water < 0.5 && flag > 1.5) {  // ab 2.29 WIND
+        float kind = floor(flag * 0.5 + 0.01);
+        vec2 wp = p.xz + u_org.xz;
+        // Böen: eine langsame Welle, die mit dem Wind über das Land zieht; darauf wiegt sich jede Pflanze ein wenig für sich.
+        // Alles hängt nur von der Lage in der Welt ab: Ecken, die aufeinanderliegen, bewegen sich gleich (keine Risse im Laub).
+        float gust = (0.5 + 0.5 * sin(dot(wp, u_wind.zw) * 0.11 - u_wind.y * 0.9)) *
+                     (0.6 + 0.4 * sin(dot(wp, vec2(-u_wind.w, u_wind.z)) * 0.07 + u_wind.y * 0.23));
+        float ph = wp.x * 1.7 + wp.y * 2.3;
+        vec2 sway = u_wind.zw * (0.25 + gust) + vec2(sin(u_wind.y * 2.6 + ph), cos(u_wind.y * 2.1 + ph * 1.3)) * 0.35;
+        // (unter freiem Himmel voll, in Höhlen nicht: dort weht kein Wind)
+        float k = u_wind.x * smoothstep(0.25, 0.60, a_sky);
+        if (kind > 1.5 && kind < 2.5) {  // Laub: die Krone wiegt sich leicht, dazu zittert jede Ecke ein wenig
+            p.xz += (sway * 0.035 + vec2(sin(u_wind.y * 1.7 + wp.x * 0.9 + p.y * 1.1), sin(u_wind.y * 1.4 + wp.y * 0.8 + p.y * 0.7)) * 0.018) * k;
+            p.y += sin(u_wind.y * 1.9 + wp.x * 1.3 + wp.y * 1.1) * 0.012 * k;
+        } else p.xz += sway * ((kind < 1.5 ? 0.085 : 0.15) * k);
+    }
     gl_Position = u_mvp * vec4(p, 1.0);
     v_uv = a_uv;
-    float flag = floor(a_lamp.y / 32.0 + 0.01);
     // Wasser: tiefes Wasser dunkler (Faktor fürs Licht) und dichter (Faktor für die Deckkraft); sonst beides 1
     float d = (u_water > 0.5 && flag > 0.5) ? clamp((flag - 1.0) / 6.0, 0.0, 1.0) : 0.0;
     float wet = (u_water > 0.5 && flag > 0.5) ? 1.0 : 0.0;
-    float glow = (u_water < 0.5 && (u_emitAll > 0.5 || flag > 0.5)) ? 2.0 : 1.0;
+    // (ab 2.29 nur Bit 5 der Lichtfarbe: die Bits darüber gehören dem Wind)
+    float glow = (u_water < 0.5 && (u_emitAll > 0.5 || flag - 2.0 * floor(flag * 0.5) > 0.5)) ? 2.0 : 1.0;
     // zw ab 1.99 Weltlage (Chunk-Maske). ab 2.01 ein Hauch von der Kamera weg: eine Wand, die genau auf einer Chunkgrenze steht,
     // gehört so eindeutig zur Säule dahinter (vorher entschied die Rundung je Pixel, und die Wand flimmerte beim Bewegen)
     v_ext = vec4(max(smoothstep(0.18, 0.62, a_sky), u_camOpen), wet > 0.5 ? mix(0.82, 1.18, d) : glow, p.xz + u_org.xz + sign(p.xz - u_cam.xz) * 0.03);
@@ -328,6 +362,10 @@ void main() {
 
 static_assert(ATLAS_N == 64, "WORLD_FS rechnet mit 64 Kacheln je Atlaszeile (u_flowCells)");
 // ab 1.66 schlank: nur noch Textur x Licht (aus dem Vertex-Shader), Färbung und Nebel
+// Der Microsoft-Compiler (Xbox-Fassung) nimmt eine Zeichenkette nur bis 16380 Bytes am Stück (Fehler C2026). Der Shader
+// steht deshalb in mehreren Stücken hintereinander, die der Compiler zu einer Zeichenkette zusammenfügt: `)" R"(` am Anfang
+// einer Zeile beendet ein Stück und beginnt das nächste und gehört nicht zum Shader. Ob wieder ein Stück zu lang geworden
+// ist, prüft xbox/zeichenketten-pruefen.py.
 const char* WORLD_FS = R"(#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -341,6 +379,13 @@ uniform float u_alpha;
 uniform vec3 u_tint;  // Färbung (Tiere: rot nach einem Treffer, grün bei Gift); sonst 1
 uniform float u_fade;   // ab 1.55: neue Chunks blenden aus der Himmelsfarbe ein (0 = unsichtbar, 1 = voll da)
 uniform float u_cut;     // ab 1.79 Alpha-Schwelle (sonst 0,5; weiche Schatten fast 0)
+// ab 2.28 Einstellung GLUEHEN: 1 = die Deckkraft im Bild trägt, wie stark der Bildpunkt selbst leuchtet (ATMO_PRE_FS):
+// 1 = gar nicht, 0,7 bis 0,4 = er leuchtet (0,4 = voll); 0 bis 0,3 steht für die Scheibe von Sonne oder Mond (ATMO_SUN_FS:
+// 0 = frei zu sehen, 0,3 = ganz hinter Wolken).
+// Nur in den Durchgängen ohne Mischen (Blöcke). Alles, was danach deckend gezeichnet wird, schreibt wieder 1; halb
+// Durchsichtiges (Wasser, Wolken, Regen) lässt nicht Leuchtendes über 0,75.
+uniform float u_emitA;
+uniform vec2 u_lavaCell;  // (Kachel der Lava: sie ist durch ihr eigenes Licht hell und liest die Leuchtmaske nicht)
 uniform float u_under;   // ab 1.79 1 = Kamera unter Wasser
 uniform float u_time;
 uniform vec3 u_caveFog;  // ab 1.79 Nebelfarbe unter der Erde
@@ -510,7 +555,7 @@ float rtSunLit(vec3 rp, vec3 n, bool axis) {
 // zur für dieses Pixel stärksten Quelle in der Nähe. Leuchten mehrere Quellen ähnlich stark, hellen die anderen den Schatten
 // auf (Anteil e1 / es); auch im vollen Schatten bleibt ein Rest (das Blocklicht geht um Ecken). Flächen, die von der Quelle
 // weg zeigen, sind ebenfalls dunkler.
-float rtLightVis(vec3 rp, vec3 nrm) {
+)" R"(float rtLightVis(vec3 rp, vec3 nrm) {
     float e1 = 0.0, es = 0.0;
     vec4 L = vec4(0.0);
     for (int i = 0; i < 16; ++i) {
@@ -680,6 +725,30 @@ vec3 rtSky(vec3 d) {
     return mix(c, u_glow, clamp(g + band * (0.4 + 0.6 * s), 0.0, 0.92));
 }
 /*RTX_WATER*/
+#ifdef DVH_FAR
+// ab 2.31: Was die Stelle rp des Wassers (Höhe wy) in Richtung d von der fernen Landschaft spiegelt: rgb = Farbe ohne Licht,
+// schon mit der Deckkraft malgenommen, a = Deckkraft. Liegt das Wasser auf der Höhe des Fernbilds (u_farPlane), wird es
+// dort gelesen, wohin die Spiegelrichtung zeigt (u_farX, u_farY, u_farL: Richtung -> Stelle im Bild); sonst (ein Teich auf
+// anderer Höhe) sucht der Strahl selbst.
+uniform mediump sampler2D u_farBuf;
+uniform vec3 u_farX, u_farY, u_farL;
+uniform float u_farPlane;
+vec4 farWater(vec3 rp, float wy, vec3 d, float camD) {
+    if (u_farP.z <= 0.0) return vec4(0.0);
+    if (abs(wy - u_farPlane) < 0.5) {
+        vec3 v = vec3(d.x, -d.y, d.z);
+        float f = dot(v, u_farL);
+        if (f > 1e-3) return textureLod(u_farBuf, clamp(vec2(dot(v, u_farX), dot(v, u_farY)) / f + 0.5, 0.0, 1.0), 0.0);
+    }
+    vec3 col;
+    float sh, k;
+    float t = farTrace(rp, d, col, sh, k);
+    if (t < 0.0) return vec4(0.0);
+    float fg = clamp((camD + t) / max(u_fogEnd, 1.0), 0.0, 1.0);
+    float a = k * (1.0 - fg * fg);
+    return vec4(col * sh * a, a);
+}
+#endif
 #endif
 #endif
 void main() {
@@ -718,7 +787,7 @@ void main() {
     if (u_water > 0.5 && sp == 0.0 && all(equal(cell, u_waterCell))) {  // ab 2.16 stehendes Wasser lebendiger
         vec3 wn = cross(dFdx(v_rp), dFdy(v_rp));
         if (abs(wn.y) > 0.7 * length(wn)) {  // nur die Oberfläche (ab 2.21 auch, wo sie schräg zwischen zwei Höhen verläuft)
-            vec2 tq = mod(floor(v_wp.xz * 16.0), 1600.0) + 0.5;  // Texel; das Rauschgitter wiederholt sich alle 100 Blöcke nahtlos
+)" R"(            vec2 tq = mod(floor(v_wp.xz * 16.0), 1600.0) + 0.5;  // Texel; das Rauschgitter wiederholt sich alle 100 Blöcke nahtlos
             float tm = u_time;
             float n1 = wNoise(tq * 0.1 + vec2(tm * 0.30, tm * 0.11), 160.0);
             float n2 = wNoise(tq * 0.15 - vec2(tm * 0.09, tm * 0.27), 240.0);
@@ -815,9 +884,11 @@ void main() {
         }
     }
 #endif
+    float emA = 0.0;
     if (v_ext.y > 1.5) {  // leuchtet, ohne Licht auszusenden
         float em = texture(u_emit, v_uv).r;
         lit = max(lit, vec3(em));
+        emA = em;
 #ifdef DVH_SHD
         shM *= 1.0 - em; shB *= 1.0 - em;  // (was selbst leuchtet, dunkelt ein Schatten nicht ab)
 #endif
@@ -854,7 +925,15 @@ void main() {
         }
         if (rtK > 0.0 && u_rtx > 0.5) {
             // ab 2.24 ULTRA: der gespiegelte Strahl sieht alles (Formen, Pflanzen, Tiere, Spieler, Wolken)
-            vec3 refl = rtxReflect(v_rp + vec3(0.0, 0.02, 0.0), rtDir, lit, distance(v_rp, u_cam), v_ext.x);
+            bool rMiss;
+            vec3 refl = rtxReflectNear(v_rp + vec3(0.0, 0.02, 0.0), rtDir, lit, distance(v_rp, u_cam), v_ext.x, rMiss);
+#ifdef DVH_FAR
+            if (rMiss && v_ext.x > 0.02) {  // ab 2.31: jenseits der Blockdaten die ferne Landschaft (farWater)
+                vec4 fw4 = farWater(v_rp + vec3(0.0, 0.02, 0.0), v_wp.y, rtDir, distance(v_rp, u_cam));
+                float fs = min(v_ext.x * 4.0, 1.0);
+                refl = refl * (1.0 - fw4.a * fs) + fw4.rgb * lit * fs;
+            }
+#endif
             float fresFar = fres * (1.0 - rtK);
             c = mix(c, v_fogC * max(lit.g, 0.25), fresFar * 0.4);
             a = mix(a * 0.92, min(1.0, a + 0.12), fresFar);
@@ -878,6 +957,13 @@ void main() {
                 float day = clamp(u_sunDir.y * 6.0, 0.0, 1.0), night = clamp(-u_sunDir.y * 6.0, 0.0, 1.0);
                 refl = skyR + v_ext.x * (vec3(1.0, 0.93, 0.78) * 1.4 * day * pow(max(dot(rtDir, u_sunDir), 0.0), 220.0) +
                                          vec3(0.75, 0.82, 1.0) * 0.5 * night * pow(max(dot(rtDir, -u_sunDir), 0.0), 260.0));
+#ifdef DVH_FAR
+                if (v_ext.x > 0.02) {  // ab 2.31: jenseits der Blockdaten spiegelt die ferne Landschaft, nicht mehr nur der Himmel
+                    vec4 fw4 = farWater(v_rp + vec3(0.0, 0.02, 0.0), v_wp.y, rtDir, distance(v_rp, u_cam));
+                    float fs = min(v_ext.x * 4.0, 1.0);
+                    refl = refl * (1.0 - fw4.a * fs) + fw4.rgb * lit * fs;
+                }
+#endif
             }
             float fresFar = fres * (1.0 - rtK);
             c = mix(c, v_fogC * max(lit.g, 0.25), fresFar * 0.4);
@@ -902,6 +988,10 @@ void main() {
     }
     float fogK = max(fg, 1.0 - u_fade);
     vec3 fin = mix(c, fogC, fogK);
+    if (u_emitA > 0.5) {  // ab 2.28
+        if (all(equal(cell, u_lavaCell))) emA = 1.0;
+        a = emA > 0.004 ? 0.70 - 0.30 * emA * (1.0 - fogK) : 1.0;
+    }
     o_color = vec4(fin, a);
 #ifdef DVH_SHD
     // Der Schatten nimmt nur vom Licht der Fläche, nicht vom Nebel davor: Anteil der Fläche an der fertigen Farbe (Helligkeit)
@@ -986,6 +1076,338 @@ void main() {
 }
 )";
 
+// ab 2.28 vier Einstellungen unter GRAFIK, jede für sich schaltbar (Vorgabe AUS): GLUEHEN, FILMLOOK, LICHTFARBEN, NEBEL.
+// Die ersten beiden wirken beim Übertragen des fertigen Weltbilds auf den Bildschirm:
+//   GLUEHEN: Was sehr hell ist oder selbst leuchtet (Sonne, Mond, Lava, Lampen, Fackeln, Erzadern, Glanzlichter auf dem
+//      Wasser), strahlt in seine Umgebung aus. ATMO_PRE_FS sucht diese Stellen heraus (ein Viertel der Auflösung),
+//      ATMO_DOWN_FS halbiert weiter (jede Stufe ein breiterer Schein), ATMO_UP_FS legt die Stufen von der kleinsten her
+//      wieder zusammen.
+//   FILMLOOK: Farbkurve wie bei einem Film (ATMO_FINAL_FS). Bild und Glühen werden als Lichtmengen zusammengezählt (nicht
+//      als Bildschirmwerte); was über einen Schwellwert hinausgeht, läuft weich aus, statt hart abzuschneiden. Dunkle und
+//      mittlere Töne bleiben, wie sie sind.
+// LICHTFARBEN (warmes Sonnenlicht, kühlere Schatten, eigene Himmelsfarben) steckt in atmoSky und u_atmo der Schatten-
+// Programme, NEBEL in ATMO_FOG_FS weiter unten.
+// Die Zwischenbilder des Glühens speichern die Wurzel aus Lichtmenge / 16: so reichen 8 Bit je Farbe auch im Dunkeln, und es
+// passt bis zum Sechzehnfachen von Weiß hinein (Sonne, Glut im Dunkeln).
+const char* ATMO_PRE_FS = R"(#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D u_tex;       // Bild der Welt; seine Deckkraft trägt das Leuchten (siehe WORLD_FS, u_emitA)
+uniform vec2 u_texel;          // 1 / Größe des Bildes
+uniform vec4 u_thr;            // x = ab dieser Lichtmenge glüht es, y = Breite des Übergangs, z = Verstärkung, w = Verstärkung für selbst Leuchtendes
+uniform vec3 u_ray0, u_rayX, u_rayY;  // Blickrichtung je Bildpunkt (nicht normiert), für die Sonne
+uniform vec4 u_sun;            // xyz = Richtung zur Sonne bzw. zum Mond, w = Stärke ihres Scheins (0 = keiner)
+uniform vec4 u_sunCol;         // rgb = Farbe des Scheins, a = Kosinus des Randes der Scheibe
+out vec4 o_color;
+vec3 pick(vec2 uv) {
+    vec4 c = texture(u_tex, uv);
+    vec3 l = c.rgb * c.rgb;
+    // Rot zählt voll, Grün und Blau weniger: Glut und Feuer glühen, der blaue Himmel und Wiesen nicht
+    float br = max(l.r, max(l.g * 0.85, l.b * 0.55));
+    // was selbst leuchtet (Lava, Erzadern, Leuchtpilze), steht in der Deckkraft des Bildes (WORLD_FS, u_emitA): auch wenn es
+    // im Bild gar nicht hell ist, glüht es
+    float glow = c.a > 0.35 ? clamp((0.70 - c.a) * (1.0 / 0.30), 0.0, 1.0) : 0.0;
+    return l * (u_thr.z * smoothstep(u_thr.x, u_thr.x + u_thr.y, br) + u_thr.w * glow);
+}
+void main() {
+    // vier Proben, jede mittelt 2 x 2 Bildpunkte: zusammen die 4 x 4 Bildpunkte, für die dieser Viertel-Bildpunkt steht.
+    // Einzelne sehr helle Punkte zählen weniger, sonst flackert ihr Schein, wenn sie beim Bewegen über die Bildpunkte wandern.
+    vec3 a = pick(v_uv + u_texel * vec2(-1.0, -1.0)), b = pick(v_uv + u_texel * vec2(1.0, -1.0));
+    vec3 c = pick(v_uv + u_texel * vec2(-1.0, 1.0)), d = pick(v_uv + u_texel * vec2(1.0, 1.0));
+    float wa = 1.0 / (1.0 + max(a.r, max(a.g, a.b))), wb = 1.0 / (1.0 + max(b.r, max(b.g, b.b)));
+    float wc = 1.0 / (1.0 + max(c.r, max(c.g, c.b))), wd = 1.0 / (1.0 + max(d.r, max(d.g, d.b)));
+    vec3 s = (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);
+    if (u_sun.w > 0.0) {  // die Scheibe von Sonne oder Mond, wo sie zu sehen ist: viel heller als Weiß
+        vec2 px = v_uv / u_texel;
+        vec3 rd = normalize(u_ray0 + u_rayX * px.x + u_rayY * px.y);
+        float cs = dot(rd, u_sun.xyz);
+        if (cs > u_sunCol.a - 0.004) {
+            // sichtbar ist sie, wo ATMO_SUN_FS sie markiert hat (Deckkraft 0, hinter Wolken bis 0,3): nicht hinter Bergen,
+            // Bäumen und der Hand, hinter Wolken schwächer
+            float open = clamp((0.30 - texture(u_tex, v_uv).a) * (1.0 / 0.30), 0.0, 1.0);
+            s += u_sunCol.rgb * (u_sun.w * open * smoothstep(u_sunCol.a - 0.004, u_sunCol.a, cs));
+        }
+    }
+    o_color = vec4(sqrt(min(s * 0.0625, vec3(1.0))), 1.0);
+})";
+
+const char* ATMO_DOWN_FS = R"(#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D u_tex;
+uniform vec2 u_texel;  // 1 / Größe der Quelle
+out vec4 o_color;
+vec3 rd(vec2 uv) { vec3 v = texture(u_tex, uv).rgb; return v * v; }
+void main() {
+    vec3 s = rd(v_uv) * 4.0 + rd(v_uv + u_texel * vec2(-1.0, -1.0)) + rd(v_uv + u_texel * vec2(1.0, -1.0)) +
+             rd(v_uv + u_texel * vec2(-1.0, 1.0)) + rd(v_uv + u_texel * vec2(1.0, 1.0));
+    o_color = vec4(sqrt(s * 0.125), 1.0);
+})";
+
+const char* ATMO_UP_FS = R"(#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D u_tex;   // die kleinere (breitere) Stufe
+uniform sampler2D u_tex2;  // diese Stufe
+uniform vec2 u_texel;      // 1 / Größe der kleineren Stufe
+uniform vec2 u_k;          // Gewichte: kleinere Stufe, diese Stufe
+out vec4 o_color;
+vec3 rd(vec2 uv) { vec3 v = texture(u_tex, uv).rgb; return v * v; }
+void main() {
+    vec3 s = (rd(v_uv + u_texel * vec2(-0.5, -0.5)) + rd(v_uv + u_texel * vec2(0.5, -0.5)) +
+              rd(v_uv + u_texel * vec2(-0.5, 0.5)) + rd(v_uv + u_texel * vec2(0.5, 0.5))) * 0.25;
+    vec3 t = texture(u_tex2, v_uv).rgb;
+    o_color = vec4(sqrt(min(s * u_k.x + t * t * u_k.y, vec3(1.0))), 1.0);
+})";
+
+const char* ATMO_FINAL_FS = R"(#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D u_tex;    // Bild der Welt
+uniform sampler2D u_bloom;  // Glühen (ein Viertel der Auflösung)
+uniform vec3 u_gain;        // Farbkurve der Einstellung KONTRAST wie in BLIT_FS
+uniform vec3 u_off;
+uniform float u_gammaInv;
+uniform vec4 u_film;        // x = Stärke des Glühens (0 = ohne GLUEHEN), y = Belichtung, z = ab hier läuft Helles weich aus (1 = ohne FILMLOOK), w = Farbsättigung
+out vec4 o_color;
+void main() {
+    vec3 c = texture(u_tex, v_uv).rgb;
+    vec3 b = texture(u_bloom, v_uv).rgb;
+    vec3 l = c * c * u_film.y + b * b * (16.0 * u_film.x);
+    // Schulter: bis u_film.z unverändert, darüber nähert sich jede Farbe dem vollen Wert, ohne ihn zu erreichen. Sehr helle
+    // farbige Stellen werden dabei heller und blasser (Glut geht von Rot über Orange nach Gelbweiß).
+    float k = u_film.z;
+    if (k < 0.999) {
+        vec3 hi = k + (1.0 - k) * (1.0 - exp(-max(l - k, 0.0) / (1.0 - k)));
+        l = mix(l, hi, step(vec3(k), l));
+    }
+    float g = dot(l, vec3(0.2126, 0.7152, 0.0722));
+    l = max(mix(vec3(g), l, u_film.w), 0.0);
+    c = sqrt(l);
+    // feines Raster gegen Stufen in dunklen Verläufen (ein halber Schritt von 8 Bit)
+    float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    c += (n - 0.5) * (1.0 / 255.0);
+    c = clamp(min(c * (vec3(1.0) + u_gain), 1.0) - u_off, 0.0, 1.0);
+    o_color = vec4(pow(c, vec3(u_gammaInv)), 1.0);
+})";
+
+// ab 2.28 GLUEHEN: Die Scheibe von Sonne bzw. Mond markieren, wo sie zu sehen ist (freier Himmel): Deckkraft 0. Läuft nach
+// der Welt und vor der Hand (die Hand löscht die Tiefe und überdeckt mit ihrer eigenen Deckkraft, was sie verdeckt). Das
+// Glühen (ATMO_PRE_FS) strahlt nur von den markierten Bildpunkten aus.
+const char* ATMO_SUN_FS = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D u_gDepth;
+uniform mediump sampler2D u_cloudBuf;  // ab 2.29 WOLKEN: REALISTISCH (ATMO_CLOUD_FS); a = Durchlass
+uniform vec4 u_cloudK;                 // x = 1: es gibt diese Wolken, zw = 1 / Größe des Weltbilds
+uniform vec3 u_ray0, u_rayX, u_rayY;
+uniform vec4 u_sun;  // xyz = Richtung zur Scheibe, w = Kosinus ihres Randes
+// ab 2.29 zwei Durchgänge. u_disc.a >= 0: die Scheibe der Sonne zeichnen (rgb = Farbe, a = Deckkraft; rund und hell, statt der
+// gezeichneten Kachel, deren gelber Rand als Ring um das Glühen stand; die Wolken legt ATMO_FOG_FS danach darüber).
+// u_disc.a < 0: markieren (nur die Deckkraft des Bildes): 0 = frei, hinter Wolken entsprechend mehr, bis 0,3.
+uniform vec4 u_disc;
+out vec4 o_color;
+void main() {
+    if (texelFetch(u_gDepth, ivec2(gl_FragCoord.xy), 0).r < 0.99999) discard;
+    vec3 rd = normalize(u_ray0 + u_rayX * gl_FragCoord.x + u_rayY * gl_FragCoord.y);
+    float cs = dot(rd, u_sun.xyz);
+    if (cs < u_sun.w - 0.0008) discard;
+    if (u_disc.a < 0.0) {
+        float tc = u_cloudK.x > 0.5 ? texture(u_cloudBuf, gl_FragCoord.xy * u_cloudK.zw).a : 1.0;
+        o_color = vec4(0.0, 0.0, 0.0, 0.30 * (1.0 - tc));
+    } else o_color = vec4(u_disc.rgb, u_disc.a * smoothstep(u_sun.w - 0.0008, u_sun.w + 0.0004, cs));
+})";
+
+// ab 2.29 Einstellung WOLKEN: REALISTISCH. Statt der flachen Kästen (core/Clouds.h) eine 14 Blöcke dicke Schicht aus weichen
+// Wolken über der Baugrenze: unten flach, oben bauschig, von Sonne bzw. Mond beschienen, mit Schatten in sich selbst und
+// hellem Rand gegen das Licht. Wo Wolken stehen, sagt dieselbe Karte aus Wolkenzellen, aus der die Kästen gebaut werden und
+// aus der mit ULTRA die Wolkenschatten kommen (u_cells, weich gelesen); ein umlaufendes Rauschen (u_noise) gibt die Buckel und
+// Fransen. Je Viertel-Bildpunkt geht der Blickstrahl in 14 Schritten durch die Schicht; je Schritt zwei Proben Richtung Licht.
+// Ausgabe: rgb = Licht der Wolken (schon mit ihrer Deckkraft), a = Durchlass. ATMO_FOG_FS legt sie auf den Himmel.
+const char* ATMO_CLOUD_FS = R"(#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform mediump sampler2D u_cells;    // Wolkenzellen, geglättet (128 x 128, umlaufend; 8 Blöcke je Zelle)
+uniform mediump sampler2D u_noise;    // Rauschen (128 x 128, umlaufend)
+uniform vec3 u_ray0, u_rayX, u_rayY;  // Blickstrahl je Bildpunkt des Weltbilds
+uniform vec2 u_gSize;                 // Größe des Weltbilds
+uniform vec3 u_camPos;                // Kamera (Zeichenkoordinaten)
+uniform vec4 u_cloud;                 // xy = Zeichenkoordinaten -> Wolkenraum (Blöcke), z = Wetter (0..1: mehr und dichtere Wolken), w = Unterkante
+uniform vec4 u_cloudB;                // x = Dicke der Schicht, y = Zeit, z = so weit sind Wolken zu sehen, w = Dichte
+uniform vec3 u_sunDir;                // Richtung zu Sonne bzw. Mond
+uniform vec3 u_sunCol, u_ambTop, u_ambBot;
+out vec4 o_color;
+// Dichte am Punkt cp (Wolkenraum; y = Höhe über der Unterkante)
+float dens(vec3 cp) {
+    float h = cp.y / u_cloudB.x;
+    if (h <= 0.0 || h >= 1.0) return 0.0;
+    vec2 q = cp.xz * (1.0 / 96.0) + u_cloudB.y * vec2(0.0022, 0.0009);  // (das Rauschen wandert langsam gegen die Zellen: die Wolken verändern sich im Ziehen)
+    vec4 n = texture(u_noise, q);
+    // die Zellen ein Stück verschoben lesen: so folgen die Ränder nicht dem Raster der Zellen
+    float c = texture(u_cells, (cp.xz + (n.ba - 0.5) * 14.0) * (1.0 / 1024.0)).r;
+    float cov = c + (n.r - 0.5) * 0.50 + u_cloud.z * 0.45;  // so viel Wolke steht hier (Wetter: mehr)
+    // unten flach, oben rund: wo wenig Wolke ist, endet sie tiefer
+    float top = clamp((cov - 0.38) * 2.4, 0.12, 1.0);
+    float d = (cov - 0.52) * 3.2 * smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(top * 0.5, top, h));
+    if (d <= 0.0) return 0.0;
+    // feines Rauschen nagt an Rändern und Oberseite (nimmt nur weg: im freien Himmel entsteht daraus nichts)
+    float n2 = texture(u_noise, q * 3.3 + vec2(h * 0.31, 0.0)).g, n3 = texture(u_noise, q * 8.7 + vec2(0.0, h * 0.53)).r;
+    return clamp(d - (n2 * 0.55 + n3 * 0.25) * (0.35 + 0.65 * h) * 0.9, 0.0, 1.0);
+}
+void main() {
+    vec2 px = v_uv * u_gSize;
+    vec3 rd = normalize(u_ray0 + u_rayX * px.x + u_rayY * px.y);
+    o_color = vec4(0.0, 0.0, 0.0, 1.0);
+    if (abs(rd.y) < 1.0e-4) return;
+    float ta = (u_cloud.w - u_camPos.y) / rd.y, tb = (u_cloud.w + u_cloudB.x - u_camPos.y) / rd.y;
+    float t0 = max(min(ta, tb), 0.0), t1 = min(max(ta, tb), u_cloudB.z);
+    if (t1 <= t0) return;
+    const int N = 14;
+    float dt = (t1 - t0) / float(N);
+    // jeder Bildpunkt setzt seine Proben etwas anders (festes Muster): so entstehen keine Stufen
+    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float cs = max(dot(rd, u_sunDir), 0.0);
+    float cs2 = cs * cs;
+    float ph = 0.62 + 0.85 * cs2 * cs2 * cs2;  // gegen das Licht gesehen leuchtet der Rand
+    float low = 1.0 - smoothstep(0.05, 0.50, u_sunDir.y);  // tief stehende Sonne: ihr Licht trifft die Unterseiten
+    float T = 1.0;
+    vec3 L = vec3(0.0);
+    for (int i = 0; i < N; ++i) {
+        float t = t0 + (float(i) + jit) * dt;
+        vec3 p = u_camPos + rd * t;
+        vec3 cp = vec3(p.x + u_cloud.x, p.y - u_cloud.w, p.z + u_cloud.y);
+        float d = dens(cp);
+        if (d > 0.004) {
+            float sh = exp(-(dens(cp + u_sunDir * 2.5) * 1.1 + dens(cp + u_sunDir * 7.0) * 1.7));
+            float h = cp.y / u_cloudB.x;
+            // dünne Stellen und Ränder sind heller: dort kommt mehr Licht hindurch
+            vec3 col = (u_sunCol * (sh * ph + low * (1.0 - h) * 0.55) + mix(u_ambBot, u_ambTop, h)) * (1.12 - 0.22 * d);
+            float a = (1.0 - exp(-d * dt * u_cloudB.w)) * (1.0 - smoothstep(u_cloudB.z * 0.62, u_cloudB.z, t));
+            L += col * (T * a);
+            T *= 1.0 - a;
+            if (T < 0.03) break;
+        }
+    }
+    o_color = vec4(L, T);
+})";
+
+// ab 2.30: Mittel über 3 x 3 Viertel-Bildpunkte des Wolkenbilds. ATMO_CLOUD_FS versetzt die Proben jedes Bildpunkts nach einem
+// festen Muster (sonst stünden Stufen in den Wolken); dieses Muster war in 2.29 selbst zu sehen, als feines Raster in den
+// Wolken, am deutlichsten an ihren Rändern. Es ist so gebaut, dass je 3 x 3 Nachbarn zusammen alle Versätze gleichmäßig
+// abdecken: gemittelt bleibt davon nichts, und jeder Bildpunkt hat die Güte von neunmal so vielen Proben.
+const char* ATMO_CLOUDBLUR_FS = R"(#version 300 es
+precision highp float;
+uniform mediump sampler2D u_tex;
+out vec4 o_color;
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy), mx = textureSize(u_tex, 0) - 1;
+    vec4 s = vec4(0.0);
+    for (int j = -1; j <= 1; ++j)
+        for (int i = -1; i <= 1; ++i) s += texelFetch(u_tex, clamp(p + ivec2(i, j), ivec2(0), mx), 0);
+    o_color = s * (1.0 / 9.0);
+})";
+
+// ab 2.28 Einstellung NEBEL: Nebel und Dunst in der Luft. Am Boden liegt Nebel, der nach oben schnell dünner wird (morgens dicht, bei
+// Regen und nachts etwas, mittags fast keiner), dazu überall ein Hauch Dunst. Für jeden Bildpunkt steht fest, wie viel davon
+// zwischen Kamera und Fläche liegt (geschlossene Formel, kein Abtasten): so viel vom Bild geht verloren, und so viel Licht
+// streut der Nebel zum Auge: die Farbe des Himmels in dieser Richtung und das Licht von Sonne bzw. Mond, gegen das Licht
+// gesehen am stärksten. Mit RAYTRACING: ULTRA weiß RTX_GI_MAIN zusätzlich, welcher Teil des Nebels vor dem Bildpunkt im
+// Schatten liegt (u_gi.a): Dort fehlt das Sonnenlicht, und zwischen Bäumen, unter Dächern und in Höhleneingängen stehen
+// Lichtstrahlen im Nebel. Ausgabe: rgb = gestreutes Licht, a = Durchlass (gemischt als Bild * a + rgb).
+const char* ATMO_FOG_FS = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D u_gDepth;
+uniform mediump sampler2D u_gi;       // a = Anteil des Nebels vor dem Bildpunkt, den das Licht trifft (ein Viertel der Auflösung)
+uniform mediump sampler2D u_giAux;    // r g = Entfernung je Viertel-Bildpunkt (16 Bit, in 256 Blöcken)
+uniform vec3 u_ray0, u_rayX, u_rayY;  // Blickstrahl je Bildpunkt; sein Anteil in Blickrichtung ist 1
+uniform vec2 u_zNF;
+uniform vec4 u_fog;      // x = Dichte des Bodennebels in Kamerahöhe, y = 1 / Höhe, über die er abnimmt, z = Dichte des Dunstes überall, w = so weit reicht u_gi
+uniform vec4 u_fogB;     // x = 1: u_gi lesen, y = Anteil der Himmelsfarbe, z = Anteil des Lichts von Sonne bzw. Mond
+uniform vec3 u_sunCol;   // Farbe dieses Lichts
+uniform vec3 u_sunDir;   // Richtung zu Sonne bzw. Mond
+uniform vec3 u_beam;     // Farbe der Lichtstrahlen der Stufe ULTRA (0 = keine)
+uniform mediump sampler2D u_cloudBuf;  // ab 2.29 WOLKEN: REALISTISCH (ATMO_CLOUD_FS, ein Viertel der Auflösung)
+uniform vec4 u_cloudK;   // x = 1: Wolken auflegen, y = 1: die Kamera ist über ihrer Unterkante (dann auch vor dem Gelände), zw = 1 / Größe des Weltbilds
+uniform float u_wFogEnd; // Entfernung, in der das Gelände ganz in der Himmelsfarbe aufgeht (u_fogEnd des Welt-Shaders)
+uniform vec3 u_hor, u_zen, u_glow, u_skySun;  // Himmelsfarben wie in SKY_VS
+uniform float u_glowAmt;
+out vec4 o_color;
+vec3 skyDir(vec3 d) {
+    float e = d.y;
+    vec3 c = mix(u_hor, u_zen, smoothstep(0.0, 0.65, max(e, 0.0)));
+    float s = max(dot(d, u_skySun), 0.0);
+    float s2 = s * s, s4 = s2 * s2;
+    float low = 1.0 - smoothstep(0.0, 0.55, abs(e));
+    float g = u_glowAmt * (0.95 * s4 * s4 + 0.45 * s2) * (0.35 + 0.65 * low);
+    float band = u_glowAmt * 0.30 * (1.0 - smoothstep(0.0, 0.22, abs(e)));
+    return mix(c, u_glow, clamp(g + band * (0.4 + 0.6 * s), 0.0, 0.92));
+}
+// so viel Nebel liegt auf dem Weg t in der Richtung mit Steigung dy
+float fogTau(float t, float dy) {
+    float x = dy * t * u_fog.y;
+    float k = abs(x) > 0.002 ? (1.0 - exp(-x)) / x : 1.0 - 0.5 * x;
+    return (u_fog.x * k + u_fog.z) * t;
+}
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    float zb = texelFetch(u_gDepth, p, 0).r;
+    vec3 r = u_ray0 + u_rayX * gl_FragCoord.x + u_rayY * gl_FragCoord.y;
+    float rl = length(r);
+    vec3 vd = r / rl;
+    float zn = zb * 2.0 - 1.0;
+    float lin = 2.0 * u_zNF.x * u_zNF.y / (u_zNF.x + u_zNF.y - zn * (u_zNF.y - u_zNF.x));
+    float d = lin * rl;
+    float tau;
+    // Himmel: der Weg ist unendlich lang, nur der Bodennebel zählt (der Dunst überall steckt schon in der Himmelsfarbe)
+    if (zb >= 0.99999) { d = 1.0e4; tau = min(u_fog.x / max(vd.y * u_fog.y, 1.0e-4), 30.0); }
+    else tau = fogTau(d, vd.y);
+    float T = exp(-tau);
+    float S = 1.0;
+    vec3 beam = vec3(0.0);
+    if (u_fogB.x > 0.5) {
+        // Die vier Viertel-Bildpunkte ringsum, aber vor allem die in ähnlicher Entfernung: Der Wert eines nahen Stamms läuft
+        // nicht auf den fernen Hintergrund über.
+        vec2 qf = (gl_FragCoord.xy - 1.5) * 0.25;
+        ivec2 i0 = ivec2(floor(qf));
+        vec2 fr = qf - vec2(i0);
+        ivec2 qmax = textureSize(u_gi, 0) - 1;
+        float zq = min(lin, 256.0);
+        float ss = 0.0, sw = 0.0;
+        for (int j = 0; j < 2; ++j)
+            for (int i = 0; i < 2; ++i) {
+                ivec2 q = clamp(i0 + ivec2(i, j), ivec2(0), qmax);
+                vec4 a = texelFetch(u_giAux, q, 0);
+                float z = (a.r * 65280.0 + a.g * 255.0) * (256.0 / 65535.0);
+                float w = ((i == 0 ? 1.0 - fr.x : fr.x) * (j == 0 ? 1.0 - fr.y : fr.y) + 0.02) / (1.0 + abs(z - zq) * 0.6);
+                ss += texelFetch(u_gi, q, 0).a * w; sw += w;
+            }
+        // u_gi kennt nur die ersten u_fog.w Blöcke; dahinter gilt der Nebel als beschienen
+        float Sq = ss / sw;
+        float tN = min(d, u_fog.w);
+        float aN = 1.0 - exp(-fogTau(tN, vd.y));
+        float aAll = 1.0 - T;
+        if (aAll > 1.0e-4) S = mix(1.0, Sq, clamp(aN / aAll, 0.0, 1.0));
+        // dazu die Lichtstrahlen der Stufe ULTRA wie bis 2.27: zu sehen, wo Licht und Schatten sich abwechseln (auch ohne Nebel)
+        float cb = max(dot(vd, u_sunDir), 0.0);
+        beam = u_beam * ((1.0 - exp(-Sq * tN * 0.17)) * (1.0 - 0.8 * Sq) * (0.35 + 0.65 * cb * cb * cb));
+    }
+    float cs = max(dot(vd, u_sunDir), 0.0);
+    float cs2 = cs * cs, cs4 = cs2 * cs2;
+    float ph = 0.24 + 0.50 * cs4 * cs4;
+    // ab 2.29: die Wolken liegen hinter dem Nebel (nur vor dem Himmel; über der Schicht auch vor allem darunter)
+    // Gelände am Rand der Sichtweite geht in der Himmelsfarbe auf: So weit es das tut, gehören die Wolken dahinter dazu
+    // (sonst stünde es als Loch in Himmelsfarbe vor den Wolken).
+    vec4 cl = vec4(0.0, 0.0, 0.0, 1.0);
+    if (u_cloudK.x > 0.5) {
+        float fk = clamp(d / max(u_wFogEnd, 1.0), 0.0, 1.0);
+        float w = (zb >= 0.99999 || u_cloudK.y > 0.5) ? 1.0 : fk * fk;
+        if (w > 0.002) {
+            cl = texture(u_cloudBuf, gl_FragCoord.xy * u_cloudK.zw);
+            cl = vec4(cl.rgb * w, mix(1.0, cl.a, w));
+        }
+    }
+    o_color = vec4((skyDir(vd) * u_fogB.y + u_sunCol * (ph * S * u_fogB.z)) * (1.0 - T) + beam + cl.rgb * T, T * cl.a);
+})";
+
 // ab 2.20 Schattenbild (Einstellungen SCHATTEN und RAYTRACING). Bis 2.19 rechnete der Welt-Shader den geworfenen Schatten für
 // jedes Pixel jeder gezeichneten Dreiecksfläche: bei den vielen kleinen Flächen in der Ferne mehrfach je Bildpunkt (die
 // Grafikeinheit rechnet immer in Vierergruppen von Pixeln) und auch für Flächen, die später verdeckt werden. Jetzt:
@@ -1050,6 +1472,7 @@ uniform mediump sampler2D u_gMask;
 uniform mediump sampler2D u_shBuf;
 uniform vec2 u_zNF;
 uniform float u_str;  // Stärke des Schattens (Tageszeit)
+uniform vec4 u_atmo;  // ab 2.28 LICHTFARBEN: rgb = Farbe des direkten Lichts (1 = unverändert), a = so viel kühler die Schatten (0..1)
 out vec4 o_color;
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
@@ -1078,7 +1501,8 @@ void main() {
     vec2 s = ws > 0.001 ? sum / ws : bestS;
     // wie im Welt-Shader: nie ganz schwarz, im Schatten etwas kühler (wie vom blauen Himmel beleuchtet)
     float k = clamp(u_str * s.x * m, 0.0, 0.85);
-    vec3 f = (1.0 - k) * mix(vec3(1.0), vec3(0.93, 0.97, 1.07), min(k * 2.0, 1.0));
+    vec3 f = (1.0 - k) * mix(vec3(1.0), mix(vec3(0.93, 0.97, 1.07), vec3(0.80, 0.91, 1.10), u_atmo.a), min(k * 2.0, 1.0));
+    f *= mix(vec3(1.0), u_atmo.rgb, m * (1.0 - s.x));  // ab 2.28: warmes Licht, wo die Sonne hinkommt
     o_color = vec4(f * (1.0 - s.y * mk.g), 1.0);  // dazu der Schatten im Licht der Lichtquellen: nimmt nur deren Anteil
 })";
 
@@ -1108,6 +1532,7 @@ uniform float u_time;
 uniform vec3 u_caveFog;
 )";
 
+// (in Stücken wegen des Microsoft-Compilers, siehe WORLD_FS)
 const char* RTX_LIB = R"(
 // ---- ab 2.24 RAYTRACING: ULTRA ----
 uniform mediump sampler2D u_rtShape;   // Formen: Spalte = Nummer (core/RayTrace.h, Shapes::table)
@@ -1344,7 +1769,7 @@ float rtxCube(vec3 o, vec3 d, float tMax, out float code, out vec3 nrm) {
     }
     return -1.0;
 }
-// Erster sichtbarer Block in Richtung d (Spiegelungen): t oder -1 (dann tOut = so weit kam der Strahl, bevor die Daten
+)" R"(// Erster sichtbarer Block in Richtung d (Spiegelungen): t oder -1 (dann tOut = so weit kam der Strahl, bevor die Daten
 // endeten). col = Farbe seiner Kachel, nrm = Richtung der Fläche, em = leuchtet selbst.
 float rtxTrace(vec3 o, vec3 d, float tMax, out vec3 col, out vec3 nrm, out float em, out float tOut) {
     vec3 fw = step(vec3(0.0), d);
@@ -1545,9 +1970,12 @@ float rtxCloudShade(vec3 oD, vec3 L) {
 // Was ein gespiegelter Strahl sieht: Blöcke (mit Formen), Tiere und Spieler, Wolken, Himmel. oD = Start in
 // Zeichenkoordinaten, lgt = Licht an der spiegelnden Stelle (damit sind die gespiegelten Flächen beleuchtet), camD = Abstand
 // der Stelle von der Kamera (für den Nebel)
-vec3 rtxReflect(vec3 oD, vec3 d, vec3 lgt, float camD, float sky) {
+// (ab 2.31 geteilt: rtxReflectNear sieht, was in den Blockdaten liegt; miss = nichts getroffen, die Rückgabe ist dann der
+// Himmel. rtxReflect sucht danach in der fernen Landschaft weiter (FAR_LIB); das Wasser liest sie stattdessen aus dem Fernbild.)
+vec3 rtxReflectNear(vec3 oD, vec3 d, vec3 lgt, float camD, float sky, out bool miss) {
     vec3 col, nrm, ocol;
     float em, tOut;
+    miss = false;
     float t = rtxTrace(oD + u_rtOrg, d, 96.0, col, nrm, em, tOut);
     float to = rtxObjHit(oD, d, t > 0.0 ? t : 96.0, ocol);
     vec3 skyC = mix(u_caveFog, rtxSky(d), sky);  // (in der Höhle gibt es keinen Himmel)
@@ -1557,11 +1985,170 @@ vec3 rtxReflect(vec3 oD, vec3 d, vec3 lgt, float camD, float sky) {
     else if (t > 0.0) {
         float sh = nrm.y > 0.5 ? 1.0 : (nrm.y < -0.5 ? 0.55 : (abs(nrm.x) > 0.5 ? 0.70 : 0.85));
         col *= em > 0.5 ? vec3(1.0) : lgt * sh;
-    } else return skyC;
+    } else { miss = true; return skyC; }
     float fg = clamp((camD + t) / max(u_fogEnd, 1.0), 0.0, 1.0);
     return mix(col, skyC, fg * fg);
 }
+vec3 rtxReflect(vec3 oD, vec3 d, vec3 lgt, float camD, float sky) {
+    bool miss;
+    vec3 c = rtxReflectNear(oD, d, lgt, camD, sky, miss);
+    if (!miss || sky <= 0.02) return c;
+    // ab 2.31: jenseits der Blockdaten spiegelt die ferne Landschaft, nicht mehr nur der Himmel
+    vec3 col;
+    float fsh, fk;
+    float t = farTrace(oD, d, col, fsh, fk);
+    if (t < 0.0) return c;
+    float fg = clamp((camD + t) / max(u_fogEnd, 1.0), 0.0, 1.0);
+    return mix(c, mix(col * lgt * fsh, c, fg * fg), fk * min(sky * 4.0, 1.0));
+}
 )";
+
+// ab 2.31 Spiegelungen der fernen Landschaft (Fernkarte). Die Strahlen der Spiegelungen kennen die Blöcke nur bis rt::CLIP
+// Blöcke um den Spieler. Dahinter spiegelte bisher nur der Himmel: ein Gebirge hinter einem See erschien im Wasser erst, wenn
+// man nah genug war, und dann schlagartig mit harter Kante. Jetzt geht ein Strahl, der die Blockdaten ohne Treffer verlässt,
+// über die Fernkarte weiter: je Spalte die Höhen von Boden, Baumkrone und schwebender Insel samt Farben (aus den
+// Zusammenfassungen des LOD, core/Lod.h), eine Textur mit 512 x 512 Spalten (umlaufend) in vier Lagen:
+//   Lage 0: Boden oben, Krone oben, Insel unten, Insel oben      Lage 1: Krone unten, Tiefe des oberen Wandbands, Farbe tief
+//   Lage 2: Farbe der Wand oben, Farbe der Oberseite             Lage 3: Farbe der Krone, Farbe der Insel
+// (Farben in 5-6-5 auf zwei Bytes). Die Stufen 2, 4 und 6 der Lage 0 fassen je 4 x 4, 16 x 16 bzw. 64 x 64 Spalten zusammen:
+// r = höchste Zelle dessen, was vom Boden aufragt, g und b = tiefste und höchste Zelle dessen, was darüber schwebt (Inseln,
+// Kronen; g = 255: nichts). Leere Luft überspringt der Strahl damit in großen Schritten, auch unter einer schwebenden Insel
+// hindurch (Stufe 4 mit r = 0 und g = 255: dort gibt es keine Daten). Die meisten Strahlen sehen nur Himmel; sie sind so
+// nach wenigen Schritten durch die ganze Karte.
+const char* FAR_LIB = R"(
+#ifdef DVH_FAR
+uniform highp sampler2DArray u_far;
+uniform vec4 u_farP;  // xy: Zeichenkoordinaten + xy = Spalte der Karte; z = Reichweite um den Spieler (0 = aus); w = höchste Zelle
+vec3 far565(vec2 hl) {
+    highp int c = int(hl.x * 255.0 + 0.5) * 256 + int(hl.y * 255.0 + 0.5);
+    return vec3(float(c >> 11), float((c >> 5) & 63), float(c & 31)) * vec3(1.0 / 31.0, 1.0 / 63.0, 1.0 / 31.0);
+}
+// Stück [lo, hi) einer Spalte, die der Strahl von t an durchquert (Höhe am Eintritt y0, am Austritt y1, Steigung dy):
+// wo er es trifft; 1e9 = gar nicht
+float farSeg(float lo, float hi, float y0, float y1, float t, float dy) {
+    if (y0 >= lo && y0 < hi) return t;                   // durch die Wand
+    if (y0 >= hi && y1 < hi) return t + (hi - y0) / dy;  // von oben
+    if (y0 < lo && y1 >= lo) return t + (lo - y0) / dy;  // von unten
+    return 1e9;
+}
+// Kann der Strahl in einer Zelle der groben Stufen etwas treffen? m = ihre Schranken (siehe oben), ya und yb = seine Höhe
+// an Ein- und Austritt
+bool farMay(vec3 m, float ya, float yb) {
+    float lo = min(ya, yb);
+    return lo < m.r || (lo < m.b && max(ya, yb) >= m.g);
+}
+// Erste Stelle der fernen Landschaft in Richtung d ab oD (Zeichenkoordinaten): t oder -1. col = ihre Farbe (ohne Licht),
+// sh = Helligkeit der Fläche wie bei den Blöcken (oben 1, Seiten 0,70 und 0,85, unten 0,55), k = 1..0: blendet zum Rand
+// der Karte hin aus
+float farTrace(vec3 oD, vec3 d, out vec3 col, out float sh, out float k) {
+    col = vec3(0.0); sh = 1.0; k = 0.0;
+    if (u_farP.z <= 0.0) return -1.0;
+    vec2 fw = step(vec2(0.0), d.xz), sg = fw * 2.0 - 1.0;
+    vec2 inv = sg / max(abs(d.xz), vec2(1e-5));
+    // der Strahl beginnt, wo er die Blockdaten verlässt (Quadrat um den Spieler), und endet am Rand der Karte
+    vec2 e0 = (u_rtBox.xy + sg * u_rtBox.z - oD.xz) * inv, e1 = (u_rtBox.xy + sg * u_farP.z - oD.xz) * inv;
+    float t = max(min(e0.x, e0.y), 0.0), tEnd = min(e1.x, e1.y);
+    float ax = e0.x < e0.y ? 0.0 : 1.0;  // Achse der zuletzt durchquerten Wand: 0 = x, 1 = z
+    vec3 o = oD + vec3(u_farP.x, 0.0, u_farP.y);
+    vec2 l64 = vec2(-1e6), l16 = vec2(-1e6);
+    vec3 m64 = vec3(0.0), m16 = vec3(0.0);
+    for (int i = 0; i < 80; ++i) {
+        float y0 = o.y + d.y * t;
+        if (t >= tEnd || (d.y >= 0.0 ? y0 >= u_farP.w : y0 < 0.0)) break;
+        vec2 p = o.xz + d.xz * (t + 0.003);
+        vec2 c64 = floor(p * 0.015625);
+        if (c64 != l64) { l64 = c64; m64 = floor(texelFetch(u_far, ivec3(ivec2(c64) & 7, 0), 6).rgb * 255.0 + 0.5); }
+        vec2 tt = ((c64 + fw) * 64.0 - o.xz) * inv;
+        float tn = min(tt.x, tt.y);
+        if (farMay(m64, y0, o.y + d.y * tn)) {
+        vec2 c16 = floor(p * 0.0625);
+        if (c16 != l16) { l16 = c16; m16 = floor(texelFetch(u_far, ivec3(ivec2(c16) & 31, 0), 4).rgb * 255.0 + 0.5); }
+        tt = ((c16 + fw) * 16.0 - o.xz) * inv;
+        tn = min(tt.x, tt.y);
+        if (farMay(m16, y0, o.y + d.y * tn)) {
+            vec2 c4 = floor(p * 0.25);
+            tt = ((c4 + fw) * 4.0 - o.xz) * inv;
+            tn = min(tt.x, tt.y);
+            if (farMay(floor(texelFetch(u_far, ivec3(ivec2(c4) & 127, 0), 2).rgb * 255.0 + 0.5), y0, o.y + d.y * tn)) {
+                vec2 c = floor(p);
+                tt = (c + fw - o.xz) * inv;
+                tn = min(tt.x, tt.y);
+                float y1 = o.y + d.y * tn;
+                ivec3 ci = ivec3(ivec2(c) & 511, 0);
+                vec4 a = floor(texelFetch(u_far, ci, 0) * 255.0 + 0.5);
+                float tg = farSeg(0.0, a.r, y0, y1, t, d.y);
+                float ti = a.a > 0.5 ? farSeg(a.b, a.a, y0, y1, t, d.y) : 1e9;
+                float tc = 1e9;
+                if (a.g > 0.5 && min(y0, y1) < a.g) {
+                    ci.z = 1;
+                    tc = farSeg(floor(texelFetch(u_far, ci, 0).r * 255.0 + 0.5), a.g, y0, y1, t, d.y);
+                }
+                float th = min(tg, min(ti, tc));
+                if (th < 1e8) {
+                    if (tc <= th) { ci.z = 3; col = far565(texelFetch(u_far, ci, 0).rg); }
+                    else if (ti <= th) { ci.z = 3; col = far565(texelFetch(u_far, ci, 0).ba); }
+                    else {
+                        ci.z = 2;
+                        vec4 w = texelFetch(u_far, ci, 0);
+                        if (th > t) col = far565(w.ba);  // von oben: die Oberseite
+                        else {  // die Wand: oben ihr erstes Band (etwa die Grasseite samt Erde), tiefer das zweite (etwa Stein)
+                            ci.z = 1;
+                            vec4 b = texelFetch(u_far, ci, 0);
+                            col = a.r - y0 < 1.5 + floor(b.g * 255.0 + 0.5) ? far565(w.rg) : far565(b.ba);
+                        }
+                    }
+                    sh = th > t ? (d.y > 0.0 ? 0.55 : 1.0) : (ax < 0.5 ? 0.70 : 0.85);
+                    vec2 q = abs(oD.xz + d.xz * th - u_rtBox.xy);
+                    k = 1.0 - smoothstep(u_farP.z - 40.0, u_farP.z - 4.0, max(q.x, q.y));
+                    return th;
+                }
+            }
+        }
+        }
+        ax = tt.x <= tn ? 0.0 : 1.0;
+        t = max(tn, t + 0.004);
+    }
+    return -1.0;
+}
+#else
+float farTrace(vec3 oD, vec3 d, out vec3 col, out float sh, out float k) { col = vec3(0.0); sh = 1.0; k = 0.0; return -1.0; }
+#endif
+)";
+
+// ab 2.31 Fernbild: Für die Wasserfläche wird die Spiegelung der fernen Landschaft nicht je Bildpunkt des Wassers gesucht
+// (das kostete bei einem See, der das halbe Bild füllt, spürbar Zeit), sondern einmal je Bild in einem Viertel der Auflösung:
+// Jeder Bildpunkt unter dem Horizont steht für die Stelle der Wasserfläche (Höhe u_plane.x), die man dort sähe, und bekommt,
+// was ein dort gespiegelter Strahl von der fernen Landschaft trifft (farTrace). Das Wasser liest das Bild an der Stelle, an
+// die seine Spiegelrichtung zeigt (farWater in WORLD_FS): so wackelt die Spiegelung mit den Wellen wie die der nahen Blöcke.
+// rgb = Farbe ohne Licht, schon mit der Deckkraft malgenommen; a = Deckkraft (Nebel der Strecke und Rand der Karte abgezogen).
+const char* FARBUF_HEAD = R"(#version 300 es
+precision highp float;
+#define DVH_FAR 1
+uniform vec3 u_rtBox;
+)";
+const char* FARBUF_MAIN = R"(
+uniform vec3 u_ray0, u_rayX, u_rayY;  // Blickstrahl je Bildpunkt des Weltbilds
+uniform vec2 u_gSize;
+uniform vec3 u_camPos;                // Kamera (Zeichenkoordinaten)
+uniform vec2 u_plane;                 // x = Höhe der Wasserfläche, y = Entfernung, in der das Gelände im Nebel aufgeht
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    vec2 px = v_uv * u_gSize;
+    vec3 v = normalize(u_ray0 + u_rayX * px.x + u_rayY * px.y);
+    o_color = vec4(0.0);
+    if (v.y > -0.003) return;  // am und über dem Horizont liegt kein Wasser dieser Höhe
+    float s = (u_plane.x - u_camPos.y) / v.y;
+    if (s <= 0.0) return;
+    vec3 r = normalize(vec3(v.x, max(-v.y, 0.02), v.z));
+    vec3 col;
+    float sh, k;
+    float t = farTrace(u_camPos + v * s + vec3(0.0, 0.02, 0.0), r, col, sh, k);
+    if (t < 0.0) return;
+    float fg = clamp((s + t) / max(u_plane.y, 1.0), 0.0, 1.0);
+    float a = k * (1.0 - fg * fg);
+    o_color = vec4(col * sh * a, a);
+})";
 
 // 1. Schatten und Spiegelungen glänzender Flächen, einmal je Bildpunkt in halber Auflösung (statt SHD_FS_MAIN)
 const char* RTX_DIRECT_MAIN = R"(
@@ -1733,6 +2320,10 @@ uniform vec4 u_frame;    // x = Nummer des Bildes, y = über so viele Bilder wir
 uniform vec3 u_sunCol;   // Farbe des direkten Lichts
 uniform vec3 u_ambCol;   // Farbe des Himmelslichts
 uniform float u_uw;      // 1 = die Kamera ist unter Wasser: Lichtstrahlen, wo die Wellen das Licht bündeln
+// ab 2.28 NEBEL: x = 1: statt der Lichtstrahlen den Anteil des Nebels vor dem Bildpunkt ausgeben, den das Licht trifft
+// (ATMO_FOG_FS legt den Nebel damit auf); y = Dichte des Bodennebels in Kamerahöhe, z = 1 / Höhe, über die er abnimmt,
+// w = Dichte des Dunstes überall
+uniform vec4 u_fog;
 layout(location = 0) out vec4 o_gi;   // rgb = zurückgeworfenes Licht (Wurzel), a = Lichtstrahlen
 layout(location = 1) out vec4 o_aux;  // r g = Entfernung (16 Bit, in 256 Blöcken), b = Richtung der Fläche / 7 (0 = keine), a = gemittelte Bilder / 255
 // Reihenfolge der 16 Felder in 4 x 4 Bildpunkten, wie beim geordneten Rastern (0 8 2 10 / 12 4 14 6 / 3 11 1 9 / 15 7 13 5):
@@ -1770,14 +2361,21 @@ void main() {
     float camD = length(v);
     vec3 vd = v / max(camD, 1e-4);
     if (u_frame.z > 0.5) {  // Lichtstrahlen
-        float tEnd = min(camD, 44.0);
+        float tEnd = min(camD, u_fog.x > 0.5 ? 64.0 : 44.0);
         float jit = (float(st) + rxRnd(seed)) * 0.0625;
         float beam = 0.0;
+        float fogW = 0.0, fogLit = 0.0;
         for (int i = 0; i < 10; ++i) {
             float t = tEnd * (float(i) + jit) * 0.1;
             vec3 sp = u_cam + vd * t;
             float vis = rtxVis(sp + u_rtOrg, u_shL, 14);
             shaft += vis;
+            if (u_fog.x > 0.5) {  // Gewicht der Probe: Dichte des Nebels dort mal dem, was von dort bis zur Kamera durchkommt
+                float x = vd.y * t * u_fog.z;
+                float k = abs(x) > 0.002 ? (1.0 - exp(-x)) / x : 1.0 - 0.5 * x;
+                float w = (u_fog.y * exp(-x) + u_fog.w) * exp(-(u_fog.y * k + u_fog.w) * t);
+                fogW += w; fogLit += w * vis;
+            }
             if (u_uw > 0.5 && vis > 0.0) {  // unter Wasser: das Muster an der Stelle, an der das Licht ins Wasser kam
                 vec3 sw = sp + u_org;
                 float wl = shTap(sw.xz).b;
@@ -1790,6 +2388,7 @@ void main() {
         float f = shaft * 0.1;
         shaft = (1.0 - exp(-f * tEnd * 0.25)) * (1.0 - 0.8 * f) * (0.35 + 0.65 * pow(max(dot(vd, u_shL), 0.0), 3.0));
         if (u_uw > 0.5) shaft = min(beam * 0.1 * min(tEnd, 28.0) * (1.0 / 28.0) * 2.2, 1.0);
+        else if (u_fog.x > 0.5) shaft = fogW > 1.0e-7 ? fogLit / fogW : 1.0;  // ab 2.28
     }
     float surf = 0.0;
     if (cls > 0.5 && u_frame.w > 0.5) {
@@ -1935,6 +2534,7 @@ uniform mediump sampler2D u_giAux;    // ab 2.26: Entfernung und Richtung der Fl
 uniform vec3 u_ray0, u_rayX, u_rayY;  // wie in RTX_BLUR_FS
 uniform vec2 u_zNF;
 uniform float u_str;    // Stärke des Schattens (Tageszeit)
+uniform vec4 u_atmo;    // ab 2.28 LICHTFARBEN: rgb = Farbe des direkten Lichts (1 = unverändert), a = so viel kühler die Schatten (0..1)
 uniform vec3 u_giK;     // Stärke des zurückgeworfenen Lichts, der Lichtmuster unter Wasser; z frei
 out vec4 o_color;
 void main() {
@@ -1963,7 +2563,8 @@ void main() {
         }
     vec2 s = ws > 0.001 ? sum / ws : bestS;
     float k = clamp(u_str * s.x * m, 0.0, 0.85);
-    vec3 f = (1.0 - k) * mix(vec3(1.0), vec3(0.93, 0.97, 1.07), min(k * 2.0, 1.0));
+    vec3 f = (1.0 - k) * mix(vec3(1.0), mix(vec3(0.93, 0.97, 1.07), vec3(0.78, 0.90, 1.14), u_atmo.a), min(k * 2.0, 1.0));
+    f *= mix(vec3(1.0), u_atmo.rgb, m * (1.0 - s.x));  // ab 2.28: warmes Licht, wo die Sonne hinkommt
     f *= 1.0 - s.y * mk.g;
     vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_gMask, 0));
     // zurückgeworfenes Licht: relativ zum Licht, das die Fläche schon hat (b = ihre Helligkeit, a = ihr Anteil am Bildpunkt).
@@ -2008,7 +2609,7 @@ void main() {
     }
     vec4 rf = texture(u_refl, uv);
     if (rf.a < 0.004) f *= 1.0 + rf.r * u_giK.y * m;
-    o_color = vec4(min(f, vec3(2.0)) * 0.5, 1.0);
+    o_color = vec4(min(f, vec3(2.0)) * 0.5, 0.5);  // (Deckkraft 0,5: die des Bildes bleibt beim Mischen, wie sie ist; ab 2.28 steht dort das Leuchten)
 })";
 
 // Spiegelungen glänzender Flächen auflegen (Ergebnis = Spiegelung * Stärke + Bild * (1 - Stärke))
@@ -2033,7 +2634,7 @@ uniform mediump sampler2D u_gi;
 uniform vec3 u_shaftCol;
 out vec4 o_color;
 void main() {
-    o_color = vec4(u_shaftCol * texture(u_gi, v_uv).a, 1.0);
+    o_color = vec4(u_shaftCol * texture(u_gi, v_uv).a, 0.0);  // (Deckkraft 0: die des Bildes bleibt)
 })";
 
 // ab 1.65: Farbe, Deckkraft und "mit Kachel" je Ecke, damit die ganze Oberfläche in wenigen Zeichenaufrufen aus einem Puffer kommt
@@ -2395,7 +2996,8 @@ struct Game {
         daynight::sunDir(worldTime, L.sunDir);
         // Farbkurve: etwas mehr Kontrast um die Mitte; morgens und abends golden, nachts kühl (nicht in Höhlen)
         const float cave = std::min(1.f, caveFogAmt * 1.4f);
-        const float gold = ds.glowAmt * (1.f - wxHide) * (1.f - cave), cool = ds.night * (1.f - cave);
+        // (ab 2.28: mit LICHTFARBEN trägt ds.glowAmt auch den Hof um die Sonne am Tag; golden wird es weiter nur in der Dämmerung)
+        const float gold = ((atmoLightNow && !sulfurView) ? atmoGold * (1.f - wxHide) : ds.glowAmt) * (1.f - wxHide) * (1.f - cave), cool = ds.night * (1.f - cave);
         const float K = 0.10f;
         L.gain[0] = K + 0.05f * gold - 0.04f * cool;
         L.gain[1] = K;
@@ -2428,10 +3030,10 @@ struct Game {
     GLuint shdMask = 0, shdDepthTex = 0, shdFboB = 0, shdFbo = 0, shdTex = 0;  // Maske, Tiefe als Textur, Bild ohne Tiefe, Schattenbild
     int shdW = 0, shdH = 0;
     std::vector<USync> shdSync;
-    GLint uShdInvVP = -1, uShdSize = -1, uShdZ = -1, uShaZ = -1, uShaStr = -1;
+    GLint uShdInvVP = -1, uShdSize = -1, uShdZ = -1, uShaZ = -1, uShaStr = -1, uShaAtmo = -1;
     // Werte der Strahlen und Schatten für dieses Bild. Mehrere Programme brauchen sie (Welt nur ohne Schattenbild, Schattenbild,
     // Wasser), aber nicht jedes hat jede dieser Uniforms: jedes bekommt sie direkt (shuApply) statt aus dem Welt-Programm.
-    struct ShU { GLint rt = -1, rtOrg = -1, rtBox = -1, rtL = -1, rtLN = -1, shL = -1, shPl = -1, shMaxH = -1; };
+    struct ShU { GLint rt = -1, rtOrg = -1, rtBox = -1, rtL = -1, rtLN = -1, shL = -1, shPl = -1, shMaxH = -1, farP = -1; };
     ShU shuWorld, shuShd, shuWater;
     float frRt = 0.f, frRtOrg[3] = {0.f, 0.f, 0.f}, frRtBox[3] = {0.f, 0.f, 0.f}, frShL[3] = {0.f, 1.f, 0.f}, frShPl[2] = {0.f, 0.f}, frShMaxH = 0.f;
     int frRtLN = 0;
@@ -2440,6 +3042,7 @@ struct Game {
         u.rt = glGetUniformLocation(prog, "u_rt"); u.rtOrg = glGetUniformLocation(prog, "u_rtOrg"); u.rtBox = glGetUniformLocation(prog, "u_rtBox");
         u.rtL = glGetUniformLocation(prog, "u_rtL"); u.rtLN = glGetUniformLocation(prog, "u_rtLN");
         u.shL = glGetUniformLocation(prog, "u_shL"); u.shPl = glGetUniformLocation(prog, "u_shPl"); u.shMaxH = glGetUniformLocation(prog, "u_shMaxH");
+        u.farP = glGetUniformLocation(prog, "u_farP");  // ab 2.31 (nur in Programmen mit Spiegelungen vorhanden)
         return u;
     }
     // ab 2.20 mit RAYTRACING: eigenes Programm für das Wasser. Nur es enthält die Spiegelungen, und es hat kein discard
@@ -2501,27 +3104,39 @@ struct Game {
         if (progWater) glDeleteProgram(progWater);
         progWater = 0; waterSync.clear(); shuWater = ShU();
         if (!rtProg) return;
-        std::string fs = WORLD_FS;
-        fs.insert(fs.find('\n') + 1, "#define DVH_RT 1\n#define DVH_WATERPROG 1\n");
-        if (rtxProg) {  // ab 2.24 RAYTRACING: ULTRA: Spiegelungen, die alles sehen, und durchsichtiges Wasser
-            fs.insert(fs.find('\n') + 1, "#define DVH_RTX 1\n");
+        // ab 2.31 mit der fernen Landschaft in den Spiegelungen (FAR_LIB). Sie braucht eine Textur mehr; lässt sich das Programm
+        // damit auf einem Gerät nicht bauen, dann ohne sie (wie bis 2.30)
+        for (int tryFar = farShaderOff ? 0 : 1; tryFar >= 0 && !progWater; --tryFar) {
+            std::string fs = WORLD_FS;
+            fs.insert(fs.find('\n') + 1, "#define DVH_RT 1\n#define DVH_WATERPROG 1\n");
+            if (tryFar) fs.insert(fs.find('\n') + 1, "#define DVH_FAR 1\n");
             const size_t lib = fs.find("/*RTX_WATER*/");
             if (lib == std::string::npos) return;
-            fs.replace(lib, 13, std::string("uniform mediump sampler2D u_scene;\nuniform mediump sampler2D u_shBuf;\nuniform vec2 u_gSize;\nuniform vec2 u_zNF;\n") + RTX_LIB);
+            if (rtxProg) {  // ab 2.24 RAYTRACING: ULTRA: Spiegelungen, die alles sehen, und durchsichtiges Wasser
+                fs.replace(lib, 13, std::string("uniform mediump sampler2D u_scene;\nuniform mediump sampler2D u_shBuf;\nuniform vec2 u_gSize;\nuniform vec2 u_zNF;\n") + FAR_LIB + RTX_LIB);
+                fs.insert(fs.find('\n') + 1, "#define DVH_RTX 1\n");
+            } else fs.replace(lib, 13, FAR_LIB);
+            const size_t at = fs.find("/*CUT*/"), end = fs.find("/*CUT_END*/");
+            if (at == std::string::npos || end == std::string::npos || end < at) return;
+            fs.erase(at, end + 11 - at);
+            progWater = buildProgram(worldVsSource().c_str(), fs.c_str());
+            GLint ok = 0;
+            if (progWater) glGetProgramiv(progWater, GL_LINK_STATUS, &ok);
+            if (!ok) {
+                if (progWater) glDeleteProgram(progWater);
+                progWater = 0;
+                if (tryFar) { farShaderOff = true; LOGE("RAYTRACING: Wasser ohne Spiegelungen der fernen Landschaft (Programm damit nicht moeglich)"); }
+            }
         }
-        const size_t at = fs.find("/*CUT*/"), end = fs.find("/*CUT_END*/");
-        if (at == std::string::npos || end == std::string::npos || end < at) return;
-        fs.erase(at, end + 11 - at);
-        progWater = buildProgram(worldVsSource().c_str(), fs.c_str());
-        GLint ok = 0;
-        if (progWater) glGetProgramiv(progWater, GL_LINK_STATUS, &ok);
-        if (!ok) {
-            if (progWater) glDeleteProgram(progWater);
-            progWater = 0;
+        if (!progWater) {
             LOGE("RAYTRACING: Programm fuer das Wasser nicht moeglich, Wasser ohne Spiegelungen");
             return;
         }
         glUseProgram(progWater);
+        glUniform1i(glGetUniformLocation(progWater, "u_far"), FAR_UNIT);  // ab 2.31
+        glUniform1i(glGetUniformLocation(progWater, "u_farBuf"), FARBUF_UNIT);
+        uWaterFarX = glGetUniformLocation(progWater, "u_farX"); uWaterFarY = glGetUniformLocation(progWater, "u_farY");
+        uWaterFarL = glGetUniformLocation(progWater, "u_farL"); uWaterFarPlane = glGetUniformLocation(progWater, "u_farPlane");
         uWaterPosOff = glGetUniformLocation(progWater, "u_posOff"); uWaterFade = glGetUniformLocation(progWater, "u_fade");
         glUniform1i(glGetUniformLocation(progWater, "u_rtVox"), RT_VOX_UNIT);
         glUniform1i(glGetUniformLocation(progWater, "u_rtCoarse"), RT_COARSE_UNIT);
@@ -2559,7 +3174,7 @@ struct Game {
         rtxFreePrograms();
         // ab 2.24 RAYTRACING: ULTRA: eigene Fassungen (RTX_DIRECT_MAIN, RTX_APPLY_FS) und die weiteren Programme
         const std::string lib = std::string(SHD_FS_HEAD) + (rtProg ? "#define DVH_RT 1\n" : "") + w.substr(a, e - a);
-        const std::string fs = rtxProg ? lib + RTX_DECL + RTX_LIB + RTX_DIRECT_MAIN : lib + SHD_FS_MAIN;
+        const std::string fs = rtxProg ? lib + RTX_DECL + "#define DVH_FAR 1\n" + FAR_LIB + RTX_LIB + RTX_DIRECT_MAIN : lib + SHD_FS_MAIN;  // (ab 2.31 mit FAR_LIB)
         progShd = buildProgram(BLIT_VS, fs.c_str());
         progShdApply = buildProgram(BLIT_VS, rtxProg ? RTX_APPLY_FS : SHD_APPLY_FS);
         GLint ok1 = 0, ok2 = 0;
@@ -2587,6 +3202,7 @@ struct Game {
         }
         shuShd = shuLookup(progShd);
         if (rtxProg) {  // ab 2.24
+            glUniform1i(glGetUniformLocation(progShd, "u_far"), FAR_UNIT);  // ab 2.31
             glUniform1i(glGetUniformLocation(progShd, "u_rtLut"), RT_LUT_UNIT);
             glUniform1i(glGetUniformLocation(progShd, "u_tex"), 0);
             glUniform1i(glGetUniformLocation(progShd, "u_ripTex"), RIP_UNIT);
@@ -2597,6 +3213,7 @@ struct Game {
         }
         glUseProgram(progShdApply);
         uShaZ = glGetUniformLocation(progShdApply, "u_zNF"); uShaStr = glGetUniformLocation(progShdApply, "u_str");
+        uShaAtmo = glGetUniformLocation(progShdApply, "u_atmo");  // ab 2.28
         glUniform1i(glGetUniformLocation(progShdApply, "u_gDepth"), SHD_DEPTH_UNIT);
         glUniform1i(glGetUniformLocation(progShdApply, "u_gMask"), SHD_MASK_UNIT);
         glUniform1i(glGetUniformLocation(progShdApply, "u_shBuf"), SHD_BUF_UNIT);
@@ -2693,6 +3310,7 @@ struct Game {
         glUseProgram(progShdApply);
         glUniform2f(uShaZ, zNear, zFar);
         glUniform1f(uShaStr, shStrNow);
+        atmoLightUniform(false);  // ab 2.28
         glEnable(GL_BLEND);
         glBlendFunc(GL_ZERO, GL_SRC_COLOR);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -2787,6 +3405,7 @@ struct Game {
         glUniform3fv(u.shL, 1, frShL);
         glUniform2fv(u.shPl, 1, frShPl);
         glUniform1f(u.shMaxH, frShMaxH);
+        if (u.farP >= 0) glUniform4fv(u.farP, 1, frFarP);  // ab 2.31
     }
     void rtGatherLights(const V3& cam) {
         struct Cand { float d2, x, y, z, w; };
@@ -3007,7 +3626,7 @@ struct Game {
     RtxU rtxUShd, rtxUWater;
     GLint uRxHand = -1, uRxWet = -1, uRxCaust = -1, uRxRip = -1, uRxGiK = -1, uWaterGSize = -1, uWaterZNF = -1, uRtx = -1, uRxGloss = -1;
     bool rtxGlossMats = false;  // unter den Materialien der Umgebung ist ein glänzendes
-    GLint uGiInvVP = -1, uGiPrevVP = -1, uGiSize = -1, uGiZ = -1, uGiFrame = -1, uGiSun = -1, uGiAmb = -1, uShaftCol = -1, uGiUw = -1;
+    GLint uGiInvVP = -1, uGiPrevVP = -1, uGiSize = -1, uGiZ = -1, uGiFrame = -1, uGiSun = -1, uGiAmb = -1, uShaftCol = -1, uGiUw = -1, uGiFog = -1;
     GLint uBlurK = -1, uBlurDir = -1, uBlurRay[3] = {-1, -1, -1}, uShaRay[3] = {-1, -1, -1};  // ab 2.26 (RTX_BLUR_FS, RTX_APPLY_FS)
     float rtxPrevMvp[16] = {}, rtxPrevOrg[3] = {0.f, 0.f, 0.f};
     bool rtxPrevValid = false;
@@ -3044,7 +3663,7 @@ struct Game {
         GLint units = 0;
         glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &units);
         if (units <= RTX_SCENE_UNIT) return false;
-        const std::string gi = lib + RTX_DECL + RTX_LIB + RTX_GI_MAIN;
+        const std::string gi = lib + RTX_DECL + FAR_LIB + RTX_LIB + RTX_GI_MAIN;  // (ab 2.31: FAR_LIB ohne DVH_FAR = leere Fassung)
         progRtxGi = buildProgram(BLIT_VS, gi.c_str());
         progRtxBlur = buildProgram(BLIT_VS, RTX_BLUR_FS);
         progRtxRefl = buildProgram(BLIT_VS, RTX_REFL_FS);
@@ -3071,6 +3690,7 @@ struct Game {
         uGiSize = glGetUniformLocation(progRtxGi, "u_gSize"); uGiZ = glGetUniformLocation(progRtxGi, "u_zNF");
         uGiFrame = glGetUniformLocation(progRtxGi, "u_frame"); uGiSun = glGetUniformLocation(progRtxGi, "u_sunCol"); uGiAmb = glGetUniformLocation(progRtxGi, "u_ambCol");
         uGiUw = glGetUniformLocation(progRtxGi, "u_uw");
+        uGiFog = glGetUniformLocation(progRtxGi, "u_fog");  // ab 2.28
         glUseProgram(progRtxBlur);
         glUniform1i(glGetUniformLocation(progRtxBlur, "u_gi"), RTX_GIRAW_UNIT);
         glUniform1i(glGetUniformLocation(progRtxBlur, "u_giAux"), RTX_GIAUX_UNIT);
@@ -3315,7 +3935,7 @@ struct Game {
         const double wind = clockT * double(clouds::WIND);
         const int ci = (int)std::floor((double(pos.x) - wind) / clouds::CELL), cj = (int)std::floor(pos.z / clouds::CELL);
         glActiveTexture(GL_TEXTURE0 + RTX_CLOUD_UNIT);
-        if (!rtxCloudTex || std::abs(ci - rtxCloudCi) > 20 || std::abs(cj - rtxCloudCj) > 20 || world.seed() != rtxCloudSeed) {
+        if (!rtxCloudTex || std::abs(ci - rtxCloudCi) > 20 || std::abs(cj - rtxCloudCj) > 20 || world.seed() != rtxCloudSeed || (fxCloudsOn && !atmoCellTex)) {
             rtxCloudCi = ci; rtxCloudCj = cj; rtxCloudSeed = world.seed();
             static std::vector<uint8_t> px;
             px.assign(128 * 128, 0);
@@ -3332,6 +3952,30 @@ struct Game {
             } else glBindTexture(GL_TEXTURE_2D, rtxCloudTex);
             glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 128, 128, 0, GL_RED, GL_UNSIGNED_BYTE, px.data());
+            if (fxCloudsOn) {  // ab 2.29 WOLKEN: REALISTISCH: dieselben Zellen geglättet (jede mit ihren acht Nachbarn): runde
+                // Wolken statt Kästen, und einzelne Zellen für sich ergeben keine Wolke mehr
+                static std::vector<uint8_t> sm;
+                sm.assign(128 * 128, 0);
+                for (int j = 0; j < 128; ++j)
+                    for (int i = 0; i < 128; ++i) {
+                        int sum = 0;
+                        for (int dj = -1; dj <= 1; ++dj)
+                            for (int di = -1; di <= 1; ++di)
+                                sum += (px[size_t((j + dj) & 127) * 128 + size_t((i + di) & 127)] ? 1 : 0) * (2 - std::abs(di)) * (2 - std::abs(dj));
+                        sm[size_t(j) * 128 + size_t(i)] = uint8_t(sum * 255 / 16);
+                    }
+                glActiveTexture(GL_TEXTURE0 + ATMO_CELL_UNIT);
+                if (!atmoCellTex) {
+                    glGenTextures(1, &atmoCellTex);
+                    glBindTexture(GL_TEXTURE_2D, atmoCellTex);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+                } else glBindTexture(GL_TEXTURE_2D, atmoCellTex);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 128, 128, 0, GL_RED, GL_UNSIGNED_BYTE, sm.data());
+                glActiveTexture(GL_TEXTURE0 + RTX_CLOUD_UNIT);
+            }
             glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         } else glBindTexture(GL_TEXTURE_2D, rtxCloudTex);
         glActiveTexture(GL_TEXTURE0);
@@ -3408,7 +4052,8 @@ struct Game {
         glUniform1f(uRxRip, wavesOn ? 1.f : 0.f);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         // 2. zurückgeworfenes Licht und Lichtstrahlen, ein Viertel der Auflösung; 3. glätten
-        const bool gi = full && (rtxGiOn || rtxShaftNow > 0.f) && rtxGiFbo[0] != 0;
+        const bool fogRays = full && atmoFogRaysWanted();  // ab 2.28 NEBEL: Schatten im Nebel statt der Lichtstrahlen
+        const bool gi = full && (rtxGiOn || rtxShaftNow > 0.f || fogRays) && rtxGiFbo[0] != 0;
         if (gi) {
             const int cur = rtxCur, prev = 1 - rtxCur;
             glBindFramebuffer(GL_FRAMEBUFFER, rtxGiFbo[cur]);
@@ -3430,7 +4075,8 @@ struct Game {
             glUniformMatrix4fv(uGiPrevVP, 1, GL_FALSE, prevVP);
             glUniform2f(uGiSize, float(fboW), float(fboH));
             glUniform2f(uGiZ, zNear, zFar);
-            glUniform4f(uGiFrame, float(rtxFrame & 1023u), hist ? std::max(1.f, std::min(rtxGiN, 250.f)) : 0.f, rtxShaftNow > 0.f ? 1.f : 0.f, rtxGiOn ? 1.f : 0.f);
+            glUniform4f(uGiFrame, float(rtxFrame & 1023u), hist ? std::max(1.f, std::min(rtxGiN, 250.f)) : 0.f, (rtxShaftNow > 0.f || fogRays) ? 1.f : 0.f, rtxGiOn ? 1.f : 0.f);
+            glUniform4f(uGiFog, fogRays ? 1.f : 0.f, atmoFogA, atmoFogInvH, atmoFogBase);
             glUniform3fv(uGiSun, 1, rtxSunCol);
             glUniform3fv(uGiAmb, 1, rtxAmbCol);
             glUniform1f(uGiUw, underWater ? 1.f : 0.f);
@@ -3466,6 +4112,7 @@ struct Game {
         for (int k = 0; k < 3; ++k) glUniform3fv(uShaRay[k], 1, ray[k]);
         glUniform2f(uShaZ, zNear, zFar);
         glUniform1f(uShaStr, full ? rtxShadowStr() : shStrNow);
+        atmoLightUniform(true);  // ab 2.28
         glUniform3f(uRxGiK, (gi && rtxGiOn) ? rtxGiK : 0.f, full ? 0.9f : 0.f, 0.f);
         glEnable(GL_BLEND);
         glBlendFunc(GL_DST_COLOR, GL_SRC_COLOR);  // Bild * 2 * Ausgabe
@@ -3473,7 +4120,9 @@ struct Game {
         if (gloss) {
             glUseProgram(progRtxRefl);
             glBlendFunc(GL_ONE, GL_SRC_ALPHA);
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);  // ab 2.28: die Deckkraft des Bildes (das Leuchten) bleibt
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         }
         glDisable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -3558,6 +4207,7 @@ struct Game {
     GLint uHand = -1, uTexAlpha = -1, uTexTint = -1, uTint = -1, uGhost = -1, uGamma = -1, uFade = -1, uNv = -1;
     GLint uGhostN = -1;  // ab 2.19 Zahl der belegten Geisterlichter
     GLint uTime = -1, uCaveFog = -1, uWaterFog = -1, uUnder = -1, uWater = -1, uEmit = -1, uEmitAll = -1, uCamOpen = -1, uCut = -1;  // ab 1.79
+    GLint uEmitA = -1;  // ab 2.28
     GLint uFlowCells = -1;  // ab 1.80
     GLint uWaterCell = -1;  // ab 2.16
     GLint uFlowCells2 = -1, uMistCell = -1;  // ab 1.81
@@ -3967,6 +4617,9 @@ struct Game {
         if (mode == Mode::LOADING) return false;
         if (kbOpen) {  // Bildschirmtastatur offen: die Tasten schreiben (dieselben Zeichen wie dort)
             int ch = -1;
+#if defined(DVH_MAC)
+            code = dvhMacTextKey(code);  // ab 2.27 Mac: Buchstaben nach der Tastaturbelegung (Y und Z einer deutschen Tastatur)
+#endif
             if (code >= AKEYCODE_A && code <= AKEYCODE_Z) ch = 'A' + (code - AKEYCODE_A);
             else if (code >= AKEYCODE_0 && code <= AKEYCODE_9) ch = '0' + (code - AKEYCODE_0);
             else if (code >= AKEYCODE_NUMPAD_0 && code <= AKEYCODE_NUMPAD_9) ch = '0' + (code - AKEYCODE_NUMPAD_0);
@@ -4055,6 +4708,16 @@ struct Game {
             pitch -= ly * k * 0.75f * dt * lookMul() * (invertLook ? -1.f : 1.f);
             pitch = std::max(-1.5f, std::min(1.5f, pitch));
         }
+#if defined(DVH_MAC)
+        {   // ab 2.27 Mac: die gefangene Maus sieht sich um (siehe macFrame)
+            float mdx = 0.f, mdy = 0.f;
+            if (dvhMacMouseLook(&mdx, &mdy) && (mdx != 0.f || mdy != 0.f)) {
+                yaw += mdx * MAC_MOUSE_RAD * lookMul();
+                pitch -= mdy * MAC_MOUSE_RAD * lookMul() * (invertLook ? -1.f : 1.f);
+                pitch = std::max(-1.5f, std::min(1.5f, pitch));
+            }
+        }
+#endif
         if (riding >= 0 || (noclip && !seated)) { if (keys.down[KA_JUMP]) balVert = 1.f; else if (keys.down[KA_SINK]) balVert = -1.f; }
         else if (!seated && keys.down[KA_JUMP]) jumpHeld = true;
         if (keys.down[KA_BREAK]) {  // wie RT am Controller: ein Tier im Visier angreifen, sonst abbauen
@@ -4385,6 +5048,26 @@ struct Game {
     static constexpr bool kTouchUi = false;
 #else
     static constexpr bool kTouchUi = true;
+#endif
+    // ab 2.27 Mac: Im Spiel (kein Inventar, kein Menü, nicht tot) gehört die Maus dem Blick: Sie ist gefangen, der Zeiger ist
+    // weg, Bewegen sieht sich um, die linke Taste baut ab bzw. greift an (wie Q), die rechte setzt bzw. benutzt (wie F), das
+    // Mausrad wählt den Platz in der Schnellleiste. Esc gibt die Maus frei, Tab fängt sie wieder. Mit freier Maus ist sie der
+    // Finger wie am Handy. Die Knöpfe, die nur zum Antippen da sind (Springen, Inventar), verschwinden, solange sie gefangen ist.
+#if defined(DVH_MAC)
+    static constexpr bool kMac = true;
+    static constexpr float MAC_MOUSE_RAD = 0.0030f;  // Drehung je Punkt Mausweg (mal Blickempfindlichkeit)
+    bool touchHud() const { return !dvhMacMouseCaptured(); }
+    void macFrame() {  // einmal je Bild
+        dvhMacPlayState(mode == Mode::PLAY && !invOpen && !dead && !kbOpen);
+        switch (dvhMacTakeMouseNote()) {
+            case 1: mpNote(lang::tr("MAUS GEFANGEN - ESC GIBT SIE FREI"), 3.0); break;
+            case 2: mpNote(lang::tr("MAUS FREI - TAB FAENGT SIE WIEDER"), 3.0); break;
+            default: break;
+        }
+    }
+#else
+    static constexpr bool kMac = false;
+    static constexpr bool touchHud() { return kTouchUi; }
 #endif
     static constexpr int INV_EXTRA = 7;  // (ab 2.23: 6 = Tänze)
     // ab 2.18 Ziele neben den Plätzen im Inventar (Bildschirmmaße): 0 MENU, 1 KARTE, 2 Einstellungen, 3 Handbuch, 4 Perspektive,
@@ -4874,6 +5557,12 @@ struct Game {
                 if (std::sscanf(line, "shadows=%d", &v) == 1) shadowsOn = v != 0;  // ab 2.13
                 if (std::sscanf(line, "raytracing=%d", &v) == 1) { rtOn = v != 0; rtUltra = v >= 2; }  // ab 2.19; ab 2.24: 2 = ULTRA
                 if (std::sscanf(line, "waves=%d", &v) == 1) wavesOn = v != 0;  // ab 2.21
+                if (std::sscanf(line, "glow=%d", &v) == 1) fxGlowOn = v != 0;  // ab 2.28 GLUEHEN, FILMLOOK, LICHTFARBEN, NEBEL
+                if (std::sscanf(line, "filmlook=%d", &v) == 1) fxFilmOn = v != 0;
+                if (std::sscanf(line, "lightcolors=%d", &v) == 1) fxLightOn = v != 0;
+                if (std::sscanf(line, "fog=%d", &v) == 1) fxFogOn = v != 0;
+                if (std::sscanf(line, "clouds=%d", &v) == 1) fxCloudsOn = v != 0;  // ab 2.29 WOLKEN (1 = REALISTISCH), WIND
+                if (std::sscanf(line, "wind=%d", &v) == 1) fxWindOn = v != 0;
                 if (std::sscanf(line, "mapplayers=%d", &v) == 1) mapShowPlayers = v != 0;  // ab 2.04
                 if (std::strncmp(line, "name=", 5) == 0) {  // ab 2.03 Name im Mehrspieler
                     std::string nm(line + 5);
@@ -4917,6 +5606,8 @@ struct Game {
         std::fprintf(f, "shadows=%d\n", shadowsOn ? 1 : 0);  // ab 2.13
         std::fprintf(f, "raytracing=%d\n", rtOn ? (rtUltra ? 2 : 1) : 0);  // ab 2.19; ab 2.24: 2 = ULTRA
         std::fprintf(f, "waves=%d\n", wavesOn ? 1 : 0);  // ab 2.21
+        std::fprintf(f, "glow=%d\nfilmlook=%d\nlightcolors=%d\nfog=%d\n", fxGlowOn ? 1 : 0, fxFilmOn ? 1 : 0, fxLightOn ? 1 : 0, fxFogOn ? 1 : 0);  // ab 2.28
+        std::fprintf(f, "clouds=%d\nwind=%d\n", fxCloudsOn ? 1 : 0, fxWindOn ? 1 : 0);  // ab 2.29
         if (!playerName.empty()) std::fprintf(f, "name=%s\n", playerName.c_str());  // ab 2.03
         std::fprintf(f, "mapplayers=%d\n", mapShowPlayers ? 1 : 0);  // ab 2.04
         std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, perfLevel, texRotate ? 1 : 0, invertLook ? 1 : 0);
@@ -5102,6 +5793,8 @@ struct Game {
         uWater = glGetUniformLocation(progWorld, "u_water");
         uEmit = glGetUniformLocation(progWorld, "u_emit");
         uEmitAll = glGetUniformLocation(progWorld, "u_emitAll");
+        uEmitA = glGetUniformLocation(progWorld, "u_emitA");  // ab 2.28
+        uWind = glGetUniformLocation(progWorld, "u_wind");  // ab 2.29
         uCamOpen = glGetUniformLocation(progWorld, "u_camOpen");
         uCut = glGetUniformLocation(progWorld, "u_cut");
         uDith = glGetUniformLocation(progWorld, "u_dith"); uDLo = glGetUniformLocation(progWorld, "u_dLo"); uDHi = glGetUniformLocation(progWorld, "u_dHi");
@@ -5116,6 +5809,7 @@ struct Game {
         glUniform1f(uUnder, 0.f); glUniform1f(uWater, 0.f); glUniform1f(uTime, 0.f);
         glUniform4f(uFlowCells, float(TILE_WATER_FALL % ATLAS_N), float(TILE_WATER_FALL / ATLAS_N), float(TILE_WATER_FLOW % ATLAS_N), float(TILE_WATER_FLOW / ATLAS_N));  // ab 1.80
         glUniform2f(uWaterCell, float(TILE_WATER % ATLAS_N), float(TILE_WATER / ATLAS_N));  // ab 2.16
+        glUniform2f(glGetUniformLocation(progWorld, "u_lavaCell"), float(TILE_LAVA % ATLAS_N), float(TILE_LAVA / ATLAS_N));  // ab 2.28
         glUniform4f(uFlowCells2, float(TILE_SUD_FALL % ATLAS_N), float(TILE_SUD_FALL / ATLAS_N), float(TILE_SUD_FLOW % ATLAS_N), float(TILE_SUD_FLOW / ATLAS_N));  // ab 1.81
         glUniform2f(uMistCell, float(TILE_SULFUR_MIST % ATLAS_N), float(TILE_SULFUR_MIST / ATLAS_N));
         glUniform3f(uCaveFog, 0.032f, 0.027f, 0.024f); glUniform3f(uWaterFog, 0.045f, 0.18f, 0.27f);
@@ -5171,6 +5865,8 @@ struct Game {
     bool initGL(ANativeWindow* win) {
 #if defined(DVH_UWP)
         dpy = dvhUwpEglDisplay();  // ab 2.17 Xbox
+#elif defined(DVH_MAC)
+        dpy = dvhMacEglDisplay();  // ab 2.27 Mac: Metal über ANGLE
 #else
         dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         eglInitialize(dpy, nullptr, nullptr);
@@ -5290,9 +5986,11 @@ struct Game {
         shTex = 0; shTexFull = true;  // ab 2.13 Höhenkarte für die Schatten (die Werte bleiben, sie werden neu hochgeladen)
         rtLoseGL();  // ab 2.19 ebenso die Texturen der Strahlen (werden neu gefüllt)
         lodLoseGL();  // ab 1.99 ebenso die LOD-Kacheln und -Texturen
+        farLoseGL();  // ab 2.31 ebenso die Fernkarte der Spiegelungen
         fbo = fboColor = fboDepth = 0; fboW = fboH = 0; fboOn = false; fboFailed = false;  // ab 1.79 Zwischenbild neu anlegen
         fboGbuf = false; shdMask = shdDepthTex = shdFboB = shdFbo = shdTex = 0; shdW = shdH = 0;  // ab 2.20 ebenso die Ziele des Schattenbilds
         rtxLoseTargets();  // ab 2.24
+        atmoLoseGL();  // ab 2.28
         ripTex = 0; ripTexDirty = true;  // ab 2.21 und die Textur der Wellen
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;  // Wolken neu aufbauen
         skyVbo = skyIbo = 0;  // ab 2.19 Himmelsgitter ebenso
@@ -5314,6 +6012,7 @@ struct Game {
         glu::reset();  // ab 2.19
         rtLoseGL();
         lodLoseGL();
+        farLoseGL();  // ab 2.31
         cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;
         skyVbo = skyIbo = 0;  // ab 2.19
         loseStreamGL();  // ab 2.11
@@ -6882,10 +7581,12 @@ struct Game {
     }
     // vor dem Zeichnen der Welt: ins Zwischenbild umlenken (bei 100 % nichts)
     // ----- ab 2.18 dynamische Auflösung -----
-    // Bildwiederholrate der Anzeige (Xbox: vom Fernseher; Android: 60 als sichere Annahme)
+    // Bildwiederholrate der Anzeige (Xbox: vom Fernseher; Mac: vom Bildschirm; Android: 60 als sichere Annahme)
     float displayHz() const {
 #if defined(DVH_UWP)
         return float(dvhUwpRefreshHz());
+#elif defined(DVH_MAC)
+        return float(dvhMacRefreshHz());  // ab 2.27
 #else
         return 60.f;
 #endif
@@ -6922,16 +7623,611 @@ struct Game {
             if (++dynCalm >= 3 && t >= dynHold && dynPct < renderPct) { dynPct = std::min(renderPct, dynPct + 5); dynLastUp = t; dynCalm = 0; }
         } else dynCalm = 0;
     }
+    // ----- ab 2.28 vier Einstellungen unter GRAFIK (Vorgabe je AUS), siehe den Kommentar vor ATMO_PRE_FS -----
+    bool fxGlowOn = false;    // GLUEHEN (options.cfg: glow)
+    bool fxFilmOn = false;    // FILMLOOK (filmlook)
+    bool fxLightOn = false;   // LICHTFARBEN (lightcolors)
+    bool fxFogOn = false;     // NEBEL (fog)
+    bool fxCloudsOn = false;  // ab 2.29 WOLKEN: REALISTISCH (clouds=1) statt der flachen Kästen
+    bool fxWindOn = false;    // ab 2.29 WIND (wind): Pflanzen und Laub bewegen sich
+    GLint uWind = -1;
+    float windK = 1.f;        // (Entwickler-Haken: set windk, in Hundertsteln)
+    bool atmoFailed = false;  // Programme oder Zwischenbilder gehen auf diesem Gerät nicht: GLUEHEN, FILMLOOK und NEBEL wie AUS
+    // in diesem Bild: atmoNow = GLUEHEN, FILMLOOK oder NEBEL wirkt (die Welt geht dafür in ein Zwischenbild mit lesbarer Tiefe)
+    bool atmoNow = false, atmoGlowNow = false, atmoFilmNow = false, atmoLightNow = false;
+    static constexpr int ATMO_LV = 4;  // Stufen des Glühens: 1/4, 1/8, 1/16 und 1/32 der Auflösung
+    GLuint progAtmoPre = 0, progAtmoDown = 0, progAtmoUp = 0, progAtmoFinal = 0;
+    GLuint atmoTex[ATMO_LV] = {}, atmoFbo[ATMO_LV] = {}, atmoUpTex[ATMO_LV] = {}, atmoUpFbo[ATMO_LV] = {};
+    int atmoW[ATMO_LV] = {}, atmoH[ATMO_LV] = {}, atmoSrcW = 0, atmoSrcH = 0;
+    GLint uApTexel = -1, uApThr = -1, uApRay[3] = {-1, -1, -1}, uApSun = -1, uApSunCol = -1;
+    GLint uAdTexel = -1, uAuTexel = -1, uAuK = -1, uAfGain = -1, uAfOff = -1, uAfGamma = -1, uAfFilm = -1;
+    // Stellwerte (Entwickler-Haken: set atmothr, atmobloom, atmoknee, atmosat, atmosun; in Hundertsteln)
+    float atmoThr = 0.60f, atmoThrW = 0.32f, atmoBloomK = 0.50f, atmoKnee = 0.60f, atmoSat = 1.f, atmoSunK = 1.f;
+    // Werte dieses Bildes: Blickrichtung je Bildpunkt (links unten, je Bildpunkt nach rechts, nach oben), Sonne bzw. Mond
+    float atmoRay[3][3] = {}, atmoSun[4] = {}, atmoSunCol[4] = {}, atmoDark = 0.f;
+    float atmoLight[4] = {1.f, 1.f, 1.f, 0.f};  // Farbe des direkten Lichts, kühlere Schatten (für die Schatten-Programme)
+    float atmoGold = 0.f;                       // Stärke der Dämmerung in diesem Bild (wie glowAmt in core/DayNight.h)
+    float atmoEmitK = 14.f, atmoLightK = 1.f;    // (Entwickler-Haken: set atmoemit, atmolight)
+    // Farbe des direkten Lichts an das Programm, das die Schatten auflegt (es muss gerade benutzt werden). over = das
+    // Programm kann auch aufhellen (ULTRA: Bild mal zwei mal Ausgabe); sonst bleibt die hellste Farbe bei 1.
+    void atmoLightUniform(bool over) {
+        if (uShaAtmo < 0) return;
+        float c[4] = {1.f, 1.f, 1.f, 0.f};
+        if (atmoLightNow) {
+            for (int k = 0; k < 4; ++k) c[k] = atmoLight[k];
+            if (!over) { const float mx = std::max(c[0], std::max(c[1], c[2])); for (int k = 0; k < 3; ++k) c[k] /= mx; }
+        }
+        glUniform4fv(uShaAtmo, 1, c);
+    }
+    // Himmelsfarben für dieses Bild (statt der Werte aus core/DayNight.h, vor dem Wetter): oben ein tieferes Blau, um die Sonne
+    // auch am Tag ein heller Hof, und in der Dämmerung färbt sich vor allem die Seite der Sonne, der übrige Horizont nur zart.
+    void atmoSky(daynight::State& s) {
+        const float tw = daynight::twilightAt(worldTime);
+        const bool morning = std::cos(daynight::sunAngle(worldTime)) > 0.f;
+        static const float horDay[3] = {0.66f, 0.83f, 0.96f}, horNight[3] = {0.020f, 0.030f, 0.090f};
+        static const float zenDay[3] = {0.20f, 0.44f, 0.88f}, zenNight[3] = {0.008f, 0.012f, 0.050f};
+        static const float horDawn[3] = {0.98f, 0.72f, 0.62f}, horDusk[3] = {0.98f, 0.62f, 0.42f};
+        static const float glowDawn[3] = {1.00f, 0.72f, 0.45f}, glowDusk[3] = {1.00f, 0.56f, 0.22f}, glowDay[3] = {1.00f, 0.98f, 0.92f};
+        static const float zenTw[3] = {0.20f, 0.24f, 0.52f};
+        const float colorK = tw * (0.35f + 0.65f * std::max(s.dl, std::min(1.f, tw)));
+        const float k = std::min(1.f, colorK * 1.5f), twBright = 0.25f + 0.75f * s.dl;
+        const float* hT = morning ? horDawn : horDusk;
+        const float* gT = morning ? glowDawn : glowDusk;
+        for (int i = 0; i < 3; ++i) {
+            const float hor = horNight[i] + (horDay[i] - horNight[i]) * s.dl;
+            const float zen = zenNight[i] + (zenDay[i] - zenNight[i]) * s.dl;
+            s.sky[i] = hor + (hT[i] * twBright - hor) * k * 0.55f;
+            s.zenith[i] = zen + (zenTw[i] * twBright - zen) * k * 0.55f;
+            s.glow[i] = glowDay[i] + (gT[i] - glowDay[i]) * std::min(1.f, colorK * 2.f);
+        }
+        // (höchstens 0,62: darüber erreicht der Hof um die Sonne in SKY_VS seinen Höchstwert schon weit vor der Mitte und
+        // bekommt einen harten Rand)
+        s.glowAmt = std::max(std::min(colorK, 1.f) * 0.62f, 0.26f * s.dl);
+    }
+    // Nebel und Dunst (ATMO_FOG_FS)
+    GLuint progAtmoFog = 0, progAtmoSun = 0;
+    // ab 2.29 WOLKEN: REALISTISCH (ATMO_CLOUD_FS)
+    static constexpr int ATMO_NOISE_UNIT = 23, ATMO_CLOUD_UNIT = 24, ATMO_CELL_UNIT = 25;
+    GLuint atmoCellTex = 0;  // die Wolkenzellen geglättet (rtxCloudUpdate)
+    static constexpr float ATMO_CLOUD_THICK = 14.f, ATMO_CLOUD_RANGE = 520.f;
+    GLuint progAtmoCloud = 0, atmoCloudTex = 0, atmoCloudFbo = 0, atmoNoiseTex = 0;
+    GLuint progAtmoCloudBlur = 0, atmoCloudRawTex = 0, atmoCloudRawFbo = 0;  // ab 2.30: das Wolkenbild vor dem Mitteln (ATMO_CLOUDBLUR_FS)
+    int atmoCloudW = 0, atmoCloudH = 0, atmoCloudSrcW = 0, atmoCloudSrcH = 0;
+    GLint uAcRay[3] = {-1, -1, -1}, uAcSize = -1, uAcCam = -1, uAcCloud = -1, uAcCloudB = -1, uAcSunDir = -1, uAcSunCol = -1, uAcTop = -1, uAcBot = -1;
+    GLint uFgCloudK = -1, uAsCloudK = -1, uFgWFogEnd = -1, uAsDisc = -1;
+    float atmoDisc[4] = {1.f, 1.f, 1.f, 0.f};  // Farbe der Sonnenscheibe, a = 1: zeichnen (Sonne), 0: nur markieren (Mond)
+    bool atmoCloudNow = false;    // in diesem Bild
+    bool atmoCloudDrawn = false;  // ... und das Wolkenbild ist gerechnet
+    float atmoCloudSun[3] = {}, atmoCloudTop[3] = {}, atmoCloudBot[3] = {}, atmoCloudDen = 0.34f;  // (Entwickler-Haken: set cloudden)
+    GLint uAsRay[3] = {-1, -1, -1}, uAsSun = -1, uFgBeam = -1;
+    float atmoSunPx[3] = {};  // Mitte der Scheibe im Zwischenbild (Bildpunkte) und ihr Halbmesser; Halbmesser 0 = nicht im Bild
+    GLint uFgRay[3] = {-1, -1, -1}, uFgZ = -1, uFgFog = -1, uFgFogB = -1, uFgSunCol = -1, uFgSunDir = -1;
+    GLint uFgHor = -1, uFgZen = -1, uFgGlow = -1, uFgSkySun = -1, uFgGlowAmt = -1, uFgGi = -1, uFgGiAux = -1;
+    bool atmoFogNow = false;  // NEBEL wirkt in diesem Bild
+    float atmoFogK = 1.f, atmoMistDev = -1.f;  // (Entwickler-Haken: set atmofogk, atmomist; in Hundertsteln, atmomist -1 = nach Tageszeit und Wetter)
+    float atmoMist = 0.f;     // so neblig ist es gerade (0..1)
+    float atmoFogA = 0.f, atmoFogInvH = 0.1f, atmoFogBase = 0.f, atmoFogSun[3] = {}, atmoFogDir[3] = {0.f, 1.f, 0.f};
+    static constexpr float ATMO_FOG_RANGE = 64.f;  // so weit rechnet RTX_GI_MAIN die Schatten im Nebel
+    // Mit ULTRA: Schatten im Nebel (die Lichtstrahlen der Stufe ULTRA gehen dann darin auf)
+    bool atmoFogRaysWanted() const { return atmoFogNow && rtxShaftOn && shStrNow > 0.f; }
+    bool atmoWanted() const { return (fxGlowOn || fxFilmOn || fxFogOn || fxCloudsOn) && !atmoFailed && !lowPerf; }
+    void atmoLoseGL() {  // neuer Kontext: die alten Namen gelten nicht mehr
+        progAtmoPre = progAtmoDown = progAtmoUp = progAtmoFinal = progAtmoFog = progAtmoSun = progAtmoCloud = progAtmoCloudBlur = 0;
+        atmoCloudTex = atmoCloudFbo = atmoCloudRawTex = atmoCloudRawFbo = atmoNoiseTex = atmoCellTex = 0; atmoCloudSrcW = atmoCloudSrcH = 0;
+        for (int i = 0; i < ATMO_LV; ++i) atmoTex[i] = atmoFbo[i] = atmoUpTex[i] = atmoUpFbo[i] = 0;
+        atmoSrcW = atmoSrcH = 0; atmoFailed = false;
+    }
+    void atmoFreeTargets() {
+        for (int i = 0; i < ATMO_LV; ++i) {
+            if (atmoFbo[i]) glDeleteFramebuffers(1, &atmoFbo[i]);
+            if (atmoUpFbo[i]) glDeleteFramebuffers(1, &atmoUpFbo[i]);
+            if (atmoTex[i]) glDeleteTextures(1, &atmoTex[i]);
+            if (atmoUpTex[i]) glDeleteTextures(1, &atmoUpTex[i]);
+            atmoTex[i] = atmoFbo[i] = atmoUpTex[i] = atmoUpFbo[i] = 0;
+        }
+        atmoSrcW = atmoSrcH = 0;
+    }
+    bool atmoBuildPrograms() {
+        progAtmoPre = buildProgram(BLIT_VS, ATMO_PRE_FS);
+        progAtmoDown = buildProgram(BLIT_VS, ATMO_DOWN_FS);
+        progAtmoUp = buildProgram(BLIT_VS, ATMO_UP_FS);
+        progAtmoFinal = buildProgram(BLIT_VS, ATMO_FINAL_FS);
+        progAtmoFog = buildProgram(BLIT_VS, ATMO_FOG_FS);
+        progAtmoSun = buildProgram(BLIT_VS, ATMO_SUN_FS);
+        progAtmoCloud = buildProgram(BLIT_VS, ATMO_CLOUD_FS);
+        progAtmoCloudBlur = buildProgram(BLIT_VS, ATMO_CLOUDBLUR_FS);
+        bool ok = true;
+        for (GLuint p : {progAtmoPre, progAtmoDown, progAtmoUp, progAtmoFinal, progAtmoFog, progAtmoSun, progAtmoCloud, progAtmoCloudBlur}) {
+            GLint linked = 0;
+            if (p) glGetProgramiv(p, GL_LINK_STATUS, &linked);
+            ok = ok && linked;
+        }
+        if (!ok) {
+            for (GLuint* p : {&progAtmoPre, &progAtmoDown, &progAtmoUp, &progAtmoFinal, &progAtmoFog, &progAtmoSun, &progAtmoCloud, &progAtmoCloudBlur}) { if (*p) glDeleteProgram(*p); *p = 0; }
+            return false;
+        }
+        glUseProgram(progAtmoFog);
+        glUniform1i(glGetUniformLocation(progAtmoFog, "u_gDepth"), SHD_DEPTH_UNIT);
+        glUniform1i(glGetUniformLocation(progAtmoFog, "u_gi"), RTX_GI_UNIT);
+        glUniform1i(glGetUniformLocation(progAtmoFog, "u_giAux"), RTX_GIAUX_UNIT);
+        uFgRay[0] = glGetUniformLocation(progAtmoFog, "u_ray0"); uFgRay[1] = glGetUniformLocation(progAtmoFog, "u_rayX");
+        uFgRay[2] = glGetUniformLocation(progAtmoFog, "u_rayY"); uFgZ = glGetUniformLocation(progAtmoFog, "u_zNF");
+        uFgFog = glGetUniformLocation(progAtmoFog, "u_fog"); uFgFogB = glGetUniformLocation(progAtmoFog, "u_fogB");
+        uFgSunCol = glGetUniformLocation(progAtmoFog, "u_sunCol"); uFgSunDir = glGetUniformLocation(progAtmoFog, "u_sunDir");
+        uFgHor = glGetUniformLocation(progAtmoFog, "u_hor"); uFgZen = glGetUniformLocation(progAtmoFog, "u_zen");
+        uFgGlow = glGetUniformLocation(progAtmoFog, "u_glow"); uFgSkySun = glGetUniformLocation(progAtmoFog, "u_skySun");
+        uFgGlowAmt = glGetUniformLocation(progAtmoFog, "u_glowAmt"); uFgBeam = glGetUniformLocation(progAtmoFog, "u_beam");
+        glUniform1i(glGetUniformLocation(progAtmoFog, "u_cloudBuf"), ATMO_CLOUD_UNIT);  // ab 2.29
+        uFgCloudK = glGetUniformLocation(progAtmoFog, "u_cloudK"); uFgWFogEnd = glGetUniformLocation(progAtmoFog, "u_wFogEnd");
+        glUseProgram(progAtmoCloud);
+        glUniform1i(glGetUniformLocation(progAtmoCloud, "u_cells"), ATMO_CELL_UNIT);
+        glUniform1i(glGetUniformLocation(progAtmoCloud, "u_noise"), ATMO_NOISE_UNIT);
+        uAcRay[0] = glGetUniformLocation(progAtmoCloud, "u_ray0"); uAcRay[1] = glGetUniformLocation(progAtmoCloud, "u_rayX");
+        uAcRay[2] = glGetUniformLocation(progAtmoCloud, "u_rayY"); uAcSize = glGetUniformLocation(progAtmoCloud, "u_gSize");
+        uAcCam = glGetUniformLocation(progAtmoCloud, "u_camPos"); uAcCloud = glGetUniformLocation(progAtmoCloud, "u_cloud");
+        uAcCloudB = glGetUniformLocation(progAtmoCloud, "u_cloudB"); uAcSunDir = glGetUniformLocation(progAtmoCloud, "u_sunDir");
+        uAcSunCol = glGetUniformLocation(progAtmoCloud, "u_sunCol"); uAcTop = glGetUniformLocation(progAtmoCloud, "u_ambTop");
+        uAcBot = glGetUniformLocation(progAtmoCloud, "u_ambBot");
+        glUseProgram(progAtmoCloudBlur);
+        glUniform1i(glGetUniformLocation(progAtmoCloudBlur, "u_tex"), ATMO_CLOUD_UNIT);
+        glUseProgram(progAtmoSun);
+        glUniform1i(glGetUniformLocation(progAtmoSun, "u_cloudBuf"), ATMO_CLOUD_UNIT);
+        uAsCloudK = glGetUniformLocation(progAtmoSun, "u_cloudK"); uAsDisc = glGetUniformLocation(progAtmoSun, "u_disc");
+        glUniform1i(glGetUniformLocation(progAtmoSun, "u_gDepth"), SHD_DEPTH_UNIT);
+        uAsRay[0] = glGetUniformLocation(progAtmoSun, "u_ray0"); uAsRay[1] = glGetUniformLocation(progAtmoSun, "u_rayX");
+        uAsRay[2] = glGetUniformLocation(progAtmoSun, "u_rayY"); uAsSun = glGetUniformLocation(progAtmoSun, "u_sun");
+        glUseProgram(progAtmoPre);
+        glUniform1i(glGetUniformLocation(progAtmoPre, "u_tex"), 0);
+        uApTexel = glGetUniformLocation(progAtmoPre, "u_texel"); uApThr = glGetUniformLocation(progAtmoPre, "u_thr");
+        uApRay[0] = glGetUniformLocation(progAtmoPre, "u_ray0"); uApRay[1] = glGetUniformLocation(progAtmoPre, "u_rayX");
+        uApRay[2] = glGetUniformLocation(progAtmoPre, "u_rayY");
+        uApSun = glGetUniformLocation(progAtmoPre, "u_sun"); uApSunCol = glGetUniformLocation(progAtmoPre, "u_sunCol");
+        glUseProgram(progAtmoDown);
+        glUniform1i(glGetUniformLocation(progAtmoDown, "u_tex"), 0);
+        uAdTexel = glGetUniformLocation(progAtmoDown, "u_texel");
+        glUseProgram(progAtmoUp);
+        glUniform1i(glGetUniformLocation(progAtmoUp, "u_tex"), 0);
+        glUniform1i(glGetUniformLocation(progAtmoUp, "u_tex2"), SHD_MASK_UNIT);
+        uAuTexel = glGetUniformLocation(progAtmoUp, "u_texel"); uAuK = glGetUniformLocation(progAtmoUp, "u_k");
+        glUseProgram(progAtmoFinal);
+        glUniform1i(glGetUniformLocation(progAtmoFinal, "u_tex"), 0);
+        glUniform1i(glGetUniformLocation(progAtmoFinal, "u_bloom"), SHD_MASK_UNIT);
+        uAfGain = glGetUniformLocation(progAtmoFinal, "u_gain"); uAfOff = glGetUniformLocation(progAtmoFinal, "u_off");
+        uAfGamma = glGetUniformLocation(progAtmoFinal, "u_gammaInv"); uAfFilm = glGetUniformLocation(progAtmoFinal, "u_film");
+        return true;
+    }
+    // Zwischenbilder des Glühens für ein Weltbild der Größe w x h: Stufe 0 ein Viertel so groß, jede weitere halb so groß
+    bool atmoEnsureTargets(int w, int h) {
+        if (atmoTex[0] && atmoSrcW == w && atmoSrcH == h) return true;
+        atmoFreeTargets();
+        bool ok = true;
+        int lw = w, lh = h;
+        auto make = [&](GLuint& t, GLuint& f, int tw, int th) {
+            glGenTextures(1, &t);
+            glBindTexture(GL_TEXTURE_2D, t);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glGenFramebuffers(1, &f);
+            glBindFramebuffer(GL_FRAMEBUFFER, f);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0);
+            ok = ok && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        };
+        glActiveTexture(GL_TEXTURE0);
+        for (int i = 0; i < ATMO_LV; ++i) {
+            if (i == 0) { lw = std::max(1, (lw + 3) / 4); lh = std::max(1, (lh + 3) / 4); }
+            else { lw = std::max(1, (lw + 1) / 2); lh = std::max(1, (lh + 1) / 2); }
+            atmoW[i] = lw; atmoH[i] = lh;
+            make(atmoTex[i], atmoFbo[i], lw, lh);
+            if (i < ATMO_LV - 1) make(atmoUpTex[i], atmoUpFbo[i], lw, lh);
+        }
+        glBindTexture(GL_TEXTURE_2D, tex);
+        if (!ok) { atmoFreeTargets(); return false; }
+        atmoSrcW = w; atmoSrcH = h;
+        return true;
+    }
+    // Vor dem Zeichnen: Wirkt GLUEHEN, FILMLOOK oder NEBEL in diesem Bild? Baut beim ersten Mal die Programme.
+    bool atmoPrepare() {
+        if (!atmoWanted()) return false;
+        if (!progAtmoFinal && !atmoBuildPrograms()) {
+            atmoFailed = true;
+            LOGE("GLUEHEN, FILMLOOK, NEBEL: Shader auf diesem Geraet nicht moeglich, die Einstellungen wirken nicht");
+            return false;
+        }
+        return true;
+    }
+    // Nach beginWorldTarget (das kann atmoNow noch zurücknehmen): welche der vier Einstellungen in diesem Bild wirken, und
+    // die Stärke der Dämmerung. NEBEL (atmoFogNow) entscheidet sich erst, wenn feststeht, ob die Kamera unter Wasser ist.
+    void atmoResolve() {
+        atmoGlowNow = atmoNow && fxGlowOn && atmoTex[0] != 0;
+        atmoFilmNow = atmoNow && fxFilmOn;
+        atmoLightNow = fxLightOn && !lowPerf;
+        const float tw = daynight::twilightAt(worldTime), dl = daynight::daylightAt(worldTime);
+        atmoGold = tw * (0.35f + 0.65f * std::max(dl, std::min(1.f, tw)));
+    }
+    // Werte dieses Bildes (nach beginWorldTarget, mit der Kamera dieses Bildes)
+    void atmoFrame(const daynight::State& ds, const V3& look, const V3& up, float camY) {
+        const float th = std::tan(0.5f * float(fovDeg) * 3.14159265f / 180.f), asp = float(W) / float(H);
+        const V3 rgt = normalize(cross(look, up)), u2 = cross(rgt, look);
+        const float fw = float(std::max(1, fboW)), fh = float(std::max(1, fboH));
+        const float l[3] = {look.x, look.y, look.z}, r[3] = {rgt.x, rgt.y, rgt.z}, u[3] = {u2.x, u2.y, u2.z};
+        for (int k = 0; k < 3; ++k) {
+            atmoRay[0][k] = l[k] - r[k] * th * asp - u[k] * th;
+            atmoRay[1][k] = r[k] * 2.f * th * asp / fw;
+            atmoRay[2][k] = u[k] * 2.f * th / fh;
+        }
+        // so dunkel ist es gerade (0 = heller Tag im Freien, 1 = Nacht oder tief in einer Höhle)
+        const float cave = std::min(1.f, caveFogAmt * 1.4f);
+        atmoDark = std::max(0.f, std::min(1.f, 1.f - ds.dl * (1.f - cave)));
+        // Nebel: am dichtesten um den Sonnenaufgang (Zeit 0), abends und nachts etwas, bei Regen und Schneefall mehr; in
+        // Höhlen keiner. Die Dichte gilt auf Höhe des Meeresspiegels und halbiert sich etwa alle 8 Blöcke nach oben.
+        {
+            auto bump = [](float x, float c, float w) { const float q = (x - c) / w; return std::exp(-q * q); };
+            const float t = daynight::wrapTime(worldTime);
+            float mist = std::max(bump(t, 25.f, 120.f), bump(t, daynight::CYCLE + 25.f, 120.f)) + 0.20f * bump(t, daynight::DAY_LEN, 130.f) + 0.15f * ds.night;
+            mist += 0.50f * wx.local[weather::RAIN] + 0.40f * wx.local[weather::SNOW];
+            atmoMist = atmoMistDev >= 0.f ? atmoMistDev : std::max(0.f, std::min(1.f, mist));
+            const float SEA = 62.f, HF = 11.f, open = 1.f - std::min(1.f, caveFogAmt * 1.6f);
+            atmoFogInvH = 1.f / HF;
+            atmoFogA = (0.0035f + 0.030f * atmoMist) * atmoFogK * open * std::exp(std::max(-6.f, std::min(1.2f, (SEA - camY) / HF)));
+            atmoFogBase = 0.0004f * (1.f + 2.f * atmoMist) * atmoFogK * open;
+            // gestreutes Licht: das der Sonne (in der Dämmerung in deren Farbe), nachts das schwache des Mondes
+            float sd[3];
+            daynight::sunDir(worldTime, sd);
+            const bool day = sd[1] > -0.05f;
+            if (!day) daynight::moonDir(worldTime, sd);
+            const float gold = std::min(1.f, atmoGold * 1.4f);
+            const float sunC[3] = {1.f, 0.94f - 0.30f * gold, 0.82f - 0.52f * gold}, moonC[3] = {0.20f, 0.27f, 0.42f};
+            const float up = daynight::smooth01((sd[1] + 0.05f) / 0.20f);  // (am Horizont blendet das Licht aus)
+            for (int k = 0; k < 3; ++k) {
+                atmoFogSun[k] = (day ? sunC[k] * (0.30f + 0.70f * ds.dl) : moonC[k] * ds.night) * up * (1.f - 0.75f * wxHide);
+                atmoFogDir[k] = sd[k];
+            }
+            // ab 2.29 Licht der Wolken: direkt von Sonne bzw. Mond, dazu von oben das des Himmels und von unten das vom Land
+            {
+                const float topD[3] = {0.60f, 0.66f, 0.76f}, botD[3] = {0.50f, 0.54f, 0.62f}, topN[3] = {0.030f, 0.038f, 0.070f}, botN[3] = {0.014f, 0.018f, 0.036f};
+                const float duskT[3] = {0.52f, 0.42f, 0.50f}, duskB[3] = {0.34f, 0.26f, 0.32f};
+                const float g2 = gold * (0.25f + 0.75f * ds.dl);
+                for (int k = 0; k < 3; ++k) {
+                    const float sunK = day ? sunC[k] * (0.20f + 0.62f * ds.dl) : moonC[k] * 0.55f * ds.night;
+                    atmoCloudSun[k] = sunK * up * (1.f - 0.80f * wxHide) * wxCloud;
+                    const float top = topN[k] + (topD[k] - topN[k]) * ds.dl, bot = botN[k] + (botD[k] - botN[k]) * ds.dl;
+                    atmoCloudTop[k] = (top + (duskT[k] * (0.25f + 0.75f * ds.dl) - top) * g2) * wxCloud;
+                    atmoCloudBot[k] = (bot + (duskB[k] * (0.25f + 0.75f * ds.dl) - bot) * g2) * wxCloud * (1.f - 0.25f * wxHide);
+                }
+            }
+        }
+        // Sonne bzw. Mond: dieselbe Lage wie die gezeichnete Scheibe (drawSky: Bogen mit 250 Blöcken Halbmesser um y 70)
+        float d[3];
+        const float lift = (70.f - camY) / 250.f;
+        atmoSun[3] = 0.f;
+        daynight::sunDir(worldTime, d);
+        float amt = 0.f;
+        // Farbe des direkten Lichts: am Tag leicht warm, in der Dämmerung golden, im Mondlicht kühl; Schatten entsprechend kühler
+        {
+            const float gold = std::min(1.f, atmoGold * 1.3f) * (1.f - wxHide);
+            const float day[3] = {1.07f + 0.09f * gold, 1.00f - 0.02f * gold, 0.90f - 0.12f * gold}, moon[3] = {0.94f, 0.98f, 1.06f};
+            for (int k = 0; k < 3; ++k) atmoLight[k] = 1.f + (moon[k] + (day[k] - moon[k]) * ds.dl - 1.f) * atmoLightK * (1.f - 0.6f * wxHide);
+            atmoLight[3] = (0.35f + 0.65f * ds.dl) * atmoLightK;
+        }
+        atmoDisc[3] = 0.f;
+        if (!sulfurView && d[1] > -0.12f && wxHide < 0.95f) {
+            // tief am Horizont schwächer und wärmer (dort kommt weniger und röteres Licht an)
+            const float hi = daynight::smooth01((d[1] + 0.12f) / 0.36f);
+            amt = 1.f - wxHide;
+            atmoSunCol[0] = 1.f; atmoSunCol[1] = 0.50f + 0.43f * hi; atmoSunCol[2] = 0.16f + 0.62f * hi;
+            for (int k = 0; k < 3; ++k) atmoDisc[k] = 0.35f + 0.65f * atmoSunCol[k];  // ab 2.29 die Scheibe selbst: hell, zum Horizont hin orange
+            atmoDisc[3] = 1.f - wxHide;  // (hinter Wetterwolken blasser, wie die Kachel)
+            for (int k = 0; k < 3; ++k) atmoSunCol[k] *= 1.4f + 6.6f * hi;
+        } else if (!sulfurView) {
+            daynight::moonDir(worldTime, d);
+            if (d[1] > -0.12f && ds.night > 0.05f && wxHide < 0.95f) {
+                amt = ds.night * (1.f - wxHide);
+                atmoSunCol[0] = 0.62f * 1.3f; atmoSunCol[1] = 0.74f * 1.3f; atmoSunCol[2] = 1.f * 1.3f;
+                atmoDisc[3] = 0.f;  // (der Mond behält seine Kachel)
+            }
+        }
+        if (amt > 0.f) {
+            const float dl[3] = {d[0], d[1] + lift, d[2]};
+            const float n = std::sqrt(dl[0] * dl[0] + dl[1] * dl[1] + dl[2] * dl[2]);
+            for (int k = 0; k < 3; ++k) atmoSun[k] = dl[k] / std::max(1e-4f, n);
+            atmoSun[3] = amt;
+            const float RAD = 0.050f;  // Halbmesser der glühenden Scheibe (im Bogenmaß): etwas größer als die Scheibe in der Kachel der Sonne
+            atmoSunCol[3] = std::cos(RAD);
+            // Lage im Zwischenbild (für das Rechteck, in dem ATMO_SUN_FS sie markiert)
+            const float c = atmoSun[0] * l[0] + atmoSun[1] * l[1] + atmoSun[2] * l[2];
+            atmoSunPx[2] = 0.f;
+            if (c > 0.05f) {
+                const float x = (atmoSun[0] * r[0] + atmoSun[1] * r[1] + atmoSun[2] * r[2]) / (c * th * asp);
+                const float y = (atmoSun[0] * u[0] + atmoSun[1] * u[1] + atmoSun[2] * u[2]) / (c * th);
+                const float rp = std::tan(RAD) / (c * c) / (2.f * th) * fh * 1.3f;  // (zum Bildrand hin wird die Scheibe im Bild größer)
+                atmoSunPx[0] = (x * 0.5f + 0.5f) * fw; atmoSunPx[1] = (y * 0.5f + 0.5f) * fh;
+                if (atmoSunPx[0] > -rp && atmoSunPx[0] < fw + rp && atmoSunPx[1] > -rp && atmoSunPx[1] < fh + rp) atmoSunPx[2] = rp;
+            }
+        }
+    }
+    // ab 2.29 WOLKEN: REALISTISCH. Zwischenbild für ein Weltbild der Größe w x h (ein Viertel so groß) und das Rauschen.
+    bool atmoEnsureCloudTarget(int w, int h) {
+        if (!atmoNoiseTex) {  // umlaufendes Rauschen: je Farbkanal drei Schichten weicher Zufallswerte (4, 8 und 16 Felder je Kante)
+            const int NS = 128;
+            std::vector<uint8_t> px(size_t(NS) * NS * 4);
+            auto hash = [](int x, int y, uint32_t sd) {
+                uint32_t hh = uint32_t(x) * 374761393u + uint32_t(y) * 668265263u + sd * 2246822519u;
+                hh = (hh ^ (hh >> 13)) * 1274126177u;
+                return float((hh ^ (hh >> 16)) & 0xFFFFu) / 65535.f;
+            };
+            for (int ch = 0; ch < 4; ++ch)
+                for (int y = 0; y < NS; ++y)
+                    for (int x = 0; x < NS; ++x) {
+                        float v = 0.f, wsum = 0.f, wgt = 0.55f;
+                        for (int o = 0; o < 3; ++o) {
+                            const int cells = 4 << o, cs = NS / cells;
+                            const int cx0 = x / cs, cy0 = y / cs;
+                            float fx = float(x - cx0 * cs) / float(cs), fy = float(y - cy0 * cs) / float(cs);
+                            fx = fx * fx * (3.f - 2.f * fx); fy = fy * fy * (3.f - 2.f * fy);
+                            const uint32_t sd = uint32_t(ch * 17 + o * 5 + 3);
+                            const float a = hash(cx0 % cells, cy0 % cells, sd), b = hash((cx0 + 1) % cells, cy0 % cells, sd);
+                            const float c = hash(cx0 % cells, (cy0 + 1) % cells, sd), d = hash((cx0 + 1) % cells, (cy0 + 1) % cells, sd);
+                            v += ((a * (1.f - fx) + b * fx) * (1.f - fy) + (c * (1.f - fx) + d * fx) * fy) * wgt;
+                            wsum += wgt; wgt *= 0.55f;
+                        }
+                        px[(size_t(y) * NS + size_t(x)) * 4 + size_t(ch)] = uint8_t(std::lround(std::max(0.f, std::min(1.f, v / wsum)) * 255.f));
+                    }
+            glGenTextures(1, &atmoNoiseTex);
+            glActiveTexture(GL_TEXTURE0 + ATMO_NOISE_UNIT);
+            glBindTexture(GL_TEXTURE_2D, atmoNoiseTex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, NS, NS, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            glActiveTexture(GL_TEXTURE0);
+        }
+        if (atmoCloudTex && atmoCloudSrcW == w && atmoCloudSrcH == h) return true;
+        auto drop = [&] {
+            if (atmoCloudFbo) glDeleteFramebuffers(1, &atmoCloudFbo);
+            if (atmoCloudRawFbo) glDeleteFramebuffers(1, &atmoCloudRawFbo);
+            if (atmoCloudTex) glDeleteTextures(1, &atmoCloudTex);
+            if (atmoCloudRawTex) glDeleteTextures(1, &atmoCloudRawTex);
+            atmoCloudFbo = atmoCloudTex = atmoCloudRawFbo = atmoCloudRawTex = 0;
+        };
+        drop();
+        atmoCloudW = std::max(1, (w + 3) / 4); atmoCloudH = std::max(1, (h + 3) / 4);
+        bool ok = true;
+        // zwei Bilder: das gerechnete (atmoCloudRawTex) und das über 3 x 3 gemittelte (atmoCloudTex, ab 2.30), das aufgelegt wird
+        auto make = [&](GLuint& t, GLuint& f) {
+            glGenTextures(1, &t);
+            glBindTexture(GL_TEXTURE_2D, t);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, atmoCloudW, atmoCloudH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glGenFramebuffers(1, &f);
+            glBindFramebuffer(GL_FRAMEBUFFER, f);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0);
+            ok = ok && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        };
+        glActiveTexture(GL_TEXTURE0 + ATMO_CLOUD_UNIT);
+        make(atmoCloudRawTex, atmoCloudRawFbo);
+        make(atmoCloudTex, atmoCloudFbo);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0);
+        if (!ok) { drop(); return false; }
+        atmoCloudSrcW = w; atmoCloudSrcH = h;
+        return true;
+    }
+    // Die Wolken dieses Bildes rechnen (ATMO_CLOUD_FS, ein Viertel der Auflösung): nach der Welt, vor atmoSunMark und atmoFog.
+    // cam = Kamera in Zeichenkoordinaten; die Wolkenzellen hat rtxCloudUpdate schon hochgeladen. Danach ist der Zustand wie
+    // nach rtxShafts.
+    void atmoCloudPass(const V3& cam) {
+        atmoCloudDrawn = false;
+        if (!atmoCloudFbo || !atmoCloudRawFbo || !progAtmoCloud || !progAtmoCloudBlur || !atmoCellTex) return;
+        const GLboolean cull = glIsEnabled(GL_CULL_FACE);
+        glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_BLEND);
+        glDepthMask(GL_FALSE);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        for (int i = 1; i < 7; ++i) glDisableVertexAttribArray(GLuint(i));
+        glEnableVertexAttribArray(0);
+        static const float Q[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, Q);
+        glActiveTexture(GL_TEXTURE0 + ATMO_CLOUD_UNIT); glBindTexture(GL_TEXTURE_2D, 0);  // (Ziel dieses Durchgangs)
+        glActiveTexture(GL_TEXTURE0 + ATMO_NOISE_UNIT); glBindTexture(GL_TEXTURE_2D, atmoNoiseTex);
+        glActiveTexture(GL_TEXTURE0 + ATMO_CELL_UNIT); glBindTexture(GL_TEXTURE_2D, atmoCellTex);
+        glBindFramebuffer(GL_FRAMEBUFFER, atmoCloudRawFbo);
+        static const GLenum COL0[1] = {GL_COLOR_ATTACHMENT0};
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, COL0);
+        glViewport(0, 0, atmoCloudW, atmoCloudH);
+        glUseProgram(progAtmoCloud);
+        for (int k = 0; k < 3; ++k) glUniform3fv(uAcRay[k], 1, atmoRay[k]);
+        glUniform2f(uAcSize, float(fboW), float(fboH));
+        glUniform3f(uAcCam, cam.x, cam.y, cam.z);
+        // (Wetter: bei Regen, Schnee und Sturm zieht es zu)
+        glUniform4f(uAcCloud, rtxCloudU[0], rtxCloudU[1], std::min(1.f, wxHide), clouds::BASE_Y);
+        glUniform4f(uAcCloudB, ATMO_CLOUD_THICK, float(std::fmod(clockT, 7200.0)), ATMO_CLOUD_RANGE, atmoCloudDen);
+        glUniform3fv(uAcSunDir, 1, atmoFogDir);
+        glUniform3fv(uAcSunCol, 1, atmoCloudSun); glUniform3fv(uAcTop, 1, atmoCloudTop); glUniform3fv(uAcBot, 1, atmoCloudBot);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        // ab 2.30: über 3 x 3 mitteln (ATMO_CLOUDBLUR_FS); das gemittelte Bild wird aufgelegt
+        glActiveTexture(GL_TEXTURE0 + ATMO_CLOUD_UNIT); glBindTexture(GL_TEXTURE_2D, atmoCloudRawTex);
+        glBindFramebuffer(GL_FRAMEBUFFER, atmoCloudFbo);
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, COL0);
+        glUseProgram(progAtmoCloudBlur);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glBindTexture(GL_TEXTURE_2D, atmoCloudTex);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glViewport(0, 0, fboW, fboH);
+        glActiveTexture(GL_TEXTURE0);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_DEPTH_TEST);
+        if (cull) glEnable(GL_CULL_FACE);
+        for (int i = 1; i < 5; ++i) glEnableVertexAttribArray(GLuint(i));
+        glUseProgram(progWorld);
+        atmoCloudDrawn = true;
+    }
+    // Die sichtbare Scheibe von Sonne bzw. Mond in der Deckkraft des Bildes markieren (ATMO_SUN_FS): nach der Welt, vor der
+    // Hand. Gezeichnet wird nur das Rechteck um die Scheibe. Danach ist der Zustand wie nach rtxShafts.
+    void atmoSunMark() {
+        if (atmoSun[3] <= 0.f || atmoSunPx[2] <= 0.f || !shdFboB || !progAtmoSun) return;
+        const GLboolean cull = glIsEnabled(GL_CULL_FACE);
+        glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_BLEND);
+        glDepthMask(GL_FALSE);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        for (int i = 1; i < 7; ++i) glDisableVertexAttribArray(GLuint(i));
+        glEnableVertexAttribArray(0);
+        static const float Q[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, Q);
+        glBindFramebuffer(GL_FRAMEBUFFER, shdFboB);
+        glViewport(0, 0, fboW, fboH);
+        const int r = int(atmoSunPx[2]) + 3;
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(int(atmoSunPx[0]) - r, int(atmoSunPx[1]) - r, 2 * r + 1, 2 * r + 1);
+        glUseProgram(progAtmoSun);
+        glActiveTexture(GL_TEXTURE0 + SHD_DEPTH_UNIT); glBindTexture(GL_TEXTURE_2D, shdDepthTex);
+        for (int k = 0; k < 3; ++k) glUniform3fv(uAsRay[k], 1, atmoRay[k]);
+        glUniform4f(uAsSun, atmoSun[0], atmoSun[1], atmoSun[2], atmoSunCol[3]);
+        glUniform4f(uAsCloudK, atmoCloudDrawn ? 1.f : 0.f, 0.f, 1.f / float(std::max(1, fboW)), 1.f / float(std::max(1, fboH)));
+        if (atmoDisc[3] > 0.f) {  // 1. die Scheibe der Sonne (ihre Kachel zeichnet drawSky dann nicht)
+            glUniform4fv(uAsDisc, 1, atmoDisc);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glDisable(GL_BLEND);
+        }
+        glUniform4f(uAsDisc, 0.f, 0.f, 0.f, -1.f);  // 2. markieren
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDisable(GL_SCISSOR_TEST);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glActiveTexture(GL_TEXTURE0);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_DEPTH_TEST);
+        if (cull) glEnable(GL_CULL_FACE);
+        for (int i = 1; i < 5; ++i) glEnableVertexAttribArray(GLuint(i));
+        glUseProgram(progWorld);
+    }
+    // Nebel und Dunst auf das Bild der Welt legen (nach dem Wasser, vor der Hand): Bild * Durchlass + gestreutes Licht.
+    // rays = RTX_GI_MAIN hat in diesem Bild die Schatten im Nebel berechnet. Danach ist der Zustand wie nach rtxShafts.
+    void atmoFog(float zNear, float zFar, bool rays, float camY) {
+        const GLboolean cull = glIsEnabled(GL_CULL_FACE);
+        glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE);
+        glDepthMask(GL_FALSE);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        for (int i = 1; i < 7; ++i) glDisableVertexAttribArray(GLuint(i));
+        glEnableVertexAttribArray(0);
+        static const float Q[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, Q);
+        glBindFramebuffer(GL_FRAMEBUFFER, shdFboB);
+        glViewport(0, 0, fboW, fboH);
+        glUseProgram(progAtmoFog);
+        glActiveTexture(GL_TEXTURE0 + SHD_DEPTH_UNIT); glBindTexture(GL_TEXTURE_2D, shdDepthTex);
+        if (rays) {  // (rtxCur zeigt nach rtxCompose schon auf das Ziel des nächsten Bildes)
+            glActiveTexture(GL_TEXTURE0 + RTX_GI_UNIT); glBindTexture(GL_TEXTURE_2D, rtxBlur2Tex);
+            glActiveTexture(GL_TEXTURE0 + RTX_GIAUX_UNIT); glBindTexture(GL_TEXTURE_2D, rtxAuxTex[1 - rtxCur]);
+        }
+        for (int k = 0; k < 3; ++k) glUniform3fv(uFgRay[k], 1, atmoRay[k]);
+        glUniform2f(uFgZ, zNear, zFar);
+        // (ab 2.29 läuft der Durchgang auch nur für die Wolken: dann ohne Nebel)
+        glUniform4f(uFgFog, atmoFogNow ? atmoFogA : 0.f, atmoFogInvH, atmoFogNow ? atmoFogBase : 0.f, ATMO_FOG_RANGE);
+        glUniform4f(uFgFogB, (rays && atmoFogNow) ? 1.f : 0.f, 0.80f, 0.80f, 0.f);
+        glUniform4f(uFgCloudK, atmoCloudDrawn ? 1.f : 0.f, camY > clouds::BASE_Y ? 1.f : 0.f, 1.f / float(std::max(1, fboW)), 1.f / float(std::max(1, fboH)));
+        glUniform1f(uFgWFogEnd, fogEnd() * wxFogMul);
+        const float bk = (rays && atmoFogNow) ? rtxShaftNow : 0.f;
+        glUniform3f(uFgBeam, rtxShaftCol[0] * bk, rtxShaftCol[1] * bk, rtxShaftCol[2] * bk);
+        glUniform3fv(uFgSunCol, 1, atmoFogSun);
+        glUniform3fv(uFgSunDir, 1, atmoFogDir);
+        const Look& L = frameLook;
+        glUniform3fv(uFgHor, 1, L.hor); glUniform3fv(uFgZen, 1, L.zen); glUniform3fv(uFgGlow, 1, L.glow);
+        glUniform3fv(uFgSkySun, 1, L.sunDir); glUniform1f(uFgGlowAmt, L.glowAmt);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_SRC_ALPHA);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);  // (die Deckkraft des Bildes trägt das Leuchten)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDisable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glActiveTexture(GL_TEXTURE0);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_DEPTH_TEST);
+        if (cull) glEnable(GL_CULL_FACE);
+        for (int i = 1; i < 5; ++i) glEnableVertexAttribArray(GLuint(i));
+        glUseProgram(progWorld);
+    }
+    // Das Glühen des fertigen Weltbilds berechnen (Ergebnis: atmoUpTex[0], ein Viertel der Auflösung). Benutzt die Textur-
+    // Einheiten 0 und SHD_MASK_UNIT (das Schattenbild bindet sie in jedem Bild neu). Programm, Ziel und Einheit 0 sind danach
+    // beliebig; Tiefenprüfung, Mischen und die Ecken-Attribute stellt der Aufrufer.
+    void atmoBloom() {
+        static const float Q[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, Q);
+        // (jedes Ziel wird ganz überschrieben: sein alter Inhalt muss nicht erst geladen werden, das spart auf Handys Zeit)
+        static const GLenum COL0[1] = {GL_COLOR_ATTACHMENT0};
+        // 1. helle Stellen heraussuchen
+        glBindFramebuffer(GL_FRAMEBUFFER, atmoFbo[0]);
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, COL0);
+        glViewport(0, 0, atmoW[0], atmoH[0]);
+        glUseProgram(progAtmoPre);
+        const bool sun = fboGbuf && atmoSun[3] > 0.f && atmoSunPx[2] > 0.f;
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, fboColor);
+        glUniform2f(uApTexel, 1.f / float(fboW), 1.f / float(fboH));
+        // im Dunkeln (Nacht, Höhle) glüht schon weniger Helles, und der Schein ist kräftiger: das Auge ist dann empfindlicher
+        glUniform4f(uApThr, atmoThr - 0.12f * atmoDark, atmoThrW, 1.f + 2.f * atmoDark, atmoEmitK * (0.35f + 0.65f * atmoDark));
+        for (int k = 0; k < 3; ++k) glUniform3fv(uApRay[k], 1, atmoRay[k]);
+        glUniform4f(uApSun, atmoSun[0], atmoSun[1], atmoSun[2], sun ? atmoSun[3] * atmoSunK : 0.f);
+        glUniform4fv(uApSunCol, 1, atmoSunCol);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        // 2. immer kleiner (breiter)
+        glUseProgram(progAtmoDown);
+        for (int i = 1; i < ATMO_LV; ++i) {
+            glBindFramebuffer(GL_FRAMEBUFFER, atmoFbo[i]);
+            glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, COL0);
+            glViewport(0, 0, atmoW[i], atmoH[i]);
+            glBindTexture(GL_TEXTURE_2D, atmoTex[i - 1]);
+            glUniform2f(uAdTexel, 1.f / float(atmoW[i - 1]), 1.f / float(atmoH[i - 1]));
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+        // 3. von der kleinsten Stufe her zusammenlegen: am Ende der Mittelwert aller Stufen
+        glUseProgram(progAtmoUp);
+        for (int i = ATMO_LV - 2; i >= 0; --i) {
+            const float n = float(ATMO_LV - 1 - i);
+            glBindFramebuffer(GL_FRAMEBUFFER, atmoUpFbo[i]);
+            glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, COL0);
+            glViewport(0, 0, atmoW[i], atmoH[i]);
+            glActiveTexture(GL_TEXTURE0 + SHD_MASK_UNIT);
+            glBindTexture(GL_TEXTURE_2D, atmoTex[i]);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, i == ATMO_LV - 2 ? atmoTex[i + 1] : atmoUpTex[i + 1]);
+            glUniform2f(uAuTexel, 1.f / float(atmoW[i + 1]), 1.f / float(atmoH[i + 1]));
+            glUniform2f(uAuK, n / (n + 1.f), 1.f / (n + 1.f));
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+    }
     // ab 2.18 auch bei 100 %, wenn Gamma nicht 100 ist (die Kurve rechnet der Vergrößerungs-Shader) oder die dynamische
     // Auflösung gerade weniger zeichnet
-    bool worldTargetNeeded() const { return worldPct() < 100 || gammaPct != 100 || shdNow; }  // ab 2.20 auch fürs Schattenbild
+    bool worldTargetNeeded() const { return worldPct() < 100 || gammaPct != 100 || shdNow || atmoNow; }  // ab 2.20 auch fürs Schattenbild; ab 2.28 für GLUEHEN, FILMLOOK, NEBEL
     void beginWorldTarget() {
         fboOn = false;
-        if (!worldTargetNeeded() || W <= 0 || H <= 0) { shdNow = false; return; }
+        if (!worldTargetNeeded() || W <= 0 || H <= 0) { shdNow = false; atmoNow = false; return; }
         const int pct = worldPct();
         const int rw = std::max(16, W * pct / 100), rh = std::max(16, H * pct / 100);
-        if (!ensureFbo(rw, rh, shdNow)) { shdNow = false; return; }
+        if (!ensureFbo(rw, rh, shdNow || atmoNow)) { shdNow = false; atmoNow = false; return; }  // ab 2.28 auch für GLUEHEN, FILMLOOK, NEBEL (mit lesbarer Tiefe)
         if (!fboGbuf) shdNow = false;  // (Schattenbild auf diesem Gerät nicht möglich)
+        if (atmoNow && fxCloudsOn && !atmoEnsureCloudTarget(rw, rh)) {  // ab 2.29 WOLKEN: REALISTISCH
+            atmoNow = false; atmoFailed = true;
+            LOGE("WOLKEN: Zwischenbild auf diesem Geraet nicht moeglich, GLUEHEN, FILMLOOK, NEBEL und WOLKEN wirken nicht");
+        }
+        if (atmoNow && fxGlowOn && !atmoEnsureTargets(rw, rh)) {  // ab 2.28 GLUEHEN: eigene Zwischenbilder
+            atmoNow = false; atmoFailed = true;
+            LOGE("GLUEHEN: Zwischenbilder auf diesem Geraet nicht moeglich, GLUEHEN, FILMLOOK und NEBEL wirken nicht");
+        }
         fboOn = true;
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glDisable(GL_SCISSOR_TEST);
@@ -6941,21 +8237,33 @@ struct Game {
     void endWorldTarget() {
         if (!fboOn) return;
         fboOn = false;
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(insL, insB, W, H);
-        if (insL || insT || insR || insB) { glEnable(GL_SCISSOR_TEST); glScissor(insL, insB, W, H); }
         glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_BLEND);
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         for (int i = 1; i < 7; ++i) glDisableVertexAttribArray(GLuint(i));
         glEnableVertexAttribArray(0);
         static const float Q[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
+        if (atmoGlowNow) atmoBloom();  // ab 2.28 GLUEHEN: erst das Glühen (eigene Zwischenbilder)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(insL, insB, W, H);
+        if (insL || insT || insR || insB) { glEnable(GL_SCISSOR_TEST); glScissor(insL, insB, W, H); }
+        if (atmoGlowNow || atmoFilmNow) {  // ... dann Bild und Glühen zusammen durch die Farbkurve (ATMO_FINAL_FS statt BLIT_FS)
+            glUseProgram(progAtmoFinal);
+            glActiveTexture(GL_TEXTURE0 + SHD_MASK_UNIT);
+            glBindTexture(GL_TEXTURE_2D, atmoGlowNow ? atmoUpTex[0] : fboColor);  // (ohne GLUEHEN zählt die Textur nicht: Stärke 0)
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, fboColor);
+            glUniform3fv(uAfGain, 1, frameLook.gain); glUniform3fv(uAfOff, 1, frameLook.off);
+            glUniform1f(uAfGamma, gammaInv());
+            glUniform4f(uAfFilm, atmoGlowNow ? atmoBloomK : 0.f, 1.f, atmoFilmNow ? std::min(atmoKnee, 0.99f) : 1.f, atmoSat);
+        } else {
         glUseProgram(progBlit);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, fboColor);
         glUniform1i(uBlitTex, 0);
         glUniform3fv(uBlitGain, 1, frameLook.gain); glUniform3fv(uBlitOff, 1, frameLook.off);  // ab 2.05 Farbkurve gleich hier
         glUniform1f(uBlitGamma, gammaInv());  // ab 2.18
+        }
         gradeInBlit = true;
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, Q);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -12827,6 +14135,316 @@ struct Game {
         const int sh = b.lvl - a.lvl;
         return (a.tx >> sh) == b.tx && (a.tz >> sh) == b.tz;
     }
+    // ===================== ab 2.31: Fernkarte (ferne Landschaft in den Spiegelungen, Shader: FAR_LIB) =====================
+    // Eine Textur mit 512 x 512 Spalten (umlaufend, also 32 x 32 Chunks) in vier Lagen; gefüllt wird je Chunk aus dessen
+    // Zusammenfassung: für unveränderte Chunks die des LOD (lodStore), für veränderte geladene (und alle geladenen, solange
+    // das LOD keine hat, etwa mit LOD: AUS) aus dem echten Inhalt. Die Stufen 2, 4 und 6 der Textur tragen Schranken je
+    // 4 x 4 Spalten, je Chunk und je 4 x 4 Chunks (wie hoch der Boden aufragt, von wo bis wo etwas darüber schwebt). Jedes Bild prüft ein paar Chunks des Fensters (FAR_R Chunks
+    // um den Spieler, die nächsten zuerst) und lädt höchstens FAR_PER_FRAME geänderte hoch. Die innersten Chunks braucht
+    // kein Strahl (dort gelten die Blockdaten): sie werden erst gefüllt, wenn der Spieler sich entfernt.
+    static constexpr int FAR_N = 512, FAR_CN = FAR_N / CX, FAR_R = 15, FAR_LAYERS = 4, FAR_UNIT = 26;
+    static constexpr int FAR_SKIP = 3;        // so viele Chunk-Ringe um den Spieler liegen ganz in den Blockdaten
+    static constexpr int FAR_CHECKS = 72, FAR_PER_FRAME = 3;
+    GLuint farTex = 0;
+    bool farShaderOff = false;                // das Wasser-Programm ließ sich mit FAR_LIB nicht bauen
+    bool farOn = true;                        // (Tests: Spiegelungen der fernen Landschaft an/aus)
+    float rtClipDev = 0.f;                    // (Tests: die Strahlen enden schon so viele Blöcke vom Spieler; 0 = rt::CLIP)
+    struct FarSlot { int cx = INT32_MIN, cz = INT32_MIN; std::shared_ptr<const lod::ChunkSum> sum; uint32_t seq = 0; bool real = false; };
+    std::vector<FarSlot> farSlots;
+    std::vector<uint8_t> farTop;              // Stufe 4 der Lage 0: Schranken je Chunk (r = 0: keine Daten), RGBA
+    std::vector<std::pair<int8_t, int8_t>> farOrder;  // Chunks des Fensters, die nächsten zuerst
+    size_t farCursor = 0;
+    bool farTopDirty = false;
+    int farPcx = INT32_MIN, farPcz = INT32_MIN;
+    uint32_t farEpoch = 0;
+    float farMaxH = 0.f, frFarP[4] = {0.f, 0.f, 0.f, 0.f};
+    int farUploads = 0, farFilled = 0;        // (Tests)
+    double farSumMs = 0.0;                    // (Tests: Zeit für Zusammenfassungen aus echten Chunks)
+    void farLoseGL() { farTex = 0; farReset(); farBufLoseGL(); }
+    void farReset() {  // alle Einträge vergessen (neue Welt, neuer Kontext)
+        farSlots.assign(size_t(FAR_CN * FAR_CN), FarSlot());
+        farTop.assign(size_t(FAR_CN * FAR_CN * 4), uint8_t(0));
+        for (size_t i = 1; i < farTop.size(); i += 4) farTop[i] = 255;  // (leer: r = 0, g = 255, b = 0)
+        farTopDirty = true; farPcx = farPcz = INT32_MIN; farCursor = 0; farFilled = 0; farMaxH = 0.f;
+    }
+    static size_t farSlotIdx(int cx, int cz) { return size_t((cz & (FAR_CN - 1)) * FAR_CN + (cx & (FAR_CN - 1))); }
+    bool farEnsure() {
+        if (farTex) return true;
+        GLint units = 0;
+        glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &units);
+        if (units <= FAR_UNIT) return false;
+        glActiveTexture(GL_TEXTURE0 + FAR_UNIT);
+        glGenTextures(1, &farTex);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, farTex);
+        glTexStorage3D(GL_TEXTURE_2D_ARRAY, 7, GL_RGBA8, FAR_N, FAR_N, FAR_LAYERS);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 6);
+        glActiveTexture(GL_TEXTURE0);
+        farReset();
+        if (farOrder.empty()) {
+            for (int dz = -FAR_R; dz <= FAR_R; ++dz)
+                for (int dx = -FAR_R; dx <= FAR_R; ++dx)
+                    if (std::max(std::abs(dx), std::abs(dz)) > FAR_SKIP) farOrder.push_back({int8_t(dx), int8_t(dz)});
+            std::sort(farOrder.begin(), farOrder.end(), [](const auto& a, const auto& b) {
+                const int da = a.first * a.first + a.second * a.second, db = b.first * b.first + b.second * b.second;
+                return da != db ? da < db : (a.second != b.second ? a.second < b.second : a.first < b.first);
+            });
+        }
+        return true;
+    }
+    // einen Chunk eintragen
+    void farWrite(int cx, int cz, const lod::ChunkSum& sum) {
+        static uint8_t px[FAR_LAYERS][CX * CZ * 4];
+        // Schranken (siehe FAR_LIB): r = vom Boden aufragend, g und b = Unter- und Oberkante dessen, was schwebt
+        uint8_t m4[16 * 4];
+        for (int i = 0; i < 16; ++i) { m4[i * 4] = 0; m4[i * 4 + 1] = 255; m4[i * 4 + 2] = 0; m4[i * 4 + 3] = 0; }
+        int top = 1, fLo = 255, fHi = 0;  // (top mindestens 1: der Eintrag gilt)
+        for (int z = 0; z < CZ; ++z)
+            for (int x = 0; x < CX; ++x) {
+                const lod::ColSum& c = sum[size_t(z * 16 + x)];
+                const size_t i = size_t(z * CX + x) * 4;
+                const uint8_t cTop = c.cTop;
+                // die Krone reicht in der Spalte des Stamms bis auf dessen Fuß (der Stamm bekommt so die Farbe des Laubs)
+                const uint8_t cBot = cTop ? (c.trunk ? std::min(c.cBot, c.tBot) : c.cBot) : uint8_t(0);
+                const uint8_t iTop = c.iTop > c.iBot ? c.iTop : uint8_t(0);
+                px[0][i] = c.h; px[0][i + 1] = cTop; px[0][i + 2] = iTop ? c.iBot : uint8_t(0); px[0][i + 3] = iTop;
+                px[1][i] = cBot; px[1][i + 1] = uint8_t(std::min<int>(c.midD, 15)); px[1][i + 2] = uint8_t(c.deep >> 8); px[1][i + 3] = uint8_t(c.deep & 255);
+                px[2][i] = uint8_t(c.side >> 8); px[2][i + 1] = uint8_t(c.side & 255); px[2][i + 2] = uint8_t(c.top >> 8); px[2][i + 3] = uint8_t(c.top & 255);
+                px[3][i] = uint8_t(c.cCol >> 8); px[3][i + 1] = uint8_t(c.cCol & 255); px[3][i + 2] = uint8_t(c.iDeep >> 8); px[3][i + 3] = uint8_t(c.iDeep & 255);
+                uint8_t* q = &m4[size_t((z / 4) * 4 + x / 4) * 4];
+                int g = c.h, lo = 255, hi = 0;
+                if (cTop) { if (cBot <= c.h) g = std::max<int>(g, cTop); else { lo = cBot; hi = cTop; } }
+                if (iTop) { lo = std::min<int>(lo, c.iBot); hi = std::max<int>(hi, iTop); }
+                q[0] = uint8_t(std::max<int>(q[0], g)); q[1] = uint8_t(std::min<int>(q[1], lo)); q[2] = uint8_t(std::max<int>(q[2], hi));
+                top = std::max(top, g); fLo = std::min(fLo, lo); fHi = std::max(fHi, hi);
+            }
+        const int x0 = (cx * CX) & (FAR_N - 1), z0 = (cz * CZ) & (FAR_N - 1);
+        glActiveTexture(GL_TEXTURE0 + FAR_UNIT);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, farTex);
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, x0, z0, 0, CX, CZ, FAR_LAYERS, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 2, x0 / 4, z0 / 4, 0, 4, 4, 1, GL_RGBA, GL_UNSIGNED_BYTE, m4);
+        glActiveTexture(GL_TEXTURE0);
+        uint8_t* ft = &farTop[farSlotIdx(cx, cz) * 4];
+        ft[0] = uint8_t(std::min(top, 255)); ft[1] = uint8_t(fLo); ft[2] = uint8_t(fHi);
+        farTopDirty = true;
+        ++farUploads;
+    }
+    // einmal je Bild, solange mit Strahlen gezeichnet wird: Fenster nachführen, ein paar Chunks prüfen; setzt frFarP
+    void farUpdate() {
+        frFarP[2] = 0.f;
+        if (!farOn || !farEnsure()) return;
+        if (farEpoch != genEpoch) { farEpoch = genEpoch; farReset(); }
+        if (!lodColors) lodColors = std::make_shared<lod::TileColors>();
+        if (!lodColors->ready) { if (atlasPx.empty()) return; lodColors->build(atlasPx); }
+        int pcx, pcz; playerChunk(pcx, pcz);
+        if (pcx != farPcx || pcz != farPcz) {
+            // das Fenster hat sich verschoben: Einträge, die einem anderen Chunk gehören (die Textur läuft um), gelten nicht mehr
+            farPcx = pcx; farPcz = pcz;
+            for (int dz = -FAR_R; dz <= FAR_R; ++dz)
+                for (int dx = -FAR_R; dx <= FAR_R; ++dx) {
+                    const int cx = pcx + dx, cz = pcz + dz;
+                    const size_t si = farSlotIdx(cx, cz);
+                    FarSlot& sl = farSlots[si];
+                    if (sl.cx == cx && sl.cz == cz) continue;
+                    if (farTop[si * 4]) { farTop[si * 4] = 0; farTop[si * 4 + 1] = 255; farTop[si * 4 + 2] = 0; farTopDirty = true; --farFilled; }
+                    sl = FarSlot();
+                }
+        }
+        int uploads = FAR_PER_FRAME;
+        for (int n = 0; n < FAR_CHECKS && uploads > 0 && !farOrder.empty(); ++n) {
+            if (farCursor >= farOrder.size()) farCursor = 0;
+            const auto o = farOrder[farCursor++];
+            const int cx = pcx + o.first, cz = pcz + o.second;
+            const size_t si = farSlotIdx(cx, cz);
+            FarSlot& sl = farSlots[si];
+            const Chunk* c = world.find(cx, cz);
+            std::shared_ptr<const lod::ChunkSum> s;
+            if (!c || !c->edited) s = lodStore->get(cx, cz);
+            const bool real = c && !s;
+            const bool same = sl.cx == cx && sl.cz == cz;
+            if (same && sl.real == real && (real ? sl.seq == c->modSeq : sl.sum == s)) continue;
+            if (!real && !s) continue;  // (noch) nichts bekannt: der Eintrag bleibt leer bzw. beim alten Stand
+            if (real) {
+                const double t0 = now();
+                s = lodSummarize(*c);
+                farSumMs += (now() - t0) * 1000.0;
+            }
+            if (!farTop[si * 4]) ++farFilled;
+            farWrite(cx, cz, *s);
+            sl.cx = cx; sl.cz = cz; sl.real = real; sl.seq = real ? c->modSeq : 0u; sl.sum = real ? nullptr : s;
+            --uploads;
+        }
+        if (farTopDirty) {
+            farTopDirty = false;
+            glActiveTexture(GL_TEXTURE0 + FAR_UNIT);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, farTex);
+            glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 4, 0, 0, 0, FAR_CN, FAR_CN, 1, GL_RGBA, GL_UNSIGNED_BYTE, farTop.data());
+            // Stufe 6: höchste Zelle je 4 x 4 Chunks
+            uint8_t top6[(FAR_CN / 4) * (FAR_CN / 4) * 4];
+            for (size_t i = 0; i < sizeof top6; i += 4) { top6[i] = 0; top6[i + 1] = 255; top6[i + 2] = 0; top6[i + 3] = 0; }
+            int m = 0;
+            for (int z = 0; z < FAR_CN; ++z)
+                for (int x = 0; x < FAR_CN; ++x) {
+                    const uint8_t* v = &farTop[size_t(z * FAR_CN + x) * 4];
+                    uint8_t* q = &top6[size_t((z / 4) * (FAR_CN / 4) + x / 4) * 4];
+                    q[0] = std::max(q[0], v[0]); q[1] = std::min(q[1], v[1]); q[2] = std::max(q[2], v[2]);
+                    m = std::max<int>({m, v[0], v[2]});
+                }
+            glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 6, 0, 0, 0, FAR_CN / 4, FAR_CN / 4, 1, GL_RGBA, GL_UNSIGNED_BYTE, top6);
+            glActiveTexture(GL_TEXTURE0);
+            farMaxH = float(m);
+        }
+        // bei kleiner Sichtweite verdeckt der Nebel alles jenseits der Blockdaten: dort braucht kein Strahl die Karte
+        if (farFilled <= 0 || fogEnd() <= rt::CLIP + 2.f) return;
+        auto wrap = [](float v) { const int i = int(v) % FAR_N; return float(i < 0 ? i + FAR_N : i); };
+        frFarP[0] = wrap(rOrg[0]); frFarP[1] = wrap(rOrg[2]);
+        frFarP[2] = float(std::min(FAR_R, viewR + 1) * 16);
+        frFarP[3] = farMaxH + 0.5f;
+    }
+    // ----- ab 2.31 Fernbild (Shader: FARBUF_MAIN): die Spiegelung der fernen Landschaft für die Wasserfläche -----
+    static constexpr int FARBUF_UNIT = 27;
+    GLuint progFarBuf = 0, farBufTex = 0, farBufFbo = 0;
+    int farBufW = 0, farBufH = 0;
+    bool farBufFailed = false, farBufNow = false;
+    bool farBufOn = true;                     // (Tests: aus = jeder Bildpunkt des Wassers sucht selbst)
+    GLint uFbRay[3] = {-1, -1, -1}, uFbSize = -1, uFbCam = -1, uFbPlane = -1, uFbBox = -1, uFbFarP = -1;
+    GLint uWaterFarX = -1, uWaterFarY = -1, uWaterFarL = -1, uWaterFarPlane = -1;
+    float frFarX[3] = {0.f, 0.f, 0.f}, frFarY[3] = {0.f, 0.f, 0.f}, frFarL[3] = {0.f, 0.f, 1.f};
+    // Höhe der Wasserfläche, für die das Fernbild gerechnet wird: die häufigste offene Wasseroberfläche um die Kamera
+    // (Stichproben bis 84 Blöcke weit, zweimal je Sekunde); Wasser auf anderer Höhe sucht je Bildpunkt selbst (farWater)
+    float farPlaneY = float(SEA_LEVEL) + 0.9f;
+    bool farPlaneWater = false;               // bei der letzten Stichprobe lag offenes Wasser in der Nähe
+    double farPlaneT = -1e9;
+    float farPlaneX = 1e9f, farPlaneZ = 1e9f;
+    void farPlaneUpdate(float wx, float wz) {
+        const double t = now();
+        const float dx = wx - farPlaneX, dz = wz - farPlaneZ;
+        if (t - farPlaneT < 0.5 && dx * dx + dz * dz < 16.f) return;
+        farPlaneT = t; farPlaneX = wx; farPlaneZ = wz;
+        static const int R[9] = {0, 5, 11, 18, 27, 38, 52, 68, 84};
+        int votes[CY] = {};
+        const int bx = int(std::floor(wx)), bz = int(std::floor(wz));
+        for (int ri = 0; ri < 9; ++ri)
+            for (int a = 0; a < (ri ? 12 : 1); ++a) {
+                const float an = float(a) * 0.5235988f + float(ri) * 0.26f;
+                const int x = bx + int(std::lround(std::cos(an) * float(R[ri]))), z = bz + int(std::lround(std::sin(an) * float(R[ri])));
+                const Chunk* c = world.find(World::floorDiv(x, CX), World::floorDiv(z, CZ));
+                if (!c) continue;
+                for (int y = CY - 1; y > 0; --y) {
+                    const uint8_t b = c->get(x & (CX - 1), y, z & (CZ - 1));
+                    if (b == WATER) { ++votes[y]; break; }
+                    if (!wmap::seeThrough(b)) break;
+                }
+            }
+        int best = -1, bn = 0;
+        for (int y = 1; y < CY; ++y) if (votes[y] > bn) { bn = votes[y]; best = y; }
+        farPlaneWater = best >= 0;
+        if (best < 0) return;  // kein Wasser in der Nähe: bei der bisherigen Höhe bleiben (das Fernbild entfällt)
+        const int cur = int(std::floor(farPlaneY));
+        if (cur >= 1 && cur < CY && votes[cur] * 5 >= bn * 3) return;  // die bisherige Fläche ist noch gut vertreten
+        farPlaneY = float(best) + 0.9f;
+    }
+    void farBufLoseGL() { progFarBuf = farBufTex = farBufFbo = 0; farBufW = farBufH = 0; farBufFailed = false; }
+    bool farBufEnsure() {
+        if (farBufFailed) return false;
+        if (!progFarBuf) {
+            const std::string fs = std::string(FARBUF_HEAD) + FAR_LIB + FARBUF_MAIN;
+            progFarBuf = buildProgram(BLIT_VS, fs.c_str());
+            GLint ok = 0;
+            if (progFarBuf) glGetProgramiv(progFarBuf, GL_LINK_STATUS, &ok);
+            if (!ok) {
+                if (progFarBuf) glDeleteProgram(progFarBuf);
+                progFarBuf = 0; farBufFailed = true;
+                LOGE("RAYTRACING: Fernbild der Spiegelungen nicht moeglich, das Wasser sucht je Bildpunkt");
+                return false;
+            }
+            glUseProgram(progFarBuf);
+            glUniform1i(glGetUniformLocation(progFarBuf, "u_far"), FAR_UNIT);
+            uFbRay[0] = glGetUniformLocation(progFarBuf, "u_ray0"); uFbRay[1] = glGetUniformLocation(progFarBuf, "u_rayX"); uFbRay[2] = glGetUniformLocation(progFarBuf, "u_rayY");
+            uFbSize = glGetUniformLocation(progFarBuf, "u_gSize"); uFbCam = glGetUniformLocation(progFarBuf, "u_camPos"); uFbPlane = glGetUniformLocation(progFarBuf, "u_plane");
+            uFbBox = glGetUniformLocation(progFarBuf, "u_rtBox"); uFbFarP = glGetUniformLocation(progFarBuf, "u_farP");
+        }
+        const int w = std::max(1, (fboW + 3) / 4), hh = std::max(1, (fboH + 3) / 4);
+        if (!farBufTex || w != farBufW || hh != farBufH) {
+            if (farBufFbo) glDeleteFramebuffers(1, &farBufFbo);
+            if (farBufTex) glDeleteTextures(1, &farBufTex);
+            farBufW = w; farBufH = hh;
+            glActiveTexture(GL_TEXTURE0 + FARBUF_UNIT);
+            glGenTextures(1, &farBufTex);
+            glBindTexture(GL_TEXTURE_2D, farBufTex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, hh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glGenFramebuffers(1, &farBufFbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, farBufFbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, farBufTex, 0);
+            const bool okF = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glActiveTexture(GL_TEXTURE0);
+            if (!okF) {
+                glDeleteFramebuffers(1, &farBufFbo); glDeleteTextures(1, &farBufTex);
+                farBufFbo = farBufTex = 0; farBufW = farBufH = 0; farBufFailed = true;
+                return false;
+            }
+        }
+        return true;
+    }
+    // einmal je Bild vor dem Wasser (camR = Kamera in Zeichenkoordinaten); danach ist der Zustand wie nach dem Schattenbild
+    void farBufPass(const V3& camR, const V3& look, const V3& up) {
+        farBufNow = false;
+        if (!farBufOn || frFarP[2] <= 0.f || !progWater || farShaderOff || !fboOn || fboW <= 0) return;
+        const bool ok = farBufEnsure();
+        if (!ok) { glUseProgram(progWorld); return; }
+        farPlaneUpdate(camR.x + rOrg[0], camR.z + rOrg[2]);
+        // ohne offenes Wasser in der Nähe kein Fernbild (ein übersehener Tümpel sucht je Bildpunkt selbst)
+        if (!farPlaneWater) { glUseProgram(progWorld); return; }
+        const float th = std::tan(0.5f * float(fovDeg) * 3.14159265f / 180.f), asp = float(W) / float(H);
+        const V3 rgt = normalize(cross(look, up)), u2 = cross(rgt, look);
+        const float fw = float(fboW), fh = float(fboH);
+        const float l[3] = {look.x, look.y, look.z}, r[3] = {rgt.x, rgt.y, rgt.z}, u[3] = {u2.x, u2.y, u2.z};
+        float ray[3][3];
+        for (int k = 0; k < 3; ++k) {
+            ray[0][k] = l[k] - r[k] * th * asp - u[k] * th;
+            ray[1][k] = r[k] * 2.f * th * asp / fw;
+            ray[2][k] = u[k] * 2.f * th / fh;
+            // (für das Wasser: Richtung -> Stelle im Bild)
+            frFarX[k] = r[k] / (2.f * th * asp); frFarY[k] = u[k] / (2.f * th); frFarL[k] = l[k];
+        }
+        const GLboolean cull = glIsEnabled(GL_CULL_FACE), blend = glIsEnabled(GL_BLEND);
+        glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_BLEND);
+        glDepthMask(GL_FALSE);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        for (int i = 1; i < 7; ++i) glDisableVertexAttribArray(GLuint(i));
+        glEnableVertexAttribArray(0);
+        static const float Q[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, Q);
+        glBindFramebuffer(GL_FRAMEBUFFER, farBufFbo);
+        static const GLenum COL0[1] = {GL_COLOR_ATTACHMENT0};
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, COL0);
+        glViewport(0, 0, farBufW, farBufH);
+        glUseProgram(progFarBuf);
+        for (int k = 0; k < 3; ++k) glUniform3fv(uFbRay[k], 1, ray[k]);
+        glUniform2f(uFbSize, fw, fh);
+        glUniform3f(uFbCam, camR.x, camR.y, camR.z);
+        glUniform2f(uFbPlane, farPlaneY, fogEnd() * wxFogMul);
+        glUniform3fv(uFbBox, 1, frRtBox);
+        glUniform4fv(uFbFarP, 1, frFarP);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glViewport(0, 0, fboW, fboH);
+        glActiveTexture(GL_TEXTURE0 + FARBUF_UNIT);
+        glBindTexture(GL_TEXTURE_2D, farBufTex);
+        glActiveTexture(GL_TEXTURE0);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_DEPTH_TEST);
+        if (cull) glEnable(GL_CULL_FACE);
+        if (blend) glEnable(GL_BLEND);
+        for (int i = 1; i < 5; ++i) glEnableVertexAttribArray(GLuint(i));
+        glUseProgram(progWorld);
+        farBufNow = true;
+    }
     bool lodPinPending = false;  // ab 2.11: veränderte Chunks zusammenfassen, sobald die Kachelfarben bereitstehen
     void lodUpdate() {
         const double t = now();
@@ -14597,6 +16215,9 @@ struct Game {
         gpuT.open = -1;
     }
     static long readRssMb() {
+#if defined(DVH_MAC)
+        return dvhMacRssMb();  // ab 2.27 (kein /proc)
+#endif
         long pages = 0, rss = 0;
         if (FILE* f = std::fopen("/proc/self/statm", "r")) { if (std::fscanf(f, "%ld %ld", &pages, &rss) != 2) rss = 0; std::fclose(f); }
         return rss * long(sysconf(_SC_PAGESIZE)) / (1024L * 1024L);
@@ -14625,6 +16246,10 @@ struct Game {
         static long mb = -1;
         if (mb >= 0) return mb;
         mb = 0;
+#if defined(DVH_MAC)
+        mb = dvhMacMemTotalMb();  // ab 2.27 (kein /proc)
+        return mb;
+#endif
         if (FILE* f = std::fopen("/proc/meminfo", "r")) {
             char line[128];
             while (std::fgets(line, sizeof line, f)) { long kb = 0; if (std::sscanf(line, "MemTotal: %ld kB", &kb) == 1) { mb = kb / 1024; break; } }
@@ -14672,7 +16297,7 @@ struct Game {
         if (!perfOpen) {  // eine Zeile: Punkt + Wert, dreimal
             char a[24], b[32], c[24];
             std::snprintf(a, sizeof a, "%d FPS", int(perf.fps + 0.5f));
-            std::snprintf(b, sizeof b, kTouchUi ? (en ? "PHONE %d %%" : "HANDY %d %%") : (en ? "CONSOLE %d %%" : "KONSOLE %d %%"), load);  // ab 2.18 Xbox
+            std::snprintf(b, sizeof b, kMac ? "MAC %d %%" : kTouchUi ? (en ? "PHONE %d %%" : "HANDY %d %%") : (en ? "CONSOLE %d %%" : "KONSOLE %d %%"), load);  // ab 2.18 Xbox, ab 2.27 Mac
             std::snprintf(c, sizeof c, "RAM %d %%", ram);
             const char* T[3] = {a, b, c}; const int L[3] = {lf, ll, lr};
             float w = 0.f; for (const char* t : T) w += 7.f * px + textW(t, px); w += 2.f * 9.f * px;
@@ -14688,7 +16313,7 @@ struct Game {
         // aufgeklappt: drei Zeilen mit Erklärung, darunter ein Tipp (gelb), wenn es eng wird
         char l0[48], l1[48], l2[64], l3[48] = "";
         std::snprintf(l0, sizeof l0, en ? "FRAMES PER SECOND: %d" : "BILDER PRO SEKUNDE: %d", int(perf.fps + 0.5f));
-        std::snprintf(l1, sizeof l1, kTouchUi ? (en ? "PHONE LOAD: %d %%" : "HANDY-AUSLASTUNG: %d %%") : (en ? "CONSOLE LOAD: %d %%" : "AUSLASTUNG: %d %%"), load);
+        std::snprintf(l1, sizeof l1, kMac ? (en ? "MAC LOAD: %d %%" : "MAC-AUSLASTUNG: %d %%") : kTouchUi ? (en ? "PHONE LOAD: %d %%" : "HANDY-AUSLASTUNG: %d %%") : (en ? "CONSOLE LOAD: %d %%" : "AUSLASTUNG: %d %%"), load);
         const long tot = memTotalMb();
         const int gb10 = int(std::lround(double(tot) / 102.4));
         if (tot > 0) std::snprintf(l2, sizeof l2, en ? "MEMORY: %ld MB OF %d.%d GB" : "SPEICHER: %ld MB VON %d,%d GB", perf.rssMb, gb10 / 10, gb10 % 10);
@@ -15377,6 +17002,10 @@ struct Game {
         if (best.empty()) return writeFileAll(path + ".status", std::vector<uint8_t>{'n', 'o', 'f', 'i', 'l', 'e'});
         fs::copy_file(best, fs::u8path(path), fs::copy_options::overwrite_existing, ec);
         return !ec && writeFileAll(path + ".status", std::vector<uint8_t>{'o', 'k'});
+#endif
+#if defined(DVH_MAC)
+        // ab 2.27 Mac: die Dialoge von macOS (Sichern unter ... / Öffnen ...); das Ergebnis steht danach in <path>.status
+        return dvhMacWorldFile(std::strcmp(modeName, "export") == 0, path.c_str(), name.c_str());
 #endif
         if (!app || !app->activity) return false;
         JNIEnv* env = nullptr;
@@ -16134,7 +17763,7 @@ struct Game {
             for (const hb::Entry& e : (cat == 0 ? hb::basics() : hb::blocks())) {
                 // ab 2.18 Xbox: ohne die Seiten zur Touch-Steuerung und zum Export (gibt es dort nicht); die Controller-Seite steht vorn
                 if (!kTouchUi && e.titleDe && (std::strcmp(e.titleDe, "STEUERUNG") == 0 || std::strcmp(e.titleDe, "WELTEN EXPORTIEREN UND IMPORTIEREN") == 0 ||
-                                               std::strcmp(e.titleDe, "TASTATUR UND MAUS") == 0)) continue;  // (ab 2.25: auf der Xbox gibt es keine Tastatur)
+                                               std::strcmp(e.titleDe, "TASTATUR UND MAUS") == 0 || std::strcmp(e.titleDe, "DELVEHOLLOW AUF DEM MAC") == 0)) continue;  // (ab 2.25: auf der Xbox gibt es keine Tastatur)
                 HbItem h;
                 h.item = e.item; h.dmg = e.dmg; h.tile = e.tile;
                 h.title = title(e.item, e.dmg, e.titleDe, e.titleEn);
@@ -16142,6 +17771,7 @@ struct Game {
                 if (e.item == ACCESSORY) h.body = accessoryPage(en);  // ab 1.95 aus der Liste aller Accessoires
                 h.recipe = cat == 2 && hbRecipe(e.item, e.dmg) != nullptr;
                 if (!kTouchUi && cat == 0 && e.titleDe && std::strcmp(e.titleDe, "CONTROLLER UND XBOX") == 0) { L.insert(L.begin(), h); continue; }
+                if (kMac && cat == 0 && e.titleDe && std::strcmp(e.titleDe, "DELVEHOLLOW AUF DEM MAC") == 0) { L.insert(L.begin(), h); continue; }  // ab 2.27 Mac: diese Seite vorn
                 L.push_back(h);
             }
         } else if (cat == 1) {
@@ -16413,17 +18043,17 @@ struct Game {
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 17 /* ab 2.21 Schalter 16: Wellen */, OPT_TABS = 3;  // ab 2.19 Schalter 15: Raytracing  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 23 /* ab 2.21 Schalter 16: Wellen; ab 2.28 Schalter 17 bis 20: Glühen, Filmlook, Lichtfarben, Nebel; ab 2.29 Schalter 21 und 22: Wolken, Wind */, OPT_TABS = 4 /* ab 2.29 eigener Reiter EFFEKTE */;  // ab 2.19 Schalter 15: Raytracing  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
-    static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
+    static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "EFFEKTE", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t) {
-        static const std::vector<int> S[OPT_TABS] = {{6, 16, 13}, {0, 15, 3, 4, 17, 5}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};  // ab 2.18 Größe der Anzeige und Transparenz unter ALLGEMEIN, Gamma unter GRAFIK  // Regler 16 (ab 1.91): Größe der Anzeige, ab 1.92 unter GRAFIK
+        static const std::vector<int> S[OPT_TABS] = {{6, 16, 13}, {0, 15, 3, 4, 17, 5}, {}, {1, 2, 7, 8, 9, 10, 14, 11, 12}};  // ab 2.18 Größe der Anzeige und Transparenz unter ALLGEMEIN, Gamma unter GRAFIK  // Regler 16 (ab 1.91): Größe der Anzeige, ab 1.92 unter GRAFIK
         return S[t];
     }
     static const std::vector<int>& tabToggles(int t) {
         // ab 2.19 RAYTRACING (15) unter GRAFIK neben SCHATTEN; dafür steht die FPS-ANZEIGE (3) jetzt unter ALLGEMEIN bei Uhr und
         // Koordinaten (GRAFIK bleibt bei zwei vollen Reihen)
-        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 3, 2, 7, 11, 9}, {5, 6, 10, 12, 13, 15, 14, 16}, {8}};  // ab 2.21 WELLEN unter GRAFIK, dafür die Leistungsanzeige unter ALLGEMEIN  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
+        static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 3, 2, 7, 11, 9}, {5, 6, 10, 12, 13, 15, 14, 16}, {17, 18, 19, 20, 21, 22}, {8}};  // ab 2.29 eigener Reiter EFFEKTE für GLUEHEN, FILMLOOK, LICHTFARBEN, NEBEL (in 2.28 als dritte Reihe unter GRAFIK), WOLKEN und WIND; GRAFIK hat wieder zwei volle Reihen  // ab 2.21 WELLEN unter GRAFIK, dafür die Leistungsanzeige unter ALLGEMEIN  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
         return T[t];
     }
     struct OptGeo {
@@ -16469,8 +18099,9 @@ struct Game {
         backArrowRect(ax, ay, as);
         g.tabY = ay; g.tabH = as;
         const float tgap = H * 0.02f, avail = W - 2.f * (ax + as + H * 0.04f);
-        g.tabW = std::min(H * 0.46f, (avail - 2.f * tgap) / 3.f);
-        const float tx0 = (W - (3.f * g.tabW + 2.f * tgap)) * 0.5f;
+        const float nT = float(OPT_TABS);  // ab 2.29 vier Reiter
+        g.tabW = std::min(H * 0.46f, (avail - (nT - 1.f) * tgap) / nT);
+        const float tx0 = (W - (nT * g.tabW + (nT - 1.f) * tgap)) * 0.5f;
         for (int t = 0; t < OPT_TABS; ++t) g.tabX[t] = tx0 + float(t) * (g.tabW + tgap);
         return g;
     }
@@ -16554,12 +18185,18 @@ struct Game {
         else if (i == 14) { name = "AUTO-AUFLOESUNG"; value = dynResOn ? "AN" : "AUS"; }  // ab 2.18
         else if (i == 15) { name = "RAYTRACING"; value = rtLevel() == 2 ? "ULTRA" : (rtOn ? "AN" : "AUS"); }  // ab 2.19; ab 2.24 drei Stufen
         else if (i == 16) { name = "WELLEN"; value = wavesOn ? "AN" : "AUS"; }  // ab 2.21
+        else if (i == 17) { name = "GLUEHEN"; value = fxGlowOn ? "AN" : "AUS"; }  // ab 2.28
+        else if (i == 18) { name = "FILMLOOK"; value = fxFilmOn ? "AN" : "AUS"; }
+        else if (i == 19) { name = "LICHTFARBEN"; value = fxLightOn ? "AN" : "AUS"; }
+        else if (i == 20) { name = "NEBEL"; value = fxFogOn ? "AN" : "AUS"; }
+        else if (i == 21) { name = "WOLKEN"; value = fxCloudsOn ? "REALISTISCH" : "NORMAL"; }  // ab 2.29
+        else if (i == 22) { name = "WIND"; value = fxWindOn ? "AN" : "AUS"; }
         else { name = "BLICK UMKEHREN"; value = invertLook ? "AN" : "AUS"; }
     }
     bool optToggleOn(int i) const {
         switch (i) {
             case 0: return showCoords; case 1: return true; case 2: return autoJump; case 3: return showFps;
-            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; case 13: return shadowsOn; case 14: return dynResOn; case 15: return rtOn; case 16: return wavesOn; default: return invertLook;
+            case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; case 13: return shadowsOn; case 14: return dynResOn; case 15: return rtOn; case 16: return wavesOn; case 17: return fxGlowOn; case 18: return fxFilmOn; case 19: return fxLightOn; case 20: return fxFogOn; case 21: return fxCloudsOn; case 22: return fxWindOn; default: return invertLook;
         }
     }
     // ab 1.48: feste Schriftgröße für eine Gruppe von Knöpfen. gen(out) liefert alle Texte, die dort je stehen können
@@ -16618,6 +18255,7 @@ struct Game {
         }
         const float togPx = stablePx([&](std::vector<std::string>& o) {  // alle Namen und alle möglichen Werte
             for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE", "LOD", "SPIELERNAME", "AUTO-AUFLOESUNG", "KONTRAST", "SCHATTEN", "RAYTRACING", "WELLEN", "ULTRA", "HOCH", "MITTEL",
+                                  "GLUEHEN", "FILMLOOK", "LICHTFARBEN", "NEBEL", "WOLKEN", "WIND", "REALISTISCH",
                                   "AN", "AUS", "DEUTSCH", "ENGLISCH", "MUSIK", "NORMAL", "IMMER"}) o.push_back(lang::tr(s));
         }, g.togW * 0.88f, std::floor(H * 0.0072f));
         for (int i = 0; i < OPT_TOGGLES; ++i) {  // Schalter (ab 1.97 alle grau)
@@ -16666,6 +18304,12 @@ struct Game {
                 else if (i == 14) { dynResOn = !dynResOn; dynPct = renderPct; }  // ab 2.18
                 else if (i == 15) setRtLevel(rtLevel() == 0 ? 1 : (rtLevel() == 1 && !rtxFailed ? 2 : 0));  // ab 2.19 (die Shader werden vor dem nächsten Bild neu gebaut); ab 2.24 AUS -> AN -> ULTRA
                 else if (i == 16) wavesOn = !wavesOn;  // ab 2.21
+                else if (i == 17) fxGlowOn = !fxGlowOn;  // ab 2.28 (Programme und Zwischenbilder entstehen im nächsten Bild)
+                else if (i == 18) fxFilmOn = !fxFilmOn;
+                else if (i == 19) fxLightOn = !fxLightOn;
+                else if (i == 20) fxFogOn = !fxFogOn;
+                else if (i == 21) fxCloudsOn = !fxCloudsOn;  // ab 2.29
+                else if (i == 22) fxWindOn = !fxWindOn;
                 else if (i == 11) { kbFor = 3; kbText = playerName; kbOpen = true; pad.fsel = -1; sfx.playFx(FX_CLICK, 0.6f); return; }  // ab 2.03 Name
                 else invertLook = !invertLook;  // ab 1.68
                 saveOptions();
@@ -18816,7 +20460,8 @@ struct Game {
         float d[3];
         daynight::sunDir(worldTime, d);
         const float SKY_DISC = 0.09f;  // ab 1.66: Sonne und Mond gleich groß (neue Texturen)
-        if (d[1] > -0.3f && wxHide < 0.95f) skyDisc(d, SKY_DISC, TILE_SUN, 1.f - wxHide);  // Sonne (ab 1.72 hinter Wetterwolken blasser)
+        // (ab 2.29 nicht mit GLUEHEN: dort zeichnet atmoSunMark die Sonne als runde, helle Scheibe)
+        if (d[1] > -0.3f && wxHide < 0.95f && !(atmoGlowNow && fboGbuf && atmoDisc[3] > 0.f)) skyDisc(d, SKY_DISC, TILE_SUN, 1.f - wxHide);  // Sonne (ab 1.72 hinter Wetterwolken blasser)
         daynight::moonDir(worldTime, d);
         if (d[1] > -0.3f && ds.night > 0.05f && wxHide < 0.95f) skyDisc(d, SKY_DISC, TILE_MOON, ds.night * (1.f - wxHide));  // Mond blendet mit der Nacht ein
         uiFlush();  // ab 1.66: sofort zeichnen - sonst landeten Sterne, Sonne und Mond erst nach der Welt, also vor den Blöcken
@@ -19099,7 +20744,9 @@ struct Game {
             shdNow = shadowmap::lightFor(sun, sl) > 0.f || (rtNow && rtLightN > 0) || rtxNow;  // ab 2.24 ULTRA: immer
         }
         glViewport(insL, insB, W, H);  // ab 1.73 sicherer Bereich
+        atmoNow = atmoPrepare();  // ab 2.28 GLUEHEN, FILMLOOK, NEBEL
         beginWorldTarget();  // ab 1.79 Renderqualität
+        atmoResolve();
         if (rtxNow && (!shdNow || !rtxGiFbo[0] || rtxFailed)) rtxNow = false;  // (Zwischenbilder nicht möglich)
         // ab 2.07: Ecken ohne eigenes Ecken-Schatten-Attribut (Tiere, Spieler, Gegenstand in der Hand, Partikel) bekommen 0 = kein
         // Schatten. Ohne diese Zeile gilt der GL-Vorgabewert (0, 0, 0, 1): eine Ecke jeder Fläche wurde dunkel (Verläufe auf Tieren).
@@ -19107,6 +20754,7 @@ struct Game {
         streamFresh = true; streamUploads = 0;  // ab 2.07 Strompuffer: neues Bild
         daynight::State ds = daynight::state(worldTime);
         sulfurView = inSulfurNow();
+        if (atmoLightNow && !sulfurView) atmoSky(ds);  // ab 2.28 LICHTFARBEN: eigene Himmelsfarben
         if (sulfurView) sulfurSky(ds);  // ab 1.81 Schwefeltiefe: grüner Himmel, kein Tag und keine Nacht
         // ab 1.72 Wetter: Himmel und Nebel grauer bzw. staubig, Nebel näher, etwas dunkler; Sonne, Mond und Sterne verblassen
         if (sulfurView) { wxFogMul = wxLight = wxCloud = 1.f; }  // ab 1.82: dort kein Wetter, das den Himmel grau färbt
@@ -19167,12 +20815,19 @@ struct Game {
         lookAt(view, cam, cam + look, up);
         mul(mvp, proj, view);
         computeLook(ds);  // ab 2.04
+        atmoFogNow = atmoNow && fxFogOn && fboGbuf && shdFboB && progAtmoFog && !underW && !sulfurView && !xray;  // ab 2.28 NEBEL
+        atmoCloudNow = atmoNow && fxCloudsOn && fboGbuf && shdFboB && progAtmoCloud && atmoCloudFbo && !underW && !sulfurView && !xray;  // ab 2.29 WOLKEN
+        atmoCloudDrawn = false;
+        if (atmoNow || atmoLightNow) atmoFrame(ds, look, up, cam.y);
         if (rtxNow) {  // ab 2.24 ULTRA: Figuren als Quader und die Wolken für die Strahlen. Vor dem ersten Zeichenaufruf (dabei
             // werden Texturen geändert), mit dem Bezugspunkt, den dieses Bild gleich bekommt (rOrg)
             const float ox = std::floor(cam.x / 16.f) * 16.f, oz = std::floor(cam.z / 16.f) * 16.f;
             rtxCollectObjects(cam, ox, oz);
             rtxCloudUpdate(ds, ox, oz);
-        } else { rtxObN = 0; rtxObMobs.clear(); }
+        } else {
+            rtxObN = 0; rtxObMobs.clear();
+            if (atmoCloudNow) rtxCloudUpdate(ds, std::floor(cam.x / 16.f) * 16.f, std::floor(cam.z / 16.f) * 16.f);  // ab 2.29: die Wolkenzellen auch ohne ULTRA
+        }
         if (!underW) drawSky(ds, proj, look, up, cam.y);
         std::copy(mvp, mvp + 16, frameMvp);  // ab 1.67: für Schadenszahlen und Wegpunkte in der Oberfläche
         // ab 1.82: gezeichnet wird relativ zu einem Bezugspunkt nahe der Kamera (genau auch weit vom Ursprung)
@@ -19265,10 +20920,11 @@ struct Game {
         if (rtNow) {
             auto wrap = [](float v) { const int i = int(v) % rt::N; return float(i < 0 ? i + rt::N : i); };
             frRtOrg[0] = wrap(rOrg[0]); frRtOrg[1] = 0.f; frRtOrg[2] = wrap(rOrg[2]);
-            frRtBox[0] = pos.x - rOrg[0]; frRtBox[1] = pos.z - rOrg[2]; frRtBox[2] = rt::CLIP;
+            frRtBox[0] = pos.x - rOrg[0]; frRtBox[1] = pos.z - rOrg[2]; frRtBox[2] = rtClipDev > 0.f ? rtClipDev : rt::CLIP;
             rtGatherLights(cam);  // Schatten im Licht der nächsten Lichtquellen
             frRtLN = rtLightN;
-        } else rtLightN = 0;
+            farUpdate();          // ab 2.31 ferne Landschaft für die Spiegelungen
+        } else { rtLightN = 0; frFarP[2] = 0.f; }
         shStrNow = 0.f;  // ab 2.13 geworfene Schatten (nicht in der Schwefeltiefe: dort gibt es keinen Himmel)
         if (shAny) {
             float sun[3];
@@ -19284,6 +20940,13 @@ struct Game {
         shuApply(shuWorld);
         glUniform1f(uShadow, shStrNow);
         glUniform1f(uRtx, rtxNow ? 1.f : 0.f);  // ab 2.24
+        glUniform1f(uEmitA, atmoGlowNow ? 1.f : 0.f);  // ab 2.28 GLUEHEN: die Blöcke schreiben ihr Leuchten in die Deckkraft
+        {   // ab 2.29 WIND: bei Regen, Schnee und Sandsturm kräftiger; der Wind weht wie die Wolken nach +X
+            float ws = 0.f;
+            if (fxWindOn && !lowPerf && !sulfurView)
+                ws = (0.75f + 0.9f * std::min(1.f, wx.local[weather::RAIN] + 0.6f * wx.local[weather::SNOW] + 1.5f * wx.local[weather::SAND])) * windK;
+            glUniform4f(uWind, ws, float(std::fmod(clockT, 3600.0)), 1.f, 0.f);
+        }
         rtxShaftNow = 0.f;
         if (rtxNow) {
             // Licht der Sonne bzw. des Mondes und Rest des Himmelslichts (so hell, wie es der Welt-Shader zeichnet)
@@ -19318,6 +20981,7 @@ struct Game {
             glUniform1f(uDith, 0.f); glUniform1f(uDHi, 1.f);
         }
         if (shdNow) shdDrawBuffers(false);
+        if (atmoGlowNow) glUniform1f(uEmitA, 0.f);  // ab 2.28 (alles Weitere schreibt die Deckkraft wie bisher)
         if (shStrNow > 0.f) glUniform1f(uShadow, 0.f);  // ab 2.13 nur für die Chunks (Tiere, Wasser, Teilchen ohne)
         lodDraw(frustum);  // ab 1.99 ferne Landschaft
         endChunks();
@@ -19325,6 +20989,7 @@ struct Game {
             if (rtxProg && progRtxGi && rtxReflTex) rtxCompose(mvpR, 0.1f, std::max(300.f, viewR * 16.f + 120.f), rtxNow, underW);
             else shdCompose(mvpR, 0.1f, std::max(300.f, viewR * 16.f + 120.f));
         }
+        if (rtNow && !rtReflOff && !underW) farBufPass(camR, look, up); else farBufNow = false;  // ab 2.31 Spiegelung der fernen Landschaft
         glUniform1f(uEmitAll, 1.f);  // ab 1.79: Tiere, Teilchen, Gegenstände lesen die Leuchtmaske immer (Augen)
         drawShadows(frustum);  // ab 1.79
 
@@ -19531,7 +21196,7 @@ struct Game {
         }
 
         drawMobs(frustum);  // Tiere (vor dem Wasser, damit es sie überdeckt)
-        if (!lowPerf && !sulfurView) drawClouds(mvp, cam);  // ab 1.81 nicht in der Schwefeltiefe  // Wolken (eine Schicht) an der Baugrenze (ab 1.67 nicht im Leistungsmodus)
+        if (!lowPerf && !sulfurView && !atmoCloudNow) drawClouds(mvp, cam);  // ab 2.29 nicht mit WOLKEN: REALISTISCH  // ab 1.81 nicht in der Schwefeltiefe  // Wolken (eine Schicht) an der Baugrenze (ab 1.67 nicht im Leistungsmodus)
 
         if (rtxNow && rtxRefrOn && !underW) rtxSceneCopy();  // ab 2.24 ULTRA: das Wasser liest, was hinter ihm liegt
         // Wasser: halbtransparent, von fern nach nah, ohne Tiefenschreiben; ab 1.66 mit Rückseiten-Culling
@@ -19558,6 +21223,10 @@ struct Game {
         const bool waterProg = progWater != 0 && rtNow && !rtReflOff;
         if (waterProg) {
             glUseProgram(progWater); syncFromWorld(waterSync); shuApply(shuWater); dcPosOff = uWaterPosOff; dcFade = uWaterFade;
+            if (uWaterFarPlane >= 0) {  // ab 2.31 (ohne Fernbild: eine Höhe, auf der kein Wasser liegt)
+                glUniform1f(uWaterFarPlane, farBufNow ? farPlaneY : -1.0e6f);
+                glUniform3fv(uWaterFarX, 1, frFarX); glUniform3fv(uWaterFarY, 1, frFarY); glUniform3fv(uWaterFarL, 1, frFarL);
+            }
             if (rtxProg) {  // ab 2.24 (u_gSize 0 = ohne das durchsichtige Wasser)
                 rtxUApply(rtxUWater);
                 const bool refr = rtxNow && rtxRefrOn && !underW && rtxSceneFbo != 0;
@@ -19576,9 +21245,34 @@ struct Game {
         }
         if (waterProg) { glUseProgram(progWorld); dcPosOff = uPosOff; dcFade = uFade; }
         endChunks();
+        if (atmoFogNow) {  // ab 2.28 NEBEL: die Tiefe der Wasserflächen nachtragen, damit der Nebel an ihnen endet (und nicht erst am Grund)
+            glDisable(GL_BLEND);
+            glDepthMask(GL_TRUE);
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+            beginChunks();
+            const int keepTris = statTris;
+            for (auto& t : fading) if (t.first->wcount) waterOne(t.second[0], t.second[1], *t.first, uint8_t(t.second[2]));
+            for (auto o = offsets.rbegin(); o != offsets.rend(); ++o) {
+                const int cx = pcx + o->first, cz = pcz + o->second;
+                auto g = gpu.find(ckey(cx, cz));
+                if (g == gpu.end() || g->second.wcount == 0) continue;
+                if (lodNow && g->second.realA < 1.f) continue;
+                const uint8_t sm = sectionMask(cx, cz);
+                if (!sm) continue;
+                waterOne(cx, cz, g->second, sm);
+            }
+            statTris = keepTris;
+            endChunks();
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        }
         glUniform1f(uWater, 0.f);
         glDepthMask(GL_TRUE);
-        if (rtxNow) rtxShafts();  // ab 2.24 ULTRA: Lichtstrahlen in der Luft
+        if (atmoCloudNow) atmoCloudPass(camR);  // ab 2.29 WOLKEN: REALISTISCH
+        if (atmoGlowNow && fboGbuf && !underW) atmoSunMark();  // ab 2.28 GLUEHEN: die sichtbare Scheibe von Sonne bzw. Mond markieren
+        if (atmoFogNow || atmoCloudDrawn) {  // ab 2.28 Nebel (mit ULTRA samt Lichtstrahlen), ab 2.29 auch die Wolken
+            atmoFog(0.1f, std::max(300.f, viewR * 16.f + 120.f), rtxNow && rtxHistOk && atmoFogRaysWanted(), cam.y);
+            if (!atmoFogNow && rtxNow) rtxShafts();  // (ohne NEBEL bleiben die Lichtstrahlen der Stufe ULTRA ein eigener Durchgang)
+        } else if (rtxNow) rtxShafts();  // ab 2.24 ULTRA: Lichtstrahlen in der Luft
 
         // ab 1.70 Vorschaubild der Welt: beim Verlassen übers Menü und sonst einmal je Minute (nach der Welt, vor Hand und Bedienelementen)
         if (curSlot >= 0 && worldInit && !dead && (menuAfterThumb || clockT >= thumbNextT)) {
@@ -19639,10 +21333,10 @@ struct Game {
 
             // Springen (Pfeil nach oben): grau, heller solange gedrückt
             // ab 2.18 auf der Xbox ohne die Touch-Knöpfe Springen und Höhensteuerung (A springt bzw. steigt, X sinkt)
-            if (riding >= 0) { if (!ridingRaft() && kTouchUi) drawAltitudeControl(); drawExitButton(); }  // ab 1.61 im Ballon: Höhensteuerung statt Springen, Aussteigen (ab 1.74 Floß: nur Aussteigen)
-            else if (noclip && !seated) { if (kTouchUi) drawAltitudeControl(); }  // ab 1.70 Noclip: steigen und sinken
+            if (riding >= 0) { if (!ridingRaft() && touchHud()) drawAltitudeControl(); drawExitButton(); }  // ab 1.61 im Ballon: Höhensteuerung statt Springen, Aussteigen (ab 1.74 Floß: nur Aussteigen)
+            else if (noclip && !seated) { if (touchHud()) drawAltitudeControl(); }  // ab 1.70 Noclip: steigen und sinken
             else if (seated) drawExitButton();  // ab 1.69 sitzend: Aufstehen
-            else if (kTouchUi) {   // Sprung-Knopf (Pixelbild nach Vorlage), halb durchsichtig; gedrückt etwas deutlicher
+            else if (touchHud()) {   // Sprung-Knopf (Pixelbild nach Vorlage), halb durchsichtig; gedrückt etwas deutlicher (ab 2.27 Mac: nicht bei gefangener Maus)
                 const float js = jumpR() * 2.f;
                 texRect(jumpX() - jumpR(), jumpY() - jumpR(), js, js, TILE_JUMP, heldRole(Touch::JUMP) ? 0.80f : 0.50f);
             }
@@ -19666,7 +21360,7 @@ struct Game {
         } else {
             beginPanelXf(); drawInventory(); endPanelXf();
         }
-        if (!dead && (kTouchUi || invOpen)) drawBagButton();  // ab 2.18 Xbox: Y öffnet das Inventar, der Knopf nur darin
+        if (!dead && (touchHud() || invOpen)) drawBagButton();  // ab 2.18 Xbox: Y öffnet das Inventar, der Knopf nur darin
         if (!dead && invOpen && !mapOpen) { drawCameraButton(); drawHandbookButton(); drawOptionsButton(); drawDanceButton(); }  // nur bei geöffnetem Inventar wählbar (Handbuch ab 1.72, Einstellungen ab 1.73, Tänze ab 2.23)
         if (!invOpen && !dead && showCoords) drawCoords();
         if (!invOpen) { drawDmgNums(); drawWaypointsWorld(); if (mpActive()) mpDrawNames(); }  // ab 1.67, ab 2.03 Namen der Mitspieler
@@ -19687,6 +21381,9 @@ struct Game {
 #include "dev/DevHook.inc"  // nur Entwickler-Builds: Befehle und Messungen (siehe dort)
 #endif
     void frame() {
+#if defined(DVH_MAC)
+        macFrame();  // ab 2.27 Mac: Maus fangen bzw. freigeben
+#endif
         if (g_audioLost.exchange(false) && astream) { closeAudio(); startAudio(); }  // ab 1.72: Ausgabe gewechselt
         double t = now();
         if (focused) watchAudio(t);  // ab 1.94
@@ -19767,6 +21464,9 @@ struct Game {
             }
         }
 #else
+#ifdef DVH_DEV
+        devShot(int(w), int(h));  // (Entwickler-Builds: Befehl "shot DATEI")
+#endif
         eglSwapBuffers(dpy, surf);
 #endif
         limitFps();

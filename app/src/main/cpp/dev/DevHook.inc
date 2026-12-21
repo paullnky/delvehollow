@@ -19,6 +19,7 @@
 //   vsync 0/1                 Bildausgabe ohne/mit Warten auf den Bildschirm (0 = so schnell wie möglich)
 //   bench SEKUNDEN NAME       Bildzeiten und Aufrufe so lange sammeln und als eine Zeile ausgeben
 //   stat                      Lage, Zahl der Chunks, Bildrate
+//   shot DATEI                das nächste fertige Bild als BMP in diese Datei schreiben (ab 2.27; ganzer Pfad)
 //   genhash SEED N            Prüfsumme über (2N)^2 erzeugte Chunks beider Welten (gleiche Welt bei anderer Übersetzung?)
 //   genbench SEED N           Zeit für das Erzeugen und Meshen von (2N)^2 Chunks
 struct DevBench {
@@ -36,6 +37,7 @@ float devFlyVx = 0.f, devFlyVz = 0.f;
 bool devHold = false;
 V3 devHoldPos{0.f, 0.f, 0.f};
 bool devLoadPending = false, devViewPending = false, devGlLogged = false;
+std::string devShotPath;  // ab 2.27: Befehl shot
 
 static void devLog(const char* fmt, ...) {
     char b[1024];
@@ -145,6 +147,9 @@ void devSet(const std::string& name, int v) {
     else if (name == "remesh") world.markAllChunks();
     else if (name == "shdefer") shdOn = v != 0;  // ab 2.20 Schattenbild an/aus (Vergleich mit dem Weg bis 2.19)
     else if (name == "refl") rtReflOff = v == 0;  // Spiegelungen an/aus (Messung)
+    else if (name == "far") farOn = v != 0;        // ab 2.31 Spiegelungen der fernen Landschaft an/aus (Vergleich)
+    else if (name == "farbuf") farBufOn = v != 0;  // ... das Fernbild an/aus (aus: jeder Bildpunkt des Wassers sucht selbst)
+    else if (name == "rtclip") rtClipDev = float(v);  // ... die Blockdaten der Strahlen enden früher (0 = wie immer): Vergleich nah/fern
     else if (name == "waves") wavesOn = v != 0;  // ab 2.21 Wellen an/aus
 #ifdef DVH_OKTA
     else if (name == "okta") g_oktaR = v;  // Stumpfhollow: so viele Chunk-Ringe um den Spieler aus Oktaedern (0 = alles Würfel)
@@ -161,6 +166,26 @@ void devSet(const std::string& name, int v) {
     else if (name == "rtxrefr") rtxRefrOn = v != 0;
     else if (name == "rtxgik") rtxGiK = float(v) * 0.01f;        // Stärken in Hundertsteln
     else if (name == "rtxgin") rtxGiN = float(v);                // ab 2.26: über so viele Bilder wird gemittelt
+    else if (name == "atmo") fxGlowOn = fxFilmOn = fxLightOn = fxFogOn = v != 0;  // ab 2.28: GLUEHEN, FILMLOOK, LICHTFARBEN, NEBEL zusammen
+    else if (name == "fxall") fxGlowOn = fxFilmOn = fxLightOn = fxFogOn = fxCloudsOn = fxWindOn = v != 0;  // ab 2.29: alle sechs Schalter des Reiters EFFEKTE
+    else if (name == "glow") fxGlowOn = v != 0;                  // ... und einzeln
+    else if (name == "film") fxFilmOn = v != 0;
+    else if (name == "lightcol") fxLightOn = v != 0;
+    else if (name == "fog") fxFogOn = v != 0;
+    else if (name == "clouds") fxCloudsOn = v != 0;              // ab 2.29 WOLKEN: REALISTISCH
+    else if (name == "wind") fxWindOn = v != 0;                  // ab 2.29 WIND
+    else if (name == "windk") windK = float(v) * 0.01f;          // ... Stärke des Windes
+    else if (name == "cloudden") atmoCloudDen = float(v) * 0.01f;  // ... Dichte der Wolken
+    else if (name == "atmothr") atmoThr = float(v) * 0.01f;      // ... ab dieser Lichtmenge glüht es
+    else if (name == "atmothrw") atmoThrW = float(v) * 0.01f;
+    else if (name == "atmobloom") atmoBloomK = float(v) * 0.01f; // ... Stärke des Glühens
+    else if (name == "atmoknee") atmoKnee = float(v) * 0.01f;    // ... ab hier läuft Helles weich aus
+    else if (name == "atmosat") atmoSat = float(v) * 0.01f;      // ... Farbsättigung
+    else if (name == "atmosun") atmoSunK = float(v) * 0.01f;     // ... Schein um Sonne und Mond
+    else if (name == "atmoemit") atmoEmitK = float(v) * 0.01f;   // ... so viel stärker glüht Helles im Dunkeln
+    else if (name == "atmolight") atmoLightK = float(v) * 0.01f; // ... Farbe des direkten Lichts und der Schatten
+    else if (name == "atmofogk") atmoFogK = float(v) * 0.01f;    // ... Dichte des Nebels
+    else if (name == "atmomist") atmoMistDev = v < 0 ? -1.f : float(v) * 0.01f;  // ... so neblig (0..100; -1 = nach Tageszeit und Wetter)
     else if (name == "rtxshadowk") rtxShadowK = float(v) * 0.01f;
     else if (name == "rtxshaftk") rtxShaftK = float(v) * 0.01f;
 #endif
@@ -236,6 +261,7 @@ void devCmd(const std::string& line) {
     else if (c == "bench" && std::sscanf(line.c_str(), "%*s %f %63s", &f1, s1) == 2) {
         devB = DevBench();
         devB.on = true; devB.tEnd = now() + double(f1); devB.label = s1; devB.gl0 = g_devGl;
+    } else if (c == "shot" && line.size() > 5) { devShotPath = line.substr(5);
     } else if (c == "stat") {
         int tot = 0;
         const int done = devViewChunks(tot);
@@ -248,10 +274,62 @@ void devCmd(const std::string& line) {
                rtMats.version, rtLightN, shdProg ? 1 : 0, shdNow ? 1 : 0, progWater ? 1 : 0);
         devLog("RTXSTAT level=%d prog=%d failed=%d now=%d shapes=%d groups=%d boxes=%d hist=%d q=%dx%d shaft=%.3f", rtLevel(), rtxProg ? 1 : 0, rtxFailed ? 1 : 0,
                rtxNow ? 1 : 0, rtShapes.next - 1, rtxObN, rtxObBoxes, rtxHistOk ? 1 : 0, rtxQW, rtxQH, double(rtxShaftNow));
+        {   // ab 2.31 Fernkarte der Spiegelungen: Stand, dazu wie viele Texturen das Programm für das Wasser wirklich nutzt
+            int smp = 0;
+            if (progWater) {
+                GLint n = 0;
+                glGetProgramiv(progWater, GL_ACTIVE_UNIFORMS, &n);
+                for (GLint i = 0; i < n; ++i) {
+                    char nm[64]; GLint sz = 0; GLenum ty = 0;
+                    glGetActiveUniform(progWater, GLuint(i), sizeof nm, nullptr, &sz, &ty, nm);
+                    if (ty == GL_SAMPLER_2D || ty == GL_SAMPLER_3D || ty == GL_SAMPLER_2D_ARRAY || ty == GL_SAMPLER_CUBE) smp += sz;
+                }
+            }
+            GLint fu = 0;
+            glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &fu);
+            // Einträge im Fenster, die gefüllt sind, aber einem anderen Chunk gehören (darf es nicht geben), und fehlende
+            int stale = 0, missing = 0;
+            if (!farSlots.empty()) {
+                int pcx, pcz; playerChunk(pcx, pcz);
+                for (int dz = -FAR_R; dz <= FAR_R; ++dz)
+                    for (int dx = -FAR_R; dx <= FAR_R; ++dx) {
+                        const size_t si = farSlotIdx(pcx + dx, pcz + dz);
+                        const bool own = farSlots[si].cx == pcx + dx && farSlots[si].cz == pcz + dz;
+                        if (farTop[si * 4] && !own) ++stale;
+                        if (!farTop[si * 4] && std::max(std::abs(dx), std::abs(dz)) > FAR_SKIP) ++missing;
+                    }
+            }
+            devLog("FARSTAT on=%d tex=%d shader_off=%d range=%.0f maxh=%.1f filled=%d uploads=%d sum_ms=%.2f water_samplers=%d/%d buf=%d %dx%d plane=%.1f water=%d stale=%d missing=%d", farOn ? 1 : 0, farTex ? 1 : 0,
+                   farShaderOff ? 1 : 0, double(frFarP[2]), double(frFarP[3]), farFilled, farUploads, farSumMs, smp, int(fu), farBufNow ? 1 : 0, farBufW, farBufH, double(farPlaneY), farPlaneWater ? 1 : 0, stale, missing);
+        }
 #endif
     } else if (c == "genhash" && std::sscanf(line.c_str(), "%*s %u %d", &u1, &i2) == 2) devGenHash(u1, std::max(1, std::min(64, i2)));
     else if (c == "genbench" && std::sscanf(line.c_str(), "%*s %u %d", &u1, &i2) == 2) devGenBench(u1, std::max(1, std::min(16, i2)));
     else devLog("unbekannter Befehl: %s", line.c_str());
+}
+// ab 2.27: einmal je Bild direkt vor der Ausgabe. Liegt ein Befehl "shot DATEI" vor, wird das fertige Bild (mit Oberfläche)
+// als BMP geschrieben: 24 Bit, Zeilen von unten nach oben, so wie glReadPixels sie liefert.
+void devShot(int w, int h) {
+    if (devShotPath.empty() || w <= 0 || h <= 0) return;
+    std::vector<uint8_t> px(size_t(w) * size_t(h) * 4);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    const size_t rowLen = (size_t(w) * 3 + 3) & ~size_t(3);
+    std::vector<uint8_t> out(54 + rowLen * size_t(h), 0);
+    auto put32 = [&](size_t at, uint32_t v) { for (int i = 0; i < 4; ++i) out[at + size_t(i)] = uint8_t(v >> (8 * i)); };
+    out[0] = 'B'; out[1] = 'M';
+    put32(2, uint32_t(out.size())); put32(10, 54); put32(14, 40); put32(18, uint32_t(w)); put32(22, uint32_t(h));
+    out[26] = 1; out[28] = 24;
+    put32(34, uint32_t(rowLen * size_t(h)));
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* s = &px[size_t(y) * size_t(w) * 4];
+        uint8_t* d = &out[54 + size_t(y) * rowLen];
+        for (int x = 0; x < w; ++x) { d[x * 3] = s[x * 4 + 2]; d[x * 3 + 1] = s[x * 4 + 1]; d[x * 3 + 2] = s[x * 4]; }
+    }
+    bool ok = false;
+    if (FILE* f = std::fopen(devShotPath.c_str(), "wb")) { ok = std::fwrite(out.data(), 1, out.size(), f) == out.size(); ok = std::fclose(f) == 0 && ok; }
+    devLog("SHOT %s %dx%d %s", devShotPath.c_str(), w, h, ok ? "ok" : "FEHLGESCHLAGEN");
+    devShotPath.clear();
 }
 // einmal je Bild, vor dem Spielablauf
 void devTick(float dt) {
