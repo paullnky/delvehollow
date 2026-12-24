@@ -2,6 +2,41 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.33 – 23.12.2026
+
+### Erfolge
+- **59 Erfolge** in sieben Rubriken: Einstieg, Bergbau, Erkundung, Kampf, Schwefelbruch, Bauen und Versteckt. Der Knopf
+  ERFOLGE steht im Hauptmenü über HANDBUCH. Die Seite zeigt den Stand insgesamt und je Rubrik, bei mehrstufigen Erfolgen
+  einen Balken und bei geschafften das Datum. Versteckte Erfolge zeigen bis dahin nur `???`.
+- Beim Freischalten erscheint der Erfolg einige Sekunden oben im Bild. Am Controller wechseln LB und RB die Rubrik.
+- Erfolge und ihr Fortschritt gelten für alle Welten gemeinsam und stehen in `erfolge.dat` neben `stats.dat`. Gezählt wird
+  nur in Welten ohne ALLE ROHSTOFFE, UNENDLICH LEBEN UND MANA, NOCLIP und X-RAY; der Fortschritt beginnt daher bei null.
+- Gespeichert wird nach Schlüssel statt nach Nummer: Neue Erfolge lassen sich später an jeder Stelle ergänzen.
+
+### Neues Gestein: Rhodochrosit
+- **Rhodochrosit** liegt in Blasen im Stein der Oberwelt, nach demselben Muster und so oft wie die anderen besonderen
+  Gesteine. Er nimmt den Platz ein, der in ihrer Verteilung seit 1.82 leer war: Die übrigen Gesteine bleiben, wo sie sind.
+- Dazu Rhodochrositziegel, Treppen und Stufen aus Gestein und aus Ziegeln, mit denselben Rezepten, Härten und Werkzeugen wie
+  bei den anderen. In vorhandenen Welten steht er in allen Teilen, an denen noch nichts verändert wurde.
+
+### Leistung
+- **Ferne Schatten** werden nicht mehr in jedem Bild neu gerechnet: ab 20 Blöcken in jedem zweiten, ab 52 Blöcken in jedem
+  vierten Bild. Dazwischen gilt der Wert, den dieselbe Stelle der Welt im letzten Bild hatte; passt er nicht, wird gerechnet.
+- **Laub in der Ferne** ist ab 56 Blöcken (Xbox 80) ganz deckend. Der Grafikchip kann Verdecktes sofort verwerfen, und die
+  Flächen zwischen zwei Laubblöcken fallen dort weg.
+- **Wolken** (REALISTISCH), die hinter Gelände, Bäumen oder Höhlenwänden liegen, werden nicht mehr gerechnet. Ihre Auflösung
+  beträgt schon seit 2.29 ein Viertel je Richtung und bleibt so.
+- **Einstieg in die Welt:** Der Ladebildschirm bleibt, bis die Umgebung in größerem Umkreis, die Daten für RAYTRACING und die
+  ferne Landschaft fertig sind, und zeichnet dahinter schon die ersten Bilder. Nach dem inneren Kreis wartet er höchstens
+  zehn Sekunden länger.
+- **Shader werden aufgehoben:** Fertig übersetzte Shader liegen in `shader.cache` und werden beim nächsten Start und beim
+  Umschalten von RAYTRACING wiederverwendet. Nach einem Update des Spiels oder des Grafiktreibers entstehen sie einmal neu.
+
+### Aufbau des Codes
+- `android_main.cpp` ist aufgeteilt: `main.cpp` (Start und Spielschleife), `world`, `renderer`, `player`, `entities`,
+  `inventory`, `ui`, `audio`, `save`, `multiplayer` und `achievements`, je eine `.h` und eine `.cpp`. `game.h` hält die Teile
+  zusammen. Gelände, Menüs und Bild sind vor und nach der Aufteilung gleich.
+
 ## 2.32 – 21.12.2026
 
 ### Wasser

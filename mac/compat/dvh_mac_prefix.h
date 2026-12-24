@@ -1,5 +1,5 @@
 #pragma once
-// Mac: wird vor dem Spielcode eingebunden (-include, nur android_main.cpp). macOS ist ein POSIX-System, es fehlt fast nichts;
+// Mac: wird vor dem Spielcode eingebunden (-include, nur die Dateien des Spiels). macOS ist ein POSIX-System, es fehlt fast nichts;
 // anders ist nur die Priorität einzelner Threads. Das Spiel senkt sie unter Android mit
 //   setpriority(PRIO_PROCESS, pid_t(syscall(SYS_gettid)), nice)
 // (Welt- und LOD-Threads). Unter macOS würde derselbe Aufruf das ganze Programm treffen oder scheitern, und syscall() gilt

@@ -5,11 +5,11 @@ Der Compiler von Visual Studio nimmt eine Zeichenkette nur bis 16380 Bytes am St
 zusammengesetzt, bis 65535 Bytes (Fehler C1091). Die Compiler für Android und den Mac kennen diese Grenzen nicht: Ein zu lang
 gewordener Shader fällt dort nicht auf und bricht erst den Xbox-Workflow ab (so von 2.19 bis 2.27 geschehen).
 
-    python3 xbox/zeichenketten-pruefen.py            alle Quellen des Spiels (android_main.cpp, core/, xbox/src/)
+    python3 xbox/zeichenketten-pruefen.py            alle Quellen des Spiels (app/src/main/cpp, core/, xbox/src/)
     python3 xbox/zeichenketten-pruefen.py DATEI ...  nur diese Dateien
 
 Ausgabe: jede Zeichenkette, die über der Grenze liegt (ZU LANG) oder ihr nahe kommt (knapp). Rückgabewert 1, wenn eine zu
-lang ist. Abhilfe: die Zeichenkette an einem Zeilenanfang teilen, im Rohtext mit  )" R"(  (siehe WORLD_FS in android_main.cpp)."""
+lang ist. Abhilfe: die Zeichenkette an einem Zeilenanfang teilen, im Rohtext mit  )" R"(  (siehe WORLD_FS in renderer.cpp)."""
 import sys,re,os,glob
 def scan(path):
     s=open(path,encoding='utf-8',errors='replace').read()
@@ -58,7 +58,7 @@ files=sys.argv[1:]
 if not files:
     root=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..')
     cpp=os.path.join(root,'app','src','main','cpp')
-    files=[os.path.join(cpp,'android_main.cpp')]+sorted(glob.glob(os.path.join(cpp,'core','*.h')))+sorted(glob.glob(os.path.join(root,'xbox','src','*.*')))
+    files=sorted(glob.glob(os.path.join(cpp,'*.cpp')))+sorted(glob.glob(os.path.join(cpp,'*.h')))+sorted(glob.glob(os.path.join(cpp,'core','*.h')))+sorted(glob.glob(os.path.join(root,'xbox','src','*.*')))
 bad=0
 for p in files:
     for (ln,total,mx,k) in scan(p):

@@ -1,6 +1,6 @@
 # Xbox-Anpassungsschicht
 
-Das Spiel selbst (`app/src/main/cpp/android_main.cpp` und `core/`) ist für Android geschrieben. Für die Xbox wird derselbe Code
+Das Spiel selbst (`app/src/main/cpp` mit `core/`) ist für Android geschrieben. Für die Xbox wird derselbe Code
 unverändert übersetzt; diese Header stellen dabei die wenigen Android- und POSIX-Schnittstellen bereit, die das Spiel benutzt
 (Fenster, Eingabe, Dateien im Paket, Audio, Protokoll, Thread-Priorität). Umgesetzt sind sie in `xbox/src/`:
 

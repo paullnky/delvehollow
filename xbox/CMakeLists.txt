@@ -55,8 +55,13 @@ set(PLATFORM_SOURCES
   src/UwpAudio.cpp
   src/NetWin.cpp
 )
+# Spielcode, ab 2.33 nach Aufgabe aufgeteilt (dieselben Dateien wie in app/src/main/cpp/CMakeLists.txt)
+set(GAME_CPP)
+foreach(part main world renderer player entities inventory ui audio save multiplayer achievements)
+  list(APPEND GAME_CPP ${GAME_DIR}/${part}.cpp)
+endforeach()
 set(GAME_SOURCES
-  ${GAME_DIR}/android_main.cpp
+  ${GAME_CPP}
   ${GAME_DIR}/third_party/stb_vorbis.c
 )
 add_executable(Delvehollow WIN32
@@ -95,7 +100,7 @@ target_compile_options(Delvehollow PRIVATE
   /utf-8 /bigobj /MP /fp:precise /W3 /wd4244 /wd4267 /wd4305 /wd4018 /wd4146 /wd4996
 )
 # Spielcode: POSIX-Ergänzungen vorweg einbinden (ssize_t, clock_gettime, localtime_r ...)
-set_source_files_properties(${GAME_DIR}/android_main.cpp PROPERTIES
+set_source_files_properties(${GAME_CPP} PROPERTIES
   COMPILE_OPTIONS "/FI${CMAKE_CURRENT_SOURCE_DIR}/compat/dvh_uwp_prefix.h")
 set_source_files_properties(${GAME_DIR}/third_party/stb_vorbis.c PROPERTIES COMPILE_OPTIONS "/W0")
 

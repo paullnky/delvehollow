@@ -308,7 +308,7 @@ struct BaseChunk {
 };
 
 // Blöcke, die Laub/Wasser/Fackeln durchlassen (für die Baumform)
-inline bool opaqueBlockB(uint8_t b) { return b != AIR && b != WATER && !isLava(b) && !isLadder(b) && !isCrossPlant(b) && !isLeaves(b) && b != GLASS && !isTorch(b) && b != CACTUS; }
+inline bool opaqueBlockB(uint8_t b) { return b != AIR && b != WATER && !isLava(b) && !isLadder(b) && !isCrossPlant(b) && !isLeaves(b) && b != GLASS && !isTorch(b); }
 
 // Eiche. B braucht get(x, y, z) und set(x, y, z, block); (i, j, k) ist die Zelle über dem Boden.
 // Wird auch fürs Wachsen von Setzlingen benutzt.
@@ -2906,7 +2906,7 @@ private:
     void rockBlobs(Buf& w, int X, int Z) {
         const int k = X * 16, l = Z * 16;
         JRandom r(int64_t((uint64_t(int64_t(X)) * 0x9FB21C651E98DF25ULL + uint64_t(int64_t(Z)) * 0xC13FA9A902A6328FULL) ^ uint64_t(seed_) ^ 0x6E315ULL));
-        static const uint8_t ROCKS[ROCK_TYPES] = {SERPENTINITE, GNEISS, FLUORITE, RHYOLITE, LIMONITE, STONE /* bis 1.81 weißer Marmor */, BLUESCHIST};
+        static const uint8_t ROCKS[ROCK_TYPES] = {SERPENTINITE, GNEISS, FLUORITE, RHYOLITE, LIMONITE, RHODO_B /* ab 2.33; bis 1.81 weißer Marmor, danach frei */, BLUESCHIST};
         for (int n = 0; n < ROCK_TYPES * ROCK_BLOBS; ++n) {
             const uint8_t rock = ROCKS[n % ROCK_TYPES];  // reihum: alle gleich oft
             const int cx = k + 8 + r.nextInt(16), cz = l + 8 + r.nextInt(16);
@@ -3205,7 +3205,7 @@ private:
                 if (deep != AIR) mineVein(w, orand, x, y, z, 7, deep, 1.f, RARE_EXPOSED_KEEP);
             }
         }
-        rockBlobs(w, X, Z);  // ab 1.50: Serpentinit und Gneis (eigener Zufallsgenerator)
+        rockBlobs(w, X, Z);  // ab 1.50 Gesteine (eigener Zufallsgenerator)
         // Bäume: Dichte aus Rauschen und Biom
         double dn = 0.5;
         int i4 = int((n8_.point(double(k) * dn, double(l) * dn) / 8.0 + rand.nextDouble() * 4.0 + 4.0) / 3.0);
@@ -3266,7 +3266,7 @@ private:
                 int y = -1;
                 for (int yy = H - 1; yy >= 0; --yy) {
                     uint8_t bl = w.get(x, yy, z);
-                    if (bl != AIR && !isLeaves(bl) && !isLog(bl) && bl != CACTUS && !isCotton(bl)) { y = yy; break; }
+                    if (bl != AIR && !isLeaves(bl) && !isLog(bl) && !isCotton(bl)) { y = yy; break; }
                 }
                 if (y <= 0) continue;
                 uint8_t bl = w.get(x, y, z);

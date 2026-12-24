@@ -631,3 +631,5 @@ Kachel  Datei
   634   tiere/mumie_bein_vorne.png
   635   tiere/mumie_bein_seite.png
   636   tiere/mumie_bein_hinten.png
+ 1970   bloecke/rhodochrosit.png
+ 1971   bloecke/rhodochrositziegel.png

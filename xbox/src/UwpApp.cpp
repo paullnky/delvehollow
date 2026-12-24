@@ -499,7 +499,7 @@ float AMotionEvent_getX(const AInputEvent*, size_t) { return 0.f; }
 float AMotionEvent_getY(const AInputEvent*, size_t) { return 0.f; }
 float AMotionEvent_getAxisValue(const AInputEvent* e, int32_t axis, size_t) { return (axis >= 0 && axis < 24) ? ev(e)->axis[axis] : 0.f; }
 
-// ab 2.18 (android_main.cpp): Takt des Fernsehers und das Fenster ohne Größenvorgabe (falls die Fläche damit nicht geht)
+// ab 2.18 (renderer.cpp, main.cpp): Takt des Fernsehers und das Fenster ohne Größenvorgabe (falls die Fläche damit nicht geht)
 double dvhUwpRefreshHz() { return g_refreshHz; }
 ANativeWindow* dvhUwpPlainWindow() { return reinterpret_cast<ANativeWindow*>(static_cast<IInspectable*>(g_window)); }
 

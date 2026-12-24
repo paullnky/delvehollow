@@ -19,4 +19,4 @@ struct android_app {
     ANativeWindow* window = nullptr;
     int destroyRequested = 0;
 };
-void android_main(android_app* app);  // im Spiel (android_main.cpp)
+void android_main(android_app* app);  // im Spiel (main.cpp)

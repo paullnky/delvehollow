@@ -4,7 +4,7 @@
 //   Maus frei     -> ein Finger auf dem Bildschirm (Menüs, Inventar, Knöpfe; im Spiel ziehen = umsehen, tippen = setzen)
 //   Maus gefangen -> umsehen wie am Rechner üblich; linke Taste = Q (abbauen, angreifen), rechte Taste = F (setzen, benutzen)
 //   Mausrad       -> Bild auf / Bild ab (Platz in der Schnellleiste)
-//   Tastatur      -> AKEYCODE_* (Belegung im Spiel, siehe android_main.cpp "Tastatur"), Esc = Zurück
+//   Tastatur      -> AKEYCODE_* (Belegung im Spiel, siehe ui.cpp "Tastatur"), Esc = Zurück
 //   Controller    -> Tasten und Achsen wie ein Android-Controller (GameController.framework)
 // Das Spiel läuft im Hauptfaden; die Ereignisse von macOS werden in ALooper_pollOnce abgeholt (einmal je Bild), so wie die
 // Xbox-Fassung ihr Fenster dort bedient. Grafik: OpenGL ES 3.0 über ANGLE auf Metal.

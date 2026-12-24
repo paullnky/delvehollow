@@ -7,7 +7,7 @@
 // Dafür liegt die Umgebung des Spielers als 3D-Textur auf der Grafikeinheit: N x N Spalten mal die ganze Welthöhe, ein Byte je
 // Block (umlaufend wie die Höhenkarte: Block x, z -> Texel x & 255, z & 255), dazu ein grobes Gitter aus 4 x 4 x 4 Blöcken,
 // mit dem der Strahl leere Luft in großen Schritten überspringt. Diese Datei rechnet nur (ohne Grafik): Sie übersetzt einen
-// Chunk in diese Bytes. Der Strahl selbst läuft im Welt-Shader (android_main.cpp, DVH_RT).
+// Chunk in diese Bytes. Der Strahl selbst läuft im Welt-Shader (renderer.cpp, DVH_RT).
 //
 // Ein Byte je Block ("Code"): 0 = für Strahlen leer (Luft, Wasser, Pflanzen, Fackeln, Zäune, Scheiben ...), sonst die Nummer
 // eines Materials. Aus der Nummer liest der Shader die Kacheln für oben, unten und die Seiten (kleine Tabelle als Textur).

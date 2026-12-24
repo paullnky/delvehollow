@@ -7,7 +7,7 @@ namespace tex206 {
 struct Pal { char k; uint8_t r, g, b; };
 // je Zeile 16 Zeichen, '.' = durchsichtig
 // ab 2.09 Silberschlüssel (16 x 16, je Zeile 16 Zeichen, '.' = durchsichtig)
-static const char* const SILVER_KEY[16] = {
+inline const char* const SILVER_KEY[16] = {
     "...OOOO.........",
     "..OHHLLO........",
     ".OHHLLLMO.......",
@@ -24,9 +24,9 @@ static const char* const SILVER_KEY[16] = {
     "........OOOMDLMO",
     ".........OMDODO.",
     "..........OO.O.."};
-static const Pal SILVER_KEY_PAL[] = {{'O', 0x2F, 0x31, 0x38}, {'D', 0x6F, 0x74, 0x80}, {'M', 0xA9, 0xB0, 0xBC}, {'L', 0xDD, 0xE2, 0xEA}, {'H', 0xF7, 0xF9, 0xFC}};
+inline const Pal SILVER_KEY_PAL[] = {{'O', 0x2F, 0x31, 0x38}, {'D', 0x6F, 0x74, 0x80}, {'M', 0xA9, 0xB0, 0xBC}, {'L', 0xDD, 0xE2, 0xEA}, {'H', 0xF7, 0xF9, 0xFC}};
 // Schleiermond: violette Mondsichel an derselben Kette wie der Herzschlag-Anhänger
-static const char* const VEIL[16] = {
+inline const char* const VEIL[16] = {
     ".cb..........bc.",
     ".chb........bhc.",
     "..cbb......bbc..",
@@ -43,7 +43,7 @@ static const char* const VEIL[16] = {
     "..OMLLMMMOOOOMDO",
     "...OMMMDDDDDDDO.",
     "....OOOOOOOOOO.."};
-static const Pal VEIL_PAL[] = {{'c', 0x59, 0x33, 0x27}, {'b', 0xB8, 0x81, 0x41}, {'h', 0xF1, 0xC1, 0x6D},
+inline const Pal VEIL_PAL[] = {{'c', 0x59, 0x33, 0x27}, {'b', 0xB8, 0x81, 0x41}, {'h', 0xF1, 0xC1, 0x6D},
                                 {'O', 0x31, 0x01, 0x42}, {'D', 0x6E, 0x16, 0xB8}, {'M', 0x8F, 0x3F, 0xE6}, {'L', 0xB6, 0x69, 0xFB}, {'H', 0xE8, 0xCC, 0xFF}};
 template <size_t N>
 inline void paint(std::vector<uint8_t>& px, int t, const char* const* G, const Pal (&P)[N]) {
@@ -58,7 +58,7 @@ inline void paint(std::vector<uint8_t>& px, int t, const char* const* G, const P
 }  // namespace tex206
 
 // ab 2.07: Laubkacheln, aus denen die Kacheln ohne Löcher (TILE_SLEAF0..) entstehen
-static const int LEAF_TILES[7] = {TILE_LEAVES, TILE_RUBY_LEAVES, TILE_PALM_LEAVES, TILE_SPRUCE_LEAVES, TILE_AZURE_LEAVES, TILE_GOLD_LEAVES, TILE_RUST_LEAVES};
+inline const int LEAF_TILES[7] = {TILE_LEAVES, TILE_RUBY_LEAVES, TILE_PALM_LEAVES, TILE_SPRUCE_LEAVES, TILE_AZURE_LEAVES, TILE_GOLD_LEAVES, TILE_RUST_LEAVES};
 inline int solidLeafTile(int t) {
     for (int k = 0; k < 7; ++k) if (LEAF_TILES[k] == t) return TILE_SLEAF0 + k;
     return t;
@@ -96,6 +96,12 @@ inline void makeAtlas206(std::vector<uint8_t>& px) {
                 q[3] = 255;
             }
     }
+    for (int k = 0; k < 7; ++k)  // ab 2.33 dieselben Kacheln für das ferne Laub
+        for (int y = 0; y < TILE_PX; ++y)
+            for (int x = 0; x < TILE_PX; ++x) {
+                const uint8_t* o = tex189::pxAt(px, TILE_SLEAF0 + k, x, y);
+                std::copy(o, o + 4, tex189::pxAt(px, LEAF_TILES[k] + LEAF_SOLID_OFF, x, y));
+            }
     tex206::paint(px, TILE_SILVER_KEY, tex206::SILVER_KEY, tex206::SILVER_KEY_PAL);  // ab 2.09
     tex206::paint(px, TILE_ACC0 + 14 /* ACC_VEIL - 1 */, tex206::VEIL, tex206::VEIL_PAL);
     // Schneefuchs: das rote Fell wird weiß mit leicht blaugrauen Schatten, Rubinrosa (Ohren innen, Schwanzspitze) wird zartgrau,

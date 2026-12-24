@@ -111,16 +111,22 @@ BINS=""
 for arch in $ARCHS; do
   mkdir -p "$OBJ/$arch"
   T="-arch $arch -mmacosx-version-min=$MINOS"
-  echo "[$arch] Spiel (android_main.cpp) ..."
-  "$CXX" $T $GAMEFLAGS $DEFS $INC $WARN -include "$HERE/compat/dvh_mac_prefix.h" -c "$GAME/android_main.cpp" -o "$OBJ/$arch/android_main.o" &
-  P1=$!
+  echo "[$arch] Spiel ..."
+  # ab 2.33 nach Aufgabe aufgeteilt (dieselben Dateien wie in app/src/main/cpp/CMakeLists.txt), gleichzeitig übersetzt
+  GAMEOBJ=()
+  PIDS=""
+  for part in main world renderer player entities inventory ui audio save multiplayer achievements; do
+    "$CXX" $T $GAMEFLAGS $DEFS $INC $WARN -include "$HERE/compat/dvh_mac_prefix.h" -c "$GAME/$part.cpp" -o "$OBJ/$arch/$part.o" &
+    PIDS="$PIDS $!"
+    GAMEOBJ+=("$OBJ/$arch/$part.o")
+  done
   "$CC" $T -O2 -w -c "$GAME/third_party/stb_vorbis.c" -o "$OBJ/$arch/stb_vorbis.o"
   "$CXX" $T -std=c++17 -O2 -fobjc-arc $DEFS $INC -I"$HERE/src" -c "$HERE/src/MacApp.mm" -o "$OBJ/$arch/MacApp.o"
   "$CXX" $T -std=c++17 -O2 $DEFS $INC -I"$HERE/src" -c "$HERE/src/MacPlatform.cpp" -o "$OBJ/$arch/MacPlatform.o"
   "$CXX" $T -std=c++17 -O2 $DEFS $INC -I"$HERE/src" -c "$HERE/src/MacAudio.cpp" -o "$OBJ/$arch/MacAudio.o"
-  wait $P1
+  for p in $PIDS; do wait "$p"; done
   echo "[$arch] Binden ..."
-  "$CXX" $T -o "$OBJ/$arch/Delvehollow" "$OBJ/$arch/android_main.o" "$OBJ/$arch/stb_vorbis.o" "$OBJ/$arch/MacApp.o" "$OBJ/$arch/MacPlatform.o" "$OBJ/$arch/MacAudio.o" \
+  "$CXX" $T -o "$OBJ/$arch/Delvehollow" "${GAMEOBJ[@]}" "$OBJ/$arch/stb_vorbis.o" "$OBJ/$arch/MacApp.o" "$OBJ/$arch/MacPlatform.o" "$OBJ/$arch/MacAudio.o" \
     -L"$ANGLE" -lEGL -lGLESv2 \
     -framework Cocoa -framework QuartzCore -framework GameController -framework AudioToolbox -framework AudioUnit -framework CoreAudio \
     -framework CoreGraphics -framework Foundation -Wl,-headerpad_max_install_names

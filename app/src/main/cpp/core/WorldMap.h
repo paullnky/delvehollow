@@ -25,7 +25,7 @@ inline bool builtBlock(uint8_t b) {
     switch (b) {
         case GLASS: case DGLASS_B: case COBBLE: case FURNACE: case FURNACE_LIT: case ANVIL: case RESPAWN_CORE: case PHANTOM_CHEST:
         case SERP_BRICKS: case GNEISS_BRICKS: case FLUORITE_BRICKS: case RHYOLITE_BRICKS: case LIMONITE_BRICKS:
-        case MARBLE_BRICKS: case BLUESCHIST_BRICKS: case FENCE: case FENCE_GATE: case GLASS_PANE:
+        case MARBLE_BRICKS: case BLUESCHIST_BRICKS: case RHODO_BRICKS_B: case FENCE: case FENCE_GATE: case GLASS_PANE:
             return true;
         default: return false;
     }
@@ -72,6 +72,8 @@ struct WorldMap {
                     int d = 0;
                     while (y - d > 0 && c.get(x, y - d, z) == b) ++d;
                     h = uint8_t(std::min(d, 255));
+                } else if (isRhodoShape(b, c.getMeta(x, y, z))) {
+                    b = shapeMatM(b, c.getMeta(x, y, z));  // ab 2.33
                 } else if (isShaped(b) && shapeAltMat(b) != AIR && (c.getMeta(x, y, z) & shapeAltBit(b))) {
                     b = shapeAltMat(b);  // ab 1.82 Treppen und Stufen aus zweitem Material in dessen Farbe (Basalttreppe wie Basalt)
                 } else if (b == GRASS && !(c.getMeta(x, y, z) & GRASS_GREEN)) {  // Gras in der Farbe seines Bioms (wie im Spiel; ab 1.85 gesetztes bleibt grün)

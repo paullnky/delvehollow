@@ -1,6 +1,6 @@
 # Mac-Anpassungsschicht
 
-Das Spiel selbst (`app/src/main/cpp/android_main.cpp` und `core/`) ist für Android geschrieben. Für den Mac wird derselbe Code
+Das Spiel selbst (`app/src/main/cpp` mit `core/`) ist für Android geschrieben. Für den Mac wird derselbe Code
 übersetzt; diese Header stellen dabei die Android-Schnittstellen bereit, die das Spiel benutzt (Fenster, Eingabe, Dateien im
 Paket, Audio, Protokoll). Umgesetzt sind sie in `mac/src/`:
 

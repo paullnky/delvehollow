@@ -67,6 +67,12 @@ constexpr uint8_t BASALT_CRUST = 1;  // nur in 1.81: Basalt mit Schwefelkruste (
 // (Zustand der Fackel: 0 stehend, 1..4 an der Wand im Norden, Osten, Süden, Westen; leuchtet hellgrün)
 constexpr uint8_t SULFUR_BLOCK_B = 139, SULFUR_BRICK_B = 140, SULFUR_TORCH_B = 141;
 constexpr uint8_t SNOW_BLOCK_B = 142;  // ab 1.84 Schneeblock aus reinem Schnee (dazu die Schneestufe als zweites Material der Holzstufe)
+// ab 2.33 Rhodochrosit und seine Ziegel (nur in der Welt, auf den IDs des Bleichsalzes aus 1.81 und des Kaktus bis 1.47; beide
+// werden beim Laden alter Spielstände vorher umgewandelt). Im Inventar sind es XITEM-Sorten (XI_RHODO..). Treppen und Stufen
+// liegen auf den IDs des Blauschiefers, mit RHODO_NIBBLE in Bit 4-7 des Zustands (wie die Farbe der Kunststofftreppe).
+constexpr uint8_t RHODO_B = 138, RHODO_BRICKS_B = 18;
+constexpr int RHODO_NIBBLE = 0x10;
+static_assert(RHODO_BRICKS_B == CACTUS, "ID der Rhodochrositziegel");
 inline bool isSulfurBlock181(uint8_t b) { return (b >= BASALT_B && b <= BLEACH_SALT_B) || (b >= SULFUR_BLOCK_B && b <= SULFUR_TORCH_B); }
 // ab 1.82 Schwefelkristall: Zustand = Fläche, an der er wächst (0 Boden, 1 Decke, 2..5 Wand im Norden, Osten, Süden, Westen)
 inline int crystalFace(int meta) { return std::min(5, meta & 7); }
@@ -328,7 +334,12 @@ inline uint8_t slabAltMat(uint8_t b) { if (b == GLASS_SLAB_B) return DGLASS_B;  
     return b == COBBLE_SLAB ? STONE_BRICKS_B : (b == STONE_SLAB ? SNOW_BRICKS_B : (b == GOLD_PLANK_SLAB ? PLASTIC_B : (b == RUBY_PLANK_SLAB ? BASALT_B : (b == PALM_PLANK_SLAB ? BASALT_BRICK_B : (b == AZURE_PLANK_SLAB ? SULFUR_BRICK_B : (b == PLANK_SLAB ? SNOW_BLOCK_B : (b == SPRUCE_PLANK_SLAB ? RUST_PLANKS /* ab 1.89 Rostholzstufe */ : uint8_t(AIR)))))))); }  // ab 1.84 Schneestufe  // ab 1.81 Basalt- und Basaltziegelstufe, ab 1.82 Schwefelziegelstufe  // ab 1.72 Schneeziegelstufe, ab 1.73 Kunststoffstufe
 inline uint8_t shapeAltMat(uint8_t b) { return isStairs(b) ? stairAltMat(b) : (isSlab(b) ? slabAltMat(b) : uint8_t(AIR)); }
 inline int shapeAltBit(uint8_t b) { return isStairs(b) ? STAIR_ALT_BIT : SLAB_ALT_BIT; }
+// ab 2.33 Treppe oder Stufe aus Rhodochrosit bzw. seinen Ziegeln
+inline bool isRhodoShape(uint8_t b, int meta) {
+    return (meta & 0xF0) == RHODO_NIBBLE && (b == BLUESCHIST_STAIRS || b == BLUESCHIST_SLAB || b == BLUESCHIST_BRICK_SLAB);
+}
 inline uint8_t shapeMatM(uint8_t b, int meta) {  // Material eines Formblocks samt zweitem Treppenmaterial
+    if (isRhodoShape(b, meta)) return b == BLUESCHIST_SLAB || (b == BLUESCHIST_STAIRS && (meta & STAIR_ALT_BIT)) ? RHODO_B : RHODO_BRICKS_B;
     if (isStairs(b) && (meta & STAIR_ALT_BIT)) { const uint8_t a = stairAltMat(b); if (a != AIR) return a; }
     if (isSlab(b) && (meta & SLAB_ALT_BIT)) { const uint8_t a = slabAltMat(b); if (a != AIR) return a; }
     return shapeMat(b);
@@ -531,7 +542,7 @@ inline int stairShapeBoxes(int meta, int shape, Box out[3]) {
 // ---------- Zaun, Zauntor, Glasscheibe (ab 1.59) ----------
 // ganzer, fester Würfel: daran schließen Zäune und Scheiben an
 inline bool fullCubeCalc(uint8_t b) {
-    return b != AIR && !isLiquid(b) && !isShaped(b) && !isDoor(b) && !isLadder(b) && !isTorch(b) && b != 18 /* CACTUS */ &&
+    return b != AIR && !isLiquid(b) && !isShaped(b) && !isDoor(b) && !isLadder(b) && !isTorch(b) &&
            b != SAPLING && b != RUST_SAPLING && b != 255 && b != COTTON_LOWER && b != COTTON_UPPER && b != COTTON_SPROUT && b != RUBY_SAPLING &&
            b != PALM_SAPLING && b != SPRUCE_SAPLING && b != AZURE_SAPLING && b != GOLD_SAPLING && !isLeaves(b) && b != ANVIL && b != RESPAWN_CORE &&
            b != GRAVE && !isConnBlock(b) && b != PALM_LEAVES && b != SULFUR_MIST_B && b != SULFUR_CRYSTAL_B;

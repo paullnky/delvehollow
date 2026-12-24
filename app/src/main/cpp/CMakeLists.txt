@@ -11,9 +11,12 @@ target_include_directories(native_app_glue PUBLIC ${APP_GLUE_DIR})
 set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u ANativeActivity_onCreate")
 
 # ab 1.50: Ogg-Vorbis-Decoder für die Musik (stb_vorbis, gemeinfrei/MIT, als C übersetzt)
-add_library(delvehollow SHARED android_main.cpp third_party/stb_vorbis.c)
+# ab 2.33 nach Aufgabe aufgeteilt (bis 2.32 alles in android_main.cpp); den Aufbau beschreibt game.h
+add_library(delvehollow SHARED
+  main.cpp world.cpp renderer.cpp player.cpp entities.cpp inventory.cpp ui.cpp audio.cpp save.cpp multiplayer.cpp achievements.cpp
+  third_party/stb_vorbis.c)
 set_source_files_properties(third_party/stb_vorbis.c PROPERTIES COMPILE_FLAGS "-w")
-target_include_directories(delvehollow PRIVATE core)
+target_include_directories(delvehollow PRIVATE . core)
 # Gelände-Mathematik soll auf jedem Gerät bitgleich rechnen (keine zusammengefassten Multiplikationen/Additionen, wie in Java)
 target_compile_options(delvehollow PRIVATE -ffp-contract=off)
 # ab 2.19: immer mit Optimierung übersetzen. Der Workflow und AndroidIDE bauen die Debug-Variante (assembleDebug), und die

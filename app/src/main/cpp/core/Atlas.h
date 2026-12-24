@@ -1586,6 +1586,12 @@ constexpr int TILE_SILVER_KEY = TILE_C203_END, TILE_SFX0 = TILE_SILVER_KEY + 1, 
 // ab 2.07: Laub ohne Löcher für den Leistungsmodus HOCH (7 Kacheln in der Reihenfolge von LEAF_TILES)
 constexpr int TILE_SLEAF0 = TILE_C206_END, TILE_C207_END = TILE_SLEAF0 + 7;
 static_assert(TILE_C207_END <= ATLAS_N * ATLAS_N, "Atlas voll");
+// ab 2.33 Rhodochrosit und seine Ziegel
+constexpr int TILE_RHODO = TILE_C207_END, TILE_RHODO_BRICKS = TILE_RHODO + 1, TILE_C233_END = TILE_RHODO_BRICKS + 1;
+// ab 2.33 Laub in der Ferne: Zu jeder Laubkachel t liegt dieselbe ohne Löcher (wie TILE_SLEAF0..) auf t + LEAF_SOLID_OFF, genau
+// einen halben Atlas tiefer. Ferne Chunks zeichnen ihr Laub damit ganz deckend, ohne neue Ecken (WORLD_VS, u_leafSolid).
+constexpr int LEAF_SOLID_OFF = ATLAS_N * ATLAS_N / 2;
+static_assert(TILE_C233_END <= LEAF_SOLID_OFF, "Atlas voll (die untere Hälfte gehört dem fernen Laub)");
 static_assert(TILE_C206_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 static_assert(TILE_C190_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 inline int rwDoorTile0() { return TILE_RW_DOOR0; }

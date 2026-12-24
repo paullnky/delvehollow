@@ -38,12 +38,26 @@ unsterblich, friedlich, Start-Biom). Gespeichert wird automatisch beim Verlassen
 je Welt in einer eigenen Datei im internen App-Speicher. Unveränderte Teile der Welt entstehen beim Laden aus dem Seed neu.
 
 ## Aufbau des Projekts
-- `app/src/main/cpp/android_main.cpp`: Spielablauf, Eingabe, Oberfläche, Zeichnen, Speichern.
+- `app/src/main/cpp/`: der Spielcode, nach Aufgabe aufgeteilt. Die `.h` sagt, was es gibt, die `.cpp` enthält den Code.
+  - `main.cpp`: Start und Spielschleife; `game.h`: die Klasse `Game`, die alle Teile zusammenhält
+  - `world`: Chunks laden, Blöcke, Pflanzen, Wetter (das Gelände selbst erzeugt `core/WorldGen.h`)
+  - `renderer`: Grafik, Shader, Texturen, Raytracing, LOD
+  - `player`: Bewegung, Kamera, Kollision, Leben
+  - `entities`: Tiere und ihre KI, Kampf, Teilchen, Fahrzeuge
+  - `inventory`: Gegenstände, Truhen, Rezepte, Handwerk
+  - `ui`: Menüs, Anzeige, Karte, Handbuch, Touch, Controller und Tastatur
+  - `audio`: Ton und Musik; `save`: Spielstände und Einstellungen; `multiplayer`: Mehrspieler im WLAN
+  - `achievements`: Erfolge (Auslöser, Einblendung, Seite ERFOLGE); die Liste steht in `core/Achievements.h`
 - `app/src/main/cpp/core/`: Welt und Erzeugung (`World.h`, `WorldGen.h`, `CaveFeatures.h`), Blöcke und Gegenstände (`Chunk.h`, `Items.h`,
   `Inventory.h`), Meshes und Licht (`Mesher.h`), Texturen (`Atlas.h` und die `*Textures*.h`), Tiere (`Mobs.h`), Geräusche (`Sound.h`),
   Texte und Übersetzungen (`Handbook.h`, `Lang.h`).
-- `app/src/main/cpp/core/Net.h`, `MpGame.h`: Mehrspieler (Verbindungen, Suche im WLAN, Abgleich zwischen Gastgeber und Mitspielern).
+- `app/src/main/cpp/core/Net.h` und `multiplayer`: Mehrspieler (Verbindungen, Suche im WLAN, Abgleich zwischen Gastgeber und Mitspielern).
 - `app/src/main/java/com/example/delvehollow/HostService.java`: Vordergrunddienst, damit die Welt des Gastgebers im Hintergrund weiterläuft.
 - `app/src/main/assets/`: Musik, aufgenommene Geräusche, Blockdaten.
 - `medien/`: alle Texturen als PNG und Geräusche als WAV zum Ansehen; das Spiel liest diesen Ordner nicht (siehe `medien/LIESMICH.md`).
 - `CHANGELOG.md`: Änderungen je Version.
+
+## Neue Inhalte
+Zu jedem Update mit neuen Inhalten (Tiere, Blöcke, Gegenstände, Orte, Biome) gehören passende neue Erfolge. Wie man einen ergänzt, steht
+oben in `core/Achievements.h`: eine Kennung, eine Zeile mit Namen und Bedingung auf Deutsch und Englisch, ein Auslöser. „Artenkenner“ und
+„Gut behängt“ richten sich von selbst nach der Zahl der Tierarten und Accessoires.

@@ -491,6 +491,14 @@ inline const std::vector<Entry>& basics() {
          "At night northern lights wave across the sky, in all biomes. They are not only in the north but scattered in all directions: three to six curtains, each in a different place, of different length and height.\n"
          "Every night they look different: green, violet, blue, blue-green or with pink tips, with different transitions.\n"
          "On clear nights a shooting star crosses the sky about every 6 to 24 seconds: a bright point with a tail that burns out after almost a second."},
+        // ab 2.33
+        {GOLD_INGOT, 0, -1, "ERFOLGE", "ACHIEVEMENTS",
+         "Im Hauptmenue zeigt ERFOLGE, was du schon geschafft hast, in sieben Rubriken: Einstieg, Bergbau, Erkundung, Kampf, Schwefelbruch, Bauen und Versteckt. Oben steht, wie viele es insgesamt sind. Erfolge, die mehrere Schritte brauchen, haben einen Balken mit dem Stand. Schaltest du einen frei, erscheint er kurz oben im Bild.\n"
+         "Erfolge gelten fuer alle Welten gemeinsam, auch der Fortschritt. Gezaehlt wird nur in normalen Welten: Mit ALLE ROHSTOFFE, UNENDLICH LEBEN UND MANA, NOCLIP oder X-RAY schaltet eine Welt keine Erfolge frei und zaehlt auch nicht weiter.\n"
+         "Versteckte Erfolge zeigen nur Fragezeichen, bis du sie geschafft hast. Am Controller wechseln LB und RB die Rubrik.",
+         "In the main menu, ACHIEVEMENTS shows what you have already done, in seven groups: first steps, mining, exploring, combat, sulfur rift, building and hidden. The top shows how many there are in total. Achievements that take several steps have a bar with your progress. When you unlock one, it appears briefly at the top of the screen.\n"
+         "Achievements are shared by all worlds, and so is the progress. Only normal worlds count: with ALL MATERIALS, INFINITE HEALTH AND MANA, NOCLIP or X-RAY a world unlocks no achievements and does not add to the progress.\n"
+         "Hidden achievements show only question marks until you have done them. On a controller, LB and RB switch the group."},
         // ab 2.06
         {XITEM, XI_SILVER_KEY, -1, "VERSCHLOSSENE TRUHEN", "LOCKED CHESTS",
          "Die Truhen der unterirdischen Raeume sind verschlossen. Zum Oeffnen braucht man einen Silberschluessel. Den laesst ein Gruftschreiter manchmal fallen, etwa jeder zwanzigste. Er muss nicht in der Hand liegen, es reicht ein Schluessel irgendwo im Inventar oder im Rucksack.\n"
@@ -781,6 +789,14 @@ inline void xitemDesc(int k, const char*& de, const char*& en) {
                              en = "Dropped by the basalt king, always exactly one. With 2 sticks it becomes the sulfur wand at the crafting table, with 1 yarn the sulfur necklace."; break;
         case XI_RUST_GRASS_SEED: de = "Fallen beim Abbau von Gras im Rosthain und von Rostgrasbloecken, wie die anderen Grassamen. Auf Erde saeen: wird zum Rostgrasblock. Mit 4 weissem Granulat entsteht oranges Granulat.";
                                  en = "Dropped when breaking grass in the rustwood and rust grass blocks, like the other grass seeds. Sow on dirt: becomes a rust grass block. With 4 white granulate it makes orange granulate."; break;
+        case XI_RHODO: de = "Rosa gebaendertes Gestein der Oberwelt. Liegt wie die anderen besonderen Gesteine in Blasen von 16 bis 32 Bloecken im Stein, ueberall unter der Erde und gleich haeufig. Braucht eine Spitzhacke. Daraus werden Ziegel, Treppen und Stufen.";
+                       en = "Pink banded rock of the overworld. Like the other special rocks it lies in pockets of 16 to 32 blocks inside the stone, everywhere underground and just as often. Needs a pickaxe. Makes bricks, stairs and slabs."; break;
+        case XI_RHODO_BRICKS: de = "Aus 4 Rhodochrosit ergeben sich 4 Rhodochrositziegel. Daraus werden an der Werkbank Treppen und Stufen.";
+                              en = "4 rhodochrosite make 4 rhodochrosite bricks. At the crafting table they make stairs and slabs."; break;
+        case XI_RHODO_STAIRS: de = "An der Werkbank aus 6 Rhodochrosit, 4 Stueck."; en = "At the crafting table from 6 rhodochrosite, 4 pieces."; break;
+        case XI_RHODO_BRICK_STAIRS: de = "An der Werkbank aus 6 Rhodochrositziegeln, 4 Stueck."; en = "At the crafting table from 6 rhodochrosite bricks, 4 pieces."; break;
+        case XI_RHODO_SLAB: de = "An der Werkbank aus 3 Rhodochrosit, 6 Stueck. Zwei passende Stufen ergeben wieder einen ganzen Block."; en = "At the crafting table from 3 rhodochrosite, 6 pieces. Two matching slabs make a full block again."; break;
+        case XI_RHODO_BRICK_SLAB: de = "An der Werkbank aus 3 Rhodochrositziegeln, 6 Stueck. Zwei passende Stufen ergeben wieder einen ganzen Block."; en = "At the crafting table from 3 rhodochrosite bricks, 6 pieces. Two matching slabs make a full block again."; break;
         case XI_RUST_GRASS: de = "Orange-braunes Gras wie im Rosthain. Entsteht aus Rostgrassamen auf Erde. Beim Abbau gibt es Erde und manchmal Rostgrassamen.";
                             en = "Orange-brown grass like in the rustwood. Grows from rust grass seeds on dirt. Breaking it gives dirt and sometimes rust grass seeds."; break;
         case XI_SILVER_KEY: de = "Laesst ein Gruftschreiter manchmal fallen, zu 5 Prozent. Oeffnet eine verschlossene Truhe der unterirdischen Raeume und wird dabei verbraucht, siehe VERSCHLOSSENE TRUHEN.";

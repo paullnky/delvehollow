@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 // ab 1.96: je Atlaskachel 1, wenn sie durchsichtige Stellen hat (Laub, Glas, Pflanzen); aus den Atlaspixeln bestimmt.
@@ -34,7 +35,7 @@ inline uint8_t aoByte(int halfSteps) { return uint8_t(std::lround(std::min(1.f, 
 
 // ab 2.13 Flächen nach Richtung: Gruppe 0 = oben, unten und alles Schräge (Pflanzen, Fackeln ...), 1..4 = Flächen, die nach
 // +x, -x, +z, -z zeigen. Liegt die Kamera ganz auf einer Seite eines Chunks, kann keine Fläche der Gegenrichtung zu ihr zeigen:
-// diese Gruppen schickt das Spiel dann gar nicht erst an den Grafikchip (siehe faceClass in android_main.cpp).
+// diese Gruppen schickt das Spiel dann gar nicht erst an den Grafikchip (siehe faceClass in renderer.cpp).
 constexpr int FACE_GROUPS = 5;
 inline int faceGroup(const Vertex& a, const Vertex& b, const Vertex& c) {
     const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
@@ -48,29 +49,39 @@ inline int faceGroup(const Vertex& a, const Vertex& b, const Vertex& c) {
 
 // Ecken eines Abschnitts packen: v[v0..v1) -> pv; Indizes idx[i0..i1) -> loc (ab v0 gezählt; mit split erst die ganz
 // deckenden Dreiecke, dann die mit durchsichtigen Stellen, ab 1.96). ab 2.13 innerhalb beider Teile nach Richtungsgruppe
-// geordnet; grp[0..5] / grp[6..11] = Anfänge der Gruppen 0..4 und Ende im deckenden bzw. im Teil mit Alpha-Test (ab Teilanfang)
+// geordnet; ab 2.33 im Teil mit Alpha-Test je Gruppe erst Pflanzen und Ähnliches, dann das Laub, zuletzt die Flächen zwischen zwei
+// Laubblöcken (lgrp[2 * Gruppe], lgrp[2 * Gruppe + 1] = wo die beiden Stücke anfangen, ab Teilanfang); grp[0..5] / grp[6..11] = Anfänge der Gruppen 0..4 und Ende im deckenden bzw. im Teil mit Alpha-Test (ab Teilanfang)
 inline void packSec(const std::vector<Vertex>& v, const std::vector<uint32_t>& idx, uint32_t v0, uint32_t v1, uint32_t i0, uint32_t i1,
                     float ox, float oz, bool split, std::vector<PackedVertex>& pv, std::vector<uint32_t>& loc, uint32_t& nSolid,
-                    uint32_t* grp = nullptr) {
+                    uint32_t* grp = nullptr, uint32_t* lgrp = nullptr, const std::vector<uint32_t>* leafIn = nullptr) {
     pv.clear(); loc.clear(); nSolid = 0;
+    if (lgrp) std::fill(lgrp, lgrp + 2 * FACE_GROUPS, 0u);
     if (grp) std::fill(grp, grp + 2 * (FACE_GROUPS + 1), 0u);
     if (i1 <= i0 || v1 <= v0) return;
     // ab 1.96: Dreiecke ganz deckender Kacheln nach vorn, die mit durchsichtigen Stellen dahinter. Die vorderen zeichnet ein
     // Programm ohne discard: so kann die Grafikeinheit verdeckte Pixel schon vor dem Fragment-Shader verwerfen.
-    static thread_local std::vector<uint32_t> part[2][FACE_GROUPS];  // ab 2.08 je Thread; ab 2.13 je Teil und Richtungsgruppe
+    static thread_local std::vector<uint32_t> part[4][FACE_GROUPS];  // ab 2.08 je Thread; ab 2.13 je Teil und Richtungsgruppe
     for (auto& pp : part) for (auto& q : pp) q.clear();
     loc.reserve(i1 - i0);
     for (uint32_t i = i0; i + 2 < i1; i += 3) {
-        bool cut = false;
+        int kind = 0;  // 0 deckend, 1 mit Löchern, 2 Laub, 3 Laub zwischen Laub
         int gi = 0;
         if (split) {
             const Vertex &a = v[idx[i]], &b = v[idx[i + 1]], &c = v[idx[i + 2]];
             const int tx = std::min(ATLAS_N - 1, std::max(0, int((a.u + b.u + c.u) * (ATLAS_N / 3.f))));
             const int ty = std::min(ATLAS_N - 1, std::max(0, int((a.v + b.v + c.v) * (ATLAS_N / 3.f))));
-            cut = g_tileCut[ty * ATLAS_N + tx] != 0;
+            if (g_tileCut[ty * ATLAS_N + tx] != 0) {
+                kind = 1;
+                if (lgrp && tileIsLeaf(ty * ATLAS_N + tx)) {
+                    kind = 2;
+                    const uint32_t lo = std::min(idx[i], std::min(idx[i + 1], idx[i + 2]));
+                    auto it = std::upper_bound(leafIn->begin(), leafIn->end(), lo);
+                    if (it != leafIn->begin() && lo - *std::prev(it) < 4) kind = 3;
+                }
+            }
             if (grp) gi = faceGroup(a, b, c);
         }
-        auto& dst = part[cut ? 1 : 0][gi];
+        auto& dst = part[kind][gi];
         dst.push_back(idx[i] - v0); dst.push_back(idx[i + 1] - v0); dst.push_back(idx[i + 2] - v0);
     }
     for (int pi = 0; pi < 2; ++pi) {
@@ -79,6 +90,11 @@ inline void packSec(const std::vector<Vertex>& v, const std::vector<uint32_t>& i
         for (int gi = 0; gi < FACE_GROUPS; ++gi) {
             if (grp) grp[pi * (FACE_GROUPS + 1) + gi] = uint32_t(loc.size()) - base;
             loc.insert(loc.end(), part[pi][gi].begin(), part[pi][gi].end());
+            if (pi == 1)
+                for (int q = 2; q < 4; ++q) {
+                    if (lgrp) lgrp[2 * gi + q - 2] = uint32_t(loc.size()) - base;
+                    loc.insert(loc.end(), part[q][gi].begin(), part[q][gi].end());
+                }
         }
         if (grp) grp[pi * (FACE_GROUPS + 1) + FACE_GROUPS] = uint32_t(loc.size()) - base;
     }
@@ -103,6 +119,7 @@ struct PackedPart {
     std::vector<uint32_t> loc[Mesh::SECTIONS];
     uint32_t nSolid[Mesh::SECTIONS] = {};
     uint32_t grp[Mesh::SECTIONS][2 * (FACE_GROUPS + 1)] = {};  // ab 2.13 Richtungsgruppen (siehe packSec)
+    uint32_t lgrp[Mesh::SECTIONS][2 * FACE_GROUPS] = {};       // ab 2.33 wo in jeder Gruppe das Laub anfängt
 };
 struct PackedChunk {
     PackedPart s, w;
@@ -116,9 +133,10 @@ inline void packMesh(const Mesh& m, int cx, int cz, PackedChunk& out) {
         if (!(m.mask >> s & 1)) {
             out.s.pv[s].clear(); out.s.loc[s].clear(); out.w.pv[s].clear(); out.w.loc[s].clear(); out.s.nSolid[s] = out.w.nSolid[s] = 0;
             std::fill(std::begin(out.s.grp[s]), std::end(out.s.grp[s]), 0u); std::fill(std::begin(out.w.grp[s]), std::end(out.w.grp[s]), 0u);
+            std::fill(std::begin(out.s.lgrp[s]), std::end(out.s.lgrp[s]), 0u);
             continue;
         }
-        packSec(m.vertices, m.indices, m.vsec[s], m.vsec[s + 1], m.sec[s], m.sec[s + 1], ox, oz, true, out.s.pv[s], out.s.loc[s], out.s.nSolid[s], out.s.grp[s]);
+        packSec(m.vertices, m.indices, m.vsec[s], m.vsec[s + 1], m.sec[s], m.sec[s + 1], ox, oz, true, out.s.pv[s], out.s.loc[s], out.s.nSolid[s], out.s.grp[s], out.s.lgrp[s], &m.leafIn);
         packSec(m.wvertices, m.windices, m.wvsec[s], m.wvsec[s + 1], m.wsec[s], m.wsec[s + 1], ox, oz, false, out.w.pv[s], out.w.loc[s], out.w.nSolid[s]);
         out.w.nSolid[s] = uint32_t(out.w.loc[s].size());  // Wasser: alles in einem Bereich (eine Gruppe)
         std::fill(std::begin(out.w.grp[s]), std::end(out.w.grp[s]), 0u);

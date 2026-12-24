@@ -30,7 +30,8 @@ struct Mesh {
     // ab 1.65: nur diese Abschnitte wurden gebaut (Bit s); Ecken von Abschnitt s: vsec[s] .. vsec[s+1] (Wasser: wvsec)
     uint8_t mask = 0xFF;
     uint32_t vsec[SECTIONS + 1] = {}, wvsec[SECTIONS + 1] = {};
-    void clear() { vertices.clear(); indices.clear(); wvertices.clear(); windices.clear(); }
+    std::vector<uint32_t> leafIn;  // ab 2.33 erste Ecke jeder Fläche zwischen zwei Laubblöcken (aufsteigend); fern fallen sie weg
+    void clear() { vertices.clear(); indices.clear(); wvertices.clear(); windices.clear(); leafIn.clear(); }
 };
 
 // Flächen-Reihenfolge: 0:+X 1:-X 2:+Y(oben) 3:-Y(unten) 4:+Z 5:-Z
@@ -94,7 +95,8 @@ inline int tileFor(uint8_t b, int face, int meta = 0) {
     if (b == SULFUR_MIST_B) return TILE_SULFUR_MIST;
     if (b == SUD) return TILE_SUD;
     if (b == SULFUR_CRYSTAL_B) return TILE_SULFUR_CRYSTAL;
-    if (b == BLEACH_SALT_B) return TILE_MARBLE;                      // (1.81, wird beim Laden zu Salz)
+    if (b == RHODO_B) return TILE_RHODO;                             // ab 2.33
+    if (b == RHODO_BRICKS_B) return TILE_RHODO_BRICKS;
     if (b == SULFUR_BLOCK_B) return TILE_SULFUR_BLOCK;               // ab 1.82
     if (b == SULFUR_BRICK_B) return TILE_SULFUR_BRICKS;
     if (b == SULFUR_TORCH_B) return TILE_SULFUR_TORCH;
@@ -239,7 +241,7 @@ inline bool isOreB(uint8_t b) {
 // Truhen, Fackeln)
 inline bool isBrickB(uint8_t b) {
     return b == STONE_BRICKS_B || b == SNOW_BRICKS_B || b == SERP_BRICKS || b == GNEISS_BRICKS || b == FLUORITE_BRICKS || b == RHYOLITE_BRICKS || b == LIMONITE_BRICKS ||
-           b == MARBLE_BRICKS || b == BLUESCHIST_BRICKS;
+           b == MARBLE_BRICKS || b == BLUESCHIST_BRICKS || b == RHODO_BRICKS_B;
 }
 inline bool xrayVisible(uint8_t b) {
     return isOreB(b) || isBrickB(b) || isPlanks(b) || isFurniture(b) || isCraftTable(b) || b == FURNACE || b == FURNACE_LIT || isChest(b) ||
@@ -503,6 +505,7 @@ inline bool rotatableTile(int t) {
         case TILE_AZURE_GRASS_TOP: case TILE_AZURE_LEAVES: case TILE_AZURE_LOG_TOP: case TILE_AZURITE_ORE:
         case TILE_YELLOW_GRASS_TOP: case TILE_GOLD_LEAVES: case TILE_GOLD_LOG_TOP:
         case TILE_FLUORITE: case TILE_RHYOLITE: case TILE_LIMONITE: case TILE_MARBLE: case TILE_BLUESCHIST:
+        case TILE_RHODO:  // ab 2.33
         case TILE_BASALT: case TILE_SULFUR_BLOCK:  // ab 1.82
         case TILE_RUST_GRASS_TOP: case TILE_RUST_LEAVES: case TILE_RUST_LOG_TOP:  // ab 1.89
             return true;
@@ -1529,6 +1532,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         for (int k = 0; k < 4 && !vis; ++k) vis = !bFullCalc(x + int(F[f][k][0]), y + int(F[f][k][1]), z + int(F[f][k][2]));
 #endif
                     if (!vis) continue;
+                    if (isLeaves(b) && isLeaves(nb)) m.leafIn.push_back(uint32_t(m.vertices.size()));  // ab 2.33
                     if (b == JELLY_BLOCK || b == DGLASS_B) {  // ab 1.63: halbdurchsichtig, im Wasser-Durchgang gezeichnet (Alpha aus der Textur); ab 1.75 Buntglas
                         const float dark = skyAt(x + D[f][0], y + D[f][1], z + D[f][2]);
                         const float tv = torchAt(x + D[f][0], y + D[f][1], z + D[f][2]);

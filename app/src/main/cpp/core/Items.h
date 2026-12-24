@@ -94,10 +94,21 @@ enum XItemKind : uint16_t { XI_SILK = 1, XI_HEART, XI_SPIDER_NECKLACE, XI_VIOLET
                             XI_GSLAB0 = 49 /* ab 1.93 Glasstufe: 49 Glas, 50..63 Buntglas */,
                             XI_LOCKPICK_REMOVED = 64 /* Dietrich, nur 2.06 bis 2.08: beim Laden entfernt */,
                             XI_SILVER_KEY = 65 /* ab 2.09 Silberschlüssel (öffnet eine verschlossene Truhe der unterirdischen Räume) */,
-                            XI_END = 66 /* ab 2.06 hat ingKey 7 Bit: höchstens 128 */ };
+                            XI_RHODO = 66 /* ab 2.33 Rhodochrosit */, XI_RHODO_BRICKS = 67, XI_RHODO_STAIRS = 68, XI_RHODO_BRICK_STAIRS = 69,
+                            XI_RHODO_SLAB = 70, XI_RHODO_BRICK_SLAB = 71,
+                            XI_END = 72 /* ab 2.06 hat ingKey 7 Bit: höchstens 128 */ };
 inline bool isGlassStairX(uint16_t d) { return d >= XI_GSTAIRS0 && d < XI_GSTAIRS0 + 15; }
 inline bool isGlassSlabX(uint16_t d) { return d >= XI_GSLAB0 && d < XI_GSLAB0 + 15; }
 inline bool isGlassShapeX(uint16_t d) { return isGlassStairX(d) || isGlassSlabX(d); }
+// ab 2.33 Treppen und Stufen aus Rhodochrosit
+inline bool isRhodoStairX(uint16_t d) { return d == XI_RHODO_STAIRS || d == XI_RHODO_BRICK_STAIRS; }
+inline bool isRhodoSlabX(uint16_t d) { return d == XI_RHODO_SLAB || d == XI_RHODO_BRICK_SLAB; }
+inline bool isRhodoShapeX(uint16_t d) { return isRhodoStairX(d) || isRhodoSlabX(d); }
+inline uint8_t rhodoShapeMat(uint16_t d) { return d == XI_RHODO_STAIRS || d == XI_RHODO_SLAB ? RHODO_B : RHODO_BRICKS_B; }
+inline uint16_t rhodoShapeX(uint8_t b, int meta) {  // Gegenstand zu einer Treppe oder Stufe in der Welt
+    const bool raw = shapeMatM(b, meta) == RHODO_B;
+    return isStairs(b) ? (raw ? XI_RHODO_STAIRS : XI_RHODO_BRICK_STAIRS) : (raw ? XI_RHODO_SLAB : XI_RHODO_BRICK_SLAB);
+}
 inline int glassShapeColor(uint16_t d) { return int(d) - (isGlassStairX(d) ? XI_GSTAIRS0 : XI_GSLAB0) - 1; }  // -1 Glas, 0..13 Buntglas
 inline uint16_t glassShapeX(bool stairs, int color) { return uint16_t((stairs ? XI_GSTAIRS0 : XI_GSLAB0) + 1 + color); }  // color -1 = Glas
 // ab 1.82 ist Salz ein eigener Block (der frühere weiße Marmor, ID 156): das Bleichsalz aus 1.81 (XI_SALT) wird beim Laden dazu
@@ -112,15 +123,19 @@ inline uint8_t xitemBlock(uint16_t d) {
         case XI_SULFUR_BLOCK: return SULFUR_BLOCK_B; case XI_SULFUR_BRICKS: return SULFUR_BRICK_B; case XI_SULFUR_TORCH: return SULFUR_TORCH_B;  // ab 1.82
         case XI_SNOW_BLOCK: return SNOW_BLOCK_B;  // ab 1.84
         case XI_RUST_GRASS: return RUST_GRASS;    // ab 1.90
+        case XI_RHODO: return RHODO_B; case XI_RHODO_BRICKS: return RHODO_BRICKS_B;  // ab 2.33
+        case XI_RHODO_STAIRS: case XI_RHODO_BRICK_STAIRS: return BLUESCHIST_STAIRS;    // (das Material steht im Zustand)
+        case XI_RHODO_SLAB: return BLUESCHIST_SLAB; case XI_RHODO_BRICK_SLAB: return BLUESCHIST_BRICK_SLAB;
         default: return uint8_t(AIR);
     }
 }
-inline bool xitemCube(uint16_t d) { return d == XI_CRUSHER || d == XI_BASALT || d == XI_BASALT_BRICKS || d == XI_SULFUR_BLOCK || d == XI_SULFUR_BRICKS || d == XI_SNOW_BLOCK || d == XI_RUST_GRASS; }  // als Würfel in der Hand
+inline bool xitemCube(uint16_t d) { return d == XI_CRUSHER || d == XI_BASALT || d == XI_BASALT_BRICKS || d == XI_SULFUR_BLOCK || d == XI_SULFUR_BRICKS || d == XI_SNOW_BLOCK || d == XI_RUST_GRASS || (d >= XI_RHODO && d <= XI_RHODO_BRICK_SLAB); }  // als Würfel in der Hand
 inline uint16_t xitemOfBlock(uint8_t b) {  // ab 1.82: Gegenstand, den ein Block der Schwefeltiefe fallen lässt (0 = keiner)
     switch (b) {
         case BASALT_B: return XI_BASALT; case BASALT_BRICK_B: return XI_BASALT_BRICKS; case SULFUR_CRYSTAL_B: return XI_CRYSTAL;
         case SULFUR_BLOCK_B: return XI_SULFUR_BLOCK; case SULFUR_BRICK_B: return XI_SULFUR_BRICKS; case SULFUR_TORCH_B: return XI_SULFUR_TORCH;
         case SNOW_BLOCK_B: return XI_SNOW_BLOCK;  // ab 1.84
+        case RHODO_B: return XI_RHODO; case RHODO_BRICKS_B: return XI_RHODO_BRICKS;  // ab 2.33
         default: return 0;
     }
 }
@@ -262,6 +277,7 @@ inline int itemTile(uint8_t t, uint16_t dmg = 0) {
     if (t == XITEM && dmg == XI_WHALE_FAT) return TILE_WHALE_FAT;
     if (t == XITEM && dmg == XI_RUST_GRASS) return TILE_RUST_GRASS_SIDE;
     if (t == XITEM && dmg == XI_SILVER_KEY) return TILE_SILVER_KEY;  // ab 2.09
+    if (t == XITEM && dmg >= XI_RHODO && dmg <= XI_RHODO_BRICK_SLAB) return dmg == XI_RHODO || (isRhodoShapeX(dmg) && rhodoShapeMat(dmg) == RHODO_B) ? TILE_RHODO : TILE_RHODO_BRICKS;  // ab 2.33
     if (t == XITEM && isGlassShapeX(dmg)) return TILE_GSHAPE_ICON0 + (isGlassSlabX(dmg) ? 15 : 0) + glassShapeColor(dmg) + 1;  // ab 1.93
     if (t == SULFUR_WAND) return TILE_SULFUR_WAND;
     if (t == XITEM) return TILE_XI0 + std::max(0, std::min(int(XI_MUSHROOM) - 1, int(dmg) - 1));  // ab 1.75 Höhlenfunde
@@ -478,6 +494,10 @@ inline const char* stackName(const Stack& s) {
             return GS[isGlassSlabX(s.dmg) ? 1 : 0][glassShapeColor(s.dmg) + 1];
         }
         if (s.dmg == XI_SILVER_KEY) return "SILBERSCHLUESSEL";  // ab 2.09
+        if (s.dmg >= XI_RHODO && s.dmg <= XI_RHODO_BRICK_SLAB) {  // ab 2.33
+            static const char* const RN[6] = {"RHODOCHROSIT", "RHODOCHROSITZIEGEL", "RHODOCHROSITTREPPE", "RHODOCHROSITZIEGELTREPPE", "RHODOCHROSITSTUFE", "RHODOCHROSITZIEGELSTUFE"};
+            return RN[s.dmg - XI_RHODO];
+        }
         return N[s.dmg < XI_RUST_GRASS + 1 ? s.dmg : 0];
     }
     if (s.type == FURNITURE && furnDmgIsPlastic(s.dmg)) return plasticnames::NAME[4 + std::min(5, furnDmgKind(s.dmg))][furnDmgColor(s.dmg)];
@@ -512,6 +532,7 @@ inline uint8_t stackShapeMat(const Stack& s) {
     if (s.type == PLASTIC && plasticForm(s.dmg) == PF_LAMP) return PLAMP_B;  // ab 1.74
     if (s.type == PLASTIC && plasticForm(s.dmg) != PF_GRANULATE) return PLASTIC_B;  // ab 1.73
     if (s.type == XITEM && isGlassShapeX(s.dmg)) return glassShapeColor(s.dmg) < 0 ? uint8_t(GLASS) : uint8_t(DGLASS_B);  // ab 1.93
+    if (s.type == XITEM && isRhodoShapeX(s.dmg)) return rhodoShapeMat(s.dmg);  // ab 2.33
     if (isShapedItem(s.type) && s.dmg == 1 && shapeAltMat(s.type) != AIR) return shapeAltMat(s.type);  // ab 1.70 auch Stufen
     if (s.type == STONE_BRICKS_ITEM) return STONE_BRICKS_B;
     if (s.type == SNOW_BRICKS_ITEM) return SNOW_BRICKS_B;  // ab 1.72
@@ -648,6 +669,8 @@ inline BlockProps blockProps(uint8_t b) {
     if (isRecycler(b)) return {3.5f, TC_PICK, true, 0};  // Recycler: wie der Ofen
     if (isFurnB(b)) return {2.0f, TC_AXE, false, 0};  // ab 1.69 Möbel wie Bretter
     if (b == STONE_BRICKS_B) return {2.0f, TC_PICK, true, 0};  // ab 1.70 Steinziegel wie die anderen Ziegel
+    if (b == RHODO_B) return {1.5f, TC_PICK, true, 0};         // ab 2.33 wie die anderen Gesteine
+    if (b == RHODO_BRICKS_B) return {2.0f, TC_PICK, true, 0};
     if (b == SNOW_BRICKS_B) return {0.9f, TC_PICK, false, 0};  // ab 1.72 Schneeziegel: weich, jedes Werkzeug
     if (b == PLASTIC_B || b == PLAMP_B) return {1.2f, TC_PICK, false, 0};      // ab 1.73 Kunststoff: geht mit allem, mit der Spitzhacke am schnellsten
     // ab 1.75 Höhlenblöcke: violettes Gras wie Gras, Großpilze weich (am besten mit der Axt), Spinnweben gehen mit allem schnell kaputt
@@ -752,7 +775,7 @@ inline uint8_t dropFor(uint8_t b, bool harvest) {
     if (isRecycler(b)) return RECYCLER;  // Tür: das Spiel lässt einmal WOOD_DOOR fallen; Grabstein: nur sein Inhalt
     if (const reg::BlockDef* d = reg::def(b)) return d->drop < 0 ? b : uint8_t(d->drop);  // ab 1.55 aus blocks.json
     switch (b) {
-        case AIR: case WATER: case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case GOLD_LEAVES: case RUST_LEAVES: case GLASS: case DGLASS_B: case CACTUS: return AIR;
+        case AIR: case WATER: case LEAVES: case RUBY_LEAVES: case PALM_LEAVES: case SPRUCE_LEAVES: case AZURE_LEAVES: case GOLD_LEAVES: case RUST_LEAVES: case GLASS: case DGLASS_B: return AIR;
         case RUBY_GRASS: case AZURE_GRASS: case YELLOW_GRASS: case RUST_GRASS: return DIRT;
         case COTTON_LOWER: case COTTON_UPPER: return AIR;  // Baumwolle: Garn und Samen verteilt das Spiel selbst
         case COTTON_SPROUT: return COTTON_SEED;
@@ -788,7 +811,8 @@ struct Recipe {
 };
 // Zutat als Schlüssel (Kunststoff nach Form und Farbe getrennt, alles andere nach dem Typ)
 // ab 1.75 auch die Höhlenfunde (XITEM) nach ihrer Sorte
-constexpr int ING_KEYS = 256 + 256 + 64;
+constexpr int ING_KEYS = 256 + 256 + 128;  // ab 2.33 Platz für alle 128 Sorten (vorher 64: die Sorten ab 64 waren nie Zutat)
+static_assert(XI_END <= 128, "ingKey kennt höchstens 128 Sorten");
 inline bool dmgKeyed(uint8_t t) { return t == PLASTIC || t == XITEM; }
 inline int ingKey(uint8_t t, uint16_t dmg) { return t == PLASTIC ? 256 + (dmg & 255) : (t == XITEM ? 512 + (dmg & 127) : t); }
 inline uint8_t ingType(int k) { return k >= 512 ? uint8_t(XITEM) : (k >= 256 ? uint8_t(PLASTIC) : uint8_t(k)); }
@@ -863,6 +887,12 @@ inline const std::vector<Recipe>& recipes() {
             for (int i = 0; i < 5; ++i) { add(br[i], 4, {{rk[i], 4}}); stairs(br[i], st[i]); }  // ab 1.88 4 Ziegel statt 2
             // Treppen auch aus dem rohen Gestein und aus Sandstein (zweites Material der Ziegel- bzw. Steintreppe)
             for (int i = 0; i < 5; ++i) stairs(rk[i], st[i], 1);
+            {   // ab 2.33 Rhodochrosit: dieselben Rezepte wie bei den anderen Gesteinen
+                const Ing R3{XITEM, 3, XI_RHODO}, R4{XITEM, 4, XI_RHODO}, R6{XITEM, 6, XI_RHODO}, Q3{XITEM, 3, XI_RHODO_BRICKS}, Q6{XITEM, 6, XI_RHODO_BRICKS};
+                add(XITEM, 4, {R4}, false, XI_RHODO_BRICKS);
+                add(XITEM, 4, {Q6}, T, XI_RHODO_BRICK_STAIRS); add(XITEM, 4, {R6}, T, XI_RHODO_STAIRS);
+                add(XITEM, 6, {R3}, T, XI_RHODO_SLAB); add(XITEM, 6, {Q3}, T, XI_RHODO_BRICK_SLAB);
+            }
             stairs(SERPENTINITE, SERP_STAIRS, 1); stairs(GNEISS, GNEISS_STAIRS, 1); stairs(SANDSTONE, STONE_STAIRS, 1);
         }
         {

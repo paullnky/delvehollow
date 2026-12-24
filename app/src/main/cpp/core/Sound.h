@@ -21,7 +21,7 @@ inline SoundMat soundMat(uint8_t b) {
     if (isShaped(b)) b = shapeMat(b);
     if (isDoor(b)) return SM_WOOD;
     if (isCraftTable(b) || isChest(b)) return SM_WOOD;
-    if (isFurniture(b) || b == 18 /* Möbel-Gegenstand */) return SM_WOOD;  // ab 1.69 Möbel
+    if (isFurniture(b)) return SM_WOOD;  // ab 1.69 Möbel
     if (isFreePane(b)) return SM_GLASS;
     if (b == OIL || b == SUD) return SM_WATER;  // ab 1.81 Schwefelsud
     if (b == 117 /* violettes Gras */) return SM_GRASS;  // ab 1.75

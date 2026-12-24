@@ -259,7 +259,7 @@ struct MobPart { Box b; int tile[6]; float px, py, pz; int axis; float angle; fl
 
 // ab 2.24 RAYTRACING: ULTRA: Ist g_rtBoxSink gesetzt, schreibt mobAddPart jeden Quader mit (Ecke o und die drei Kanten u, v, w
 // in der Welt, dazu, was für die Lage in der Kachel nötig ist). Daraus werden die Schatten und Spiegelbilder der Tiere und
-// Spieler (android_main.cpp, rtxCollectObjects). group = g_rtBoxGroup beim Mitschreiben (trennt mehrere Figuren).
+// Spieler (renderer.cpp, rtxCollectObjects). group = g_rtBoxGroup beim Mitschreiben (trennt mehrere Figuren).
 struct RtBox { float o[3], u[3], v[3], w[3], dim[3], texel; int tile[6], anchor, group; bool flipU; };
 inline std::vector<RtBox>* g_rtBoxSink = nullptr;
 inline int g_rtBoxGroup = 0;

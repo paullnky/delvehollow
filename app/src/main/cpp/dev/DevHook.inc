@@ -154,7 +154,6 @@ void devSet(const std::string& name, int v) {
 #ifdef DVH_OKTA
     else if (name == "okta") g_oktaR = v;  // Stumpfhollow: so viele Chunk-Ringe um den Spieler aus Oktaedern (0 = alles Würfel)
 #endif
-    else if (name == "realwater") { world.setFiniteWater(v != 0); g_finiteWater = v != 0; world.markAllChunks(); }  // ab 2.20 Wasser mit Menge
 #ifdef DVH_HAS_RT
     else if (name == "rt") setRtLevel(v);  // ab 2.24: 2 = ULTRA
     else if (name == "rtxgi") rtxGiOn = v != 0;        // ab 2.24 Teile der Stufe ULTRA einzeln (Tests, Messungen)
@@ -268,7 +267,7 @@ void devCmd(const std::string& line) {
         devLog("STAT mode=%d pos=%.1f/%.1f/%.1f yaw=%.0f pitch=%.0f time=%.0f view=%d fullR=%d chunks=%d/%d gpu=%zu mobs=%zu fps=%.1f size=%dx%d",
                int(mode), double(pos.x), double(pos.y), double(pos.z), double(yaw * 180.f / 3.14159265f), double(pitch * 180.f / 3.14159265f),
                double(worldTime), viewR, fullR(), done, tot, gpu.size(), mobs.size(), double(perf.fps), W, H);
-        devLog("WATER finite=%d pending=%zu", world.finiteWater() ? 1 : 0, world.waterPending());
+        devLog("WATER pending=%zu", world.waterPending());
 #ifdef DVH_HAS_RT
         devLog("RTSTAT on=%d prog=%d now=%d uploads=%d materials_ver=%u lights=%d shd=%d/%d water_prog=%d", rtOn ? 1 : 0, rtProg ? 1 : 0, rtNow ? 1 : 0, rtUploads,
                rtMats.version, rtLightN, shdProg ? 1 : 0, shdNow ? 1 : 0, progWater ? 1 : 0);

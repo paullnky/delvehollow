@@ -460,7 +460,7 @@ public:
             // ab 1.82: Schwefeltiefe aus 1.81 neu erzeugen. ab 1.85 bleiben gespeicherte Chunks der Schwefeltiefe immer erhalten,
             // auch wenn sich das Gelände geändert hat (vorher wurden sie mit 1.83 und 1.84 noch einmal verworfen)
             if (!sd181ok && int(s.cx) * CX >= sulfur::OW_EDGE) continue;
-            for (int i = 0; i < Chunk::SIZE; ++i)  // entfernte Blöcke (Eisenblock aus 1.24) verschwinden
+            if (!rw189) for (int i = 0; i < Chunk::SIZE; ++i)  // entfernte Blöcke verschwinden (ab 2.33 trägt die ID die Rhodochrositziegel)
                 if (s.data[size_t(i)] == CACTUS) s.data[size_t(i)] = AIR;  // ab 1.48 Kakteen (die frühere Eisenblock-ID ist ab 1.63 der Geleeblock)
             if (!rw189) { migrate182(s.data.data(), s.meta.data()); migrate189(s.data.data()); }  // ab 1.89 nur für ältere Spielstände
             std::vector<uint8_t> rec;
@@ -722,6 +722,7 @@ public:
     static constexpr int BIOME_STEP = 48, BIOME_RINGS = 110;  // bis etwa 5000 Blöcke weit
     static constexpr int BIOME_LAND = -2;  // ab 1.90: beliebiges Biom außer Ozean
     wgen::Biome biomeAt(int x, int z) const { return gen_.biomeAt(x, z); }
+    double mountainAt(int x, int z) const { return gen_.mountainAt(double(x), double(z)); }  // ab 2.33 (0 = flach, 1 = mitten im Gebirge)
     template <class Fn> void caveFeaturesNear(int x0, int z0, int x1, int z1, Fn fn) const { gen_.caveFeaturesNear(x0, z0, x1, z1, fn); }  // ab 1.75
     bool findBiomeStep(BiomeFind& f, int maxPoints) {
         for (int n = 0; n < maxPoints && !f.done; ++n) {
