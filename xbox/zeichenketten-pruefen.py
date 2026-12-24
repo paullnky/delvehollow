@@ -67,4 +67,14 @@ for p in files:
             print(f'{p}:{ln}: Kette aus {k} Literalen, zusammen {total} Bytes, größtes {mx} Bytes  [{flag}]')
             bad+= flag=='ZU LANG'
 print('Zeichenketten über der Grenze:',bad)
+# Windows und macOS unterscheiden bei Dateinamen Groß- und Kleinschreibung nicht: Köpfe, die sich nur darin unterscheiden (auch in
+# verschiedenen Suchordnern, z. B. world.h und core/World.h), werden dort verwechselt.
+if len(sys.argv)<2:
+    names={}
+    for p in glob.glob(os.path.join(cpp,'*.h'))+glob.glob(os.path.join(cpp,'core','*.h')):
+        names.setdefault(os.path.basename(p).lower(),[]).append(os.path.relpath(p,cpp))
+    same=[v for v in names.values() if len(v)>1]
+    for v in same: print('GLEICHER NAME unter Windows/macOS:',' und '.join(sorted(v)))
+    print('Verwechselbare Dateinamen:',len(same))
+    bad+=len(same)
 sys.exit(1 if bad else 0)

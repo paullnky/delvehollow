@@ -46,14 +46,14 @@
 #include "DayNight.h"
 #include "Version.h"
 #include "Growth.h"
-#include "Inventory.h"
+#include "ItemStore.h"
 #include "SawTable.h"
 #include "Mesher.h"
 #include "ChunkWorker.h"
 #include "Mobs.h"
 #include "Balloon.h"
 #include "Skins.h"  // ab 1.74 Skin-Editor
-#include "Player.h"
+#include "PlayerModel.h"
 #include "Dance.h"  // ab 2.23 Tänze
 #include "WorldMap.h"
 #include "Lod.h"  // ab 1.99 Detailstufen ferner Landschaft
@@ -61,7 +61,7 @@
 #include "RayTrace.h"  // ab 2.19 Option RAYTRACING: Blockgitter der Umgebung für Strahlen
 #include "Ripples.h"   // ab 2.21 Wellen auf dem Wasser
 #include "Stats.h"
-#include "Achievements.h"  // ab 2.33
+#include "AchievementList.h"  // ab 2.33
 #include "Clouds.h"
 #include "Handbook.h"
 #include <unordered_set>

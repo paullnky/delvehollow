@@ -2,7 +2,7 @@
 // Laubzerfall: Laub hält sich nur, solange ein Baumstamm über höchstens LEAF_REACH Laubblöcke erreichbar ist.
 // Wird ein Stamm abgebaut, verlieren die Blätter ihre Verbindung und verschwinden nach und nach.
 // Unbekanntes (noch nicht erzeugte Chunks) gilt vorsichtshalber als "Stamm in der Nähe".
-#include "World.h"
+#include "BlockWorld.h"
 #include <array>
 #include <vector>
 

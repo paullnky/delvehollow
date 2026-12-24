@@ -11,7 +11,7 @@
 //  * Die Farbe kommt als Texel einer 256 x 256 großen Palette (RGB 5-6-5): gezeichnet wird mit dem normalen Welt-Shader, also
 //    mit demselben Licht, Nebel und derselben Tageszeit wie die echten Chunks.
 #include "WorldMap.h"
-#include "World.h"
+#include "BlockWorld.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

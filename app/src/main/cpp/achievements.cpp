@@ -1,4 +1,4 @@
-// Erfolge: Auslöser, Einblendung und die Seite ERFOLGE (die Liste selbst steht in core/Achievements.h).
+// Erfolge: Auslöser, Einblendung und die Seite ERFOLGE (die Liste selbst steht in core/AchievementList.h).
 #include "game.h"
 #include <ctime>
 

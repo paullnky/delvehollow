@@ -47,9 +47,9 @@ je Welt in einer eigenen Datei im internen App-Speicher. Unveränderte Teile der
   - `inventory`: Gegenstände, Truhen, Rezepte, Handwerk
   - `ui`: Menüs, Anzeige, Karte, Handbuch, Touch, Controller und Tastatur
   - `audio`: Ton und Musik; `save`: Spielstände und Einstellungen; `multiplayer`: Mehrspieler im WLAN
-  - `achievements`: Erfolge (Auslöser, Einblendung, Seite ERFOLGE); die Liste steht in `core/Achievements.h`
-- `app/src/main/cpp/core/`: Welt und Erzeugung (`World.h`, `WorldGen.h`, `CaveFeatures.h`), Blöcke und Gegenstände (`Chunk.h`, `Items.h`,
-  `Inventory.h`), Meshes und Licht (`Mesher.h`), Texturen (`Atlas.h` und die `*Textures*.h`), Tiere (`Mobs.h`), Geräusche (`Sound.h`),
+  - `achievements`: Erfolge (Auslöser, Einblendung, Seite ERFOLGE); die Liste steht in `core/AchievementList.h`
+- `app/src/main/cpp/core/`: Welt und Erzeugung (`BlockWorld.h`, `WorldGen.h`, `CaveFeatures.h`), Blöcke und Gegenstände (`Chunk.h`, `Items.h`,
+  `ItemStore.h`), Meshes und Licht (`Mesher.h`), Texturen (`Atlas.h` und die `*Textures*.h`), Tiere (`Mobs.h`), Geräusche (`Sound.h`),
   Texte und Übersetzungen (`Handbook.h`, `Lang.h`).
 - `app/src/main/cpp/core/Net.h` und `multiplayer`: Mehrspieler (Verbindungen, Suche im WLAN, Abgleich zwischen Gastgeber und Mitspielern).
 - `app/src/main/java/com/example/delvehollow/HostService.java`: Vordergrunddienst, damit die Welt des Gastgebers im Hintergrund weiterläuft.
@@ -59,5 +59,5 @@ je Welt in einer eigenen Datei im internen App-Speicher. Unveränderte Teile der
 
 ## Neue Inhalte
 Zu jedem Update mit neuen Inhalten (Tiere, Blöcke, Gegenstände, Orte, Biome) gehören passende neue Erfolge. Wie man einen ergänzt, steht
-oben in `core/Achievements.h`: eine Kennung, eine Zeile mit Namen und Bedingung auf Deutsch und Englisch, ein Auslöser. „Artenkenner“ und
+oben in `core/AchievementList.h`: eine Kennung, eine Zeile mit Namen und Bedingung auf Deutsch und Englisch, ein Auslöser. „Artenkenner“ und
 „Gut behängt“ richten sich von selbst nach der Zahl der Tierarten und Accessoires.

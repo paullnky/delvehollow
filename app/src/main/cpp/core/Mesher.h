@@ -1,7 +1,7 @@
 #pragma once
 #include <atomic>
 #include "Atlas.h"
-#include "World.h"
+#include "BlockWorld.h"
 #include "Furniture.h"
 #include <algorithm>
 #include <vector>

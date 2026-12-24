@@ -3,7 +3,7 @@
 // Stapel "in der Hand" für den Inventar-Bildschirm, Crafting-Gitter (2x2 bzw. 3x3) mit Ergebnis,
 // dazu Speichern/Laden von Inventar und Öfen.
 #include "Items.h"
-#include "World.h"
+#include "BlockWorld.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>

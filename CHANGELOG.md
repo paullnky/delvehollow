@@ -2,6 +2,15 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.33.1 – 24.12.2026
+
+### Xbox und Mac
+- **Der Bau der Pakete für Xbox und Mac funktioniert wieder.** Seit der Aufteilung des Codes in 2.33 gab es Dateien, deren
+  Namen sich nur in der Groß- und Kleinschreibung unterschieden (zum Beispiel `inventory.h` und `core/Inventory.h`). Windows
+  und macOS halten solche Namen für gleich und banden die falsche Datei ein. In `core/` heißen sie jetzt `BlockWorld.h`,
+  `ItemStore.h`, `PlayerModel.h` und `AchievementList.h`.
+- `xbox/zeichenketten-pruefen.py` meldet verwechselbare Dateinamen ab jetzt vor dem Bauen.
+
 ## 2.33 – 23.12.2026
 
 ### Erfolge

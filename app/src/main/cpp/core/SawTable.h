@@ -1,7 +1,7 @@
 #pragma once
 // ab 1.69: Sägetisch. Eigener Bildschirm ohne Crafting-Gitter: links alle Möbel (Art x Holz), rechts nur die Kosten.
 // Die Bretter müssen von der Holzart des Möbels sein; Stöcke und Stoff gehen aus jeder Quelle.
-#include "Inventory.h"
+#include "ItemStore.h"
 #include "Furniture.h"
 
 namespace saw {

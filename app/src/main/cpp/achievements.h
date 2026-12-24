@@ -1,6 +1,6 @@
 // Erfolge: Auslöser, Einblendung und die Seite ERFOLGE.
 // Dieser Kopf gehört zur Klasse Game und wird in game.h innerhalb der Klasse eingebunden. Hier steht, was es gibt; der
-// Code dazu steht in achievements.cpp. Die Liste der Erfolge steht in core/Achievements.h (dort auch, wie man einen neuen ergänzt).
+// Code dazu steht in achievements.cpp. Die Liste der Erfolge steht in core/AchievementList.h (dort auch, wie man einen neuen ergänzt).
 
     ach::Store achv;
     bool achDirty = false;

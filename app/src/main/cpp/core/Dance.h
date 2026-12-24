@@ -4,7 +4,7 @@
 // Diese Datei beschreibt nur die Bewegungen: zu einem Tanz und einer Zeit (Sekunden seit Beginn) die Haltung der Figur
 // (PlayerPose in Player.h). Alles sind einfache Schwingungen, es gibt keine gespeicherten Abläufe.
 // Ein neuer Tanz: COUNT erhöhen, Namen eintragen (und in Lang.h übersetzen), in pose() einen Fall ergänzen.
-#include "Player.h"
+#include "PlayerModel.h"
 #include <algorithm>
 #include <cmath>
 
