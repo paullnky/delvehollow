@@ -16,8 +16,8 @@ android {
         applicationId "com.example.delvehollow"
         minSdk 26
         targetSdk 36
-        versionCode 140
-        versionName "2.34"
+        versionCode 141
+        versionName "2.35"
         externalNativeBuild {
             cmake {
                 cppFlags '-std=c++17'

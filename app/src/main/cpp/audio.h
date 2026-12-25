@@ -21,12 +21,13 @@
     void closeAudio();
 
     // ----- Musik (ab 1.50): Stücke als Ogg-Vorbis in den App-Assets (music/*.ogg). Etwa alle 10 Minuten Spielzeit beginnt
-    // ein zufälliges Stück; nachts nur die fünf Nachtstücke, tagsüber die fünf Tagstücke, nie zweimal hintereinander dasselbe.
+    // ein zufälliges Stück (ab 2.35 zwanzig neue für die Oberwelt, unabhängig von Tag und Nacht), nie zweimal hintereinander dasselbe.
     // ab 1.85: die Schwefeltiefe hat zehn eigene, düstere Stücke; dort laufen nur diese, in der Oberwelt nie.
     // Dekodiert wird im Spiel-Thread, immer nur so viel, dass gut eine Sekunde im Puffer des Mixers liegt. -----
-    enum SongZone { SZ_DAY = 0, SZ_NIGHT = 1, SZ_SULFUR = 2 };
+    enum SongZone { SZ_OVER = 0, SZ_SULFUR = 1, SZ_COUNT = 2 };
     struct Song { const char* file; int zone; };
-    static constexpr int NUM_SONGS = 20;
+    static constexpr int NUM_SONGS = 30;
+    std::vector<int> songBag[SZ_COUNT];  // ab 2.35 noch nicht gespielte Stücke je Zone, gemischt
     static const Song& song(int i);
     int songZone = -1;            // ab 1.85: Zone des laufenden Stücks
     int musicInDepth = -1;        // ab 1.85: war der Spieler beim letzten Bild in der Schwefeltiefe (-1 = noch unbekannt)

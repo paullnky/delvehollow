@@ -836,7 +836,9 @@ struct SoundSystem {
         const int i = kind ? 3 : int(rnd() * 3.f) % 3;
         mixer.play(bank.animal[v][i], vol * cat[SC_ANIMALS], (0.96f + 0.08f * rnd()) * pitch);
     }
+    uint32_t fxCount = 0;  // ab 2.35 so viele Töne der Oberfläche bisher (für die Vibration bei Knöpfen)
     void playFx(Fx f, float vol = 1.f) {
+        ++fxCount;
         int v = int(rnd() * SoundBank::VARIANTS) % SoundBank::VARIANTS;
         mixer.play(bank.fx[f][v], vol * cat[f == FX_CLICK ? SC_UI : SC_ITEMS], 0.97f + 0.06f * rnd(), true);  // ab 1.77 ohne Hall
     }

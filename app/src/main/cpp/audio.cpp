@@ -74,9 +74,11 @@ void Game::closeAudio() {
 }
 
 const Game::Song& Game::song(int i) {
-    static const Song S[NUM_SONGS] = {{"laternenweg", SZ_NIGHT}, {"grubenlampe", SZ_NIGHT}, {"daemmerlicht", SZ_NIGHT}, {"mondsee", SZ_NIGHT},
-                                      {"schlummerblock", SZ_NIGHT}, {"kiesel", SZ_DAY}, {"fernes_dorf", SZ_DAY}, {"regenfenster", SZ_DAY},
-                                      {"uferwind", SZ_DAY}, {"werkbank", SZ_DAY},
+    static const Song S[NUM_SONGS] = {{"azurwald", SZ_OVER}, {"ballonfahrt", SZ_OVER}, {"erste_huette", SZ_OVER}, {"flossfahrt", SZ_OVER},
+                                      {"gartenzeit", SZ_OVER}, {"morgentau", SZ_OVER}, {"rosthain", SZ_OVER}, {"sonnenheide", SZ_OVER},
+                                      {"wiesenpfad", SZ_OVER}, {"wolkeninseln", SZ_OVER}, {"abendrot", SZ_OVER}, {"alte_karte", SZ_OVER},
+                                      {"ferne_lichter", SZ_OVER}, {"gluehwuermchen", SZ_OVER}, {"heimweg", SZ_OVER}, {"lagerfeuer", SZ_OVER},
+                                      {"polarlicht", SZ_OVER}, {"sternenkarte", SZ_OVER}, {"stille_ufer", SZ_OVER}, {"winterwald", SZ_OVER},  // ab 2.35 zwanzig neue Stücke der Oberwelt
                                       {"sudnebel", SZ_SULFUR}, {"basaltgrund", SZ_SULFUR}, {"schwefelglut", SZ_SULFUR},
                                       {"tiefes_echo", SZ_SULFUR}, {"dunstmeer", SZ_SULFUR}, {"sudstrom", SZ_SULFUR},
                                       {"schluchtwind", SZ_SULFUR}, {"nebelgrotte", SZ_SULFUR}, {"kraterschlaf", SZ_SULFUR},
@@ -132,10 +134,17 @@ void Game::stopMusic() {  // Welt verlassen: Musik blendet schnell aus; das näc
 }
 
 bool Game::startSong(int zone) {
-    int pick[NUM_SONGS], n = 0;
-    for (int i = 0; i < NUM_SONGS; ++i) if (song(i).zone == zone && i != lastSong) pick[n++] = i;
-    if (n == 0) return false;
-    const int s = pick[int(frand() * float(n)) % n];
+    // ab 2.35 gemischter Stapel je Zone: Jedes Stück kommt einmal an die Reihe, bevor neu gemischt wird; nie zweimal dasselbe
+    // hintereinander, auch nicht beim Übergang zum neuen Stapel
+    std::vector<int>& bag = songBag[zone];
+    if (bag.empty()) {
+        for (int i = 0; i < NUM_SONGS; ++i) if (song(i).zone == zone) bag.push_back(i);
+        for (size_t i = bag.size(); i > 1; --i) std::swap(bag[i - 1], bag[std::min(i - 1, size_t(frand() * float(i)))]);
+        if (bag.size() > 1 && bag.back() == lastSong) std::swap(bag.front(), bag.back());
+    }
+    if (bag.empty()) return false;
+    const int s = bag.back();
+    bag.pop_back();
     if (!app || !app->activity || !app->activity->assetManager) return false;
     const std::string path = std::string("music/") + song(s).file + ".ogg";
     AAsset* a = AAssetManager_open(app->activity->assetManager, path.c_str(), AASSET_MODE_BUFFER);
@@ -181,7 +190,7 @@ void Game::updateMusic(float dt) {
     if (active) musicQuietSince = musicClock;
     else if (musicAlways) nextSongAt = std::min(nextSongAt, musicQuietSince + musicPause);  // ab 1.85: gleich nach kurzer Pause
     if (active || musicClock < nextSongAt) return;
-    const int zone = depth ? SZ_SULFUR : (daynight::state(worldTime).night > 0.5f ? SZ_NIGHT : SZ_DAY);
+    const int zone = depth ? SZ_SULFUR : SZ_OVER;  // ab 2.35 am Tag und in der Nacht alle Stücke der Oberwelt
     nextSongAt = musicClock + 540.0 + 120.0 * frand();  // nächstes Stück 9-11 Minuten nach diesem Beginn
     musicPause = 4.0 + 4.0 * frand();
     if (!startSong(zone)) musicQuietSince = musicClock;  // Stück nicht lesbar: nicht in jedem Bild neu versuchen

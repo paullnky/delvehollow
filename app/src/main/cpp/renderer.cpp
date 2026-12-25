@@ -972,11 +972,13 @@ void main() {
         vec2 px = v_uv / u_texel;
         vec3 rd = normalize(u_ray0 + u_rayX * px.x + u_rayY * px.y);
         float cs = dot(rd, u_sun.xyz);
-        if (cs > u_sunCol.a - 0.004) {
+        // ab 2.35 quadratisch; u_sunCol.a = halbe Kante
+        float e = cs > 0.0 ? max(abs(rd.z), abs(rd.y * u_sun.x - rd.x * u_sun.y)) / cs : 9.0;
+        if (e < u_sunCol.a) {
             // sichtbar ist sie, wo ATMO_SUN_FS sie markiert hat (Deckkraft 0, hinter Wolken bis 0,3): nicht hinter Bergen,
             // Bäumen und der Hand, hinter Wolken schwächer
             float open = clamp((0.30 - texture(u_tex, v_uv).a) * (1.0 / 0.30), 0.0, 1.0);
-            s += u_sunCol.rgb * (u_sun.w * open * smoothstep(u_sunCol.a - 0.004, u_sunCol.a, cs));
+            s += u_sunCol.rgb * (u_sun.w * open * (1.0 - smoothstep(u_sunCol.a * 0.94, u_sunCol.a, e)));
         }
     }
     o_color = vec4(sqrt(min(s * 0.0625, vec3(1.0))), 1.0);
@@ -1022,8 +1024,11 @@ uniform float u_gammaInv;
 uniform vec4 u_film;        // x = Stärke des Glühens (0 = ohne GLUEHEN), y = Belichtung, z = ab hier läuft Helles weich aus (1 = ohne FILMLOOK), w = Farbsättigung
 out vec4 o_color;
 void main() {
-    vec3 c = texture(u_tex, v_uv).rgb;
+    vec4 ct = texture(u_tex, v_uv);
+    vec3 c = ct.rgb;
     vec3 b = texture(u_bloom, v_uv).rgb;
+    // ab 2.35 auf Sonne und Mond selbst (Deckkraft unter 0,3: ATMO_SUN_FS) kein Schein, nur um sie herum: ihre Bilder bleiben zu sehen
+    if (u_film.x > 0.0) b *= smoothstep(0.0, 0.30, ct.a);
     vec3 l = c * c * u_film.y + b * b * (16.0 * u_film.x);
     // Schulter: bis u_film.z unverändert, darüber nähert sich jede Farbe dem vollen Wert, ohne ihn zu erreichen. Sehr helle
     // farbige Stellen werden dabei heller und blasser (Glut geht von Rot über Orange nach Gelbweiß).
@@ -1052,20 +1057,17 @@ uniform mediump sampler2D u_cloudBuf;  // ab 2.29 WOLKEN: REALISTISCH (ATMO_CLOU
 uniform vec4 u_cloudK;                 // x = 1: es gibt diese Wolken, zw = 1 / Größe des Weltbilds
 uniform vec3 u_ray0, u_rayX, u_rayY;
 uniform vec4 u_sun;  // xyz = Richtung zur Scheibe, w = Kosinus ihres Randes
-// ab 2.29 zwei Durchgänge. u_disc.a >= 0: die Scheibe der Sonne zeichnen (rgb = Farbe, a = Deckkraft; rund und hell, statt der
-// gezeichneten Kachel, deren gelber Rand als Ring um das Glühen stand; die Wolken legt ATMO_FOG_FS danach darüber).
-// u_disc.a < 0: markieren (nur die Deckkraft des Bildes): 0 = frei, hinter Wolken entsprechend mehr, bis 0,3.
-uniform vec4 u_disc;
+// Schreibt nur die Deckkraft des Bildes: 0 = frei, hinter Wolken entsprechend mehr, bis 0,3. Sonne und Mond selbst
+// zeichnet drawSky als Kacheln.
 out vec4 o_color;
 void main() {
     if (texelFetch(u_gDepth, ivec2(gl_FragCoord.xy), 0).r < 0.99999) discard;
     vec3 rd = normalize(u_ray0 + u_rayX * gl_FragCoord.x + u_rayY * gl_FragCoord.y);
+    // ab 2.35 quadratisch wie die Kachel: Abstand zur Mitte entlang ihrer Achsen (z und senkrecht dazu)
     float cs = dot(rd, u_sun.xyz);
-    if (cs < u_sun.w - 0.0008) discard;
-    if (u_disc.a < 0.0) {
-        float tc = u_cloudK.x > 0.5 ? texture(u_cloudBuf, gl_FragCoord.xy * u_cloudK.zw).a : 1.0;
-        o_color = vec4(0.0, 0.0, 0.0, 0.30 * (1.0 - tc));
-    } else o_color = vec4(u_disc.rgb, u_disc.a * smoothstep(u_sun.w - 0.0008, u_sun.w + 0.0004, cs));
+    if (cs <= 0.0 || max(abs(rd.z), abs(rd.y * u_sun.x - rd.x * u_sun.y)) > u_sun.w * cs) discard;
+    float tc = u_cloudK.x > 0.5 ? texture(u_cloudBuf, gl_FragCoord.xy * u_cloudK.zw).a : 1.0;
+    o_color = vec4(0.0, 0.0, 0.0, 0.30 * (1.0 - tc));
 })";
 
 // ab 2.29 Einstellung WOLKEN: REALISTISCH. Statt der flachen Kästen (core/Clouds.h) eine 14 Blöcke dicke Schicht aus weichen
@@ -1265,8 +1267,10 @@ void main() {
     vec4 cl = vec4(0.0, 0.0, 0.0, 1.0);
     if (u_cloudK.x > 0.5) {
         float fk = clamp(d / max(u_wFogEnd, 1.0), 0.0, 1.0);
-        float fq = max((fk - 0.35) / 0.65, 0.0);  // ab 2.33 erst ab gut einem Drittel dieser Entfernung (ATMO_CLOUD_OCC; siehe ATMO_CLOUD_FS, u_occ)
-        float w = (zb >= 0.99999 || u_cloudK.y > 0.5) ? 1.0 : fq * fq;
+        // ab 2.35 erst ganz am Rand, wo vom Gelände fast nichts mehr zu sehen ist (ATMO_CLOUD_OCC; siehe ATMO_CLOUD_FS, u_occ).
+        // Bis 2.34 begann das nach gut einem Drittel der Entfernung: Wolken schienen durch noch gut sichtbare Berge.
+        float fq = smoothstep(0.92, 1.0, fk);
+        float w = (zb >= 0.99999 || u_cloudK.y > 0.5) ? 1.0 : fq;
         if (w > 0.002) {
             cl = texture(u_cloudBuf, gl_FragCoord.xy * u_cloudK.zw);
             cl = vec4(cl.rgb * w, mix(1.0, cl.a, w));
@@ -4245,7 +4249,7 @@ void Game::termGL() {
     cloudVbo = 0; cloudCount = 0; cloudCi = 1 << 30;
     skyVbo = skyIbo = 0;  // ab 2.19
     loseStreamGL();  // ab 2.11
-    uiVbo = 0; uiVboCap = 0; mapTex = 0; mapTexVer = ~0u;
+    uiVbo = 0; uiVboCap = 0; ovlTex = 0; ovlShot = false; mapTex = 0; mapTexVer = ~0u;
     for (auto& t : thumbTex) t = 0;
     if (dpy != EGL_NO_DISPLAY) {
         eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -4469,7 +4473,7 @@ bool Game::atmoBuildPrograms() {
     glUniform1i(glGetUniformLocation(progAtmoCloudBlur, "u_tex"), ATMO_CLOUD_UNIT);
     glUseProgram(progAtmoSun);
     glUniform1i(glGetUniformLocation(progAtmoSun, "u_cloudBuf"), ATMO_CLOUD_UNIT);
-    uAsCloudK = glGetUniformLocation(progAtmoSun, "u_cloudK"); uAsDisc = glGetUniformLocation(progAtmoSun, "u_disc");
+    uAsCloudK = glGetUniformLocation(progAtmoSun, "u_cloudK");
     glUniform1i(glGetUniformLocation(progAtmoSun, "u_gDepth"), SHD_DEPTH_UNIT);
     uAsRay[0] = glGetUniformLocation(progAtmoSun, "u_ray0"); uAsRay[1] = glGetUniformLocation(progAtmoSun, "u_rayX");
     uAsRay[2] = glGetUniformLocation(progAtmoSun, "u_rayY"); uAsSun = glGetUniformLocation(progAtmoSun, "u_sun");
@@ -4606,6 +4610,7 @@ void Game::atmoFrame(const daynight::State& ds, const V3& look, const V3& up, fl
     atmoSun[3] = 0.f;
     daynight::sunDir(worldTime, d);
     float amt = 0.f;
+    bool sunUp = false;
     // Farbe des direkten Lichts: am Tag leicht warm, in der Dämmerung golden, im Mondlicht kühl; Schatten entsprechend kühler
     {
         const float gold = std::min(1.f, atmoGold * 1.3f) * (1.f - wxHide);
@@ -4613,30 +4618,26 @@ void Game::atmoFrame(const daynight::State& ds, const V3& look, const V3& up, fl
         for (int k = 0; k < 3; ++k) atmoLight[k] = 1.f + (moon[k] + (day[k] - moon[k]) * ds.dl - 1.f) * atmoLightK * (1.f - 0.6f * wxHide);
         atmoLight[3] = (0.35f + 0.65f * ds.dl) * atmoLightK;
     }
-    atmoDisc[3] = 0.f;
     if (!sulfurView && d[1] > -0.12f && wxHide < 0.95f) {
         // tief am Horizont schwächer und wärmer (dort kommt weniger und röteres Licht an)
         const float hi = daynight::smooth01((d[1] + 0.12f) / 0.36f);
-        amt = 1.f - wxHide;
+        amt = 1.f - wxHide; sunUp = true;
         atmoSunCol[0] = 1.f; atmoSunCol[1] = 0.50f + 0.43f * hi; atmoSunCol[2] = 0.16f + 0.62f * hi;
-        for (int k = 0; k < 3; ++k) atmoDisc[k] = 0.35f + 0.65f * atmoSunCol[k];  // ab 2.29 die Scheibe selbst: hell, zum Horizont hin orange
-        atmoDisc[3] = 1.f - wxHide;  // (hinter Wetterwolken blasser, wie die Kachel)
         for (int k = 0; k < 3; ++k) atmoSunCol[k] *= 1.4f + 6.6f * hi;
     } else if (!sulfurView) {
         daynight::moonDir(worldTime, d);
         if (d[1] > -0.12f && ds.night > 0.05f && wxHide < 0.95f) {
             amt = ds.night * (1.f - wxHide);
             atmoSunCol[0] = 0.62f * 1.3f; atmoSunCol[1] = 0.74f * 1.3f; atmoSunCol[2] = 1.f * 1.3f;
-            atmoDisc[3] = 0.f;  // (der Mond behält seine Kachel)
         }
     }
     if (amt > 0.f) {
         const float dl[3] = {d[0], d[1] + lift, d[2]};
         const float n = std::sqrt(dl[0] * dl[0] + dl[1] * dl[1] + dl[2] * dl[2]);
         for (int k = 0; k < 3; ++k) atmoSun[k] = dl[k] / std::max(1e-4f, n);
-        atmoSun[3] = amt;
-        const float RAD = 0.050f;  // Halbmesser der glühenden Scheibe (im Bogenmaß): etwas größer als die Scheibe in der Kachel der Sonne
-        atmoSunCol[3] = std::cos(RAD);
+        atmoSun[3] = amt * (sunUp ? 0.30f : 0.09f);  // ab 2.35: die quadratische Kachel ist rund viermal so groß wie die frühere Scheibe; der Mond schwächer, damit seine Krater zu sehen bleiben
+        const float RAD = 0.128f;  // halbe Diagonale der Kachel (für das Rechteck)
+        atmoSunCol[3] = 0.086f / std::max(1e-4f, n);  // halbe Kante der Kachel (SKY_DISC in drawSky), knapp innerhalb
         // Lage im Zwischenbild (für das Rechteck, in dem ATMO_SUN_FS sie markiert)
         const float c = atmoSun[0] * l[0] + atmoSun[1] * l[1] + atmoSun[2] * l[2];
         atmoSunPx[2] = 0.f;
@@ -4805,15 +4806,6 @@ void Game::atmoSunMark() {
     for (int k = 0; k < 3; ++k) glUniform3fv(uAsRay[k], 1, atmoRay[k]);
     glUniform4f(uAsSun, atmoSun[0], atmoSun[1], atmoSun[2], atmoSunCol[3]);
     glUniform4f(uAsCloudK, atmoCloudDrawn ? 1.f : 0.f, 0.f, 1.f / float(std::max(1, fboW)), 1.f / float(std::max(1, fboH)));
-    if (atmoDisc[3] > 0.f) {  // 1. die Scheibe der Sonne (ihre Kachel zeichnet drawSky dann nicht)
-        glUniform4fv(uAsDisc, 1, atmoDisc);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        glDisable(GL_BLEND);
-    }
-    glUniform4f(uAsDisc, 0.f, 0.f, 0.f, -1.f);  // 2. markieren
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -7037,8 +7029,7 @@ void Game::drawSky(const daynight::State& ds, const float* proj, V3 fwd, V3 up, 
     float d[3];
     daynight::sunDir(worldTime, d);
     const float SKY_DISC = 0.09f;  // ab 1.66: Sonne und Mond gleich groß (neue Texturen)
-    // (ab 2.29 nicht mit GLUEHEN: dort zeichnet atmoSunMark die Sonne als runde, helle Scheibe)
-    if (d[1] > -0.3f && wxHide < 0.95f && !(atmoGlowNow && fboGbuf && atmoDisc[3] > 0.f)) skyDisc(d, SKY_DISC, TILE_SUN, 1.f - wxHide);  // Sonne (ab 1.72 hinter Wetterwolken blasser)
+    if (d[1] > -0.3f && wxHide < 0.95f) skyDisc(d, SKY_DISC, TILE_SUN, 1.f - wxHide);  // Sonne (ab 1.72 hinter Wetterwolken blasser)
     daynight::moonDir(worldTime, d);
     if (d[1] > -0.3f && ds.night > 0.05f && wxHide < 0.95f) skyDisc(d, SKY_DISC, TILE_MOON, ds.night * (1.f - wxHide));  // Mond blendet mit der Nacht ein
     uiFlush();  // ab 1.66: sofort zeichnen - sonst landeten Sterne, Sonne und Mond erst nach der Welt, also vor den Blöcken
@@ -7677,6 +7668,7 @@ void Game::render() {
     endWorldTarget();  // ab 1.79
     drawColorCurve();  // ab 2.05 einmal am Ende (mit Zwischenbild schon beim Vergrößern)
     if (warmRender) return;  // ab 2.33 hinter dem Ladebildschirm: ohne Bedienelemente
+    if (!overlayRender) ovlShot = false;  // ab 2.35 das Spiel läuft: das Bild fürs Weltmenü ist veraltet
     drawVignette();
 
     // Bedienelemente
@@ -7710,6 +7702,8 @@ void Game::render() {
         rect(0, H * 0.86f, (float)W, H * 0.14f, 1.f, 0.30f, 0.02f, fl);
     }
     if (hurtFlash > 0.f) rect(0, 0, (float)W, (float)H, 0.85f, 0.f, 0.f, 0.35f * hurtFlash);  // Schaden: kurz rot
+
+    if (overlayRender) { uiFlush(); return; }  // ab 2.35 hinter dem Weltmenü: nur die Sicht, ohne Bedienelemente
 
     uiFade = 1.f - 0.75f * float(uiTransPct) / 100.f;  // ab 1.69: Transparenz der Oberfläche (Optionen > Grafik)
     if (dead) {

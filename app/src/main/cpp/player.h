@@ -181,6 +181,7 @@
     // ab 2.23 Tänze |
     void startDance(int id);
     void stopDance();
+    void resetDance() { stopDance(); danceCam = danceOrbit = 0.f; danceMenu = false; danceSel = 0; }  // ab 2.35 beim Verlassen und Betreten einer Welt: sofort, ohne Kamerafahrt
 
     // Haltung der eigenen Figur gerade jetzt (nullptr = tanzt nicht); die ersten 0,35 s gleitet sie in den Tanz hinein
     const PlayerPose* dancePoseNow(PlayerPose& buf) const;

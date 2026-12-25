@@ -691,8 +691,8 @@
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
     static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 24 /* ab 2.34 Schalter 23: Vibration; ab 2.21 Schalter 16: Wellen; ab 2.28 Schalter 17 bis 20: Glühen, Filmlook, Lichtfarben, Nebel; ab 2.29 Schalter 21 und 22: Wolken, Wind */, OPT_TABS = 3 /* 2.29 bis 2.31 vier mit EFFEKTE */;  // ab 2.19 Schalter 15: Raytracing  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
-    // ----- ab 2.34 Vibration beim Abbauen (nur Mobilgeräte), Einstellung VIBRATION unter ALLGEMEIN, Vorgabe AN -----
-    enum { HAPTIC_HIT = 0, HAPTIC_BREAK = 1 };  // leichter Schlag, Block abgebaut
+    // ----- ab 2.34 Vibration beim Abbauen, ab 2.35 auch bei Knöpfen (nur Mobilgeräte), Einstellung VIBRATION unter ALLGEMEIN, Vorgabe AN -----
+    enum { HAPTIC_HIT = 0, HAPTIC_BREAK = 1, HAPTIC_BUTTON = 2 };  // leichter Schlag, Block abgebaut, ab 2.35 Knopf angetippt
     bool vibrateOn = true;
     int hapticState = 0;  // 0 noch nicht geholt, 1 bereit, -1 geht nicht
 #if !defined(DVH_UWP) && !defined(DVH_MAC)
@@ -766,6 +766,8 @@
     void beginUi();
     void renderMenuContent();
     void renderMenu();
+    void overlayShot();
+    void drawOverlayBackground();
 
     // ab 1.73: sichere Ränder (Systemleisten und Kameraausschnitt) über JNI abfragen; nur ab Android 15, vorher legt das System das Fenster selbst neben die Leisten
     void queryInsets();
@@ -908,6 +910,7 @@
     }
     Touch* findTouch(int id);
     void touchDown(int id, float x, float y);
+    void touchDownAt(int id, float x, float y);
     void touchMove(int id, float x, float y);
     void touchUp(int id);
     void releaseAll();

@@ -1115,6 +1115,7 @@ void Game::goMenu() {  // speichern und zurück ins Startmenü
         saveThumb();  // ab 1.70
     }
     mpStop();  // ab 2.03 Mehrspieler beenden
+    resetDance();  // ab 2.35
     if (curSlot < 0) worldInit = false;
     releaseAll();
     invOpen = false;
@@ -4108,7 +4109,7 @@ void Game::optionsTap(float x, float y) {
             else if (i == 20) fxFogOn = !fxFogOn;
             else if (i == 21) fxCloudsOn = !fxCloudsOn;  // ab 2.29
             else if (i == 22) fxWindOn = !fxWindOn;
-            else if (i == 23) { vibrateOn = !vibrateOn; haptic(HAPTIC_BREAK); }  // ab 2.34 (beim Einschalten gleich zu spüren)
+            else if (i == 23) vibrateOn = !vibrateOn;  // ab 2.34 (beim Einschalten gleich zu spüren, siehe touchDown)
             else if (i == 11) { kbFor = 3; kbText = playerName; kbOpen = true; pad.fsel = -1; sfx.playFx(FX_CLICK, 0.6f); return; }  // ab 2.03 Name
             else invertLook = !invertLook;  // ab 1.68
             saveOptions();
@@ -4185,6 +4186,39 @@ void Game::renderMenuContent() {
     else if (mode == Mode::WORLDS) drawWorlds(); else if (mode == Mode::MULTI) drawMulti(); else if (mode == Mode::HANDBOOK) drawHandbook(); else if (mode == Mode::SKINS) drawSkins(); else if (mode == Mode::PAUSE) drawPause(); else drawMenu();
 }
 
+// ab 2.35 Hintergrund des Weltmenüs (und der Seiten, die daraus oder aus dem Inventar geöffnet werden): die Sicht des Spielers.
+// Das Spiel steht, daher wird sie einmal gezeichnet und als Bild behalten (das schont Akku und Grafikchip). Im Mehrspieler läuft
+// die Welt weiter: dort in jedem Bild neu.
+void Game::overlayShot() {
+    if (ovlShot && ovlTex && ovlW == W && ovlH == H && !mpActive()) return;
+    overlayRender = true;
+    render();
+    overlayRender = false;
+    uiFade = 1.f;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glActiveTexture(GL_TEXTURE0);
+    if (!ovlTex) glGenTextures(1, &ovlTex);
+    glBindTexture(GL_TEXTURE_2D, ovlTex);
+    if (ovlW != W || ovlH != H || !ovlShot) {
+        glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, insL, insB, W, H, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    } else glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, insL, insB, W, H);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    ovlW = W; ovlH = H; ovlShot = true;
+}
+
+void Game::drawOverlayBackground() {
+    const float w = float(W), h = float(H);
+    const float v[8] = {0.f, 0.f, w, 0.f, 0.f, h, w, h}, uv[8] = {0.f, 1.f, 1.f, 1.f, 0.f, 0.f, 1.f, 0.f};
+    uiFlush();
+    glBindTexture(GL_TEXTURE_2D, ovlTex);
+    uiQuad(v, uv, 1.f, 1.f, 1.f, 1.f);
+    uiFlush();
+    glBindTexture(GL_TEXTURE_2D, tex);
+    rect(0.f, 0.f, w, h, 0.07f, 0.05f, 0.12f, mode == Mode::PAUSE ? 0.35f : 0.58f);  // abgedunkelt; auf den Seiten mit freier Schrift mehr
+}
+
 void Game::renderMenu() {
     if (mode == Mode::LOADING && loadStage == 4 && loadWarm > 0) {  // ab 2.33 die Welt schon zeichnen, zu sehen ist weiter der Ladebildschirm
         --loadWarm;
@@ -4192,11 +4226,13 @@ void Game::renderMenu() {
         render();
         warmRender = false;
     }
+    const bool overlay = gameOverlay() && worldInit;  // ab 2.35
+    if (overlay) overlayShot();
     glViewport(insL, insB, W, H);  // ab 1.73 sicherer Bereich
     glClearColor(0.12f, 0.12f, 0.13f, 1.f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     beginUi();
-    drawStoneBackground();
+    if (overlay) drawOverlayBackground(); else drawStoneBackground();
     renderMenuContent();
     drawPadFocus();
     glDisableVertexAttribArray(0);
@@ -4300,7 +4336,7 @@ void Game::haptic(int kind) {
         }
     }
     if (hapticState == 1) {
-        env->CallVoidMethod(hapticVib, hapticRun, hapticFx[kind == HAPTIC_BREAK ? 1 : 0], hapticAttr);
+        env->CallVoidMethod(hapticVib, hapticRun, hapticFx[kind == HAPTIC_HIT ? 0 : 1], hapticAttr);
         if (bad()) hapticState = -1;
     }
     bad();
@@ -5304,7 +5340,19 @@ Touch* Game::findTouch(int id) {
     return nullptr;
 }
 
+// ab 2.35 Knöpfe vibrieren beim Antippen (Schalter VIBRATION): alles, was dabei einen Ton der Oberfläche spielt, dazu Springen,
+// Essen, Gießen und die Schnellleiste. Nur mit dem Finger, nicht am Controller.
 void Game::touchDown(int id, float x, float y) {
+    const uint32_t c = sfx.fxCount;
+    touchDownAt(id, x, y);
+    if (id == PAD_TOUCH_ID) return;
+    bool hit = sfx.fxCount != c;
+    if (!hit && mode == Mode::PLAY)
+        if (const Touch* t = findTouch(id)) hit = t->role == Touch::JUMP || t->role == Touch::BAR || t->role == Touch::BAGBTN;
+    if (hit) haptic(HAPTIC_BUTTON);
+}
+
+void Game::touchDownAt(int id, float x, float y) {
     if (id != PAD_TOUCH_ID) lastTouchT = now();  // ab 2.18 (padRecent)
     if (mode == Mode::MENU) { menuTap(x, y); return; }
     if (mode == Mode::PAUSE) { pauseTap(x, y); return; }  // ab 2.34

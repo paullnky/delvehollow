@@ -7,7 +7,7 @@
 //    gespeicherten Inhalt. Die Farbe ist das Mittel der sichtbaren Pixel der Kachel, die auch der echte Block zeigt.
 //  * Ein LOD-Voxel bekommt die mittlere Höhe und die mittlere Farbe aller Spalten, die er ersetzt (kein Farbsprung am Rand).
 //  * Eine Kachel (Tile) umfasst 32 x 32 Voxel. Gleiche Flächen werden zu großen Rechtecken zusammengefasst (Greedy Meshing),
-//    an den Kachelrändern hängen Schürzen nach unten, damit zwischen Stufen keine Spalten durchscheinen.
+//    an den Kachelrändern reichen die Wände bis ganz nach unten (ab 2.35), damit zwischen Stufen keine Spalten durchscheinen.
 //  * Die Farbe kommt als Texel einer 256 x 256 großen Palette (RGB 5-6-5): gezeichnet wird mit dem normalen Welt-Shader, also
 //    mit demselben Licht, Nebel und derselben Tageszeit wie die echten Chunks.
 #include "WorldMap.h"
@@ -531,7 +531,12 @@ template <class SumFn> void buildTile(int level, int tx, int tz, SumFn&& sum, Ti
                     const size_t k = size_t(i * N + j);
                     wv = WV[k]; sv = SV[k];
                     const int hn = hAt(i + di, j + dj);
-                    if (hn < 0) { top = h; bot = std::max(0, h - skirt); }          // Kachelrand: Schürze
+                    if (hn < 0) {
+                        // Kachelrand: Wie hoch das Gelände der Nachbarkachel ist, weiß diese Kachel nicht. ab 2.35 reicht die Wand bis ganz
+                        // nach unten (die Säule ist dort ja massiv); steht der Nachbar gleich hoch, verdeckt er sie. Bis 2.34 hing hier nur eine
+                        // kurze Schürze: Stand am Rand eine Klippe, fehlte alles darunter, und man sah durch den Berg in den Himmel.
+                        top = h; bot = wv ? std::max(0, h - skirt) : 0;
+                    }
                     else if (hn < h) { top = h; bot = hn; foot = 1; }               // Stufe zum Nachbarn (ab 2.04 unten dunkler)
                     col = CS[k]; cm = CM[k]; cd = CD[k]; mdd = MD[k];
                 }

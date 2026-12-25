@@ -73,6 +73,8 @@ bool Game::switchWorld(bool toSulfur) {
     clearGpu();
     mapPending.clear(); snapCache.clear(); chunkAct.clear();
     ++genEpoch;  // laufende Aufträge der alten Welt verwerfen
+    lodClear();  // ab 2.35 gleich auch, was für die ferne Landschaft schon erzeugt ist. Bis 2.34 geschah das erst am Ende des ersten
+                 // stream(): dessen erste Aufträge konnten noch Chunks der vorigen Welt enthalten (gerade Kanten mitten im Gelände)
     workers.gen.clear(); workers.gen2.clear(); workers.mesh.clear(); workers.mesh2.clear(); workers.edit.clear(); pendingEdit.clear(); heldEdits.clear();
     pendingGen.clear(); pendingMesh.clear();
     std::swap(world, otherWorld);
@@ -170,6 +172,8 @@ void Game::startSlot(int slot) {
     worldMap.clear();  // ab 1.56: Karte der neuen Welt (wird beim Laden aus dem Spielstand gefüllt)
     mapOpen = false;
     ++genEpoch;  // laufende Aufträge der alten Welt verwerfen
+    lodClear();  // ab 2.35 gleich auch, was für die ferne Landschaft schon erzeugt ist. Bis 2.34 geschah das erst am Ende des ersten
+                 // stream(): dessen erste Aufträge konnten noch Chunks der vorigen Welt enthalten (gerade Kanten mitten im Gelände)
     workers.gen.clear(); workers.gen2.clear(); workers.mesh.clear(); workers.mesh2.clear(); workers.edit.clear(); pendingEdit.clear(); heldEdits.clear();
     pendingGen.clear(); pendingMesh.clear();
     inv = Inventory();
@@ -194,6 +198,7 @@ void Game::startSlot(int slot) {
     releaseAll();
     curSlot = slot;
     fromPause = false;
+    resetDance();  // ab 2.35
     {   // ab 2.34 Tag und Spielzeit fürs Weltmenü; in Welten von früher aus der Spielzeit geschätzt
         const WorldCfg wc = slot >= 0 ? readWorldCfg(slot) : WorldCfg();
         worldPlaySum = wc.playSec + worldPlayAcc;
@@ -1485,7 +1490,7 @@ void Game::stream() {
             if (!pendingGen.count(k) && genFlight < GEN_MAX) {
                 const int sv = world.sdVerFor(cx, cz);  // ab 1.85: Stand der Schwefeltiefe für diesen Chunk
                 GenJob gj{cx, cz, world.seed(), genEpoch, world.terrain(), sv, world.worldMode()};
-                if (lodWasActive) {  // ab 2.00: vom LOD schon erzeugte Chunks nur auspacken; Zusammenfassung im Erzeuger-Thread
+                if (lodWasActive && lodGenEpochSeen == genEpoch) {  // (ab 2.35 nie aus der vorigen Welt: lodUpdate leert den Speicher erst nach dieser Schleife)  // ab 2.00: vom LOD schon erzeugte Chunks nur auspacken; Zusammenfassung im Erzeuger-Thread
                     lodRaw->take(cx, cz, gj.cached);
                     if (lodColors && lodColors->ready) gj.lodColors = lodColors;
                 }

@@ -168,6 +168,8 @@
     void shuApply(const ShU& u);
     void rtGatherLights(const V3& cam);
     int rtLeft = 0;          // ab 2.33 so viele Chunks fehlten beim letzten Bild
+    bool overlayRender = false;  // ab 2.35 Bild hinter dem Weltmenü und seinen Seiten
+    GLuint ovlTex = 0; int ovlW = 0, ovlH = 0; bool ovlShot = false;  // dieses Bild, einmal aufgenommen
     bool warmRender = false;  // ab 2.33 Bild hinter dem Ladebildschirm
     bool rtBehind = true;    // beim letzten Bild fehlten noch Chunks: mehr je Bild nachholen
     void rtResetSlots() { for (rt::Slot& sl : rtSlots) sl = rt::Slot(); rtBehind = true; }
@@ -441,7 +443,7 @@
     bool fxFilmOn = false;    // FILMLOOK (filmlook)
     bool fxLightOn = false;   // LICHTFARBEN (lightcolors)
     bool fxFogOn = false;     // NEBEL (fog)
-    bool fxCloudsOn = true;   // ab 2.29 WOLKEN: REALISTISCH statt der flachen Kästen; ab 2.32 unter GRAFIK, Vorgabe REALISTISCH (options.cfg: clouds2)
+    bool fxCloudsOn = false;  // ab 2.29 WOLKEN: REALISTISCH statt der flachen Kästen; ab 2.35 Vorgabe NORMAL (options.cfg: clouds3)
     bool fxWindOn = false;    // ab 2.29 WIND (wind): Pflanzen und Laub bewegen sich
     GLint uWind = -1;
     float windK = 1.f;        // (Entwickler-Haken: set windk, in Hundertsteln)
@@ -482,10 +484,9 @@
     GLuint progAtmoCloudBlur = 0, atmoCloudRawTex = 0, atmoCloudRawFbo = 0;  // ab 2.30: das Wolkenbild vor dem Mitteln (ATMO_CLOUDBLUR_FS)
     int atmoCloudW = 0, atmoCloudH = 0, atmoCloudSrcW = 0, atmoCloudSrcH = 0;
     GLint uAcRay[3] = {-1, -1, -1}, uAcSize = -1, uAcCam = -1, uAcCloud = -1, uAcCloudB = -1, uAcSunDir = -1, uAcSunCol = -1, uAcTop = -1, uAcBot = -1, uAcOcc = -1;
-    static constexpr float ATMO_CLOUD_OCC = 0.35f;  // ab 2.33 bis zu diesem Teil der Sichtweite verdeckt Gelände die Wolken ganz (wie in ATMO_FOG_FS)
+    static constexpr float ATMO_CLOUD_OCC = 0.92f;  // ab 2.33 bis zu diesem Teil der Sichtweite verdeckt Gelände die Wolken ganz (wie in ATMO_FOG_FS)
     bool cloudOccOn = true;
-    GLint uFgCloudK = -1, uAsCloudK = -1, uFgWFogEnd = -1, uAsDisc = -1;
-    float atmoDisc[4] = {1.f, 1.f, 1.f, 0.f};  // Farbe der Sonnenscheibe, a = 1: zeichnen (Sonne), 0: nur markieren (Mond)
+    GLint uFgCloudK = -1, uAsCloudK = -1, uFgWFogEnd = -1;
     bool atmoCloudNow = false;    // in diesem Bild
     bool atmoCloudDrawn = false;  // ... und das Wolkenbild ist gerechnet
     float atmoCloudSun[3] = {}, atmoCloudTop[3] = {}, atmoCloudBot[3] = {}, atmoCloudDen = 0.34f;  // (Entwickler-Haken: set cloudden)

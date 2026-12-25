@@ -2,6 +2,37 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.35 – 25.12.2026
+
+### Musik
+- **20 neue Stücke für die Oberwelt** ersetzen die zehn bisherigen. Sie laufen in zufälliger Reihenfolge, unabhängig von Tag
+  und Nacht. Jedes Stück kommt einmal an die Reihe, bevor neu gemischt wird. Die Musik des Schwefelbruchs ist unverändert.
+
+### Himmel
+- **Sonne und Mond haben neue Texturen und sind jetzt quadratisch.** Mit GLUEHEN leuchtet die ganze Fläche; die runde Scheibe,
+  die dort bisher anstelle der Sonne stand, entfällt.
+
+### Weltmenü
+- **Hinter dem Weltmenü ist jetzt die aktuelle Sicht des Spielers zu sehen** statt der Steinwand, leicht abgedunkelt. Das gilt
+  auch für Optionen, Statistiken, Erfolge und Handbuch, wenn sie im Spiel geöffnet werden.
+
+### Vibration
+- Auf Handy und Tablet ist jetzt auch jeder angetippte Knopf kurz zu spüren, in den Menüs und im Spiel. Der Schalter VIBRATION
+  gilt für beides.
+
+### Wolken
+- **Realistische Wolken scheinen nicht mehr durch Berge.** Sie verschwinden jetzt hinter allem Gelände, das noch zu sehen ist.
+- WOLKEN steht ab Werk auf NORMAL. Die realistischen Wolken lassen sich unter GRAFIK einschalten. Die neue Vorgabe gilt einmalig
+  auch dort, wo sie bisher eingeschaltet waren.
+
+### Behobene Fehler
+- **Keine Chunks aus einer anderen Welt mehr.** Nach dem Wechsel von einer Welt in eine andere oder in den Schwefelbruch
+  konnten einzelne Chunks noch aus der vorigen stammen: gerade Kanten im Gelände, abgeschnittene Flüsse, Stämme ohne Laub.
+  Unveränderte Chunks entstehen beim nächsten Laden richtig neu.
+- **Berge in der Ferne haben keine Löcher mehr.** Lag eine Klippe genau am Rand einer Kachel der fernen Landschaft (LOD), war
+  nur ihre oberste Schicht zu sehen und darunter der Himmel.
+- Ein Tanz endet beim Verlassen der Welt. Bisher tanzte die Figur in der nächsten Welt weiter.
+
 ## 2.34 – 25.12.2026
 
 ### Neue Oberfläche

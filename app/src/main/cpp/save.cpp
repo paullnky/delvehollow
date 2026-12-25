@@ -91,10 +91,10 @@ void Game::loadOptions() {
             if (std::sscanf(line, "contrast=%d", &v) == 1) contrastHigh = v != 0;  // ab 2.06
             // ab 2.32 ohne "shadows" (SCHATTEN ist entfernt, Schatten kommen von RAYTRACING), "dynres", "glow", "filmlook",
             // "lightcolors", "fog" und "wind" (nicht mehr in den Optionen); WELLEN und WOLKEN unter neuen Namen, damit die neuen
-            // Vorgaben gelten (WELLEN aus, WOLKEN realistisch)
+            // Vorgaben gelten
             if (std::sscanf(line, "raytracing=%d", &v) == 1) { rtOn = v != 0; rtUltra = v >= 2; }  // ab 2.19; ab 2.24: 2 = ULTRA
             if (std::sscanf(line, "waves2=%d", &v) == 1) wavesOn = v != 0;  // ab 2.32 (2.21 bis 2.31: waves)
-            if (std::sscanf(line, "clouds2=%d", &v) == 1) fxCloudsOn = v != 0;  // ab 2.32 (2.29 bis 2.31: clouds)
+            if (std::sscanf(line, "clouds3=%d", &v) == 1) fxCloudsOn = v != 0;  // ab 2.35 (2.32 bis 2.34: clouds2), damit die neue Vorgabe NORMAL gilt
             if (std::sscanf(line, "vibration=%d", &v) == 1) vibrateOn = v != 0;  // ab 2.34
             if (std::sscanf(line, "mapplayers=%d", &v) == 1) mapShowPlayers = v != 0;  // ab 2.04
             if (std::strncmp(line, "name=", 5) == 0) {  // ab 2.03 Name im Mehrspieler
@@ -131,6 +131,7 @@ void Game::loadOptions() {
 }
 
 void Game::saveOptions() {
+    ovlShot = false;  // ab 2.35 geänderte Einstellungen: Bild hinter dem Weltmenü neu aufnehmen
     FILE* f = fopen(optionsPath().c_str(), "w");
     if (!f) return;
     std::fprintf(f, "optver=211\nshowfps=%d\nfov=%d\n", showFps ? 1 : 0, fovDeg);  // ab 2.11 (2.07 bis 2.10: 207, vorher 182)
@@ -138,7 +139,7 @@ void Game::saveOptions() {
     std::fprintf(f, "lod=%d\n", lodOn ? 1 : 0);  // ab 1.99
     std::fprintf(f, "contrast=%d\n", contrastHigh ? 1 : 0);  // ab 2.06
     std::fprintf(f, "raytracing=%d\n", rtOn ? (rtUltra ? 2 : 1) : 0);  // ab 2.19; ab 2.24: 2 = ULTRA
-    std::fprintf(f, "waves2=%d\nclouds2=%d\n", wavesOn ? 1 : 0, fxCloudsOn ? 1 : 0);  // ab 2.32
+    std::fprintf(f, "waves2=%d\nclouds3=%d\n", wavesOn ? 1 : 0, fxCloudsOn ? 1 : 0);  // ab 2.32
     if (!playerName.empty()) std::fprintf(f, "name=%s\n", playerName.c_str());  // ab 2.03
     std::fprintf(f, "vibration=%d\n", vibrateOn ? 1 : 0);  // ab 2.34
     std::fprintf(f, "mapplayers=%d\n", mapShowPlayers ? 1 : 0);  // ab 2.04
