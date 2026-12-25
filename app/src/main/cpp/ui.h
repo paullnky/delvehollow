@@ -483,7 +483,31 @@
     void drawTextShadowC(const char* t, float cx, float y, float px, float r, float g, float b);
 
     // Kasten mit hellem Rand oben/links und dunklem unten/rechts
-    void bevel(float x, float y, float w, float h, float r, float g, float b, float a);
+    // ab 2.34 Stil der Oberfläche: flache Flächen mit eingekerbten Ecken in dunklem Violett, Orange für Gewähltes und den
+    // Hauptknopf, Schrift creme bzw. Flieder, Bildzeichen aus Bildpunkten
+    struct UC { static constexpr float CREAM[3] = {1.f, 0.957f, 0.910f}, LILAC[3] = {0.788f, 0.749f, 0.878f}, ORANGE[3] = {1.f, 0.620f, 0.427f},
+                                       VIOLET[3] = {0.357f, 0.290f, 0.525f}, PINK[3] = {1.f, 0.702f, 0.627f}, INK[3] = {0.169f, 0.122f, 0.235f}; };
+    enum UiSt { UB_PANEL, UB_SEL, UB_ACC, UB_OFF, UB_RED, UB_FIELD, UB_SLOT, UB_COUNT };  // Feld/Knopf, gewählt, zweite Farbe, blass, löschen, Eingabe, Platz
+    enum UiIc { UI_GEAR, UI_BARS, UI_CUP, UI_BOOK, UI_MAN, UI_DOOR, UI_PLAY, UI_BACK, UI_COPY, UI_PLUS, UI_BIGMAN, UI_PREV, UI_NEXT, UI_MINUS, UI_ICONS };
+    void uiBox(float x, float y, float w, float h, int st, float al = 1.f);
+    void uiBoxC(float x, float y, float w, float h, float r, float g, float b, float a);
+    void uiLabelC(const char* t, float cx, float y, float px, int st);
+    void uiButton(float x, float y, float w, float h, const char* label, float px, int st);
+    void uiIcon(int id, float cx, float cy, float px, const float* c, float a = 1.f);
+    void uiHeading(const char* t, float maxW = 0.f);
+    void uiPair(const char* t, float cx, float y, float px, bool hot, bool en);
+    void uiBarRect(int i, int n, float bw, float by, float bh, float& x, float& y, float& w, float& h) const;
+    void uiBar(const int* icons, const char* const* labels, int n, float bw, float by, float bh);
+
+    // ab 2.34 Weltmenü (Mode::PAUSE)
+    static constexpr int PAUSE_BTNS = 6;
+    static const char* pauseBtnLabel(int i);
+    void pauseBtnRect(int i, float& x, float& y, float& w, float& h) const;
+    void openPause();
+    void drawPause();
+    void pauseTap(float x, float y);
+    bool fromPause = false;  // Optionen, Statistik, Erfolge oder Handbuch aus dem Weltmenü geöffnet: Zurück führt dorthin
+    Mode menuBackMode() { const bool p = fromPause; fromPause = false; return p ? Mode::PAUSE : Mode::MENU; }
     static uint32_t hash2(int a, int b);
 
     // Hintergrund aus Stein- und Bruchsteinblöcken (wie eine Wand), abgedunkelt und mit Fugen
@@ -497,7 +521,7 @@
     MenuGeo menuGeo() const;
 
     // ab 2.18 Auswahl der Einzelspielerwelt im Mehrspieler-Menü: dieselbe Liste, etwas tiefer (über ihr steht die Frage)
-    MenuGeo mpPickGeo() const { MenuGeo m = menuGeo(); m.y0 = H * 0.30f; return m; }
+    MenuGeo mpPickGeo() const { MenuGeo m = menuGeo(); m.y0 = H * 0.235f; m.ch = H * 0.125f; m.gapY = H * 0.015f; return m; }
     void slotRect(const MenuGeo& m, int i, float& x, float& y, float& w, float& h) const;
     void gearRect(const MenuGeo& m, int i, float& x, float& y) const;
     void copyRect(const MenuGeo& m, int i, float& x, float& y) const;
@@ -511,7 +535,7 @@
     static std::string playText(double sec);
 
     // ----- ab 1.68: Pfeil nach links oben links (zurück zur vorherigen Seite), im Stil der übrigen Knöpfe -----
-    void backArrowRect(float& x, float& y, float& s) const { s = H * 0.10f; x = H * 0.035f; y = H * 0.035f; }
+    void backArrowRect(float& x, float& y, float& s) const { s = H * 0.0963f; x = std::min(H * 0.0889f, W * 0.041f); y = H * 0.0444f; }  // ab 2.34
     bool backArrowHit(float px, float py) const;
     void drawBackArrow();
 
@@ -542,7 +566,7 @@
     // Statistik-Bildschirm (ab 1.60): alle Welten zusammen, zwei Spalten |
     void drawStats();
     void statsTap(float x, float y) {
-        if (backArrowHit(x, y)) { sfx.playFx(FX_CLICK, 0.6f); mode = Mode::MENU; }
+        if (backArrowHit(x, y)) { sfx.playFx(FX_CLICK, 0.6f); mode = menuBackMode(); }
     }
 
     // ===== ab 1.74 Skins: Übersicht (Standard + 8 eigene) und Editor =====
@@ -653,7 +677,7 @@
     HbGeo hbGeo() const;
     void openHandbook() { hbCat = 0; hbPage = 0; hbSel = 0; hbTextPage = 0; mode = Mode::HANDBOOK; }
     bool hbFromGame = false;  // ab 1.72: aus dem Inventar geöffnet -> Zurück führt ins Inventar
-    void handbookBack() { sfx.playFx(FX_CLICK, 0.6f); if (hbFromGame) { hbFromGame = false; mode = Mode::PLAY; } else mode = Mode::MENU; }
+    void handbookBack() { sfx.playFx(FX_CLICK, 0.6f); if (hbFromGame) { hbFromGame = false; mode = fromPause ? Mode::PAUSE : Mode::PLAY; fromPause = false; } else mode = Mode::MENU; }
     void hbIcon(const HbItem& h, float x, float y, float s);
 
     // Ergebnis: Zeilen und Zeilen je Seite des rechten Textfelds (für das Blättern im Text)
@@ -665,8 +689,18 @@
     // Regler (feste Nummern, auch fürs Speichern): 0 Sichtweite, 1 Gesamtlautstärke, 2 Musik, 3 FPS-Limit, 4 Helligkeit, 5 Sichtfeld,
     // 6 Blickempfindlichkeit, ab 1.68 7-12 Geräuscharten (Blöcke, Tiere, Kampf/Zauber, Umgebung, Einsammeln, Menüs).
     // Schalter: 0 Koordinaten, 1 Sprache, 2 Auto-Springen, 3 FPS-Anzeige, 4 Uhr, 5 Leistungsmodus, 6 Texturdrehung, 7 Blick umkehren
-    static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 23 /* ab 2.21 Schalter 16: Wellen; ab 2.28 Schalter 17 bis 20: Glühen, Filmlook, Lichtfarben, Nebel; ab 2.29 Schalter 21 und 22: Wolken, Wind */, OPT_TABS = 3 /* 2.29 bis 2.31 vier mit EFFEKTE */;  // ab 2.19 Schalter 15: Raytracing  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
+    static constexpr int OPT_SLIDERS = 18, OPT_TOGGLES = 24 /* ab 2.34 Schalter 23: Vibration; ab 2.21 Schalter 16: Wellen; ab 2.28 Schalter 17 bis 20: Glühen, Filmlook, Lichtfarben, Nebel; ab 2.29 Schalter 21 und 22: Wolken, Wind */, OPT_TABS = 3 /* 2.29 bis 2.31 vier mit EFFEKTE */;  // ab 2.19 Schalter 15: Raytracing  // ab 2.18 Regler 17: Gamma, Schalter 14: dynamische Auflösung  // ab 2.13 Schalter 13: Schatten  // ab 2.06 Schalter 12: Kontrast normal/hoch  // ab 2.03 Schalter 11: Name im Mehrspieler  // ab 1.96 Schalter 9: Leistungsanzeige; ab 1.99 Schalter 10: LOD  // ab 1.85 Schalter 8: Musik normal/immer  // ab 1.79 Regler 15: Renderqualität  // ab 1.69 Regler 13: Transparenz der Oberfläche, ab 1.73 14: Wetter
     int optTab = 0;
+    // ----- ab 2.34 Vibration beim Abbauen (nur Mobilgeräte), Einstellung VIBRATION unter ALLGEMEIN, Vorgabe AN -----
+    enum { HAPTIC_HIT = 0, HAPTIC_BREAK = 1 };  // leichter Schlag, Block abgebaut
+    bool vibrateOn = true;
+    int hapticState = 0;  // 0 noch nicht geholt, 1 bereit, -1 geht nicht
+#if !defined(DVH_UWP) && !defined(DVH_MAC)
+    jobject hapticVib = nullptr, hapticAttr = nullptr, hapticFx[2] = {nullptr, nullptr};  // globale Verweise
+    jmethodID hapticRun = nullptr;
+#endif
+    void haptic(int kind);
+
     static const char* optTabName(int t) { static const char* N[OPT_TABS] = {"ALLGEMEIN", "GRAFIK", "SOUND"}; return N[t]; }
     static const std::vector<int>& tabSliders(int t);
     static const std::vector<int>& tabToggles(int t);
@@ -727,7 +761,7 @@
     void leaveOptions();
 
     // ab 1.73: Handbuch oder Einstellungen über dem laufenden Spiel (aus dem Inventar geöffnet)
-    bool gameOverlay() const { return (mode == Mode::HANDBOOK && hbFromGame) || (mode == Mode::OPTIONS && optFromGame); }
+    bool gameOverlay() const { return (mode == Mode::HANDBOOK && hbFromGame) || (mode == Mode::OPTIONS && optFromGame) || mode == Mode::PAUSE || (fromPause && (mode == Mode::STATS || mode == Mode::ACHIEVE)); }
     void drawLoading();
     void beginUi();
     void renderMenuContent();

@@ -193,6 +193,13 @@ void Game::startSlot(int slot) {
     selected = 0; invOpen = false; inv.ext.clear(); screenMode = 0; mbValid = false; mbProg = 0.f; handOrigin = nullptr;
     releaseAll();
     curSlot = slot;
+    fromPause = false;
+    {   // ab 2.34 Tag und Spielzeit fürs Weltmenü; in Welten von früher aus der Spielzeit geschätzt
+        const WorldCfg wc = slot >= 0 ? readWorldCfg(slot) : WorldCfg();
+        worldPlaySum = wc.playSec + worldPlayAcc;
+        worldDay = wc.day > 0 ? wc.day : 1 + int(wc.playSec / double(daynight::DAY_LEN + daynight::NIGHT_LEN));
+        dayLastT = 0.f;
+    }
     worldInit = false;
     needsSave = false;
     vy = 0; yaw = 0; pitch = 0;

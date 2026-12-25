@@ -5056,7 +5056,21 @@ void Game::approxLight(float x, float y, float z, float& light, float& torchL, f
     // ab 1.45: in Höhlen fällt das Himmelslicht nach wenigen Blöcken auf 0; unter Bäumen und Dächern bleibt es hell.
     // ab 1.46 nie dunkler als Blöcke ohne Himmelslicht: die Textur bleibt erkennbar; ab 1.55 dunklere Höhlen (0,30 statt 0,45)
     light = 1.f;
-    if (depth > 0.f) light = depth < 4.f ? std::max(0.30f, 0.88f - 0.03f * depth) : std::max(skyBrightness(0.f), 0.76f - 0.11f * (depth - 4.f));
+    // ab 2.34 mit dem Himmelslicht, das auch die Blöcke an dieser Stelle haben. Bis 2.33 zählte nur, wie weit die oberste Stelle
+    // der Spalte darüber lag: unter einem hohen Baum waren Tiere so dunkel wie in einer Höhle. Wo Tageslicht hinkommt, bleibt es
+    // außerdem bei mindestens FIGURE_MIN, damit ihre Texturen zu sehen sind; ohne Tageslicht ist es dunkel wie bisher.
+    if (depth > 0.f) {
+        struct Memo { int x = INT32_MIN, y = 0, z = 0; float t = 0.f, l = 1.f; };
+        static Memo memo[256];
+        const int bx = (int)std::floor(x), by = (int)std::floor(y + 0.5f), bz = (int)std::floor(z);
+        Memo& m = memo[(uint32_t(bx) * 73u ^ uint32_t(by) * 179u ^ uint32_t(bz) * 283u) & 255u];
+        const float t = float(clockT);
+        if (m.x != bx || m.y != by || m.z != bz || t < m.t || t - m.t > 0.4f) {
+            const float lvl = float(by < 0 ? 0 : skyLevelAt(world, bx, by, bz));
+            m = Memo{bx, by, bz, t, std::max(skyBrightness(lvl), skyBrightness(0.f) + (FIGURE_MIN - skyBrightness(0.f)) * std::min(1.f, lvl / 5.f))};
+        }
+        light = m.l;
+    }
     torchL = 0.f; blueL = 0.f;
     const int mcx = World::floorDiv((int)std::floor(x), CX), mcz = World::floorDiv((int)std::floor(z), CZ);
     for (int ddx = -1; ddx <= 1; ++ddx)
@@ -5087,10 +5101,11 @@ float Game::rtxSunAt(float x, float y, float z) const {
     return vis;
 }
 
-// Faktor für das Licht einer Figur an dieser Stelle (1 = unverändert; ohne ULTRA immer 1)
-float Game::rtxFigureShade(float x, float y, float z) const {
-    if (!rtxNow || shStrNow <= 0.f) return 1.f;
-    return 1.f - rtxShadowStr() * (1.f - rtxSunAt(x, y, z));
+// Licht einer Figur an dieser Stelle mit dem geworfenen Schatten (ohne ULTRA unverändert). ab 2.34 nur noch halb so stark und nie
+// unter FIGURE_MIN: Auf Figuren fällt kein zurückgeworfenes Licht, das den Schatten wie bei den Blöcken wieder aufhellt.
+float Game::rtxFigureLight(float light, float x, float y, float z) const {
+    if (!rtxNow || shStrNow <= 0.f) return light;
+    return std::max(std::min(light, FIGURE_MIN), light * (1.f - 0.5f * rtxShadowStr() * (1.f - rtxSunAt(x, y, z))));
 }
 
 void Game::mobLight(const Mob& m0, const Mob& m, float& light, float& torchL, float& blueL) {
@@ -5098,10 +5113,15 @@ void Game::mobLight(const Mob& m0, const Mob& m, float& light, float& torchL, fl
     const float t = float(clockT);
     if (bx != m0.litX || by != m0.litY || bz != m0.litZ || t - m0.litAge > 0.5f || t < m0.litAge) {
         approxLight(m.x, m.y, m.z, m0.litL, m0.litT, m0.litB);
-        m0.litL *= rtxFigureShade(m.x, m.y + 0.6f, m.z);  // ab 2.24
+        m0.litL = rtxFigureLight(m0.litL, m.x, m.y + 0.6f, m.z);  // ab 2.24
         m0.litX = bx; m0.litY = by; m0.litZ = bz; m0.litAge = t;
     }
-    light = m0.litL; torchL = m0.litT; blueL = m0.litB;
+    // ab 2.34 weich nachgeführt (etwa 0,3 s), damit ein Tier beim Verlassen des Schattens nicht schlagartig hell wird
+    const float dt = t - m0.litShowT;
+    if (dt < 0.f || dt > 1.f) m0.litShow = m0.litL;
+    else m0.litShow += (m0.litL - m0.litShow) * (1.f - std::exp(-dt * 8.f));
+    m0.litShowT = t;
+    light = m0.litShow; torchL = m0.litT; blueL = m0.litB;
 }
 
 // Boden unter (x, y, z) bis 6 Blöcke tiefer: Höhe der Oberkante, oder -1e9 ohne Boden
@@ -5291,7 +5311,7 @@ void Game::drawMobs(const Frustum& fr) {
     if (thirdPersonOn() && !dead) {
         float light, torchL, blueL;
         approxLight(pos.x, pos.y + 1.f, pos.z, light, torchL, blueL);
-        light *= rtxFigureShade(pos.x, pos.y + 1.f, pos.z);  // ab 2.24 RAYTRACING: ULTRA: im Schatten dunkler
+        light = rtxFigureLight(light, pos.x, pos.y + 1.f, pos.z);  // ab 2.24 RAYTRACING: ULTRA: im Schatten dunkler
         const size_t v0 = V.size();
         const float tl = std::max(torchL, handLightKind() > 0.f ? 0.5f : 0.f);
         PlayerPose dposeBuf;

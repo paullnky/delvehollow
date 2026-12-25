@@ -94,6 +94,7 @@ struct Mob {
     // ab 1.66: zwischengespeichertes Licht (nur fürs Zeichnen): neu berechnet, wenn das Tier den Block wechselt oder nach 0,5 s
     mutable int litX = -999999, litY = 0, litZ = 0;
     mutable float litL = 1.f, litT = 0.f, litB = 0.f, litAge = 0.f;
+    mutable float litShow = 1.f, litShowT = -1e9f;  // ab 2.34 weich nachgeführtes Himmelslicht
     // ab 1.67 Zauberstäbe: Nachschaden (1 Punkt je Sekunde), Brennen, Verlangsamung, Lähmung (Sekunden)
     float dotT = 0.f, dotTick = 0.f, fireT = 0.f, slowT = 0.f, stunT = 0.f;
     uint8_t stepN = 1, stepI = 0;  // ab 1.66: ferne, ruhige Tiere rechnen nur jeden 2./4. Welttakt (stepN), stepI = Takte seither

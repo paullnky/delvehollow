@@ -93,7 +93,7 @@ bool Game::padRecent() const {
 #endif
 }
 
-bool Game::padCursorMode() const { return mode == Mode::MENU || mode == Mode::OPTIONS || mode == Mode::STATS || mode == Mode::ACHIEVE || mode == Mode::SKINS || mode == Mode::CREATE || mode == Mode::WORLDS || mode == Mode::MULTI || mode == Mode::HANDBOOK || (mode == Mode::PLAY && invOpen); }
+bool Game::padCursorMode() const { return mode == Mode::MENU || mode == Mode::PAUSE || mode == Mode::OPTIONS || mode == Mode::STATS || mode == Mode::ACHIEVE || mode == Mode::SKINS || mode == Mode::CREATE || mode == Mode::WORLDS || mode == Mode::MULTI || mode == Mode::HANDBOOK || (mode == Mode::PLAY && invOpen); }
 
 float Game::padDead(float v, float dz) {  // Totzone, danach wieder auf 0..1 gestreckt
     const float a = std::fabs(v);
@@ -331,6 +331,8 @@ void Game::padTargets(std::vector<PadT>& T) {
     backArrowRect(ax, ay, as);
     if (mode == Mode::MENU) {  // ab 1.68 Hauptmenü
         for (int i = 0; i < MAIN_BTNS; ++i) { float bx, by, bw, bh; mainBtnRect(i, bx, by, bw, bh); add(bx, by, bw, bh); }
+    } else if (mode == Mode::PAUSE) {  // ab 2.34 Weltmenü
+        for (int i = 0; i < PAUSE_BTNS; ++i) { float bx, by, bw, bh; pauseBtnRect(i, bx, by, bw, bh); add(bx, by, bw, bh); }
     } else if (mode == Mode::MULTI) {  // ab 2.03
         if (kbOpen) { for (const Key& k : keyboardKeys()) add(k.x, k.y, k.w, k.h); add(ax, ay, as, as); return; }  // (ab 2.21 auch der Pfeil zurück)
         add(ax, ay, as, as);
@@ -436,6 +438,7 @@ void Game::padFocus() {
         if (padPressed(PB_RB)) { bookPage = std::min(bookPages() - 1, bookPage + 1); sfx.playFx(FX_CLICK, 0.4f); }
         if (padPressed(PB_Y)) { closeInventory(); return; }
     }
+    if (mode == Mode::PAUSE && padPressed(PB_START)) { sfx.playFx(FX_CLICK, 0.5f); mode = Mode::PLAY; return; }  // ab 2.34
     if (mode == Mode::OPTIONS && optFromGame && !kbOpen && padPressed(PB_START)) { leaveOptions(); return; }  // ab 2.18 Menü-Taste: zurück ins Spiel
     // ab 2.32 LB/RB wechseln die Reiter (Optionen, Handbuch); die Auswahl steht dann auf dem neuen Reiter
     if (mode == Mode::OPTIONS && !kbOpen && (padPressed(PB_LB) || padPressed(PB_RB))) {
@@ -481,6 +484,7 @@ void Game::padFocus() {
     if (padPressed(PB_A)) {
         const PadT t = padT[pad.fsel];
         if (mode == Mode::MENU) menuTap(t.tx, t.ty);
+        else if (mode == Mode::PAUSE) pauseTap(t.tx, t.ty);  // ab 2.34
         else if (mode == Mode::WORLDS) worldsTap(t.tx, t.ty);
         else if (mode == Mode::MULTI) multiTap(t.tx, t.ty);
         else if (mode == Mode::HANDBOOK) handbookTap(t.tx, t.ty);
@@ -543,7 +547,7 @@ void Game::drawPadFocus() {
     }
     if (mode == Mode::WORLDS && !kbOpen && t.tag >= 0 && t.tag < NUM_WORLDS) {  // Tastenhinweis unter den Welten
         const float px = std::max(2.f, std::floor(H * 0.0050f));
-        drawTextShadowC(slotInfo[t.tag].exists ? "A SPIELEN   X EINSTELLUNGEN   Y KOPIEREN" : "A NEUE WELT", W * 0.5f, H * 0.935f, px, 0.92f, 0.92f, 0.95f);
+        drawTextShadowC(slotInfo[t.tag].exists ? "A SPIELEN   X EINSTELLUNGEN   Y KOPIEREN" : "A NEUE WELT", W * 0.5f, H * 0.935f, px, 0.79f, 0.75f, 0.88f);
     }
 }
 
@@ -588,7 +592,7 @@ void Game::padPlay(float dt, bool& breakHeld) {
     if (pp(PB_Y)) { sfx.playFx(FX_CLICK, 0.5f); openInventory(); pad.cx = W * 0.5f; pad.cy = H * 0.5f; }
     // ab 2.18: die Menü-Taste öffnet die Einstellungen (das Spiel hält solange an), nicht mehr das Hauptmenü; dorthin geht es
     // über MENU im Inventar. Steuerkreuz oben wechselt die Perspektive, die Ansicht-Taste öffnet gleich die Karte.
-    if (pp(PB_START)) { sfx.playFx(FX_CLICK, 0.5f); releaseAll(); optFromGame = true; openOptions(); pad.fsel = -1; return; }
+    if (pp(PB_START)) { sfx.playFx(FX_CLICK, 0.5f); openPause(); return; }  // ab 2.34 das Weltmenü (dort OPTIONEN)
     if (pp(PB_UP)) { camMode = (camMode + 1) % 3; sfx.playFx(FX_CLICK, 0.5f); }
     if (pp(PB_DOWN)) {  // ab 2.23 Steuerkreuz unten: tanzen (jedes Mal der nächste Tanz) bzw. aufhören
         if (danceId >= 0) stopDance();
@@ -920,25 +924,24 @@ void Game::drawWpPopup() {
     const int d = int(std::sqrt((w.x + 0.5f - pos.x) * (w.x + 0.5f - pos.x) + (w.z + 0.5f - pos.z) * (w.z + 0.5f - pos.z)));
     std::snprintf(c, sizeof c, "X %d  Y %d  Z %d  -  %d M", shownX(w.x), w.y, shownZ(w.x, w.z), d);
     const float cp = std::max(1.f, std::floor(H * 0.0045f));
-    drawTextShadowC(c, px + pw * 0.5f, py + H * 0.03f + np * 7.f + H * 0.025f, cp, 0.85f, 0.85f, 0.88f);
+    drawTextShadowC(c, px + pw * 0.5f, py + H * 0.03f + np * 7.f + H * 0.025f, cp, 0.79f, 0.75f, 0.88f);
     const char* L[5] = {w.on ? "IN DER WELT: AN" : "IN DER WELT: AUS", "NAME", "FARBE", "LOESCHEN", "OK"};
     const float bp = stablePx([&](std::vector<std::string>& o) { for (const char* q : {"NAME", "FARBE", "LOESCHEN", "OK"}) o.push_back(lang::tr(q)); },
                               bw * 0.85f, std::floor(H * 0.0062f));
     for (int i = 0; i < 5; ++i) {
         const bool on = i == 0 && w.on;
-        if (i == 3) bevel(bx[i], by, bw, bh, 0.55f, 0.22f, 0.22f, 1.f);
-        else if (on) bevel(bx[i], by, bw, bh, 0.20f, 0.55f, 0.25f, 1.f);
-        else if (i == 2) bevel(bx[i], by, bw, bh, r * 0.6f, g * 0.6f, b * 0.6f, 1.f);
-        else bevel(bx[i], by, bw, bh, 0.42f, 0.42f, 0.45f, 1.f);
+        const int st = i == 3 ? UB_RED : (on || i == 4) ? UB_SEL : UB_ACC;
+        if (i == 2) uiBoxC(bx[i], by, bw, bh, r * 0.6f, g * 0.6f, b * 0.6f, 1.f);  // in der Farbe des Wegpunkts
+        else uiBox(bx[i], by, bw, bh, st);
         if (i == 0) {  // zweizeilig: IN DER WELT / AN bzw. AUS
             const char* l1 = "IN DER WELT";
             const char* l2 = w.on ? "AN" : "AUS";
             const float p0 = std::min(bp, fitPx(l1, bw * 0.85f, bp));
-            drawTextShadowC(l1, bx[i] + bw * 0.5f, by + bh * 0.5f - 8.f * p0, p0, 1.f, 1.f, 1.f);
-            drawTextShadowC(l2, bx[i] + bw * 0.5f, by + bh * 0.5f + p0, p0, 1.f, 1.f, 1.f);
+            uiLabelC(l1, bx[i] + bw * 0.5f, by + bh * 0.5f - 8.f * p0, p0, st);
+            uiLabelC(l2, bx[i] + bw * 0.5f, by + bh * 0.5f + p0, p0, st);
             continue;
         }
-        drawTextShadowC(L[i], bx[i] + bw * 0.5f, by + (bh - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
+        uiLabelC(L[i], bx[i] + bw * 0.5f, by + (bh - 7 * bp) * 0.5f, bp, st);
     }
 }
 
@@ -986,11 +989,13 @@ void Game::drawKeyboard() {
     panelBox(l, top, rgt - l, H - top - H * 0.01f);
     std::string shown = kbText + ((int(now() * 2.0) & 1) ? "_" : " ");  // ab 1.68 Uhr der App (blinkt auch im Menü)
     const float tp = fitPx(shown.c_str(), rgt - l - H * 0.04f, std::floor(H * 0.0075f));
-    drawTextShadowC(shown.c_str(), (l + rgt) * 0.5f, top + H * 0.03f, tp, 1.f, 1.f, 1.f);
+    drawTextShadowC(shown.c_str(), (l + rgt) * 0.5f, top + H * 0.03f, tp, 1.f, 0.96f, 0.91f);
     const float kp = std::max(1.f, std::floor(H * 0.0062f));
     for (const Key& k : K) {
-        bevel(k.x, k.y, k.w, k.h, k.ch == 0 ? 0.20f : 0.42f, k.ch == 0 ? 0.55f : 0.42f, k.ch == 0 ? 0.25f : 0.45f, 1.f);
-        drawText(k.label, k.x + (k.w - textW(k.label, kp)) * 0.5f, k.y + (k.h - 7 * kp) * 0.5f, kp, 1.f, 1.f, 1.f, 1.f);
+        const int st = k.ch == 0 ? UB_SEL : UB_ACC;
+        uiBox(k.x, k.y, k.w, k.h, st);
+        const float* c = st == UB_SEL ? UC::INK : UC::CREAM;
+        drawText(k.label, k.x + (k.w - textW(k.label, kp)) * 0.5f, k.y + (k.h - 7 * kp) * 0.5f, kp, c[0], c[1], c[2], 1.f);
     }
 }
 
@@ -1057,11 +1062,11 @@ void Game::drawWaterButton() {
     const float x0 = std::floor(waterBtnX() - w * 0.5f), y0 = std::floor(waterBtnY() - w * 0.5f);
     const bool pouring = waterT >= 0.f;
     const float a = pouring ? 0.85f : 0.60f;
-    rect(x0 + px, y0, w - 2 * px, px, 0.23f, 0.24f, 0.27f, a);
-    rect(x0 + px, y0 + w - px, w - 2 * px, px, 0.23f, 0.24f, 0.27f, a);
-    rect(x0, y0 + px, px, w - 2 * px, 0.23f, 0.24f, 0.27f, a);
-    rect(x0 + w - px, y0 + px, px, w - 2 * px, 0.23f, 0.24f, 0.27f, a);
-    rect(x0 + px, y0 + px, w - 2 * px, w - 2 * px, 0.66f, 0.68f, 0.71f, a);
+    rect(x0 + px, y0, w - 2 * px, px, 0.145f, 0.114f, 0.216f, a);
+    rect(x0 + px, y0 + w - px, w - 2 * px, px, 0.145f, 0.114f, 0.216f, a);
+    rect(x0, y0 + px, px, w - 2 * px, 0.145f, 0.114f, 0.216f, a);
+    rect(x0 + w - px, y0 + px, px, w - 2 * px, 0.145f, 0.114f, 0.216f, a);
+    rect(x0 + px, y0 + px, w - 2 * px, w - 2 * px, 0.357f, 0.290f, 0.525f, a);
     rect(x0 + 2 * px, y0 + 2 * px, w - 4 * px, w - 4 * px, pouring ? 0.16f : 0.18f, pouring ? 0.24f : 0.20f, pouring ? 0.32f : 0.23f, a);
     if (pouring) {
         const float p = std::min(1.f, waterT / WATER_TIME), hh = (w - 4 * px) * p;
@@ -1103,6 +1108,7 @@ void Game::goMenuSoon() {
 void Game::goMenu() {  // speichern und zurück ins Startmenü
     menuAfterThumb = false;
     stopMusic();
+    fromPause = false;
     if (mode == Mode::PLAY) {
         if (invOpen) closeInventory();
         saveGame(true);
@@ -1121,7 +1127,8 @@ void Game::onBack() {  // Zurück-Taste/-Geste: Buch -> Inventar -> geschlossen 
     if (mode == Mode::LOADING) { if (travelLoad) return; const bool mpBack = mpHostOnStart || mpRole == MP_CLIENT; mpHostOnStart = false; if (mpRole == MP_CLIENT) mpStop(); pendingStartSlot = -1; curSlot = -1; worldInit = false; mode = Mode::WORLDS; refreshSlots(); if (mpBack) openMulti(); return; }  // ab 1.85: beim Weltwechsel kein Zurück
     if (mode == Mode::OPTIONS) { if (kbOpen && kbFor == 3) { kbOpen = false; kbFor = 0; return; } leaveOptions(); return; }
     if (mode == Mode::MULTI) { multiBack(); return; }  // ab 2.03
-    if (mode == Mode::STATS || mode == Mode::WORLDS || mode == Mode::ACHIEVE) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; mode = Mode::MENU; return; }
+    if (mode == Mode::PAUSE) { sfx.playFx(FX_CLICK, 0.6f); mode = Mode::PLAY; return; }  // ab 2.34
+    if (mode == Mode::STATS || mode == Mode::WORLDS || mode == Mode::ACHIEVE) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; mode = menuBackMode(); return; }
     if (mode == Mode::SKINS) { skinBack(); return; }  // ab 1.74
     if (mode == Mode::HANDBOOK) { handbookBack(); return; }
     if (mode == Mode::CREATE) { if (delAsk) { delAsk = false; return; } if (seedPad) { closeSeedPad(); return; } if (kbOpen) { kbOpen = false; kbFor = 0; return; } mode = mpCreateBackMode(); createSlot = -1; return; }
@@ -1131,8 +1138,10 @@ void Game::onBack() {  // Zurück-Taste/-Geste: Buch -> Inventar -> geschlossen 
         if (screenMode == 4) bookBack();
         else if (screenMode == 7) bagBack();  // Rucksack -> Inventar
         else closeInventory();
-    } else {
+    } else if (dead) {
         goMenuSoon();
+    } else {
+        openPause();  // ab 2.34 (vorher gleich ins Hauptmenü)
     }
 }
 
@@ -1246,36 +1255,83 @@ void Game::texQuad(const float* px, const float* py, int tile, bool mirror, floa
 }
 
 void Game::panelBox(float x, float y, float w, float h, float al) {  // al: Deckkraft (Hotbar halb durchsichtig)
-    const float b = uiPx();
-    rect(x - b, y - b, w + 2 * b, h + 2 * b, 0.05f, 0.05f, 0.07f, 0.98f * al);  // äußerer dunkler Rand
-    rect(x, y, w, h, 0.17f, 0.17f, 0.21f, 0.98f * al);                           // Fläche
-    rect(x, y, w, b * 2, 0.27f, 0.27f, 0.33f, 1.f * al);                         // Lichtkante oben
-    rect(x, y, b * 2, h, 0.25f, 0.25f, 0.31f, 1.f * al);                         // links
-    rect(x, y + h - b * 2, w, b * 2, 0.10f, 0.10f, 0.13f, 1.f * al);             // Schatten unten
-    rect(x + w - b * 2, y, b * 2, h, 0.11f, 0.11f, 0.14f, 1.f * al);             // rechts
-    const float cs = b * 5;                                                 // Eckbeschläge
-    const float cxs[2] = {x, x + w - cs}, cys[2] = {y, y + h - cs};
-    for (float cx : cxs) for (float cy : cys) {
-        rect(cx, cy, cs, cs, 0.30f, 0.29f, 0.40f, 1.f * al);
-        rect(cx + b, cy + b, cs - 2 * b, cs - 2 * b, 0.22f, 0.21f, 0.30f, 1.f * al);
-    }
+    const float b = uiPx();  // ab 2.34 flache, dunkelviolette Fläche mit eingekerbten Ecken
+    uiBox(x - b, y - b, w + 2 * b, h + 2 * b, UB_PANEL, al);
 }
 
 void Game::slotBox(float x, float y, float s, bool hl, bool warm, float al) {
-    const float b = uiPx();
-    if (hl) rect(x - 3 * b, y - 3 * b, s + 6 * b, s + 6 * b, 0.74f, 0.79f, 0.93f, 1.f * al);       // gewählt: heller Rahmen
-    else if (warm) rect(x - 3 * b, y - 3 * b, s + 6 * b, s + 6 * b, 1.f, 0.72f, 0.25f, 0.9f * al);
-    rect(x - b, y - b, s + 2 * b, s + 2 * b, 0.06f, 0.06f, 0.08f, 1.f * al);                       // dunkle Kante
-    rect(x, y, s, s, 0.11f, 0.11f, 0.14f, 0.97f * al);                                               // Feld
-    rect(x, y, s, b, 0.24f, 0.24f, 0.29f, 1.f * al);                                                 // innen oben hell
-    rect(x, y, b, s, 0.22f, 0.22f, 0.27f, 1.f * al);
-    rect(x, y + s - b, s, b, 0.08f, 0.08f, 0.10f, 1.f * al);
-    rect(x + s - b, y, b, s, 0.08f, 0.08f, 0.10f, 1.f * al);
-    const float d = std::max(1.f, b), o = s * 0.08f;                                            // Nieten in den Ecken
-    rect(x + o, y + o, d, d, 0.38f, 0.38f, 0.45f, 1.f * al);
-    rect(x + s - o - d, y + o, d, d, 0.38f, 0.38f, 0.45f, 1.f * al);
-    rect(x + o, y + s - o - d, d, d, 0.38f, 0.38f, 0.45f, 1.f * al);
-    rect(x + s - o - d, y + s - o - d, d, d, 0.38f, 0.38f, 0.45f, 1.f * al);
+    const float b = uiPx();  // ab 2.34 flach: gewählt mit orangem Rand, warm (ein Knopf) violett, sonst dunkel
+    if (hl) uiBox(x - 3 * b, y - 3 * b, s + 6 * b, s + 6 * b, UB_SEL, al);
+    uiBox(x, y, s, s, warm ? UB_ACC : UB_SLOT, hl ? 1.f : al);
+}
+
+// ab 2.34 Fläche im Stil der Oberfläche: eine Farbe, die vier Ecken um einen Bildpunktblock eingekerbt (UiSt in ui.h)
+void Game::uiBox(float x, float y, float w, float h, int st, float al) {
+    static const float C[UB_COUNT][4] = {{0.145f, 0.114f, 0.216f, 0.95f}, {1.f, 0.620f, 0.427f, 1.f}, {0.357f, 0.290f, 0.525f, 1.f}, {0.165f, 0.133f, 0.235f, 0.62f},
+                                         {0.560f, 0.243f, 0.314f, 1.f}, {0.086f, 0.063f, 0.137f, 1.f}, {0.224f, 0.180f, 0.333f, 1.f}};
+    const float* c = C[st];
+    uiBoxC(x, y, w, h, c[0], c[1], c[2], c[3] * al);
+}
+
+void Game::uiBoxC(float x, float y, float w, float h, float r, float g, float b, float a) {
+    x = std::floor(x + 0.5f); y = std::floor(y + 0.5f); w = std::floor(w + 0.5f); h = std::floor(h + 0.5f);
+    const float n = std::floor(std::min(H * 0.0148f, std::min(w, h) * 0.092f) + 0.5f);
+    if (n < 1.f) { rect(x, y, w, h, r, g, b, a); return; }
+    rect(x + n, y, w - 2 * n, n, r, g, b, a);
+    rect(x, y + n, w, h - 2 * n, r, g, b, a);
+    rect(x + n, y + h - n, w - 2 * n, n, r, g, b, a);
+}
+
+// Schrift auf einer solchen Fläche: auf Orange dunkel, auf blassen Flächen und bei Nebensachen Flieder, sonst Creme
+void Game::uiLabelC(const char* t, float cx, float y, float px, int st) {
+    const float* c = st == UB_SEL ? UC::INK : st == UB_OFF ? UC::LILAC : UC::CREAM;
+    drawTextC(t, cx, y, px, c[0], c[1], c[2], st == UB_OFF ? 0.75f : 1.f);
+}
+void Game::uiButton(float x, float y, float w, float h, const char* label, float px, int st) {
+    uiBox(x, y, w, h, st);
+    px = std::max(1.f, std::floor(px + 0.5f));
+    uiLabelC(label, x + w * 0.5f, std::floor(y + (h - 7.f * px) * 0.5f + 0.5f), px, st);
+}
+
+// Bildzeichen aus Bildpunkten, mittig um (cx, cy); px = Größe eines Bildpunkts
+void Game::uiIcon(int id, float cx, float cy, float px, const float* c, float a) {
+    static const char* const G[UI_ICONS][14] = {
+        {"....#....", ".#.###.#.", "..#####..", ".###.###.", "###...###", ".###.###.", "..#####..", ".#.###.#.", "....#...."},          // Zahnrad
+        {"......##", "......##", "...##.##", "...##.##", "##.##.##", "##.##.##", "##.##.##"},                                              // Balken
+        {"#########", "#.#####.#", "#.#####.#", ".#######.", "..#####..", "...###...", "....#....", "...###...", "..#####.."},          // Pokal
+        {"###...###", "#..#.#..#", "#..#.#..#", "#..#.#..#", "#..#.#..#", "###.#.###", "...###..."},                                      // Buch
+        {"..###..", "..###..", "..###..", "#######", "#.###.#", "#.###.#", "..#.#..", "..#.#..", "..#.#.."},                              // Figur
+        {"#####....", "#...#....", "#...#..#.", "#...#..##", "#..######", "#...#..##", "#...#..#.", "#...#....", "#####...."},          // Tür
+        {"##.......", "####.....", "######...", "########.", "#########", "########.", "######...", "####.....", "##......."},          // Weiter
+        {".....#.....", "....##.....", "..###......", "..###......", ".##########", "###########", ".##########", "..###......", "..###......", "....##.....", ".....#....."},  // Pfeil links
+        {"######...", "#....#...", "#..######", "#..#....#", "#..#....#", "####....#", "...#....#", "...######"},                          // Kopieren
+        {"....#....", "....#....", "....#....", "....#....", "#########", "....#....", "....#....", "....#....", "....#...."},          // Plus
+        {"...####...", "...####...", "...####...", "...####...", "..........", "##########", "##########", "#.######.#", "#.######.#", "#.######.#", "..##..##..", "..##..##..", "..##..##..", "..##..##.."},  // große Figur
+        {".....##.", "....###.", "...###..", "..###...", ".###....", "..###...", "...###..", "....###.", ".....##."},                      // Blättern zurück
+        {".##.....", ".###....", "..###...", "...###..", "....###.", "...###..", "..###...", ".###....", ".##....."},                      // Blättern vor
+        {"#########"},                                                                                                                      // Minus
+    };
+    int rows = 0;
+    while (rows < 14 && G[id][rows]) ++rows;
+    const int cols = int(std::strlen(G[id][0]));
+    px = std::max(1.f, std::floor(px + 0.5f));
+    const float x0 = std::floor(cx - float(cols) * px * 0.5f + 0.5f), y0 = std::floor(cy - float(rows) * px * 0.5f + 0.5f);
+    for (int j = 0; j < rows; ++j)
+        for (int i = 0; i < cols;) {
+            if (G[id][j][i] != '#') { ++i; continue; }
+            int k = i;
+            while (k < cols && G[id][j][k] == '#') ++k;  // ein Strich je zusammenhängendem Stück
+            rect(x0 + float(i) * px, y0 + float(j) * px, float(k - i) * px, px, c[0], c[1], c[2], a);
+            i = k;
+        }
+}
+
+// Überschrift einer Seite, auf Höhe des Pfeils oben links
+void Game::uiHeading(const char* t, float maxW) {
+    float ax, ay, as;
+    backArrowRect(ax, ay, as);
+    const float px = fitPx(lang::tr(t), maxW > 0.f ? maxW : W - 2.f * (ax + as) - H * 0.08f, std::floor(H * 0.0066f));
+    drawTextShadowC(t, W * 0.5f, std::floor(ay + (as - 7.f * px) * 0.5f), px, 1.f, 0.96f, 0.91f);
 }
 
 // Ausschnitt (su0..su1, sv0..sv1 innerhalb der Kachel, 0..1) einer Atlas-Kachel zeichnen
@@ -1591,10 +1647,10 @@ void Game::drawAltitudeControl() {
             if (c == '.') continue;
             float r, g, b;
             const bool lit = (y < 9 && up) || (y > 13 && dn);
-            if (c == 'B') { r = 0.23f; g = 0.24f; b = 0.27f; }
-            else if (c == 'L') { r = 0.66f; g = 0.68f; b = 0.71f; }
-            else if (c == 'D') { r = 0.18f; g = 0.20f; b = 0.23f; if (lit) { r += 0.10f; g += 0.10f; b += 0.12f; } }
-            else { const float k = x >= 8 ? 0.80f : 0.92f; r = g = b = k; b += 0.02f; if (lit) { r = 1.f; g = 0.93f; b = 0.55f; } }
+            if (c == 'B') { r = 0.145f; g = 0.114f; b = 0.216f; }
+            else if (c == 'L') { r = 0.357f; g = 0.290f; b = 0.525f; }
+            else if (c == 'D') { r = 0.145f; g = 0.114f; b = 0.216f; if (lit) { r += 0.10f; g += 0.10f; b += 0.12f; } }
+            else { const float k = x >= 8 ? 0.80f : 0.92f; r = g = b = k; b += 0.02f; if (lit) { r = 1.f; g = 0.62f; b = 0.43f; } }
             rect(x0 + x * px, y0 + y * px, px, px, r, g, b, a);
         }
 }
@@ -1713,19 +1769,18 @@ void Game::drawAirBar() {
 }
 
 void Game::drawDeathScreen() {
-    rect(0, 0, (float)W, (float)H, 0.45f, 0.f, 0.f, 0.55f);
+    rect(0, 0, (float)W, (float)H, 0.20f, 0.05f, 0.14f, 0.72f);
     const char* t = "DU BIST GESTORBEN";
-    drawTextShadowC(t, W * 0.5f, H * 0.30f, fitPx(t, W * 0.85f, std::floor(H * 0.016f)), 1.f, 1.f, 1.f);
+    drawTextShadowC(t, W * 0.5f, H * 0.30f, fitPx(t, W * 0.85f, std::floor(H * 0.016f)), 1.f, 0.96f, 0.91f);
     if (const char* c = deathCauseText(deathCause))  // ab 1.94 woran man gestorben ist
         drawTextShadowC(c, W * 0.5f, H * 0.425f, fitPx(c, W * 0.85f, std::floor(H * 0.0085f)), 1.f, 0.82f, 0.45f);
     const char* t2 = keepInv ? "DEINE SACHEN SIND NOCH IM INVENTAR" : "DEINE SACHEN LIEGEN IM GRABSTEIN";
     drawTextShadowC(t2, W * 0.5f, H * 0.50f, fitPx(t2, W * 0.85f, std::floor(H * 0.0065f)), 0.95f, 0.85f, 0.85f);
     float x, y, w, h;
     deathBtnRect(x, y, w, h);
-    bevel(x, y, w, h, 0.42f, 0.42f, 0.45f, 1.f);
     const char* b = "WIEDERBELEBEN";
     const float bp = fitPx(b, w * 0.85f, std::floor(H * 0.010f));
-    drawTextShadowC(b, W * 0.5f, y + (h - 7.f * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
+    uiButton(x, y, w, h, b, bp, UB_SEL);
 }
 
 bool Game::offhandAt(float x, float y) const {
@@ -1785,7 +1840,7 @@ void Game::drawInventory() {
                 circle(bx2, by2, r * 1.08f, 0.05f, 0.25f, 0.08f, 1.f);
                 circle(bx2, by2, r, 0.16f, 0.68f, 0.27f, 1.f);
                 const float tpx = std::max(1.f, std::floor(r * 0.19f));
-                drawTextC(nb, bx2, by2 - 3.5f * tpx, tpx, 1.f, 1.f, 1.f, 1.f);
+                drawTextC(nb, bx2, by2 - 3.5f * tpx, tpx, 1.f, 0.96f, 0.91f, 1.f);
             }
             continue;
         }
@@ -1795,26 +1850,26 @@ void Game::drawInventory() {
             const float sg = u.kind == 9 ? -1.f : 1.f;           // Spiegelung um die Knopfmitte
             auto X = [&](float f) { return u.x + u.s * (0.5f + sg * (f - 0.5f)); };
             const float s0 = std::min(X(0.25f), X(0.77f));
-            rect(s0, cy - th * 0.5f, u.s * 0.52f, th, 0.95f, 0.95f, 0.97f, 1.f);
-            line(X(0.25f), cy, X(0.46f), cy - u.s * 0.21f, th, 0.95f, 0.95f, 0.97f, 1.f);
-            line(X(0.25f), cy, X(0.46f), cy + u.s * 0.21f, th, 0.95f, 0.95f, 0.97f, 1.f);
+            rect(s0, cy - th * 0.5f, u.s * 0.52f, th, 1.f, 0.96f, 0.91f, 1.f);
+            line(X(0.25f), cy, X(0.46f), cy - u.s * 0.21f, th, 1.f, 0.96f, 0.91f, 1.f);
+            line(X(0.25f), cy, X(0.46f), cy + u.s * 0.21f, th, 1.f, 0.96f, 0.91f, 1.f);
             continue;
         }
         if (u.kind == 10 || u.kind == 11) {  // Rucksack: Pfeil hinauf (alles hinein) bzw. hinunter (alles heraus)
             slotBox(u.x, u.y, u.s, false, true);
             const float c = u.s * 0.5f, a = u.s * 0.22f, th = u.s * 0.09f;
             const bool up = u.kind == 10;
-            rect(u.x + c - th * 0.5f, u.y + u.s * (up ? 0.35f : 0.2f), th, u.s * 0.45f, 0.95f, 0.95f, 0.97f, 1.f);
+            rect(u.x + c - th * 0.5f, u.y + u.s * (up ? 0.35f : 0.2f), th, u.s * 0.45f, 1.f, 0.96f, 0.91f, 1.f);
             const float tipY = up ? u.y + u.s * 0.26f : u.y + u.s * 0.74f, baseY = up ? u.y + u.s * 0.50f : u.y + u.s * 0.50f;
-            line(u.x + c - a, baseY, u.x + c, tipY, th, 0.95f, 0.95f, 0.97f, 1.f);
-            line(u.x + c + a, baseY, u.x + c, tipY, th, 0.95f, 0.95f, 0.97f, 1.f);
+            line(u.x + c - a, baseY, u.x + c, tipY, th, 1.f, 0.96f, 0.91f, 1.f);
+            line(u.x + c + a, baseY, u.x + c, tipY, th, 1.f, 0.96f, 0.91f, 1.f);
             continue;
         }
         if (u.kind == 13 || u.kind == 14 || u.kind == 15) {  // ab 1.58 Truhe sortieren (ab 1.67 auch Rucksack und Inventar): drei Balken, von lang nach kurz
             slotBox(u.x, u.y, u.s, false, true);
             const float th = u.s * 0.09f;
             for (int k = 0; k < 3; ++k)
-                rect(u.x + u.s * 0.22f, u.y + u.s * (0.28f + 0.20f * k), u.s * (0.56f - 0.15f * k), th, 0.95f, 0.95f, 0.97f, 1.f);
+                rect(u.x + u.s * 0.22f, u.y + u.s * (0.28f + 0.20f * k), u.s * (0.56f - 0.15f * k), th, 1.f, 0.96f, 0.91f, 1.f);
             continue;
         }
         if (u.kind == 17) {  // ab 1.95 Favoritenmodus: Stern (gelb hinterlegt, solange der Modus an ist)
@@ -1826,13 +1881,13 @@ void Game::drawInventory() {
         if (u.kind == 16) {  // ab 1.80 Schnellstapeln: Pfeil nach oben auf einen Stapel aus zwei Feldern (Gleiches zu Gleichem)
             slotBox(u.x, u.y, u.s, false, true);
             const float th = u.s * 0.08f, ax = u.x + u.s * 0.33f, a = u.s * 0.15f;
-            rect(ax - th * 0.5f, u.y + u.s * 0.34f, th, u.s * 0.42f, 0.95f, 0.95f, 0.97f, 1.f);
-            line(ax - a, u.y + u.s * 0.42f, ax, u.y + u.s * 0.24f, th, 0.95f, 0.95f, 0.97f, 1.f);
-            line(ax + a, u.y + u.s * 0.42f, ax, u.y + u.s * 0.24f, th, 0.95f, 0.95f, 0.97f, 1.f);
+            rect(ax - th * 0.5f, u.y + u.s * 0.34f, th, u.s * 0.42f, 1.f, 0.96f, 0.91f, 1.f);
+            line(ax - a, u.y + u.s * 0.42f, ax, u.y + u.s * 0.24f, th, 1.f, 0.96f, 0.91f, 1.f);
+            line(ax + a, u.y + u.s * 0.42f, ax, u.y + u.s * 0.24f, th, 1.f, 0.96f, 0.91f, 1.f);
             const float bx = u.x + u.s * 0.55f, bw = u.s * 0.22f;
             for (int k = 0; k < 2; ++k) {
                 const float by = u.y + u.s * (0.26f + 0.26f * k);
-                rect(bx, by, bw, bw, 0.95f, 0.95f, 0.97f, 1.f);
+                rect(bx, by, bw, bw, 1.f, 0.96f, 0.91f, 1.f);
                 rect(bx + th, by + th, bw - 2 * th, bw - 2 * th, 0.45f, 0.62f, 0.85f, 1.f);
             }
             continue;
@@ -1840,9 +1895,9 @@ void Game::drawInventory() {
         if (u.kind == 8) {  // Grabstein: alles nehmen (Pfeil nach unten ins Inventar)
             slotBox(u.x, u.y, u.s, false, true);
             const float c = u.s * 0.5f, a = u.s * 0.22f, th = u.s * 0.09f;
-            rect(u.x + c - th * 0.5f, u.y + u.s * 0.2f, th, u.s * 0.45f, 0.95f, 0.95f, 0.97f, 1.f);
-            line(u.x + c - a, u.y + u.s * 0.48f, u.x + c, u.y + u.s * 0.72f, th, 0.95f, 0.95f, 0.97f, 1.f);
-            line(u.x + c + a, u.y + u.s * 0.48f, u.x + c, u.y + u.s * 0.72f, th, 0.95f, 0.95f, 0.97f, 1.f);
+            rect(u.x + c - th * 0.5f, u.y + u.s * 0.2f, th, u.s * 0.45f, 1.f, 0.96f, 0.91f, 1.f);
+            line(u.x + c - a, u.y + u.s * 0.48f, u.x + c, u.y + u.s * 0.72f, th, 1.f, 0.96f, 0.91f, 1.f);
+            line(u.x + c + a, u.y + u.s * 0.48f, u.x + c, u.y + u.s * 0.72f, th, 1.f, 0.96f, 0.91f, 1.f);
             continue;
         }
         if (u.kind == 4) {  // Mülleimer: Stapel aus der Hand löschen
@@ -1854,12 +1909,12 @@ void Game::drawInventory() {
         }
         bool hot = u.st >= &inv.slots[0] && u.st < &inv.slots[HOTBAR_N];
         (void)b;
-        if (u.kind == 2 || u.kind == 3) rect(u.x - 4 * uiPx(), u.y - 4 * uiPx(), u.s + 8 * uiPx(), u.s + 8 * uiPx(), 0.40f, 0.38f, 0.55f, 1.f);  // Ausgabeplatz
+        if (u.kind == 2 || u.kind == 3) uiBox(u.x - 4 * uiPx(), u.y - 4 * uiPx(), u.s + 8 * uiPx(), u.s + 8 * uiPx(), UB_ACC);  // Ausgabeplatz
         slotBox(u.x, u.y, u.s, hot && int(u.st - &inv.slots[0]) == selected);
         if (u.kind == 7 && u.st->empty() && !isAccSlot(u.st)) {  // leerer Rüstungs-/Zweithandplatz: blasses Symbol zeigt, was hineingehört (ab 1.96 Accessoire-Plätze bleiben leer)
             texRect(u.x + u.s * 0.14f, u.y + u.s * 0.14f, u.s * 0.72f, u.s * 0.72f,
                     u.st == &inv.offhand ? int(TILE_TORCH) : (u.st == &inv.backpack ? itemTile(BACKPACK) : itemTile(uint8_t(IRON_HELMET + int(u.st - inv.armor)))));
-            rect(u.x, u.y, u.s, u.s, 0.11f, 0.11f, 0.14f, 0.55f);  // blass, wie in der Vorlage
+            rect(u.x, u.y, u.s, u.s, 0.224f, 0.180f, 0.333f, 0.60f);  // blass, wie in der Vorlage
         }
         drawStack(*u.st, u.x, u.y, u.s);
         if (const int fi = invIndex(u.st); fi >= 0 && inv.fav[fi] && !u.st->empty())  // ab 1.95 Favorit: kleiner Stern oben links
@@ -1908,10 +1963,10 @@ void Game::drawInventory() {
         else rect(flameX + flameS * 0.2f, flameY + flameS * 0.7f, flameS * 0.6f, flameS * 0.2f, 0.4f, 0.4f, 0.42f, 1.f);
     }
     float shaft = arrowW * 0.7f;
-    rect(arrowX, ay, shaft, th, 0.60f, 0.59f, 0.70f, 1.f);
+    rect(arrowX, ay, shaft, th, 0.79f, 0.75f, 0.88f, 1.f);
     if (prog > 0.f) rect(arrowX, ay, shaft * prog, th, 1.f, 0.85f, 0.3f, 1.f);
     for (int i = 0; i < 4; ++i)  // Pfeilspitze
-        rect(arrowX + shaft + i * arrowW * 0.075f, ay + th * 0.5f - (th * (2.2f - i * 0.5f)) * 0.5f, arrowW * 0.075f, th * (2.2f - i * 0.5f), 0.60f, 0.59f, 0.70f, 1.f);
+        rect(arrowX + shaft + i * arrowW * 0.075f, ay + th * 0.5f - (th * (2.2f - i * 0.5f)) * 0.5f, arrowW * 0.075f, th * (2.2f - i * 0.5f), 0.79f, 0.75f, 0.88f, 1.f);
     }
     if (screenMode == 2 && (polyOpen || crushOpen)) {  // ab 1.73 Polymerisator (ab 1.76 auch Zerkleinerer): Name und was er macht, über dem Eingang
         float ax = 0, ay = 0, s = H * 0.088f;
@@ -1920,8 +1975,8 @@ void Game::drawInventory() {
         const char* h2 = crushOpen ? "STEIN ZU KIES, KIES ZU SAND" : "ERDOEL UND KOHLE ODER WALFETT: 16 GRANULAT";
         const float wdt = s * 4.2f, cx = ax + s * 0.5f;
         const float p1 = fitPx(h1, wdt, std::floor(H * 0.0058f)), p2 = fitPx(h2, wdt, std::floor(H * 0.0042f));
-        drawTextShadowC(h1, cx, ay - s * 0.95f, p1, 0.90f, 0.90f, 0.92f);
-        drawTextShadowC(h2, cx, ay - s * 0.95f + 7 * p1 + p1 * 3, p2, 0.75f, 0.75f, 0.78f);
+        drawTextShadowC(h1, cx, ay - s * 0.95f, p1, 0.79f, 0.75f, 0.88f);
+        drawTextShadowC(h2, cx, ay - s * 0.95f + 7 * p1 + p1 * 3, p2, 0.79f, 0.75f, 0.88f);
     }
     if (clockT < bagHintUntil && screenMode == 0) {  // Rucksack mit Inhalt lässt sich nicht abnehmen
         const char* h = "RUCKSACK ERST LEEREN";
@@ -1933,7 +1988,7 @@ void Game::drawInventory() {
         for (auto& u : uiSlots)
             if (u.st == &r.fuel && r.fuel.empty()) {
                 texRect(u.x + u.s * 0.14f, u.y + u.s * 0.14f, u.s * 0.72f, u.s * 0.72f, itemTile(COAL));
-                rect(u.x, u.y, u.s, u.s, 0.11f, 0.11f, 0.14f, 0.55f);
+                rect(u.x, u.y, u.s, u.s, 0.224f, 0.180f, 0.333f, 0.60f);
             }
         rect(recBarX, recBarY, recBarW, recBarH, 0.20f, 0.20f, 0.24f, 1.f);
         if (r.busy()) {
@@ -1951,14 +2006,14 @@ void Game::drawInventory() {
         float ax = 0, ay = 0;
         for (auto& u : uiSlots) if (u.st == &r.in[0]) { ax = u.x; ay = u.y; }
         const float hp2 = std::floor(H * 0.006f);
-        drawTextShadowC(h, ax + (uiSlots.empty() ? 0.f : uiSlots[0].s * 4.f), ay - hp2 * 10.f, hp2, 0.92f, 0.92f, 0.95f);
+        drawTextShadowC(h, ax + (uiSlots.empty() ? 0.f : uiSlots[0].s * 4.f), ay - hp2 * 10.f, hp2, 0.79f, 0.75f, 0.88f);
     }
     if (screenMode == 7) {  // Überschrift des Rucksacks
         const char* h = "RUCKSACK";
         float ax = 0, ay = 0;
         for (auto& u : uiSlots) if (u.st == &inv.bag[0]) { ax = u.x; ay = u.y; }
         const float hp2 = std::floor(H * 0.006f);
-        drawTextShadowC(h, ax + (uiSlots.empty() ? 0.f : uiSlots[0].s * 4.f), ay - hp2 * 10.f, hp2, 0.92f, 0.92f, 0.95f);
+        drawTextShadowC(h, ax + (uiSlots.empty() ? 0.f : uiSlots[0].s * 4.f), ay - hp2 * 10.f, hp2, 0.79f, 0.75f, 0.88f);
     }
     drawPadSlotSelection();  // Controller: gelber Rahmen um das gewählte Feld
     if (!inv.held.empty()) {  // der Stapel in der Hand folgt dem Finger (wie ein Mauszeiger)
@@ -2026,8 +2081,8 @@ void Game::drawItemLabel(const char* nm, float panelTop, const char* sub) {
     const float sp = st ? fitPx(st, W * 0.8f, std::max(2.f, std::floor(H * 0.0045f))) : 0.f;
     if (st) { tw = std::max(tw, textW(st, sp)); th += 7.f * sp + pad; }
     const float ny = std::max(H * 0.01f, panelTop - th - pad * 2.f - H * 0.012f);
-    rect(W * 0.5f - tw * 0.5f - pad, ny - pad, tw + 2.f * pad, th + 2.f * pad, 0.f, 0.f, 0.f, 0.72f);
-    drawTextShadowC(nm, W * 0.5f, ny, np, 1.f, 1.f, 1.f);
+    uiBox(W * 0.5f - tw * 0.5f - pad, ny - pad, tw + 2.f * pad, th + 2.f * pad, UB_PANEL);
+    drawTextShadowC(nm, W * 0.5f, ny, np, 1.f, 0.96f, 0.91f);
     if (st) drawTextShadowC(st, W * 0.5f, ny + 7.f * np + pad, sp, 0.65f, 0.95f, 1.f);
 }
 
@@ -2189,7 +2244,7 @@ void Game::drawPerf() {
         float cx = x;
         for (int i = 0; i < 3; ++i) {
             dot(cx, y, L[i]); cx += 7.f * px;
-            drawText(T[i], cx, y, px, 1.f, 1.f, 1.f, 1.f); cx += textW(T[i], px) + 9.f * px;
+            drawText(T[i], cx, y, px, 1.f, 0.96f, 0.91f, 1.f); cx += textW(T[i], px) + 9.f * px;
         }
         return;
     }
@@ -2231,7 +2286,7 @@ void Game::drawPerf() {
     rect(perfBox[0], perfBox[1], perfBox[2], perfBox[3], 0, 0, 0, 0.45f);
     for (int i = 0; i < n; ++i) {
         const float yy = y + float(i) * lh;
-        if (i < 3) { dot(x, yy, L[i]); drawText(lines[size_t(i)], x + 7.f * px, yy, px, 1.f, 1.f, 1.f, 1.f); }
+        if (i < 3) { dot(x, yy, L[i]); drawText(lines[size_t(i)], x + 7.f * px, yy, px, 1.f, 0.96f, 0.91f, 1.f); }
         else if (lines[size_t(i)] == l3) drawText(l3, x + 7.f * px, yy, px, AMP[1][0], AMP[1][1], AMP[1][2], 1.f);
         else drawText(lines[size_t(i)], x + 7.f * px, yy, px, 0.72f, 0.74f, 0.78f, 1.f);
     }
@@ -2284,7 +2339,7 @@ void Game::drawCoords() {
     const float px = std::max(1.f, std::floor(H * 0.0060f));
     const float x = H * 0.03f, y = bagY() - 3.5f * px;
     rect(x - px * 2, y - px * 2, textW(buf, px) + px * 4, 7 * px + px * 4, 0, 0, 0, 0.35f);
-    drawText(buf, x, y, px, 1.f, 1.f, 1.f, 1.f);
+    drawText(buf, x, y, px, 1.f, 0.96f, 0.91f, 1.f);
 }
 
 // ab 1.61: Knopf für die Außenperspektive: Feld wie der Inventar-Knopf mit einem kleinen Pixel-Auge (Ich-Sicht) bzw. einer Figur
@@ -2292,7 +2347,7 @@ void Game::drawCameraButton() {
     const float r = bagR() * 0.95f, x = camBtnX() - r, y = bagY() - r, sz = 2 * r;
     const bool thirdPerson = thirdPersonOn();
     panelBox(x, y, sz, sz, thirdPerson ? 0.95f : 0.65f);
-    if (thirdPerson) rect(x - 2 * uiPx(), y - 2 * uiPx(), sz + 4 * uiPx(), 2 * uiPx(), 0.74f, 0.79f, 0.93f, 1.f);
+    if (thirdPerson) rect(x - 2 * uiPx(), y - 2 * uiPx(), sz + 4 * uiPx(), 2 * uiPx(), 0.79f, 0.75f, 0.88f, 1.f);
     static const char* EYE[9] = {"...........", "...#####...", "..#.....#..", ".#..###..#.", "#..#####..#", ".#..###..#.", "..#.....#..", "...#####...", "..........."};
     static const char* FIG[9] = {"....###....", "....###....", "....###....", "..#######..", "..#.###.#..", "..#.###.#..", "....#.#....", "....#.#....", "....#.#...."};
     static const char* FACE[9] = {"..#######..", ".#.......#.", ".#.##.##.#.", ".#.##.##.#.", ".#.......#.", ".#..###..#.", ".#.......#.", "..#######..", "..........."};
@@ -2300,7 +2355,7 @@ void Game::drawCameraButton() {
     const float p = std::max(1.f, std::floor(sz * 0.62f / 11.f)), gx = camBtnX() - p * 5.5f, gy = bagY() - p * 4.5f;
     for (int j = 0; j < 9; ++j)
         for (int i = 0; i < 11; ++i)
-            if (G[j][i] == '#') rect(gx + i * p, gy + j * p, p, p, 0.74f, 0.79f, 0.93f, thirdPerson ? 1.f : 0.85f);
+            if (G[j][i] == '#') rect(gx + i * p, gy + j * p, p, p, 0.79f, 0.75f, 0.88f, thirdPerson ? 1.f : 0.85f);
 }
 
 // ab 1.72: Handbuch-Knopf (nur bei geöffnetem Inventar): Feld wie der Perspektive-Knopf mit einem kleinen, aufgeschlagenen Buch
@@ -2311,7 +2366,7 @@ void Game::drawHandbookButton() {
     const float p = std::max(1.f, std::floor(sz * 0.62f / 11.f)), gx = hbBtnX() - p * 5.5f, gy = bagY() - p * 4.5f;
     for (int j = 0; j < 9; ++j)
         for (int i = 0; i < 11; ++i)
-            if (BOOK[j][i] == '#') rect(gx + i * p, gy + j * p, p, p, 0.74f, 0.79f, 0.93f, 0.85f);
+            if (BOOK[j][i] == '#') rect(gx + i * p, gy + j * p, p, p, 0.79f, 0.75f, 0.88f, 0.85f);
 }
 
 // ab 1.73: Zahnrad-Knopf (nur bei geöffnetem Inventar): öffnet die Einstellungen, der Pfeil führt zurück ins Inventar
@@ -2322,7 +2377,7 @@ void Game::drawOptionsButton() {
     const float p = std::max(1.f, std::floor(sz * 0.62f / 11.f)), gx = optBtnX() - p * 5.5f, gy = bagY() - p * 5.5f;
     for (int j = 0; j < 11; ++j)
         for (int i = 0; i < 11; ++i)
-            if (GEAR[j][i] == '#') rect(gx + i * p, gy + j * p, p, p, 0.74f, 0.79f, 0.93f, 0.85f);
+            if (GEAR[j][i] == '#') rect(gx + i * p, gy + j * p, p, p, 0.79f, 0.75f, 0.88f, 0.85f);
 }
 
 // ab 2.23 Tänze: Knopf mit einer Figur, die die Arme hochwirft (nur bei geöffnetem Inventar), und die Auswahl dahinter
@@ -2334,7 +2389,7 @@ void Game::drawDanceButton() {
     const float p = std::max(1.f, std::floor(sz * 0.62f / 11.f)), gx = danceBtnX() - p * 5.5f, gy = bagY() - p * 5.f;
     for (int j = 0; j < 11; ++j)
         for (int i = 0; i < 11; ++i)
-            if (FIG[j][i] == '#') rect(gx + i * p, gy + j * p, p, p, 0.74f, 0.79f, 0.93f, danceMenu ? 1.f : 0.85f);
+            if (FIG[j][i] == '#') rect(gx + i * p, gy + j * p, p, p, 0.79f, 0.75f, 0.88f, danceMenu ? 1.f : 0.85f);
 }
 
 void Game::danceMenuRect(int i, float& x, float& y, float& w, float& h) const {  // acht Knöpfe in zwei Spalten, mittig
@@ -2345,20 +2400,19 @@ void Game::danceMenuRect(int i, float& x, float& y, float& w, float& h) const { 
 
 void Game::drawDanceMenu() {
     rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.62f);
-    const float tp = std::max(2.f, std::floor(H * 0.011f));
-    drawTextShadowC(lang::tr("TAENZE"), W * 0.5f, H * 0.13f, tp, 1.f, 0.93f, 0.55f);
+    const float tp = std::max(2.f, std::floor(H * 0.0066f));
+    drawTextShadowC(lang::tr("TAENZE"), W * 0.5f, H * 0.145f, tp, 1.f, 0.96f, 0.91f);
     for (int i = 0; i < dance::COUNT; ++i) {
         float x, y, w, h;
         danceMenuRect(i, x, y, w, h);
         const bool sel = padRecent() && i == danceSel;
-        if (sel) bevel(x, y, w, h, 0.55f, 0.58f, 0.70f, 1.f); else bevel(x, y, w, h, 0.42f, 0.42f, 0.45f, 1.f);
         const char* nm = lang::tr(dance::name(i));
         const float p = fitPx(nm, w - H * 0.04f, std::floor(H * 0.0062f));
-        drawTextShadowC(nm, x + w * 0.5f, y + (h - 7 * p) * 0.5f, p, 1.f, 1.f, 1.f);
+        uiButton(x, y, w, h, nm, p, sel ? UB_SEL : UB_PANEL);
     }
     const char* hint = lang::tr("BEWEGEN ODER TIPPEN BEENDET DEN TANZ");
     const float hp = fitPx(hint, W * 0.9f, std::max(1.f, std::floor(H * 0.0050f)));
-    drawTextShadowC(hint, W * 0.5f, H * 0.80f, hp, 0.85f, 0.85f, 0.88f);
+    drawTextShadowC(hint, W * 0.5f, H * 0.80f, hp, 0.79f, 0.75f, 0.88f);
 }
 
 void Game::danceMenuTap(float x, float y) {  // ein Tanz: los; daneben: Auswahl schließen
@@ -2388,10 +2442,10 @@ void Game::drawExitButton() {
             const char c = G[y][x];
             if (c == '.') continue;
             float r, g, b;
-            if (c == 'B') { r = 0.23f; g = 0.24f; b = 0.27f; }
-            else if (c == 'L') { r = 0.66f; g = 0.68f; b = 0.71f; }
-            else if (c == 'D') { r = 0.18f; g = 0.20f; b = 0.23f; if (pressed) { r += 0.10f; g += 0.10f; b += 0.12f; } }
-            else { const float k = x >= 8 ? 0.80f : 0.92f; r = g = b = k; b += 0.02f; if (pressed) { r = 1.f; g = 0.93f; b = 0.55f; } }
+            if (c == 'B') { r = 0.145f; g = 0.114f; b = 0.216f; }
+            else if (c == 'L') { r = 0.357f; g = 0.290f; b = 0.525f; }
+            else if (c == 'D') { r = 0.145f; g = 0.114f; b = 0.216f; if (pressed) { r += 0.10f; g += 0.10f; b += 0.12f; } }
+            else { const float k = x >= 8 ? 0.80f : 0.92f; r = g = b = k; b += 0.02f; if (pressed) { r = 1.f; g = 0.62f; b = 0.43f; } }
             rect(x0 + x * px, y0 + y * px, px, px, r, g, b, a);
         }
     if (!kTouchUi) drawTextShadowC("B", exitBtnX(), y0 + w + px * 0.6f, std::max(1.f, std::floor(px * 0.34f)), 1.f, 0.95f, 0.85f);  // ab 2.18 Xbox
@@ -2414,12 +2468,12 @@ void Game::drawEatButton() {
     const bool bandage = isBandage(s);  // ab 1.87 Knopf VERBINDEN für den Chitinverband
     const bool useful = bandage ? hp < MAX_HP : eatUseful(s), eating = eatT >= 0.f;
     const float a = eating ? 0.85f : (useful ? 0.60f : 0.32f);
-    rect(x0 + px, y0, w - 2 * px, px, 0.23f, 0.24f, 0.27f, a);
-    rect(x0 + px, y0 + w - px, w - 2 * px, px, 0.23f, 0.24f, 0.27f, a);
-    rect(x0, y0 + px, px, w - 2 * px, 0.23f, 0.24f, 0.27f, a);
-    rect(x0 + w - px, y0 + px, px, w - 2 * px, 0.23f, 0.24f, 0.27f, a);
-    rect(x0 + px, y0 + px, w - 2 * px, w - 2 * px, 0.66f, 0.68f, 0.71f, a);
-    rect(x0 + 2 * px, y0 + 2 * px, w - 4 * px, w - 4 * px, eating ? 0.26f : 0.18f, eating ? 0.24f : 0.20f, eating ? 0.20f : 0.23f, a);
+    rect(x0 + px, y0, w - 2 * px, px, 0.145f, 0.114f, 0.216f, a);
+    rect(x0 + px, y0 + w - px, w - 2 * px, px, 0.145f, 0.114f, 0.216f, a);
+    rect(x0, y0 + px, px, w - 2 * px, 0.145f, 0.114f, 0.216f, a);
+    rect(x0 + w - px, y0 + px, px, w - 2 * px, 0.145f, 0.114f, 0.216f, a);
+    rect(x0 + px, y0 + px, w - 2 * px, w - 2 * px, 0.357f, 0.290f, 0.525f, a);
+    rect(x0 + 2 * px, y0 + 2 * px, w - 4 * px, w - 4 * px, 0.145f, 0.114f, 0.216f, a);
     if (eating) {  // Fortschritt: von unten gefüllt
         const float p = std::min(1.f, eatT / eatDur()), hh = (w - 4 * px) * p;
         rect(x0 + 2 * px, y0 + w - 2 * px - hh, w - 4 * px, hh, 0.95f, 0.78f, 0.35f, 0.55f);
@@ -2435,20 +2489,19 @@ void Game::drawEatButton() {
 void Game::drawBagButton() {  // Inventar-Knopf oben rechts: kleines Feld im Stil von Inventar/Hotbar mit 2x2-Raster
     const float r = bagR() * 0.95f, x = bagX() - r, y = bagY() - r, sz = 2 * r;
     panelBox(x, y, sz, sz, invOpen ? 0.95f : 0.65f);
-    if (invOpen) rect(x - 2 * uiPx(), y - 2 * uiPx(), sz + 4 * uiPx(), 2 * uiPx(), 0.74f, 0.79f, 0.93f, 1.f);
+    if (invOpen) rect(x - 2 * uiPx(), y - 2 * uiPx(), sz + 4 * uiPx(), 2 * uiPx(), 0.79f, 0.75f, 0.88f, 1.f);
     const float q = r * 0.42f, gp = r * 0.14f, tot = 2 * q + gp;
     for (int i = 0; i < 2; ++i)
         for (int j = 0; j < 2; ++j) {
             const float qx = bagX() - tot * 0.5f + i * (q + gp), qy = bagY() - tot * 0.5f + j * (q + gp);
             slotBox(qx, qy, q, false, false, invOpen ? 1.f : 0.8f);
-            rect(qx + q * 0.3f, qy + q * 0.3f, q * 0.4f, q * 0.4f, 0.74f, 0.79f, 0.93f, invOpen ? 1.f : 0.85f);
+            rect(qx + q * 0.3f, qy + q * 0.3f, q * 0.4f, q * 0.4f, 0.79f, 0.75f, 0.88f, invOpen ? 1.f : 0.85f);
         }
 }
 
 // ----- Graue Knöpfe mit Symbolen -----
-void Game::grayButton(float cx, float cy, float r, bool pressed) {
-    circle(cx, cy, r * 1.06f, 0.08f, 0.08f, 0.09f, pressed ? 0.80f : 0.60f);       // dunkler Rand
-    circle(cx, cy, r, 0.52f, 0.52f, 0.55f, pressed ? 0.92f : 0.66f);               // graue Fläche
+void Game::grayButton(float cx, float cy, float r, bool pressed) {  // ab 2.34 eckig wie die übrigen Knöpfe
+    uiBox(cx - r, cy - r, 2.f * r, 2.f * r, pressed ? UB_ACC : UB_PANEL, pressed ? 0.95f : 0.65f);
 }
 
 void Game::iconArrowUp(float cx, float cy, float r) {
@@ -2517,17 +2570,6 @@ void Game::drawTextShadowC(const char* t, float cx, float y, float px, float r, 
     drawTextC(t, cx, y, px, r, g, b, 1.f);
 }
 
-// Kasten mit hellem Rand oben/links und dunklem unten/rechts
-void Game::bevel(float x, float y, float w, float h, float r, float g, float b, float a) {
-    const float e = std::max(2.f, std::floor(H * 0.004f));
-    auto hi = [](float c) { return std::min(1.f, c * 1.28f + 0.06f); };
-    rect(x, y, w, h, r * 0.2f, g * 0.2f, b * 0.2f, a);
-    rect(x + e, y + e, w - 2 * e, h - 2 * e, r, g, b, a);
-    rect(x + e, y + e, w - 2 * e, e, hi(r), hi(g), hi(b), a);
-    rect(x + e, y + e, e, h - 2 * e, hi(r), hi(g), hi(b), a);
-    rect(x + e, y + h - 2 * e, w - 2 * e, e, r * 0.6f, g * 0.6f, b * 0.6f, a);
-    rect(x + w - 2 * e, y + e, e, h - 2 * e, r * 0.6f, g * 0.6f, b * 0.6f, a);
-}
 
 uint32_t Game::hash2(int a, int b) {
     uint32_t h = uint32_t(a) * 374761393u + uint32_t(b) * 668265263u;
@@ -2544,7 +2586,7 @@ void Game::drawStoneBackground() {
         for (int c = 0; c < cols; ++c) {
             const uint32_t h = hash2(c, r);
             const float x = float(c) * ts, y = float(r) * ts;
-            texRect(x, y, ts, ts, (h % 7 == 0) ? TILE_COBBLE : TILE_STONE);
+            texRect(x, y, ts, ts, (h % 7 == 0) ? TILE_COBBLE : TILE_WALL_STONE);
             rect(x, y, ts, ts, 0, 0, 0, 0.42f + 0.16f * float((h >> 8) & 255) / 255.f);
             rect(x, y + ts - e, ts, e, 0, 0, 0, 0.32f);
             rect(x + ts - e, y, e, ts, 0, 0, 0, 0.32f);
@@ -2560,22 +2602,23 @@ void Game::drawTitle(float y, float px) {
 #else
     const char* t = "DELVEHOLLOW";
 #endif
-    const float x = (W - textW(t, px)) * 0.5f, sh = std::max(2.f, std::floor(px * 0.7f));
-    drawText(t, x + sh, y + sh, px, 0.03f, 0.03f, 0.04f, 0.85f);              // Schatten
-    drawText(t, x, y, px, 0.88f, 0.88f, 0.90f, 1.f, 0, 4);                      // obere Hälfte heller
-    drawText(t, x, y, px, 0.62f, 0.62f, 0.66f, 1.f, 4, 7);                      // untere Hälfte dunkler
+    const float x = std::floor((W - textW(t, px)) * 0.5f), sh = std::max(2.f, std::floor(px * 0.72f));
+    drawText(t, x + sh, y + sh, px, 0.06f, 0.05f, 0.07f, 0.85f);
+    drawText(t, x, y, px, UC::CREAM[0], UC::CREAM[1], UC::CREAM[2], 1.f);
 }
 
-Game::MenuGeo Game::menuGeo() const {
+Game::MenuGeo Game::menuGeo() const {  // ab 2.34 Weltliste: zwei Spalten über die ganze Breite, Kopfzeile auf Höhe des Pfeils
     MenuGeo m;
-    m.gap = H * 0.04f; m.gapY = H * 0.018f;
-    m.cw = std::min((W * 0.92f - m.gap) * 0.5f, H * 0.82f);
-    m.ch = H * 0.108f;
+    float ax, ay, as;
+    backArrowRect(ax, ay, as);
+    m.gap = H * 0.030f; m.gapY = H * 0.0185f;
+    m.cw = std::min((W - 2.f * ax - m.gap) * 0.5f, H * 1.05f);
+    m.ch = H * 0.139f;
     m.x0 = (W - (2.f * m.cw + m.gap)) * 0.5f;
-    m.y0 = H * 0.255f;
-    m.titlePx = std::floor(std::min(H * 0.020f, W * 0.94f / 59.f));
-    m.titleY = H * 0.09f;
-    m.ds = m.ch * 0.62f;
+    m.y0 = H * 0.174f;
+    m.titlePx = std::floor(std::min(H * 0.0131f, W * 0.94f / 70.f));
+    m.titleY = std::floor(H * 0.107f);
+    m.ds = m.ch * 0.65f;
     return m;
 }
 
@@ -2586,19 +2629,18 @@ void Game::slotRect(const MenuGeo& m, int i, float& x, float& y, float& w, float
 
 void Game::gearRect(const MenuGeo& m, int i, float& x, float& y) const {  // Zahnrad rechts im Knopf
     float sx, sy, sw, sh; slotRect(m, i, sx, sy, sw, sh);
-    const float pd = (sh - m.ds) * 0.5f;
-    x = sx + sw - pd - m.ds; y = sy + pd;
+    x = sx + sw - sh * 0.40f - m.ds * 0.5f; y = sy + (sh - m.ds) * 0.5f;
 }
 
 void Game::copyRect(const MenuGeo& m, int i, float& x, float& y) const {  // ab 2.09 Kopieren (ab 2.18 links neben dem Zahnrad)
     gearRect(m, i, x, y);
-    x -= m.ds + H * 0.016f;
+    x -= m.ch * 0.70f;
 }
 
 // Nummer der Welt vorne im Knopf
 void Game::badgeRect(const MenuGeo& m, int i, float& x, float& y, float& s) const {
     float sx, sy, sw, sh; slotRect(m, i, sx, sy, sw, sh);
-    s = sh * 0.70f; x = sx + (sh - s) * 0.5f; y = sy + (sh - s) * 0.5f;
+    s = sh; x = sx; y = sy;  // ab 2.34 ein Feld so hoch wie die Zeile
 }
 
 // ab 2.09 "09.12.2026" bzw. Spielzeit "3 STD 20 MIN" / "45 MIN"
@@ -2631,48 +2673,140 @@ bool Game::backArrowHit(float px, float py) const {
 void Game::drawBackArrow() {
     float x, y, s;
     backArrowRect(x, y, s);
-    slotBox(x, y, s, false, true);
-    const float cx = x + s * 0.5f, cy = y + s * 0.5f, th = s * 0.09f;
-    rect(cx - s * 0.25f, cy - th * 0.5f, s * 0.52f, th, 0.95f, 0.95f, 0.97f, 1.f);
-    line(cx - s * 0.25f, cy, cx - s * 0.04f, cy - s * 0.21f, th, 0.95f, 0.95f, 0.97f, 1.f);
-    line(cx - s * 0.25f, cy, cx - s * 0.04f, cy + s * 0.21f, th, 0.95f, 0.95f, 0.97f, 1.f);
+    uiBox(x, y, s, s, UB_PANEL);
+    uiIcon(UI_BACK, x + s * 0.5f, y + s * 0.5f, s * 0.048f, UC::ORANGE);
 }
 
 const char* Game::mainBtnLabel(int i) {
-    static const char* L[MAIN_BTNS] = {"EINZELSPIELER", "MEHRSPIELER", "OPTIONEN", "STATISTIKEN", "ERFOLGE", "HANDBUCH", "SKINS", "SPIEL VERLASSEN"};
+    static const char* L[MAIN_BTNS] = {"EINZELSPIELER", "MEHRSPIELER", "OPTIONEN", "STATISTIKEN", "ERFOLGE", "HANDBUCH", "SKINS", "VERLASSEN"};
     return L[i];
 }
 
+// ab 2.34 oben zwei große Kacheln (EINZELSPIELER, MEHRSPIELER), darunter eine Leiste mit den übrigen sechs
 void Game::mainBtnRect(int i, float& x, float& y, float& w, float& h) const {
-    w = std::min(W * 0.6f, H * 0.70f); h = H * 0.070f;  // ab 2.33 acht Knöpfe: etwas enger
-    x = (W - w) * 0.5f;
-    y = H * 0.265f + float(i) * H * 0.0845f;
+    if (i < 2) {
+        const float gap = H * 0.037f;
+        w = std::floor(std::min(H * 0.489f, (W * 0.92f - gap) * 0.5f)); h = std::floor(H * 0.341f);
+        x = std::floor(W * 0.5f + (i == 0 ? -gap * 0.5f - w : gap * 0.5f)); y = std::floor(H * 0.304f);
+        return;
+    }
+    uiBarRect(i - 2, MAIN_BTNS - 2, std::min(H * 1.556f, W * 0.94f), H * 0.726f, H * 0.174f, x, y, w, h);
+}
+
+// Feld i einer Leiste mit n Feldern
+void Game::uiBarRect(int i, int n, float bw, float by, float bh, float& x, float& y, float& w, float& h) const {
+    w = bw / float(n); h = bh; x = (W - bw) * 0.5f + float(i) * w; y = by;
+}
+
+// Leiste aus Bildzeichen mit Aufschrift (Hauptmenü und Weltmenü); das letzte Feld ist VERLASSEN
+void Game::uiBar(const int* icons, const char* const* labels, int n, float bw, float by, float bh) {
+    uiBox((W - bw) * 0.5f, by, bw, bh, UB_PANEL);
+    const float want = std::floor(H * 0.0039f), ip = std::max(1.f, std::floor(H * 0.0066f));
+    const float lp = stablePx([&](std::vector<std::string>& o) { for (int i = 0; i < n; ++i) o.push_back(lang::tr(labels[i])); }, bw / float(n) * 0.97f, want);
+    for (int i = 0; i < n; ++i) {
+        float x, y, w, h;
+        uiBarRect(i, n, bw, by, bh, x, y, w, h);
+        const bool last = i == n - 1;
+        const float cy = y + h * 0.5f, all = 9.f * ip + H * 0.022f + 7.f * lp;
+        uiIcon(icons[i], x + w * 0.5f, cy - all * 0.5f + 4.5f * ip, ip, last ? UC::PINK : UC::CREAM);
+        const float* c = last ? UC::PINK : UC::LILAC;
+        drawTextC(labels[i], x + w * 0.5f, std::floor(cy + all * 0.5f - 7.f * lp), lp, c[0], c[1], c[2], 1.f);
+    }
 }
 
 void Game::drawMenu() {
     const MenuGeo m = menuGeo();
     drawTitle(m.titleY, m.titlePx);
-    float p = std::floor(H * 0.0085f);
-    for (int i = 0; i < MAIN_BTNS; ++i) {
-        float x, y, w, h;
+    float x, y, w, h;
+    mainBtnRect(0, x, y, w, h);
+    const float p = std::min({std::floor(H * 0.0048f), fitPx(lang::tr(mainBtnLabel(0)), w * 0.9f, H * 0.0048f), fitPx(lang::tr(mainBtnLabel(1)), w * 0.9f, H * 0.0048f)});
+    const float ip = std::max(1.f, std::floor(std::min(H * 0.0130f, w / 32.f)));
+    for (int i = 0; i < 2; ++i) {
         mainBtnRect(i, x, y, w, h);
-        p = std::min(p, fitPx(mainBtnLabel(i), w * 0.8f, p));
+        const float* c = i == 0 ? UC::INK : UC::CREAM;
+        uiBox(x, y, w, h, i == 0 ? UB_SEL : UB_PANEL);
+        const float cx = x + w * 0.5f, cy = y + h * 0.397f;
+        if (i == 0) uiIcon(UI_BIGMAN, cx, cy, ip, c);
+        else { uiIcon(UI_BIGMAN, cx - 6.5f * ip, cy, ip, c); uiIcon(UI_BIGMAN, cx + 6.5f * ip, cy, ip, c); }
+        drawTextC(mainBtnLabel(i), cx, std::floor(y + h * 0.82f - 3.5f * p), p, c[0], c[1], c[2], 1.f);
     }
-    for (int i = 0; i < MAIN_BTNS; ++i) {
-        float x, y, w, h;
-        mainBtnRect(i, x, y, w, h);
-        if (i == MAIN_BTNS - 1) bevel(x, y, w, h, 0.55f, 0.24f, 0.22f, 1.f);  // Verlassen: rot
-        else bevel(x, y, w, h, 0.42f, 0.42f, 0.45f, 1.f);  // ab 1.97 auch WELTEN grau (vorher grün)
-        drawTextShadowC(mainBtnLabel(i), W * 0.5f, y + (h - 7 * p) * 0.5f, p, 1.f, 1.f, 1.f);
-    }
+    static const int IC[MAIN_BTNS - 2] = {UI_GEAR, UI_BARS, UI_CUP, UI_BOOK, UI_MAN, UI_DOOR};
+    const char* L[MAIN_BTNS - 2];
+    for (int i = 2; i < MAIN_BTNS; ++i) L[i - 2] = mainBtnLabel(i);
+    mainBtnRect(2, x, y, w, h);
+    uiBar(IC, L, MAIN_BTNS - 2, w * float(MAIN_BTNS - 2), y, h);
 #ifdef DVH_OKTA
     const char* ver = "TOTAL ABGESTUMPFT - VERSION " DELVEHOLLOW_VERSION;
 #else
     const char* ver = "VERSION " DELVEHOLLOW_VERSION;
 #endif
-    const float vp = std::max(1.f, std::floor(H * 0.0050f));
-    drawText(ver, W - textW(ver, vp) - H * 0.03f, H - 7 * vp - H * 0.03f, vp, 0.75f, 0.75f, 0.78f, 1.f);
+    const float vp = std::max(1.f, std::floor(H * 0.0039f));
+    drawTextShadow(ver, W - textW(ver, vp) - H * 0.048f, H - 7 * vp - H * 0.025f, vp, 1.f, 0.96f, 0.91f);
     mpDrawNote();  // ab 2.03 (z. B. Verbindung zum Gastgeber verloren)
+}
+
+// ab 2.34 Weltmenü: Knopf MENU im Inventar, Menü-Taste am Controller, Zurück-Taste. Das Spiel hält solange an.
+const char* Game::pauseBtnLabel(int i) {
+    static const char* L[PAUSE_BTNS] = {"WEITERSPIELEN", "OPTIONEN", "STATISTIKEN", "ERFOLGE", "HANDBUCH", "VERLASSEN"};
+    return L[i];
+}
+
+void Game::pauseBtnRect(int i, float& x, float& y, float& w, float& h) const {
+    if (i == 0) { w = std::floor(std::min(H * 0.704f, W * 0.8f)); h = std::floor(H * 0.170f); x = std::floor((W - w) * 0.5f); y = std::floor(H * 0.352f); return; }
+    uiBarRect(i - 1, PAUSE_BTNS - 1, std::min(H * 1.296f, W * 0.94f), H * 0.581f, H * 0.193f, x, y, w, h);
+}
+
+void Game::openPause() {
+    if (invOpen) closeInventory();
+    releaseAll();
+    pad.fsel = -1;
+    mode = Mode::PAUSE;
+}
+
+void Game::drawPause() {
+    // Kopf: Name der Welt, Tag und Spielzeit
+    const std::string nm = curSlot >= 0 ? worldName(curSlot) : std::string(lang::tr("MEHRSPIELER"));
+    char b[96];
+    std::snprintf(b, sizeof b, lang::tr("TAG %d"), worldDay);
+    std::string info = b;
+    if (curSlot >= 0) info += std::string(" - ") + playText(worldPlaySum);
+    const float np = fitPx(nm.c_str(), W * 0.7f, std::floor(H * 0.0048f)), ip = fitPx(info.c_str(), W * 0.7f, std::floor(H * 0.0039f));
+    const float hw = std::max(H * 0.667f, std::max(textW(nm.c_str(), np), textW(info.c_str(), ip)) + H * 0.08f), hh = H * 0.130f, hy = H * 0.163f;
+    uiBox((W - hw) * 0.5f, hy, hw, hh, UB_PANEL);
+    const float gap = H * 0.020f, top = std::floor(hy + (hh - 7.f * np - gap - 7.f * ip) * 0.5f);
+    drawTextC(nm.c_str(), W * 0.5f, top, np, UC::CREAM[0], UC::CREAM[1], UC::CREAM[2], 1.f);
+    drawTextC(info.c_str(), W * 0.5f, std::floor(top + 7.f * np + gap), ip, UC::LILAC[0], UC::LILAC[1], UC::LILAC[2], 1.f);
+    float x, y, w, h;
+    pauseBtnRect(0, x, y, w, h);
+    uiBox(x, y, w, h, UB_SEL);
+    const char* t = lang::tr(pauseBtnLabel(0));
+    const float tp = fitPx(t, w * 0.68f, std::floor(H * 0.0057f)), pp = std::max(1.f, std::floor(H * 0.0066f)), tw = textW(t, tp), tot = 9.f * pp + H * 0.034f + tw;
+    uiIcon(UI_PLAY, W * 0.5f - tot * 0.5f + 4.5f * pp, y + h * 0.5f, pp, UC::INK);
+    drawText(t, std::floor(W * 0.5f + tot * 0.5f - tw), std::floor(y + (h - 7.f * tp) * 0.5f), tp, UC::INK[0], UC::INK[1], UC::INK[2], 1.f);
+    static const int IC[PAUSE_BTNS - 1] = {UI_GEAR, UI_BARS, UI_CUP, UI_BOOK, UI_DOOR};
+    const char* L[PAUSE_BTNS - 1];
+    for (int i = 1; i < PAUSE_BTNS; ++i) L[i - 1] = pauseBtnLabel(i);
+    pauseBtnRect(1, x, y, w, h);
+    uiBar(IC, L, PAUSE_BTNS - 1, w * float(PAUSE_BTNS - 1), y, h);
+    mpDrawNote();
+}
+
+void Game::pauseTap(float x, float y) {
+    for (int i = 0; i < PAUSE_BTNS; ++i) {
+        float bx, by, bw, bh;
+        pauseBtnRect(i, bx, by, bw, bh);
+        if (x < bx || x > bx + bw || y < by || y > by + bh) continue;
+        sfx.playFx(FX_CLICK, 0.6f);
+        pad.fsel = -1;
+        if (i == 0) { mode = Mode::PLAY; return; }
+        if (i == PAUSE_BTNS - 1) { mode = Mode::PLAY; goMenuSoon(); return; }  // ein Bild fürs Vorschaubild, dann gespeichert ins Hauptmenü
+        fromPause = true;
+        if (i == 1) { optFromGame = true; openOptions(); }
+        else if (i == 2) mode = Mode::STATS;
+        else if (i == 3) openAch();
+        else { hbFromGame = true; openHandbook(); }
+        return;
+    }
 }
 
 void Game::menuTap(float x, float y) {
@@ -2699,9 +2833,9 @@ void Game::worldRowPx(const MenuGeo& m, float& namePx, float& infoPx) {
     float bx, by, bs; badgeRect(m, 0, bx, by, bs);
     float sx, sy, sw, sh; slotRect(m, 0, sx, sy, sw, sh);
     float kx, ky; copyRect(m, 0, kx, ky);
-    const float tw = kx - H * 0.02f - (bx + bs + H * 0.022f);
-    namePx = std::max(1.f, std::floor(H * 0.0062f));
-    infoPx = std::max(1.f, std::floor(H * 0.0042f));
+    const float tw = kx - H * 0.02f - (bx + bs + H * 0.034f);
+    namePx = std::max(1.f, std::floor(H * 0.0048f));
+    infoPx = std::max(1.f, std::floor(H * 0.0039f));
     for (int i = 0; i < NUM_WORLDS; ++i) {
         if (!slotInfo[i].exists) continue;
         namePx = std::min(namePx, fitPx(worldName(i).c_str(), tw, namePx));
@@ -2716,7 +2850,7 @@ std::string Game::worldInfoLine(int i) const {
     const SlotInfo& si = slotInfo[i];
     if (si.lastPlayed <= 0 && si.playSec <= 0.0) return lang::tr("NOCH NICHT GESPIELT");
     if (si.lastPlayed <= 0) return playText(si.playSec);
-    return dateText(si.lastPlayed) + "  -  " + playText(si.playSec);
+    return dateText(si.lastPlayed) + " - " + playText(si.playSec);
 }
 
 // ein Knopf der Weltliste; icons = Kopieren und Zahnrad zeigen (nicht in der Auswahl im Mehrspieler-Menü)
@@ -2726,62 +2860,44 @@ void Game::drawWorldRow(const MenuGeo& m, int i, bool icons) {
     const SlotInfo& si = slotInfo[i];
     float x, y, w, h; slotRect(m, i, x, y, w, h);
     float bx, by, bs; badgeRect(m, i, bx, by, bs);
-    if (si.exists) bevel(x, y, w, h, 0.19f, 0.19f, 0.22f, 0.95f);
-    else bevel(x, y, w, h, 0.14f, 0.14f, 0.16f, 0.80f);
-    // Nummer: vorhandene Welt grün, freier Platz grau mit Plus
-    if (si.exists) {
-        bevel(bx, by, bs, bs, 0.22f, 0.46f, 0.26f, 1.f);
+    uiBox(x, y, w, h, si.exists ? UB_PANEL : UB_OFF);
+    if (si.exists) {  // Nummer: die zuletzt gespielte Welt orange, die anderen violett; rechts schließt das Feld gerade ab
+        int last = -1;
+        for (int k = 0; k < NUM_WORLDS; ++k) if (slotInfo[k].exists && (last < 0 || slotInfo[k].lastPlayed > slotInfo[last].lastPlayed)) last = k;
+        const int st = i == last ? UB_SEL : UB_ACC;
+        uiBox(bx, by, bs, bs, st);
+        const float n = std::ceil(H * 0.0148f);
+        const float* c = i == last ? UC::ORANGE : UC::VIOLET;
+        rect(std::floor(bx + bs + 0.5f) - n, std::floor(by + 0.5f), n, std::floor(bs + 0.5f), c[0], c[1], c[2], 1.f);
         char nb[8]; std::snprintf(nb, sizeof nb, "%d", i + 1);
-        const float np = fitPx(nb, bs * 0.7f, std::floor(bs * 0.075f));
-        drawTextShadowC(nb, bx + bs * 0.5f, by + (bs - 7.f * np) * 0.5f, np, 1.f, 1.f, 1.f);
-    } else {
-        bevel(bx, by, bs, bs, 0.27f, 0.27f, 0.30f, 1.f);
-        const float c = bs * 0.5f, d = bs * 0.22f, th = std::max(2.f, bs * 0.08f);
-        line(bx + c - d, by + c, bx + c + d, by + c, th, 0.75f, 0.75f, 0.78f, 1.f);
-        line(bx + c, by + c - d, bx + c, by + c + d, th, 0.75f, 0.75f, 0.78f, 1.f);
-    }
-    const float tx = bx + bs + H * 0.022f;
+        const float np = fitPx(nb, bs * 0.7f, std::floor(bs * 0.055f));
+        uiLabelC(nb, bx + bs * 0.5f, std::floor(by + (bs - 7.f * np) * 0.5f), np, st);
+    } else uiIcon(UI_PLUS, bx + bs * 0.5f, by + bs * 0.5f, bs * 0.034f, UC::LILAC);
+    const float tx = bx + bs + H * 0.034f;
     if (si.exists) {
         const std::string nm = worldName(i);
-        const float gapL = std::max(H * 0.012f, (h - 7.f * namePx - 7.f * infoPx) * 0.22f);
+        const float gapL = std::max(H * 0.012f, (h - 7.f * namePx - 7.f * infoPx) * 0.24f);
         const float top = y + (h - (7.f * namePx + gapL + 7.f * infoPx)) * 0.5f;
-        drawTextShadow(nm.c_str(), tx, top, namePx, 0.95f, 0.95f, 0.97f);
-        drawText(worldInfoLine(i).c_str(), tx, top + 7.f * namePx + gapL, infoPx, 0.70f, 0.70f, 0.76f, 1.f);
+        drawText(nm.c_str(), tx, top, namePx, UC::CREAM[0], UC::CREAM[1], UC::CREAM[2], 1.f);
+        drawText(worldInfoLine(i).c_str(), tx, top + 7.f * namePx + gapL, infoPx, 0.79f, 0.75f, 0.88f, 1.f);
     } else {
         const char* e = icons ? "NEUE WELT" : "LEER";  // in der Auswahl im Mehrspieler-Menü lässt sich dort nichts öffnen
-        drawText(e, tx, y + (h - 7.f * namePx) * 0.5f, namePx, 0.62f, 0.62f, 0.66f, 1.f);
+        drawText(e, tx, y + (h - 7.f * namePx) * 0.5f, namePx, 0.79f, 0.75f, 0.88f, 1.f);
     }
     if (!icons || !si.exists) return;
-    float gx, gy;  // Zahnrad: Einstellungen der Welt
+    float gx, gy, kx, ky;  // Zahnrad: Einstellungen der Welt; daneben Kopieren
     gearRect(m, i, gx, gy);
-    bevel(gx, gy, m.ds, m.ds, 0.36f, 0.36f, 0.40f, 1.f);
-    const float c = m.ds * 0.5f, gcx = gx + c, gcy = gy + c, r0 = m.ds * 0.20f, r1 = m.ds * 0.33f;
-    for (int k = 0; k < 8; ++k) {  // 8 Zähne
-        const float a = k * 0.7853982f;
-        line(gcx + std::cos(a) * r0, gcy + std::sin(a) * r0, gcx + std::cos(a) * r1, gcy + std::sin(a) * r1, m.ds * 0.11f, 1, 1, 1, 0.95f);
-    }
-    circle(gcx, gcy, m.ds * 0.24f, 1, 1, 1, 0.95f);
-    circle(gcx, gcy, m.ds * 0.10f, 0.36f, 0.36f, 0.40f, 1.f);  // Loch in der Mitte
-    float kx, ky;  // Kopieren: zwei versetzte Blätter
     copyRect(m, i, kx, ky);
-    bevel(kx, ky, m.ds, m.ds, 0.36f, 0.36f, 0.40f, 1.f);
-    const float pw = m.ds * 0.36f, ph = m.ds * 0.44f, lt = std::max(2.f, m.ds * 0.07f);
-    auto sheet = [&](float sx, float sy, bool fill) {
-        if (fill) rect(sx, sy, pw, ph, 0.36f, 0.36f, 0.40f, 1.f);
-        line(sx, sy, sx + pw, sy, lt, 1, 1, 1, 0.95f); line(sx + pw, sy, sx + pw, sy + ph, lt, 1, 1, 1, 0.95f);
-        line(sx + pw, sy + ph, sx, sy + ph, lt, 1, 1, 1, 0.95f); line(sx, sy + ph, sx, sy, lt, 1, 1, 1, 0.95f);
-    };
-    sheet(kx + m.ds * 0.22f, ky + m.ds * 0.18f, false);
-    sheet(kx + m.ds * 0.40f, ky + m.ds * 0.36f, true);
+    uiIcon(UI_GEAR, gx + m.ds * 0.5f, gy + m.ds * 0.5f, H * 0.0047f, UC::LILAC);
+    uiIcon(UI_COPY, kx + m.ds * 0.5f, ky + m.ds * 0.5f, H * 0.0047f, UC::LILAC);
 }
 
 // ----- Weltenauswahl (bis 1.67 das Startmenü selbst) -----
 void Game::drawWorlds() {
     const MenuGeo m = menuGeo();
-    drawTitle(H * 0.035f, std::max(2.f, std::floor(m.titlePx * 0.55f)));
     drawBackArrow();
-    const float hp0 = std::floor(H * 0.0085f);
-    drawTextShadowC("EINZELSPIELER", W * 0.5f, H * 0.17f, fitPx("EINZELSPIELER", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);  // ab 2.03 (vorher WELTEN)
+    float ix, iy, iw, ih; importBtnRect(ix, iy, iw, ih);
+    uiHeading("EINZELSPIELER", W - 2.f * (W - ix) - H * 0.04f);
     pollWorldXfer();  // ab 2.06
     if (kWorldFiles) drawImportBtn();  // ab 2.18 nicht auf der Xbox
     if (armedSlot >= 0 && now() - armedT > 4.0) armedSlot = -1;
@@ -2793,24 +2909,13 @@ void Game::drawWorlds() {
 // Knopf IMPORTIEREN oben rechts in der Weltenauswahl (wie der Pfeil oben links)
 void Game::importBtnRect(float& x, float& y, float& w, float& h) const {
     float ax, ay, as; backArrowRect(ax, ay, as);
-    h = as; w = std::min(H * 0.50f, W * 0.30f); x = W - ax - w; y = ay;
+    h = as; w = std::min(H * 0.352f, W * 0.26f); x = W - ax - w; y = ay;
 }
 
 void Game::drawImportBtn() {
     float x, y, w, h; importBtnRect(x, y, w, h);
     const bool can = freeWorldSlot() >= 0 && !xferMode;
-    if (can) bevel(x, y, w, h, 0.42f, 0.42f, 0.45f, 1.f); else bevel(x, y, w, h, 0.28f, 0.28f, 0.30f, 1.f);
-    const float c = can ? 1.f : 0.6f;
-    const float ah = h * 0.42f, ax = x + h * 0.32f, ay = y + (h - ah) * 0.5f, th = std::max(2.f, h * 0.07f);
-    // Pfeil nach unten in eine Schale (hereinholen)
-    line(ax + ah * 0.5f, ay, ax + ah * 0.5f, ay + ah * 0.72f, th, c, c, c, 1.f);
-    line(ax + ah * 0.2f, ay + ah * 0.45f, ax + ah * 0.5f, ay + ah * 0.75f, th, c, c, c, 1.f);
-    line(ax + ah * 0.8f, ay + ah * 0.45f, ax + ah * 0.5f, ay + ah * 0.75f, th, c, c, c, 1.f);
-    line(ax, ay + ah, ax + ah, ay + ah, th, c, c, c, 1.f);
-    const char* lb = "IMPORTIEREN";
-    const float tx0 = ax + ah + h * 0.18f, tw = x + w - tx0 - h * 0.18f;
-    const float tp = fitPx(lb, tw, std::floor(H * 0.0072f));
-    drawTextShadowC(lb, tx0 + tw * 0.5f, y + (h - 7 * tp) * 0.5f, tp, c, c, c);
+    uiButton(x, y, w, h, "IMPORTIEREN", fitPx(lang::tr("IMPORTIEREN"), w * 0.84f, std::floor(H * 0.0039f)), can ? UB_PANEL : UB_OFF);
 }
 
 void Game::worldsTap(float x, float y) {
@@ -2849,10 +2954,7 @@ void Game::worldsTap(float x, float y) {
 
 // ----- Statistik-Bildschirm (ab 1.60): alle Welten zusammen, zwei Spalten -----
 void Game::drawStats() {
-    const MenuGeo m = menuGeo();
-    drawTitle(H * 0.035f, std::max(2.f, std::floor(m.titlePx * 0.55f)));
-    const float hp0 = std::floor(H * 0.0085f);
-    drawTextShadowC("STATISTIKEN", W * 0.5f, H * 0.125f, fitPx("STATISTIKEN", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);
+    uiHeading("STATISTIKEN");
     static const char* MOBN[MOB_COUNT] = {"SKORPION", "PINGUIN", "WILDSCHWEIN", "MAGMAKROKODIL", "GRUFTSCHREITER", "RUBINFUCHS", "KRABBE", "AZURLUCHS", "GEIST", "GOLDADLER", "QUALLE", "MUMIE", "TROLL", "YETI", "SPINNE", "SPINNENKOENIGIN", "BASALTKOLOSS", "GLIMMAUGE", "BASALTKOENIG", "SALZKRABBE", "FUCHS", "ORCA", "SCHNEEFUCHS"};
     struct Row { std::string k, v; };
     std::vector<Row> L, R;
@@ -2882,23 +2984,31 @@ void Game::drawStats() {
     const size_t headRow = R.size();
     R.push_back({lang::tr("BESIEGTE MOBS"), std::to_string(stats.totalKills())});
     for (int i = 0; i < MOB_COUNT; ++i) R.push_back({lang::tr(MOBN[i]), std::to_string(stats.kills[i])});
-    const float pw = std::min(W * 0.92f, H * 2.0f), x0 = (W - pw) * 0.5f, colW = pw * 0.5f - H * 0.02f;
-    const float top = H * 0.235f, rowH = std::min(H * 0.050f, (H * 0.960f - top) / float(std::max(L.size(), R.size())));  // ab 1.68 bis fast unten (ZURÜCK ist jetzt der Pfeil oben links)
-    float px = std::floor(H * 0.0058f);
-    for (const auto* col : {&L, &R}) for (const Row& r : *col) px = std::min(px, fitPx((r.k + "  " + r.v).c_str(), colW * 0.98f, px));
-    for (int c = 0; c < 2; ++c) {
-        const auto& col = c == 0 ? L : R;
-        const float cx0 = x0 + c * (pw * 0.5f + H * 0.02f);
-        for (size_t i = 0; i < col.size(); ++i) {
-            const float y = top + float(i) * rowH;
-            if (i % 2 == 0) rect(cx0 - H * 0.01f, y - H * 0.006f, colW + H * 0.02f, rowH, 0.f, 0.f, 0.f, 0.18f);  // leichte Streifen auf dem Menü-Hintergrund
-            const bool head = c == 1 && i == headRow;
-            const float ty = y + (rowH - 7 * px) * 0.35f, vx = cx0 + colW - textW(col[i].v.c_str(), px), sh = std::max(1.f, px * 0.6f);
-            drawText(col[i].k.c_str(), cx0 + sh, ty + sh, px, 0.f, 0.f, 0.f, 0.8f);  // Schatten (lesbar auf dem Stein)
-            drawText(col[i].v.c_str(), vx + sh, ty + sh, px, 0.f, 0.f, 0.f, 0.8f);
-            drawText(col[i].k.c_str(), cx0, y + (rowH - 7 * px) * 0.35f, px, head ? 1.f : 0.80f, head ? 0.85f : 0.80f, head ? 0.45f : 0.84f, 1.f);
-            drawText(col[i].v.c_str(), cx0 + colW - textW(col[i].v.c_str(), px), y + (rowH - 7 * px) * 0.35f, px, 1.f, 1.f, 1.f, 1.f);
+    // ab 2.34 drei Spalten (bis 2.33 zwei: die 27 Zeilen rechts lagen übereinander): links Allgemeines und Schaden, daneben die Mobs
+    std::vector<Row> col[3];
+    col[0] = L;
+    for (size_t i = 0; i < headRow; ++i) col[0].push_back(R[i]);
+    const size_t half = headRow + 1 + size_t(MOB_COUNT + 1) / 2;
+    for (size_t i = headRow; i < R.size(); ++i) col[i < half ? 1 : 2].push_back(R[i]);
+    size_t rows = 0;
+    for (const auto& c : col) rows = std::max(rows, c.size());
+    const float all = std::min(W * 0.92f, H * 2.1f), gap = H * 0.025f, pad = H * 0.028f, top = H * 0.185f, rowH = std::min(H * 0.050f, (H * 0.940f - top - 2.f * pad) / float(rows));
+    const float cw[3] = {(all - 2.f * gap) * 0.40f, (all - 2.f * gap) * 0.30f, (all - 2.f * gap) * 0.30f};
+    float px = std::min(std::floor(H * 0.0048f), std::floor(rowH / 9.f));
+    for (int c = 0; c < 3; ++c) for (const Row& r : col[c]) px = std::min(px, fitPx((r.k + "  " + r.v).c_str(), cw[c] - 2.f * pad, px));
+    px = std::max(1.f, px);
+    float x0 = (W - all) * 0.5f;
+    for (int c = 0; c < 3; ++c) {
+        uiBox(x0, top, cw[c], float(rows) * rowH + 2.f * pad, UB_PANEL);
+        for (size_t i = 0; i < col[c].size(); ++i) {
+            const Row& r = col[c][i];
+            const float y = top + pad + float(i) * rowH, ty = std::floor(y + (rowH - 7.f * px) * 0.5f);
+            if (i % 2 == 0) rect(x0 + pad * 0.5f, y, cw[c] - pad, rowH, 0.224f, 0.180f, 0.333f, 0.55f);  // leichte Streifen
+            const float* k = c == 1 && i == 0 ? UC::ORANGE : UC::LILAC;
+            drawText(r.k.c_str(), x0 + pad, ty, px, k[0], k[1], k[2], 1.f);
+            drawText(r.v.c_str(), x0 + cw[c] - pad - textW(r.v.c_str(), px), ty, px, UC::CREAM[0], UC::CREAM[1], UC::CREAM[2], 1.f);
         }
+        x0 += cw[c] + gap;
     }
     drawBackArrow();  // ab 1.68 statt des Knopfs ZURÜCK unten
 }
@@ -3045,7 +3155,7 @@ void Game::drawZoomButtons(const SkinEdGeo& g) {
         const float x = g.zX, y = g.zY + k * (s + g.zGap);
         const bool on = k == 2 && skinPanMode, en = k == 0 ? skinZoom < SKIN_ZOOM_MAX : (k == 1 ? skinZoom > 1 : skinZoom > 1);
         slotBox(x, y, s, on, en);
-        if (on) rect(x + 2 * uiPx(), y + 2 * uiPx(), s - 4 * uiPx(), s - 4 * uiPx(), 0.25f, 0.45f, 0.70f, 0.85f);
+        if (on) uiBox(x, y, s, s, UB_SEL);
         const float cx = x + s * 0.5f, cy = y + s * 0.5f, a = s * 0.26f, t = s * 0.09f;
         const float c = en ? 0.95f : 0.45f;
         if (k < 2) {
@@ -3068,28 +3178,22 @@ void Game::drawZoomButtons(const SkinEdGeo& g) {
 }
 
 void Game::skinButton(float x, float y, float w, float h, const char* label, bool on, bool enabled, int color, float px) {
-    if (!enabled) bevel(x, y, w, h, 0.26f, 0.26f, 0.28f, 1.f);
-    else if (color == 1) bevel(x, y, w, h, 0.20f, 0.50f, 0.24f, 1.f);            // grün
-    else if (color == 2) bevel(x, y, w, h, 0.55f, 0.24f, 0.22f, 1.f);            // rot
-    else if (on) bevel(x, y, w, h, 0.25f, 0.45f, 0.70f, 1.f);                   // gewählt: blau
-    else bevel(x, y, w, h, 0.42f, 0.42f, 0.45f, 1.f);
     const float tp = px > 0.f ? px : fitPx(label, w * 0.86f, std::floor(H * 0.0062f));  // px: gemeinsame Schriftgröße einer Knopfgruppe
-    drawTextShadowC(label, x + w * 0.5f, y + (h - 7 * tp) * 0.5f, tp, enabled ? 1.f : 0.6f, enabled ? 1.f : 0.6f, enabled ? 1.f : 0.62f);
+    uiButton(x, y, w, h, label, tp, !enabled ? UB_OFF : color == 2 ? UB_RED : (color == 1 || on) ? UB_SEL : UB_PANEL);  // color: 1 Hauptknopf, 2 löschen
 }
 
 void Game::drawSkins() {
     drawBackArrow();
     if (skinEditing) { drawSkinEditor(); return; }
     const SkinOvGeo g = skinOvGeo();
-    const float tp = std::floor(H * 0.011f);
-    drawTextShadowC("SKINS", W * 0.5f, H * 0.04f, tp, 1.f, 0.85f, 0.45f);
+    uiHeading("SKINS");
     // große Vorschau des gewählten Skins von vorn und hinten
     const skins::Skin& sel = skinOf(skinSel);
     drawSkinView(sel, skins::V_FRONT, g.pvX, g.pvY, g.pvP, false);
     drawSkinView(sel, skins::V_BACK, g.pvX + 18 * g.pvP, g.pvY, g.pvP, false);
     const float lp = std::floor(H * 0.0050f);
-    drawTextShadowC("VORNE", g.pvX + 7 * g.pvP, g.pvY + 33 * g.pvP, lp, 0.85f, 0.85f, 0.9f);
-    drawTextShadowC("HINTEN", g.pvX + 25 * g.pvP, g.pvY + 33 * g.pvP, lp, 0.85f, 0.85f, 0.9f);
+    drawTextShadowC("VORNE", g.pvX + 7 * g.pvP, g.pvY + 33 * g.pvP, lp, 0.79f, 0.75f, 0.88f);
+    drawTextShadowC("HINTEN", g.pvX + 25 * g.pvP, g.pvY + 33 * g.pvP, lp, 0.79f, 0.75f, 0.88f);
     // Plätze: Standard und 8 eigene
     for (int i = 0; i < 9; ++i) {
         float x, y;
@@ -3097,25 +3201,24 @@ void Game::drawSkins() {
         const int slot = i - 1;
         const bool used = slot < 0 || skinStore.used[slot];
         const bool chosen = slot == skinSel, active = slot == skinStore.active;
-        if (chosen) rect(x - 4 * uiPx(), y - 4 * uiPx(), g.cs + 8 * uiPx(), g.cs + 8 * uiPx(), 0.95f, 0.80f, 0.30f, 1.f);
+        if (chosen) uiBox(x - 4 * uiPx(), y - 4 * uiPx(), g.cs + 8 * uiPx(), g.cs + 8 * uiPx(), UB_SEL);
         panelBox(x, y, g.cs, g.cs, 0.95f);
         const float p = std::floor(g.cs * 0.72f / 32.f);
         if (used) drawSkinView(skinOf(slot), skins::V_FRONT, x + (g.cs - 14 * p) * 0.5f, y + g.cs * 0.06f, p, false);
         else {  // freier Platz: ein Plus
             const float a = g.cs * 0.20f, t = g.cs * 0.055f, cx = x + g.cs * 0.5f, cy = y + g.cs * 0.40f;
-            rect(cx - a, cy - t * 0.5f, 2 * a, t, 0.55f, 0.55f, 0.60f, 1.f);
-            rect(cx - t * 0.5f, cy - a, t, 2 * a, 0.55f, 0.55f, 0.60f, 1.f);
+            (void)a; uiIcon(UI_PLUS, cx, cy, t, UC::LILAC);
         }
         char nm[24];
         if (slot < 0) std::snprintf(nm, sizeof nm, "%s", lang::tr("STANDARD"));
         else if (used) std::snprintf(nm, sizeof nm, lang::tr("SKIN %d"), slot + 1);
         else std::snprintf(nm, sizeof nm, "%s", lang::tr("FREI"));
         const float np = fitPx(nm, g.cs * 0.9f, std::floor(H * 0.0042f));
-        drawTextShadowC(nm, x + g.cs * 0.5f, y + g.cs - 7 * np - g.cs * 0.05f, np, active ? 0.55f : 0.9f, active ? 0.95f : 0.9f, active ? 0.55f : 0.92f);
+        drawTextShadowC(nm, x + g.cs * 0.5f, y + g.cs - 7 * np - g.cs * 0.05f, np, active ? 1.f : 0.79f, active ? 0.62f : 0.75f, active ? 0.43f : 0.88f);
         if (active) {  // im Spiel benutzt: grüner Haken oben rechts
             const float d = g.cs * 0.16f, cx = x + g.cs - d * 0.8f, cy = y + d * 0.8f, th = d * 0.22f;
-            line(cx - d * 0.45f, cy, cx - d * 0.1f, cy + d * 0.35f, th, 0.35f, 0.95f, 0.40f, 1.f);
-            line(cx - d * 0.1f, cy + d * 0.35f, cx + d * 0.5f, cy - d * 0.35f, th, 0.35f, 0.95f, 0.40f, 1.f);
+            line(cx - d * 0.45f, cy, cx - d * 0.1f, cy + d * 0.35f, th, 1.f, 0.62f, 0.43f, 1.f);
+            line(cx - d * 0.1f, cy + d * 0.35f, cx + d * 0.5f, cy - d * 0.35f, th, 1.f, 0.62f, 0.43f, 1.f);
         }
     }
     const bool selUsed = skinSel < 0 || skinStore.used[skinSel];
@@ -3636,11 +3739,9 @@ void Game::drawHandbook() {
     const HbGeo g = hbGeo();
     drawBackArrow();
     const float tabPx = stablePx([&](std::vector<std::string>& o) { for (int c = 0; c < HB_CATS; ++c) o.push_back(lang::tr(hbCatName(c))); },
-                                 g.tabW * 0.82f, std::floor(H * 0.0072f));
+                                 g.tabW * 0.82f, std::floor(H * 0.0048f));
     for (int c = 0; c < HB_CATS; ++c) {
-        if (c == hbCat) bevel(g.tabX[c], g.tabY, g.tabW, g.tabH, 0.20f, 0.50f, 0.24f, 1.f);
-        else bevel(g.tabX[c], g.tabY, g.tabW, g.tabH, 0.36f, 0.36f, 0.39f, 1.f);
-        drawTextShadowC(hbCatName(c), g.tabX[c] + g.tabW * 0.5f, g.tabY + (g.tabH - 7 * tabPx) * 0.5f, tabPx, 1.f, 1.f, 1.f);
+        uiButton(g.tabX[c], g.tabY, g.tabW, g.tabH, hbCatName(c), tabPx, c == hbCat ? UB_SEL : UB_PANEL);
     }
     const std::vector<HbItem> L = hbList(hbCat);
     const int pages = std::max(1, (int(L.size()) + HB_ROWS - 1) / HB_ROWS);
@@ -3648,41 +3749,38 @@ void Game::drawHandbook() {
     hbSel = std::max(0, std::min(int(L.size()) - 1, hbSel));
     // Liste
     panelBox(g.lx - H * 0.01f, g.ly - H * 0.01f, g.lw + H * 0.02f, g.navY - g.ly + H * 0.005f);
-    float rowPx = std::max(1.f, std::floor(H * 0.0052f));
+    float rowPx = std::max(1.f, std::floor(H * 0.0048f));
+    for (int k = 0; k < HB_ROWS && hbPage * HB_ROWS + k < int(L.size()); ++k)  // ab 2.34 auf der Seite alle gleich groß
+        rowPx = std::min(rowPx, fitPx(L[size_t(hbPage * HB_ROWS + k)].title.c_str(), g.lw - g.rowH * 0.86f - H * 0.03f, rowPx));
     for (int k = 0; k < HB_ROWS; ++k) {
         const int i = hbPage * HB_ROWS + k;
         if (i >= int(L.size())) break;
         const float y = g.ly + float(k) * g.rowH;
-        if (i == hbSel) rect(g.lx, y, g.lw, g.rowH - H * 0.006f, 0.30f, 0.42f, 0.62f, 0.85f);
-        else if (k % 2 == 0) rect(g.lx, y, g.lw, g.rowH - H * 0.006f, 1.f, 1.f, 1.f, 0.04f);
+        if (i == hbSel) uiBox(g.lx, y, g.lw, g.rowH - H * 0.006f, UB_SEL);
+        else if (k % 2 == 0) uiBox(g.lx, y, g.lw, g.rowH - H * 0.006f, UB_SLOT, 0.55f);
         const float is = g.rowH * 0.86f;
         hbIcon(L[size_t(i)], g.lx + H * 0.006f, y + (g.rowH - H * 0.006f - is) * 0.5f, is);
         const float tx = g.lx + is + H * 0.02f;
         const float tp = fitPx(L[size_t(i)].title.c_str(), g.lx + g.lw - tx - H * 0.01f, rowPx);
-        drawText(L[size_t(i)].title.c_str(), tx, y + (g.rowH - H * 0.006f - 7 * tp) * 0.5f, tp, 1.f, 1.f, 1.f, 1.f);
+        const float* tc = i == hbSel ? UC::INK : UC::CREAM;
+        drawText(L[size_t(i)].title.c_str(), tx, y + (g.rowH - H * 0.006f - 7 * tp) * 0.5f, tp, tc[0], tc[1], tc[2], 1.f);
     }
     // Blättern in der Liste
-    auto arrowBtn = [&](float x, float y, float s, bool left, bool enabled) {
-        slotBox(x, y, s, false, enabled, enabled ? 1.f : 0.45f);
-        const float cx = x + s * 0.5f, cy = y + s * 0.5f, a = s * 0.18f, th = s * 0.10f, sg = left ? -1.f : 1.f;
-        const float c = enabled ? 0.95f : 0.5f;
-        line(cx + sg * a, cy, cx - sg * a * 0.4f, cy - a * 1.2f, th, c, c, c, 1.f);
-        line(cx + sg * a, cy, cx - sg * a * 0.4f, cy + a * 1.2f, th, c, c, c, 1.f);
-    };
+    auto arrowBtn = [&](float x, float y, float s, bool left, bool enabled) { uiArrowBtn(x, y, s, left, enabled); };
     arrowBtn(g.prevX, g.navY, g.navS, true, hbPage > 0);
     arrowBtn(g.nextX, g.navY, g.navS, false, hbPage < pages - 1);
     char pb[32];
     std::snprintf(pb, sizeof pb, "%d / %d", hbPage + 1, pages);
     const float pp = std::max(1.f, std::floor(H * 0.0050f));
-    drawTextShadowC(pb, g.lx + g.lw * 0.5f, g.navY + (g.navS - 7 * pp) * 0.5f, pp, 0.85f, 0.85f, 0.88f);
+    drawTextShadowC(pb, g.lx + g.lw * 0.5f, g.navY + (g.navS - 7 * pp) * 0.5f, pp, 0.79f, 0.75f, 0.88f);
     // Text rechts
     panelBox(g.px, g.py, g.pw, g.ph);
     if (L.empty()) return;
     const HbItem& h = L[size_t(hbSel)];
     const float pad = H * 0.03f, bigS = H * 0.11f;
     hbIcon(h, g.px + pad, g.py + pad, bigS);
-    const float titlePx = fitPx(h.title.c_str(), g.pw - bigS - 3.f * pad, std::floor(H * 0.0080f));
-    drawTextShadowC(h.title.c_str(), g.px + pad + bigS + pad + (g.pw - bigS - 3.f * pad) * 0.5f, g.py + pad + (bigS - 7 * titlePx) * 0.5f, titlePx, 1.f, 0.85f, 0.45f);
+    const float titlePx = fitPx(h.title.c_str(), g.pw - bigS - 3.f * pad, std::floor(H * 0.0066f));
+    drawTextShadowC(h.title.c_str(), g.px + pad + bigS + pad + (g.pw - bigS - 3.f * pad) * 0.5f, g.py + pad + (bigS - 7 * titlePx) * 0.5f, titlePx, 1.f, 0.96f, 0.91f);
     if (h.recipe) {  // Rezept als Gitter mit Pfeil und Ergebnis
         const Recipe* r = hbRecipe(h.item, h.dmg);
         const float cs = H * 0.068f, gx = g.px + pad, gy = g.py + pad + bigS + H * 0.02f;
@@ -3696,13 +3794,13 @@ void Game::drawHandbook() {
             drawStack(Stack{ing[k].t, uint8_t(ing[k].n), ing[k].d}, x + 1, y + 1, cs - 2);
         }
         const float ax = gx + 3.f * cs + H * 0.02f, ay = gy + cs * 1.5f, aw = cs * 0.9f, th = cs * 0.12f;
-        rect(ax, ay - th * 0.5f, aw, th, 0.85f, 0.85f, 0.88f, 1.f);
-        line(ax + aw, ay, ax + aw - cs * 0.28f, ay - cs * 0.25f, th, 0.85f, 0.85f, 0.88f, 1.f);
-        line(ax + aw, ay, ax + aw - cs * 0.28f, ay + cs * 0.25f, th, 0.85f, 0.85f, 0.88f, 1.f);
+        rect(ax, ay - th * 0.5f, aw, th, 0.79f, 0.75f, 0.88f, 1.f);
+        line(ax + aw, ay, ax + aw - cs * 0.28f, ay - cs * 0.25f, th, 0.79f, 0.75f, 0.88f, 1.f);
+        line(ax + aw, ay, ax + aw - cs * 0.28f, ay + cs * 0.25f, th, 0.79f, 0.75f, 0.88f, 1.f);
         const float ox = ax + aw + H * 0.02f, oy = gy + cs;
         slotBox(ox, oy, cs);
         drawStack(Stack{r->out, r->n, r->outDmg}, ox, oy, cs);
-        if (r->n > 1) { char nb[8]; std::snprintf(nb, sizeof nb, "%d", int(r->n)); drawText(nb, ox + cs + H * 0.012f, oy + cs * 0.5f - 3.5f * pp, pp, 1.f, 1.f, 1.f, 1.f); }
+        if (r->n > 1) { char nb[8]; std::snprintf(nb, sizeof nb, "%d", int(r->n)); drawText(nb, ox + cs + H * 0.012f, oy + cs * 0.5f - 3.5f * pp, pp, 1.f, 0.96f, 0.91f, 1.f); }
     }
     float tx, ty, px;
     int per;
@@ -3714,8 +3812,7 @@ void Game::drawHandbook() {
     for (int k = 0; k < per; ++k) {
         const size_t i = size_t(hbTextPage * per + k);
         if (i >= lines.size()) break;
-        drawText(lines[i].c_str(), tx + px * 0.6f, ty + float(k) * lineH + px * 0.6f, px, 0.f, 0.f, 0.f, 0.7f);
-        drawText(lines[i].c_str(), tx, ty + float(k) * lineH, px, 0.92f, 0.92f, 0.95f, 1.f);
+        drawText(lines[i].c_str(), tx, ty + float(k) * lineH, px, 0.79f, 0.75f, 0.88f, 1.f);
     }
     if (tpages > 1) {
         arrowBtn(g.tPrevX, g.py + g.ph - g.navS - H * 0.015f, g.navS, true, hbTextPage > 0);
@@ -3755,7 +3852,12 @@ const std::vector<int>& Game::tabSliders(int t) {
 const std::vector<int>& Game::tabToggles(int t) {
     // ab 2.19 RAYTRACING (15) unter GRAFIK neben SCHATTEN; dafür steht die FPS-ANZEIGE (3) jetzt unter ALLGEMEIN bei Uhr und
     // Koordinaten (GRAFIK bleibt bei zwei vollen Reihen)
-    static const std::vector<int> T[OPT_TABS] = {{1, 0, 4, 3, 2, 7, 11, 9}, {5, 6, 10, 12, 15, 21, 16}, {8}};  // ab 2.32 ohne SCHATTEN (13), AUTO-AUFLOESUNG (14) und den Reiter EFFEKTE; WOLKEN (21) unter GRAFIK  // ab 2.29 eigener Reiter EFFEKTE für GLUEHEN, FILMLOOK, LICHTFARBEN, NEBEL (in 2.28 als dritte Reihe unter GRAFIK), WOLKEN und WIND; GRAFIK hat wieder zwei volle Reihen  // ab 2.21 WELLEN unter GRAFIK, dafür die Leistungsanzeige unter ALLGEMEIN  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
+#if defined(DVH_UWP) || defined(DVH_MAC)
+#define TAB_GENERAL {1, 0, 4, 3, 2, 7, 11, 9}
+#else
+#define TAB_GENERAL {1, 0, 4, 3, 2, 7, 23, 11, 9}  // ab 2.34 VIBRATION (23) nur auf Mobilgeräten
+#endif
+    static const std::vector<int> T[OPT_TABS] = {TAB_GENERAL, {5, 6, 10, 12, 15, 21, 16}, {8}};  // ab 2.32 ohne SCHATTEN (13), AUTO-AUFLOESUNG (14) und den Reiter EFFEKTE; WOLKEN (21) unter GRAFIK  // ab 2.29 eigener Reiter EFFEKTE für GLUEHEN, FILMLOOK, LICHTFARBEN, NEBEL (in 2.28 als dritte Reihe unter GRAFIK), WOLKEN und WIND; GRAFIK hat wieder zwei volle Reihen  // ab 2.21 WELLEN unter GRAFIK, dafür die Leistungsanzeige unter ALLGEMEIN  // ab 2.11 Leistungsanzeige unter GRAFIK; ab 2.13 SCHATTEN
     return T[t];
 }
 
@@ -3812,7 +3914,7 @@ Game::OptGeo Game::optGeo() const {
 float Game::optLabelPx(const OptGeo& g) const {
     const float lp = stablePx([&](std::vector<std::string>& o) {  // größte Werte: längste Texte (in allen Rubriken gleich groß)
         for (int i = 0; i < OPT_SLIDERS; ++i) { const OptRange r = const_cast<Game*>(this)->optRange(i); o.push_back(fmt1(r.fmt, unsigned(r.hi))); }
-    }, g.w, std::floor(H * 0.0060f));
+    }, g.w, std::floor(H * 0.0048f));
     return g.k < 1.f ? std::max(1.f, std::floor(lp * g.k + 0.25f)) : lp;  // ab 1.85: engere Reihen, kleinere Schrift
 }
 
@@ -3893,13 +3995,14 @@ void Game::optToggleText(int i, const char*& name, const char*& value) const {
     else if (i == 20) { name = "NEBEL"; value = fxFogOn ? "AN" : "AUS"; }
     else if (i == 21) { name = "WOLKEN"; value = fxCloudsOn ? "REALISTISCH" : "NORMAL"; }  // ab 2.29
     else if (i == 22) { name = "WIND"; value = fxWindOn ? "AN" : "AUS"; }
+    else if (i == 23) { name = "VIBRATION"; value = vibrateOn ? "AN" : "AUS"; }  // ab 2.34
     else { name = "BLICK UMKEHREN"; value = invertLook ? "AN" : "AUS"; }
 }
 
 bool Game::optToggleOn(int i) const {
     switch (i) {
         case 0: return showCoords; case 1: return true; case 2: return autoJump; case 3: return showFps;
-        case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; case 13: return shadowsOn; case 14: return dynResOn; case 15: return rtOn; case 16: return wavesOn; case 17: return fxGlowOn; case 18: return fxFilmOn; case 19: return fxLightOn; case 20: return fxFogOn; case 21: return fxCloudsOn; case 22: return fxWindOn; default: return invertLook;
+        case 4: return showClock; case 5: return lowPerf; case 6: return texRotate; case 8: return musicAlways; case 9: return showPerf; case 10: return lodOn; case 11: return true; case 12: return contrastHigh; case 13: return shadowsOn; case 14: return dynResOn; case 15: return rtOn; case 16: return wavesOn; case 17: return fxGlowOn; case 18: return fxFilmOn; case 19: return fxLightOn; case 20: return fxFogOn; case 21: return fxCloudsOn; case 22: return fxWindOn; case 23: return vibrateOn; default: return invertLook;
     }
 }
 
@@ -3907,16 +4010,15 @@ void Game::drawOptions() {
     const OptGeo g = optGeo();
     drawBackArrow();
     if (g.quitW > 0.f) {  // ab 2.32 SPIEL VERLASSEN: speichert und führt ins Hauptmenü
-        bevel(g.quitX, g.quitY, g.quitW, g.quitH, 0.62f, 0.22f, 0.20f, 1.f);
-        const float qp = fitPx(lang::tr("SPIEL VERLASSEN"), g.quitW * 0.86f, std::floor(H * 0.0070f));
-        drawTextShadowC("SPIEL VERLASSEN", g.quitX + g.quitW * 0.5f, g.quitY + (g.quitH - 7.f * qp) * 0.5f, qp, 1.f, 1.f, 1.f);
+        const char* q = "SPIEL VERLASSEN";
+        const float qp = fitPx(lang::tr(q), g.quitW * 0.86f, std::floor(H * 0.0048f));
+        uiBox(g.quitX, g.quitY, g.quitW, g.quitH, UB_PANEL);
+        drawTextC(q, g.quitX + g.quitW * 0.5f, g.quitY + (g.quitH - 7.f * qp) * 0.5f, qp, UC::PINK[0], UC::PINK[1], UC::PINK[2], 1.f);
     }
     const float tabPx = stablePx([&](std::vector<std::string>& o) { for (int t = 0; t < OPT_TABS; ++t) o.push_back(lang::tr(optTabName(t))); },
-                                 g.tabW * 0.82f, std::floor(H * 0.0080f));
-    for (int t = 0; t < OPT_TABS; ++t) {  // Reiter: gewählter grün, die anderen grau
-        if (t == optTab) bevel(g.tabX[t], g.tabY, g.tabW, g.tabH, 0.20f, 0.50f, 0.24f, 1.f);
-        else bevel(g.tabX[t], g.tabY, g.tabW, g.tabH, 0.36f, 0.36f, 0.39f, 1.f);
-        drawTextShadowC(optTabName(t), g.tabX[t] + g.tabW * 0.5f, g.tabY + (g.tabH - 7 * tabPx) * 0.5f, tabPx, 1.f, 1.f, 1.f);
+                                 g.tabW * 0.82f, std::floor(H * 0.0048f));
+    for (int t = 0; t < OPT_TABS; ++t) {  // Reiter: gewählter orange, die anderen dunkel
+        uiButton(g.tabX[t], g.tabY, g.tabW, g.tabH, optTabName(t), tabPx, t == optTab ? UB_SEL : UB_PANEL);
     }
     const float lpS = optLabelPx(g);
     for (int i = 0; i < OPT_SLIDERS; ++i) {
@@ -3924,38 +4026,38 @@ void Game::drawOptions() {
         const OptRange r = optRange(i);
         char buf[64];
         std::snprintf(buf, sizeof buf, lang::tr(r.fmt), *r.v);
-        drawTextShadowC(buf, W * 0.5f, optLabelY(g, i, lpS), lpS, 1.f, 1.f, 1.f);  // ab 2.18 immer mit Abstand über dem Regler
+        drawTextShadowC(buf, W * 0.5f, optLabelY(g, i, lpS), lpS, 1.f, 0.96f, 0.91f);  // ab 2.18 immer mit Abstand über dem Regler
         float tx, tw, ty;
         optTrack(g, i, tx, tw, ty);
-        const float f = optFrac(i);
-        bevel(tx, ty + g.btn * 0.5f - g.trackH * 0.5f, tw, g.trackH, 0.12f, 0.12f, 0.13f, 1.f);
-        rect(tx + 3, ty + g.btn * 0.5f - g.trackH * 0.5f + 3, (tw - 6) * f, g.trackH - 6, 0.55f, 0.55f, 0.60f, 1.f);
-        const float kw = H * 0.035f * g.k;
-        bevel(tx + tw * f - kw * 0.5f, ty, kw, g.btn, 0.62f, 0.62f, 0.66f, 1.f);  // Schieber
-        const float bxm = g.x0, bxp = g.x0 + g.w - g.btn;
-        bevel(bxm, ty, g.btn, g.btn, 0.42f, 0.42f, 0.45f, 1.f);
-        bevel(bxp, ty, g.btn, g.btn, 0.42f, 0.42f, 0.45f, 1.f);
-        const float c = g.btn * 0.5f, d = g.btn * 0.22f, th = g.btn * 0.09f;
-        line(bxm + c - d, ty + c, bxm + c + d, ty + c, th, 1, 1, 1, 1.f);
-        line(bxp + c - d, ty + c, bxp + c + d, ty + c, th, 1, 1, 1, 1.f);
-        line(bxp + c, ty + c - d, bxp + c, ty + c + d, th, 1, 1, 1, 1.f);
+        const float f = optFrac(i), my = ty + g.btn * 0.5f;
+        // ab 2.34 Schiene dunkel, bis zum Schieber orange; der Schieber creme, die Knöpfe [-] und [+] dunkel
+        uiBox(tx, my - g.trackH * 0.5f, tw, g.trackH, UB_PANEL);
+        const float e = std::max(2.f, std::floor(g.trackH * 0.25f));
+        rect(tx + e, my - g.trackH * 0.5f + e, (tw - 2.f * e) * f, g.trackH - 2.f * e, UC::ORANGE[0], UC::ORANGE[1], UC::ORANGE[2], 1.f);
+        const float kw = H * 0.030f * g.k;
+        uiBoxC(tx + tw * f - kw * 0.5f, ty, kw, g.btn, UC::CREAM[0], UC::CREAM[1], UC::CREAM[2], 1.f);
+        const float bxm = g.x0, bxp = g.x0 + g.w - g.btn, ip = g.btn * 0.055f;
+        uiBox(bxm, ty, g.btn, g.btn, UB_PANEL);
+        uiBox(bxp, ty, g.btn, g.btn, UB_PANEL);
+        uiIcon(UI_MINUS, bxm + g.btn * 0.5f, my, ip, UC::ORANGE);
+        uiIcon(UI_PLUS, bxp + g.btn * 0.5f, my, ip, UC::ORANGE);
     }
     const float togPx = stablePx([&](std::vector<std::string>& o) {  // alle Namen und alle möglichen Werte
         for (const char* s : {"KOORDINATEN", "SPRACHE", "AUTO-SPRINGEN", "FPS-ANZEIGE", "UHR", "LEISTUNGSMODUS", "TEXTURDREHUNG", "BLICK UMKEHREN", "LEISTUNGSANZEIGE", "LOD", "SPIELERNAME", "AUTO-AUFLOESUNG", "KONTRAST", "SCHATTEN", "RAYTRACING", "WELLEN", "ULTRA", "HOCH", "MITTEL",
                               "GLUEHEN", "FILMLOOK", "LICHTFARBEN", "NEBEL", "WOLKEN", "WIND", "REALISTISCH",
                               "AN", "AUS", "DEUTSCH", "ENGLISCH", "MUSIK", "NORMAL", "IMMER"}) o.push_back(lang::tr(s));
-    }, g.togW * 0.88f, std::floor(H * 0.0072f));
+    }, g.togW * 0.88f, std::floor(H * 0.0048f));
     for (int i = 0; i < OPT_TOGGLES; ++i) {  // Schalter (ab 1.97 alle grau)
         if (!g.tVis[i]) continue;
         const bool on = optToggleOn(i);
         const float togY = g.togYs[i];
-        (void)on;  // ab 1.97 alle Schalter grau (vorher grün = an, Sprache blau); der Zustand steht in der unteren Zeile
-        bevel(g.togX[i], togY, g.togW, g.togH, 0.42f, 0.42f, 0.45f, 1.f);
+        uiBox(g.togX[i], togY, g.togW, g.togH, UB_PANEL);  // ab 2.34 der Zustand steht unten: an orange, aus creme
         const char *nm, *val;
         optToggleText(i, nm, val);
         const float tp = togPx, lineGap = tp * 3.f, top = togY + (g.togH - (14.f * tp + lineGap)) * 0.5f;
-        drawTextShadowC(nm, g.togX[i] + g.togW * 0.5f, top, tp, 0.85f, 0.85f, 0.88f);
-        drawTextShadowC(val, g.togX[i] + g.togW * 0.5f, top + 7.f * tp + lineGap, tp, 1.f, 1.f, 1.f);
+        drawTextC(nm, g.togX[i] + g.togW * 0.5f, top, tp, UC::LILAC[0], UC::LILAC[1], UC::LILAC[2], 1.f);
+        const float* vc = on && i != 1 && i != 11 ? UC::ORANGE : UC::CREAM;
+        drawTextC(val, g.togX[i] + g.togW * 0.5f, top + 7.f * tp + lineGap, tp, vc[0], vc[1], vc[2], 1.f);
     }
     if (kbOpen && kbFor == 3) {  // ab 2.03 Name im Mehrspieler
         rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.55f);
@@ -3970,6 +4072,7 @@ void Game::optionsTap(float x, float y) {
     auto in = [&](float rx, float ry, float rw, float rh) { return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh; };
     if (backArrowHit(x, y)) { leaveOptions(); return; }
     if (g.quitW > 0.f && in(g.quitX, g.quitY, g.quitW, g.quitH)) {  // ab 2.32 SPIEL VERLASSEN
+        fromPause = false;
         leaveOptions();       // zurück ins Spiel (speichert die Einstellungen) ...
         if (invOpen) closeInventory();
         pad.fsel = -1;
@@ -4005,6 +4108,7 @@ void Game::optionsTap(float x, float y) {
             else if (i == 20) fxFogOn = !fxFogOn;
             else if (i == 21) fxCloudsOn = !fxCloudsOn;  // ab 2.29
             else if (i == 22) fxWindOn = !fxWindOn;
+            else if (i == 23) { vibrateOn = !vibrateOn; haptic(HAPTIC_BREAK); }  // ab 2.34 (beim Einschalten gleich zu spüren)
             else if (i == 11) { kbFor = 3; kbText = playerName; kbOpen = true; pad.fsel = -1; sfx.playFx(FX_CLICK, 0.6f); return; }  // ab 2.03 Name
             else invertLook = !invertLook;  // ab 1.68
             saveOptions();
@@ -4031,7 +4135,7 @@ void Game::leaveOptions() {
     saveOptions();
     sfx.playFx(FX_CLICK, 0.6f);
     optDrag = -1;
-    if (optFromGame) { optFromGame = false; mode = Mode::PLAY; return; }
+    if (optFromGame) { optFromGame = false; mode = fromPause ? Mode::PAUSE : Mode::PLAY; fromPause = false; return; }
     mode = Mode::MENU;
 }
 
@@ -4041,18 +4145,17 @@ void Game::drawLoading() {
     char buf[64];
     if (travelLoad) std::snprintf(buf, sizeof buf, lang::tr("%s WIRD GELADEN"), lang::tr(travelLoad == 1 ? "SCHWEFELBRUCH" : "OBERWELT"));  // ab 1.85 Weltwechsel
     else std::snprintf(buf, sizeof buf, lang::tr(loadExisting ? "%s WIRD GELADEN" : "%s WIRD ERSTELLT"), worldName(curSlot).c_str());  // ab 1.68 mit Namen
-    drawTextShadowC(buf, W * 0.5f, H * 0.42f, fitPx(buf, W * 0.9f, std::floor(H * 0.011f)), 1.f, 1.f, 1.f);
+    drawTextShadowC(buf, W * 0.5f, H * 0.43f, fitPx(buf, W * 0.9f, std::floor(H * 0.0066f)), 1.f, 0.96f, 0.91f);
     std::snprintf(buf, sizeof buf, lang::tr("SEED: %u"), loadingSeed());
-    if (loadingSeed() != 0u || loadStage != -2) drawTextShadowC(buf, W * 0.5f, H * 0.53f, fitPx(buf, W * 0.9f, std::floor(H * 0.0075f)), 0.80f, 0.80f, 0.83f);
-    const float bw = std::min(W * 0.8f, H * 1.0f), bh = H * 0.055f, bx = (W - bw) * 0.5f, by = H * 0.65f, e = std::max(2.f, std::floor(H * 0.004f));
+    if (loadingSeed() != 0u || loadStage != -2) drawTextShadowC(buf, W * 0.5f, H * 0.52f, fitPx(buf, W * 0.9f, std::floor(H * 0.0048f)), 0.79f, 0.75f, 0.88f);
+    const float bw = std::min(W * 0.8f, H * 1.0f), bh = std::floor(H * 0.050f), bx = std::floor((W - bw) * 0.5f), by = std::floor(H * 0.64f), e = std::max(2.f, std::floor(H * 0.0055f));
     const float pr = std::max(0.f, std::min(1.f, loadProgress()));
-    bevel(bx, by, bw, bh, 0.12f, 0.12f, 0.13f, 1.f);
-    rect(bx + 2 * e, by + 2 * e, (bw - 4 * e) * pr, bh - 4 * e, 0.30f, 0.62f, 0.32f, 1.f);  // ab 1.47 grün, mit Prozent und Stufe
+    uiBox(bx, by, bw, bh, UB_PANEL);
+    rect(bx + 2 * e, by + 2 * e, (bw - 4 * e) * pr, bh - 4 * e, UC::ORANGE[0], UC::ORANGE[1], UC::ORANGE[2], 1.f);
+    // ab 2.34 Prozent und Stufe zusammen unter dem Balken
     std::snprintf(buf, sizeof buf, lang::tr("%d PROZENT"), int(pr * 100.f + 0.5f));
-    const float pp = std::floor(H * 0.0065f);
-    drawTextShadowC(buf, W * 0.5f, by + (bh - 7 * pp) * 0.5f, pp, 1.f, 1.f, 1.f);
-    const char* st = loadStageText();
-    drawTextShadowC(st, W * 0.5f, by + bh + H * 0.035f, fitPx(st, W * 0.9f, std::floor(H * 0.0060f)), 0.75f, 0.75f, 0.78f);
+    const std::string st = std::string(lang::tr(loadStageText())) + " - " + buf;
+    drawTextShadowC(st.c_str(), W * 0.5f, by + bh + H * 0.035f, fitPx(st.c_str(), W * 0.9f, std::floor(H * 0.0048f)), 0.79f, 0.75f, 0.88f);
 }
 
 void Game::beginUi() {
@@ -4079,7 +4182,7 @@ void Game::beginUi() {
 
 void Game::renderMenuContent() {
     if (mode == Mode::LOADING) drawLoading(); else if (mode == Mode::OPTIONS) drawOptions(); else if (mode == Mode::STATS) drawStats(); else if (mode == Mode::ACHIEVE) drawAch(); else if (mode == Mode::CREATE) drawCreate();
-    else if (mode == Mode::WORLDS) drawWorlds(); else if (mode == Mode::MULTI) drawMulti(); else if (mode == Mode::HANDBOOK) drawHandbook(); else if (mode == Mode::SKINS) drawSkins(); else drawMenu();
+    else if (mode == Mode::WORLDS) drawWorlds(); else if (mode == Mode::MULTI) drawMulti(); else if (mode == Mode::HANDBOOK) drawHandbook(); else if (mode == Mode::SKINS) drawSkins(); else if (mode == Mode::PAUSE) drawPause(); else drawMenu();
 }
 
 void Game::renderMenu() {
@@ -4150,6 +4253,63 @@ void Game::queryInsets() {
     vm->DetachCurrentThread();
 }
 
+// ab 2.34: kurze Vibration über den Systemdienst. Dienst und Effekte werden einmal geholt und behalten; ohne Motor, ohne Erlaubnis
+// oder nach einem Fehler bleibt es still. Als Spiel angemeldet (USAGE_GAME), damit die Systemeinstellung für Medien gilt.
+void Game::haptic(int kind) {
+    if (!vibrateOn || hapticState < 0) return;
+#if !defined(DVH_UWP) && !defined(DVH_MAC)
+    if (!app || !app->activity) return;
+    JNIEnv* env = nullptr;
+    JavaVM* vm = app->activity->vm;
+    if (!vm || vm->AttachCurrentThread(&env, nullptr) != 0 || !env) return;
+    auto bad = [&]() { if (env->ExceptionCheck()) { env->ExceptionClear(); return true; } return false; };
+    if (hapticState == 0) {
+        hapticState = -1;
+        jclass ac = env->GetObjectClass(app->activity->clazz);
+        jmethodID gs = ac ? env->GetMethodID(ac, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;") : nullptr;
+        jstring nm = (!bad() && gs) ? env->NewStringUTF("vibrator") : nullptr;
+        jobject vib = (!bad() && nm) ? env->CallObjectMethod(app->activity->clazz, gs, nm) : nullptr;
+        jclass vc = (!bad() && vib) ? env->FindClass("android/os/Vibrator") : nullptr;
+        jmethodID hv = (!bad() && vc) ? env->GetMethodID(vc, "hasVibrator", "()Z") : nullptr;
+        const bool motor = !bad() && hv && env->CallBooleanMethod(vib, hv);
+        jmethodID run = (!bad() && motor) ? env->GetMethodID(vc, "vibrate", "(Landroid/os/VibrationEffect;Landroid/media/AudioAttributes;)V") : nullptr;
+        jclass bc = (!bad() && run) ? env->FindClass("android/media/AudioAttributes$Builder") : nullptr;
+        jmethodID bi = (!bad() && bc) ? env->GetMethodID(bc, "<init>", "()V") : nullptr;
+        jmethodID su = (!bad() && bi) ? env->GetMethodID(bc, "setUsage", "(I)Landroid/media/AudioAttributes$Builder;") : nullptr;
+        jmethodID bb = (!bad() && su) ? env->GetMethodID(bc, "build", "()Landroid/media/AudioAttributes;") : nullptr;
+        jobject bo = (!bad() && bb) ? env->NewObject(bc, bi) : nullptr;
+        if (!bad() && bo) { env->CallObjectMethod(bo, su, jint(14)); bad(); }  // USAGE_GAME
+        jobject attr = bo ? env->CallObjectMethod(bo, bb) : nullptr;
+        jclass ec = (!bad() && attr) ? env->FindClass("android/os/VibrationEffect") : nullptr;
+        jobject fx[2] = {nullptr, nullptr};
+        if (!bad() && ec) {
+            if (app->activity->sdkVersion >= 29) {  // auf den Motor abgestimmte Effekte: EFFECT_TICK, EFFECT_CLICK
+                jmethodID cp = env->GetStaticMethodID(ec, "createPredefined", "(I)Landroid/os/VibrationEffect;");
+                if (!bad() && cp) for (int i = 0; i < 2; ++i) { fx[i] = env->CallStaticObjectMethod(ec, cp, jint(i == 0 ? 2 : 0)); if (bad()) fx[i] = nullptr; }
+            } else {
+                jmethodID os = env->GetStaticMethodID(ec, "createOneShot", "(JI)Landroid/os/VibrationEffect;");
+                if (!bad() && os) for (int i = 0; i < 2; ++i) { fx[i] = env->CallStaticObjectMethod(ec, os, jlong(i == 0 ? 10 : 25), jint(i == 0 ? 70 : 160)); if (bad()) fx[i] = nullptr; }
+            }
+        }
+        if (fx[0] && fx[1]) {
+            hapticVib = env->NewGlobalRef(vib);
+            hapticAttr = env->NewGlobalRef(attr);
+            for (int i = 0; i < 2; ++i) hapticFx[i] = env->NewGlobalRef(fx[i]);
+            hapticRun = run;
+            if (!bad() && hapticVib && hapticAttr && hapticFx[0] && hapticFx[1]) hapticState = 1;
+        }
+    }
+    if (hapticState == 1) {
+        env->CallVoidMethod(hapticVib, hapticRun, hapticFx[kind == HAPTIC_BREAK ? 1 : 0], hapticAttr);
+        if (bad()) hapticState = -1;
+    }
+    bad();
+    vm->DetachCurrentThread();
+#else
+    (void)kind;
+#endif
+}
+
 int Game::startBiomeId(int i) {
     static const int ID[NUM_START_BIOMES] = {-1, int(wgen::FOREST), int(wgen::SAVANNA), int(wgen::DESERT), int(wgen::RUBY_FOREST),
                                              int(wgen::AZURE_FOREST), int(wgen::RUST_WOOD), int(wgen::TUNDRA)};  // ab 1.89 Rosthain statt Ascheöde
@@ -4171,12 +4331,12 @@ const char* Game::startBiomeName(int id) {
 
 Game::CreateGeo Game::createGeo() const {  // ab 1.68 mit Namensfeld oben; ZURÜCK ist der Pfeil oben links
     CreateGeo g;
-    g.w = std::min(W * 0.92f, H * 1.75f); g.x = (W - g.w) * 0.5f; g.h = H * 0.072f;  // ab 1.97 ohne Hinweise darunter: etwas höher, enger gesetzt
+    g.w = std::min(W * 0.92f, H * 1.75f); g.x = (W - g.w) * 0.5f; g.h = H * 0.080f;  // ab 1.97 ohne Hinweise darunter: etwas höher, enger gesetzt
     const float gap = H * 0.04f;
     g.colW = (g.w - gap) * 0.5f; g.colX[0] = g.x; g.colX[1] = g.x + g.colW + gap;
-    g.nameY = H * 0.228f;
-    for (int r = 0; r < CREATE_ROWS; ++r) g.rowY[r] = H * (0.33f + 0.095f * float(r));  // ab 2.32 wieder fünf Zeilen (2.20 bis 2.31: sechs, 0,088)
-    g.btnW = H * 0.50f; g.btnY = H * 0.885f;
+    g.nameY = H * 0.195f;
+    for (int r = 0; r < CREATE_ROWS; ++r) g.rowY[r] = H * (0.31f + 0.102f * float(r));  // ab 2.32 wieder fünf Zeilen (2.20 bis 2.31: sechs, 0,088)
+    g.btnW = H * 0.50f; g.btnY = H * 0.865f;
     g.createX = (W - g.btnW) * 0.5f;
     g.exportX = g.deleteX = -1.f;
     if (createExisting && !kWorldFiles) {  // ab 2.18 Xbox: zwei Knöpfe, links LOESCHEN, rechts SPEICHERN
@@ -4235,9 +4395,18 @@ void Game::createCell(int c, int r, char* buf, size_t n, bool& on, bool& enabled
     }
 }
 
+// "NAME: WERT" mittig, Name in Flieder, Wert creme oder orange (hot); off = nicht änderbar
+void Game::uiPair(const char* t, float cx, float y, float px, bool hot, bool en) {
+    const char* c = std::strstr(t, ": ");
+    if (!c) { drawTextC(t, cx, y, px, UC::CREAM[0], UC::CREAM[1], UC::CREAM[2], en ? 1.f : 0.6f); return; }
+    const std::string a(t, size_t(c - t) + 1), b(c + 2);
+    const float x0 = std::floor(cx - textW(t, px) * 0.5f);
+    const float* v = hot ? UC::ORANGE : UC::CREAM;
+    drawText(a.c_str(), x0, y, px, UC::LILAC[0], UC::LILAC[1], UC::LILAC[2], en ? 1.f : 0.6f);
+    drawText(b.c_str(), x0 + float(a.size() + 1) * 6.f * px, y, px, v[0], v[1], v[2], en ? 1.f : 0.6f);
+}
+
 void Game::drawCreate() {
-    const MenuGeo m = menuGeo();
-    drawTitle(H * 0.055f, std::max(2.f, std::floor(m.titlePx * 0.65f)));
     const CreateGeo g = createGeo();
     char buf[64];
     // alle Knöpfe in derselben, festen Schriftgröße: gemessen an allen Texten, die dort je stehen können
@@ -4250,49 +4419,37 @@ void Game::drawCreate() {
         two("SCHWIERIGKEIT", "FRIEDLICH"); two("SCHWIERIGKEIT", "NORMAL");
         for (int i = 0; i < NUM_START_BIOMES; ++i) two("START-BIOM", startBiomeName(startBiomeId(i)));
         two("SEED", "ZUFAELLIG"); o.push_back("SEED: 4294967295");
-    }, g.colW * 0.88f, std::floor(H * 0.0072f));
+    }, g.colW * 0.90f, std::floor(H * 0.0048f));
     if (createExisting) std::snprintf(buf, sizeof buf, lang::tr("WELT %d: EINSTELLUNGEN"), createSlot + 1);
     else std::snprintf(buf, sizeof buf, lang::tr("NEUE WELT %d"), createSlot + 1);
-    drawTextShadowC(buf, W * 0.5f, H * 0.165f, fitPx(buf, g.w * 0.7f, std::floor(H * 0.0075f)), 1.f, 1.f, 1.f);
+    uiHeading(buf);
     drawBackArrow();  // ab 1.68
     {   // ab 1.68: Name der Welt (Antippen öffnet die Tastatur; leer = "WELT n")
-        bevel(g.x, g.nameY, g.w, g.h, 0.10f, 0.10f, 0.11f, 1.f);
+        uiBox(g.x, g.nameY, g.w, g.h, UB_FIELD);
         std::string nm = newCfg.name;
         const bool dflt = nm.empty();
         if (dflt) { char d[32]; std::snprintf(d, sizeof d, lang::tr("WELT %d"), createSlot + 1); nm = d; }
-        std::string label = std::string(lang::tr("NAME")) + ": " + nm;
-        const float np = fitPx(label.c_str(), g.w * 0.9f, std::floor(H * 0.0072f));
-        const float nc = dflt ? 0.62f : 1.f;
-        drawTextShadowC(label.c_str(), W * 0.5f, g.nameY + (g.h - 7 * np) * 0.5f, np, nc, nc, nc);
+        const std::string label = std::string(lang::tr("NAME")) + ": " + nm;
+        const float np = fitPx(label.c_str(), g.w * 0.9f, std::floor(H * 0.0048f));
+        uiPair(label.c_str(), W * 0.5f, std::floor(g.nameY + (g.h - 7 * np) * 0.5f), np, false, !dflt);
     }
     for (int c = 0; c < 2; ++c)
         for (int r = 0; r < CREATE_ROWS; ++r) {
             bool on = false, en = true;
             createCell(c, r, buf, sizeof buf, on, en);  // ab 1.72: Zeile 5 = Tag/Nacht und Wetter nebeneinander
             const float x = g.colX[c], y = g.rowY[r], cw = g.colW;
-            // ab 1.97 alle Knöpfe grau, egal was gewählt ist (vorher grün für an und blau für Auswahlknöpfe), und ohne Hinweis
-            // darunter; nicht änderbare (Start-Biom und Seed einer bestehenden Welt) dunkler mit blasserer Schrift
-            (void)on;
-            if (!en) bevel(x, y, cw, g.h, 0.28f, 0.28f, 0.30f, 1.f);
-            else bevel(x, y, cw, g.h, 0.42f, 0.42f, 0.45f, 1.f);
-            const float lp = cellPx;
-            const float col = en ? 1.f : 0.72f;
-            drawTextShadowC(buf, x + cw * 0.5f, y + (g.h - 7 * lp) * 0.5f, lp, col, col, col);
+            // ab 2.34 Name in Flieder, Wert creme (an bzw. nicht Vorgabe: orange); nicht änderbare blasser
+            uiBox(x, y, cw, g.h, en ? UB_PANEL : UB_OFF);
+            uiPair(buf, x + cw * 0.5f, std::floor(y + (g.h - 7 * cellPx) * 0.5f), cellPx, on, en);
         }
     const char* ok = createExisting ? "SPEICHERN" : "ERSTELLEN";
-    bevel(g.createX, g.btnY, g.btnW, H * 0.085f, 0.42f, 0.42f, 0.45f, 1.f);  // ab 1.97 grau wie alle Knöpfe (vorher grün)
-    const float bp = std::min({fitPx("SPEICHERN", g.btnW * 0.8f, std::floor(H * 0.0080f)), fitPx("ERSTELLEN", g.btnW * 0.8f, std::floor(H * 0.0080f)),
-                               fitPx(lang::tr("EXPORTIEREN"), g.btnW * 0.8f, std::floor(H * 0.0080f)), fitPx(lang::tr("LOESCHEN"), g.btnW * 0.8f, std::floor(H * 0.0080f))});
-    drawTextShadowC(ok, g.createX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
+    const float bp = std::min({fitPx("SPEICHERN", g.btnW * 0.8f, std::floor(H * 0.0048f)), fitPx("ERSTELLEN", g.btnW * 0.8f, std::floor(H * 0.0048f)),
+                               fitPx(lang::tr("EXPORTIEREN"), g.btnW * 0.8f, std::floor(H * 0.0048f)), fitPx(lang::tr("LOESCHEN"), g.btnW * 0.8f, std::floor(H * 0.0048f))});
+    uiButton(g.createX, g.btnY, g.btnW, H * 0.085f, ok, bp, UB_SEL);
     if (createExisting) {  // ab 2.06 Welt exportieren (ab 2.11 links), ab 2.11 Löschen in der Mitte (rot)
         const bool can = !xferMode;
-        if (g.exportX >= 0.f) {
-        if (can) bevel(g.exportX, g.btnY, g.btnW, H * 0.085f, 0.42f, 0.42f, 0.45f, 1.f); else bevel(g.exportX, g.btnY, g.btnW, H * 0.085f, 0.28f, 0.28f, 0.30f, 1.f);
-        const float c = can ? 1.f : 0.6f;
-        drawTextShadowC("EXPORTIEREN", g.exportX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, c, c, c);
-        }
-        bevel(g.deleteX, g.btnY, g.btnW, H * 0.085f, 0.58f, 0.22f, 0.22f, 1.f);
-        drawTextShadowC("LOESCHEN", g.deleteX + g.btnW * 0.5f, g.btnY + (H * 0.085f - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
+        if (g.exportX >= 0.f) uiButton(g.exportX, g.btnY, g.btnW, H * 0.085f, "EXPORTIEREN", bp, can ? UB_PANEL : UB_OFF);
+        uiButton(g.deleteX, g.btnY, g.btnW, H * 0.085f, "LOESCHEN", bp, UB_RED);
     }
     pollWorldXfer();
     mpDrawNote();
@@ -4365,19 +4522,18 @@ Game::DelAskGeo Game::delAskGeo() const {
 void Game::drawDeleteAsk() {
     rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.55f);
     const DelAskGeo d = delAskGeo();
-    bevel(d.x, d.y, d.w, d.h, 0.17f, 0.17f, 0.19f, 0.97f);
+    uiBox(d.x, d.y, d.w, d.h, UB_PANEL);
+    uiBox(d.x, d.y, d.w, d.h, UB_PANEL);
     const float cx = d.x + d.w * 0.5f;
     const char* q = "WELT WIRKLICH LOESCHEN?";
-    drawTextShadowC(q, cx, d.y + d.h * 0.12f, fitPx(q, d.w * 0.86f, std::floor(H * 0.0085f)), 1.f, 0.45f, 0.40f);
+    drawTextShadowC(q, cx, d.y + d.h * 0.12f, fitPx(q, d.w * 0.86f, std::floor(H * 0.0057f)), 1.f, 0.70f, 0.63f);
     const std::string nm = createSlot >= 0 ? worldName(createSlot) : std::string();
-    drawTextC(nm.c_str(), cx, d.y + d.h * 0.34f, fitPx(nm.c_str(), d.w * 0.86f, std::floor(H * 0.0070f)), 0.92f, 0.92f, 0.94f, 1.f);
+    drawTextC(nm.c_str(), cx, d.y + d.h * 0.34f, fitPx(nm.c_str(), d.w * 0.86f, std::floor(H * 0.0048f)), 0.79f, 0.75f, 0.88f, 1.f);
     const char* hint = "DAS KANN NICHT RUECKGAENGIG GEMACHT WERDEN";
-    drawTextC(hint, cx, d.y + d.h * 0.50f, fitPx(hint, d.w * 0.86f, std::floor(H * 0.0045f)), 0.70f, 0.70f, 0.74f, 1.f);
-    const float bp = std::min(fitPx("ABBRECHEN", d.btnW * 0.8f, std::floor(H * 0.0075f)), fitPx("LOESCHEN", d.btnW * 0.8f, std::floor(H * 0.0075f)));
-    bevel(d.noX, d.btnY, d.btnW, d.btnH, 0.42f, 0.42f, 0.45f, 1.f);
-    drawTextShadowC("ABBRECHEN", d.noX + d.btnW * 0.5f, d.btnY + (d.btnH - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
-    bevel(d.yesX, d.btnY, d.btnW, d.btnH, 0.62f, 0.20f, 0.20f, 1.f);
-    drawTextShadowC("LOESCHEN", d.yesX + d.btnW * 0.5f, d.btnY + (d.btnH - 7 * bp) * 0.5f, bp, 1.f, 1.f, 1.f);
+    drawTextC(hint, cx, d.y + d.h * 0.50f, fitPx(hint, d.w * 0.86f, std::floor(H * 0.0045f)), 0.79f, 0.75f, 0.88f, 1.f);
+    const float bp = std::min(fitPx("ABBRECHEN", d.btnW * 0.8f, std::floor(H * 0.0048f)), fitPx("LOESCHEN", d.btnW * 0.8f, std::floor(H * 0.0048f)));
+    uiButton(d.noX, d.btnY, d.btnW, d.btnH, "ABBRECHEN", bp, UB_ACC);
+    uiButton(d.yesX, d.btnY, d.btnW, d.btnH, "LOESCHEN", bp, UB_RED);
 }
 
 void Game::deleteAskTap(float x, float y) {
@@ -4426,27 +4582,24 @@ const char* Game::seedKeyLabel(int k) {
 void Game::drawSeedPad() {
     rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.55f);
     const SeedPadGeo s = seedPadGeo();
-    bevel(s.x, s.y, s.w, s.h, 0.30f, 0.30f, 0.33f, 1.f);
+    uiBox(s.x, s.y, s.w, s.h, UB_PANEL);
+    uiBox(s.x, s.y, s.w, s.h, UB_PANEL);
     const char* title = "SEED EINGEBEN";
     const float tp = fitPx(title, s.w * 0.8f, std::floor(H * 0.0060f));
-    drawTextShadowC(title, W * 0.5f, s.y + (H * 0.065f - 7 * tp) * 0.5f, tp, 1.f, 1.f, 1.f);
-    bevel(s.x + s.gap, s.fieldY, s.w - 2.f * s.gap, s.fieldH, 0.10f, 0.10f, 0.11f, 1.f);
+    drawTextShadowC(title, W * 0.5f, s.y + (H * 0.065f - 7 * tp) * 0.5f, tp, 1.f, 0.96f, 0.91f);
+    uiBox(s.x + s.gap, s.fieldY, s.w - 2.f * s.gap, s.fieldH, UB_FIELD);
     const bool empty = seedText.empty();
     const char* ft = empty ? "ZUFAELLIG" : seedText.c_str();
-    const float fp = fitPx(ft, s.w * 0.8f, std::floor(H * 0.0085f));
+    const float fp = fitPx(ft, s.w * 0.8f, std::floor(H * 0.0060f));
     const float fc = empty ? 0.55f : 1.f;
     drawTextShadowC(ft, W * 0.5f, s.fieldY + (s.fieldH - 7 * fp) * 0.5f, fp, fc, fc, fc);
     for (int k = 0; k < 12; ++k) {
         float x, y;
         seedKeyRect(s, k, x, y);
-        bevel(x, y, s.keyW, s.keyH, k >= 9 && k != 10 ? 0.36f : 0.46f, k >= 9 && k != 10 ? 0.36f : 0.46f, k >= 9 && k != 10 ? 0.40f : 0.50f, 1.f);
         const char* l = seedKeyLabel(k);
-        const float lp = fitPx(l, s.keyW * 0.8f, std::floor(H * 0.0080f));
-        drawTextShadowC(l, x + s.keyW * 0.5f, y + (s.keyH - 7 * lp) * 0.5f, lp, 1.f, 1.f, 1.f);
+        uiButton(x, y, s.keyW, s.keyH, l, fitPx(lang::tr(l), s.keyW * 0.8f, std::floor(H * 0.0060f)), k >= 9 && k != 10 ? UB_SLOT : UB_ACC);
     }
-    bevel(s.okX, s.okY, s.okW, s.okH, 0.20f, 0.50f, 0.24f, 1.f);
-    const float op = fitPx("OK", s.okW * 0.8f, std::floor(H * 0.0080f));
-    drawTextShadowC("OK", W * 0.5f, s.okY + (s.okH - 7 * op) * 0.5f, op, 1.f, 1.f, 1.f);
+    uiButton(s.okX, s.okY, s.okW, s.okH, "OK", std::floor(H * 0.0060f), UB_SEL);
 }
 
 void Game::seedPadTap(float x, float y) {
@@ -4476,7 +4629,7 @@ void Game::drawMenuButton() {
     menuBtnRect(x, y, w, h);
     panelBox(x, y, w, h);
     const float px = fitPx("MENU", w * 0.8f, std::max(1.f, std::floor(H * 0.0075f * hudK())));  // ab 1.92 Schrift mit der Größe der Anzeige
-    drawTextShadowC("MENU", x + w * 0.5f, y + (h - 7 * px) * 0.5f, px, 1.f, 1.f, 1.f);
+    drawTextShadowC("MENU", x + w * 0.5f, y + (h - 7 * px) * 0.5f, px, 1.f, 0.96f, 0.91f);
 }
 
 void Game::flushMap(size_t budget) {
@@ -4567,7 +4720,7 @@ void Game::drawMapButton() {
     mapBtnRect(x, y, w, h);
     panelBox(x, y, w, h);
     const float px = fitPx("KARTE", w * 0.8f, std::max(1.f, std::floor(H * 0.0075f * hudK())));
-    drawTextShadowC("KARTE", x + w * 0.5f, y + (h - 7 * px) * 0.5f, px, 1.f, 1.f, 1.f);
+    drawTextShadowC("KARTE", x + w * 0.5f, y + (h - 7 * px) * 0.5f, px, 1.f, 0.96f, 0.91f);
 }
 
 // Kartenbild neu berechnen, wenn sich Ausschnitt, Zoom oder erkundete Chunks geändert haben
@@ -4670,7 +4823,7 @@ void Game::drawMap() {
         if (in) {
             const char* lb = lang::tr("SPAWN");
             const float lp = std::max(1.f, std::floor(H * 0.0032f));
-            drawTextShadowC(lb, sx, sy + ms * 1.4f, lp, 1.f, 1.f, 1.f);
+            drawTextShadowC(lb, sx, sy + ms * 1.4f, lp, 1.f, 0.96f, 0.91f);
         }
     }
     {   // Spieler: weißer Pfeil in Blickrichtung mit dunklem Rand
@@ -4710,7 +4863,7 @@ void Game::drawMap() {
             if (!mapShowPlayers) line(cx - s * 0.32f, cy + s * 0.32f, cx + s * 0.32f, cy - s * 0.32f, th, 0.9f, 0.25f, 0.25f, 1.f);
             continue;
         }
-        const float wr = 0.95f, wg = 0.95f, wb = 0.97f;
+        const float wr = 1.f, wg = 0.96f, wb = 0.91f;
         slotBox(bx, by, s, false, true);
         if (i == 0) {  // Pfeil nach links (wie "zurück" im Rucksack)
             rect(cx - s * 0.25f, cy - th * 0.5f, s * 0.52f, th, wr, wg, wb, 1.f);
@@ -4722,7 +4875,7 @@ void Game::drawMap() {
             if (i == 1) rect(cx - t2 * 0.5f, cy - a, t2, 2.f * a, wr, wg, wb, 1.f);
         } else if (i == 3) {  // zum Spieler: Ring mit vier Strichen (Zielkreuz)
             circle(cx, cy, s * 0.20f, wr, wg, wb, 1.f);
-            circle(cx, cy, s * 0.20f - th, 0.11f, 0.11f, 0.14f, 1.f);
+            circle(cx, cy, s * 0.20f - th, 0.357f, 0.290f, 0.525f, 1.f);
             circle(cx, cy, s * 0.06f, wr, wg, wb, 1.f);
             rect(cx - th * 0.5f, cy - s * 0.32f, th, s * 0.13f, wr, wg, wb, 1.f);
             rect(cx - th * 0.5f, cy + s * 0.19f, th, s * 0.13f, wr, wg, wb, 1.f);
@@ -4745,10 +4898,10 @@ void Game::drawMap() {
     }
     // Überschrift und Hinweis
     const float hp = std::floor(H * 0.0062f);
-    drawTextShadowC(lang::tr("KARTE"), x + w * 0.5f, y - p - 7 * hp - H * 0.018f, hp, 0.95f, 0.95f, 0.97f);
+    drawTextShadowC(lang::tr("KARTE"), x + w * 0.5f, y - p - 7 * hp - H * 0.018f, hp, 1.f, 0.96f, 0.91f);
     const char* hint = lang::tr("ZIEHEN: VERSCHIEBEN  -  ZWEI FINGER ODER +/-: ZOOM");
     const float sp = fitPx(hint, w * 0.9f, std::max(1.f, std::floor(H * 0.0036f)));
-    drawTextShadowC(hint, x + w * 0.5f, y + h + p + H * 0.012f, sp, 0.78f, 0.78f, 0.82f);
+    drawTextShadowC(hint, x + w * 0.5f, y + h + p + H * 0.012f, sp, 0.79f, 0.75f, 0.88f);
     if (wpEdit >= 0 && wpEdit < int(waypoints.size())) drawWpPopup();  // ab 1.67: über allem anderen
     if (kbOpen) drawKeyboard();
 }
@@ -4780,32 +4933,27 @@ Game::BookGeo Game::bookGeo() const {
 
 // ----- ab 1.71 Knöpfe im einheitlichen Stil -----
 void Game::uiBackBtn(float x, float y, float s) {  // wie der Zurück-Pfeil der Menüs
-    slotBox(x, y, s, false, true);
-    const float cx = x + s * 0.5f, cy = y + s * 0.5f, th = s * 0.09f;
-    rect(cx - s * 0.25f, cy - th * 0.5f, s * 0.52f, th, 0.95f, 0.95f, 0.97f, 1.f);
-    line(cx - s * 0.25f, cy, cx - s * 0.04f, cy - s * 0.21f, th, 0.95f, 0.95f, 0.97f, 1.f);
-    line(cx - s * 0.25f, cy, cx - s * 0.04f, cy + s * 0.21f, th, 0.95f, 0.95f, 0.97f, 1.f);
+    uiBox(x, y, s, s, UB_ACC);
+    uiIcon(UI_BACK, x + s * 0.5f, y + s * 0.5f, s * 0.048f, UC::CREAM);
 }
 
-void Game::uiArrowBtn(float x, float y, float s, bool left, bool enabled) {  // wie die Seitenpfeile im Handbuch
-    slotBox(x, y, s, false, enabled, enabled ? 1.f : 0.45f);
-    const float cx = x + s * 0.5f, cy = y + s * 0.5f, a = s * 0.18f, th = s * 0.10f, sg = left ? -1.f : 1.f;
-    const float c = enabled ? 0.95f : 0.5f;
-    line(cx + sg * a, cy, cx - sg * a * 0.4f, cy - a * 1.2f, th, c, c, c, 1.f);
-    line(cx + sg * a, cy, cx - sg * a * 0.4f, cy + a * 1.2f, th, c, c, c, 1.f);
+void Game::uiArrowBtn(float x, float y, float s, bool left, bool enabled) {  // Blättern (Rezeptbuch, Handbuch, Erfolge)
+    uiBox(x, y, s, s, enabled ? UB_ACC : UB_SLOT, enabled ? 1.f : 0.6f);
+    uiIcon(left ? UI_PREV : UI_NEXT, x + s * 0.5f, y + s * 0.5f, s * 0.052f, UC::CREAM, enabled ? 1.f : 0.35f);
 }
 
 // Herstellen: abgesetzter Knopf wie SPIELEN/SPEICHERN (grün, sonst grau), Haken und Schrift
 void Game::uiCraftBtn(float x, float y, float w, float h, bool can) {
-    if (can) bevel(x, y, w, h, 0.20f, 0.50f, 0.24f, 1.f); else bevel(x, y, w, h, 0.30f, 0.30f, 0.33f, 1.f);
     const char* label = "HERSTELLEN";
     const float tp = std::max(2.f, std::floor(std::min(h * 0.075f, fitPx(label, w * 0.58f, h * 0.075f))));
     const float tw = textW(label, tp), ck = h * 0.42f, gap = h * 0.16f, total = ck + gap + tw;
     const float x0 = x + (w - total) * 0.5f, cy = y + h * 0.5f, th = std::max(2.f, h * 0.085f);
-    const float c = can ? 1.f : 0.55f;
-    line(x0, cy, x0 + ck * 0.36f, cy + ck * 0.38f, th, c, c, c, 1.f);
-    line(x0 + ck * 0.36f, cy + ck * 0.38f, x0 + ck, cy - ck * 0.45f, th, c, c, c, 1.f);
-    drawTextShadowC(label, x0 + ck + gap + tw * 0.5f, cy - 3.5f * tp, tp, c, c, c);
+    uiBox(x, y, w, h, can ? UB_SEL : UB_SLOT);
+    const float* c = can ? UC::INK : UC::LILAC;
+    const float a = can ? 1.f : 0.55f;
+    line(x0, cy, x0 + ck * 0.36f, cy + ck * 0.38f, th, c[0], c[1], c[2], a);
+    line(x0 + ck * 0.36f, cy + ck * 0.38f, x0 + ck, cy - ck * 0.45f, th, c[0], c[1], c[2], a);
+    drawTextC(label, x0 + ck + gap + tw * 0.5f, cy - 3.5f * tp, tp, c[0], c[1], c[2], a);
 }
 
 // ab 1.74 Stern fürs Lieblingsrezept (Pixelbild 9x9): gefüllt gelb = Liebling, sonst grauer Umriss
@@ -4840,9 +4988,7 @@ void Game::drawBook() {
         for (int t = 0; t < BOOK_CATS; ++t) tpx = std::min(tpx, fitPx(bookCatName(t), b.tabW * 0.86f, tpx));
         tpx = std::max(1.f, tpx);
         for (int t = 0; t < BOOK_CATS; ++t) {
-            if (t == bookCat) bevel(b.tabX[t], b.tabY, b.tabW, b.tabH, 0.20f, 0.50f, 0.24f, 1.f);
-            else bevel(b.tabX[t], b.tabY, b.tabW, b.tabH, 0.36f, 0.36f, 0.39f, 1.f);
-            drawTextShadowC(bookCatName(t), b.tabX[t] + b.tabW * 0.5f, b.tabY + (b.tabH - 7 * tpx) * 0.5f, tpx, 1.f, 1.f, 1.f);
+            uiButton(b.tabX[t], b.tabY, b.tabW, b.tabH, bookCatName(t), tpx, t == bookCat ? UB_SEL : UB_ACC);
         }
     }
     const auto& R = bookRecipes();
@@ -4879,7 +5025,7 @@ void Game::drawBook() {
         char pg[16];
         std::snprintf(pg, sizeof pg, "%d", bookPage + 1);
         const float ppx = std::max(2.f, std::floor(b.ns * 0.065f));
-        drawTextShadowC(pg, (b.prevX + b.ns + b.nextX) * 0.5f, b.navY + (b.ns - 7 * ppx) * 0.5f, ppx, 0.85f, 0.85f, 0.88f);
+        drawTextShadowC(pg, (b.prevX + b.ns + b.nextX) * 0.5f, b.navY + (b.ns - 7 * ppx) * 0.5f, ppx, 0.79f, 0.75f, 0.88f);
     }
     {   // Filter: Haken = nur Herstellbares; Kästchen = alle (fehlende grau)
         const bool on = bookOnlyCraftable;
@@ -4891,7 +5037,7 @@ void Game::drawBook() {
         } else {
             const float q = b.ns * 0.18f, g2 = b.ns * 0.06f, ox = fx + b.ns * 0.5f - (3 * q + 2 * g2) * 0.5f, oy = cy - (2 * q + g2) * 0.5f;
             for (int i = 0; i < 2; ++i)
-                for (int j = 0; j < 3; ++j) rect(ox + j * (q + g2), oy + i * (q + g2), q, q, 0.95f, 0.95f, 0.97f, (i + j) % 2 ? 0.45f : 0.95f);
+                for (int j = 0; j < 3; ++j) rect(ox + j * (q + g2), oy + i * (q + g2), q, q, 1.f, 0.96f, 0.91f, (i + j) % 2 ? 0.45f : 0.95f);
         }
     }
     if (bookSel >= 0 && bookSel < int(R.size())) {  // Einzelheiten: ab 1.71 nur die Zutaten mit Menge nebeneinander -> Ergebnis
@@ -4914,7 +5060,7 @@ void Game::drawBook() {
             if (godCraft) {  // nur die Menge, in Weiß; beim Ofen steht dort OFEN
                 if (smeltSrc != AIR && i == 1) std::snprintf(t, sizeof t, "%s", lang::tr("OFEN"));
                 else std::snprintf(t, sizeof t, "%d", need);
-                drawTextC(t, x + is * 0.5f, y + is + b.g * 0.6f * sc, fitPx(t, istep * 0.94f, tp), 0.92f, 0.92f, 0.95f, 1.f);
+                drawTextC(t, x + is * 0.5f, y + is + b.g * 0.6f * sc, fitPx(t, istep * 0.94f, tp), 0.79f, 0.75f, 0.88f, 1.f);
                 continue;
             }
             const int hv = ingredientHave(rc, ing[i].t, ing[i].d);
@@ -4924,7 +5070,7 @@ void Game::drawBook() {
         }
         if (godCraft && ni == 0) {  // weder Rezept noch Ofen: nur zu finden
             const char* t = "KEIN REZEPT";
-            drawTextC(t, b.detX + 1.5f * b.step, b.top + b.step + b.s * 0.35f, fitPx(t, 3 * b.step * 0.9f, std::max(2.f, std::floor(b.s * 0.06f))), 0.75f, 0.75f, 0.80f, 1.f);
+            drawTextC(t, b.detX + 1.5f * b.step, b.top + b.step + b.s * 0.35f, fitPx(t, 3 * b.step * 0.9f, std::max(2.f, std::floor(b.s * 0.06f))), 0.79f, 0.75f, 0.88f, 1.f);
         }
         if (godCraft && info) {  // unter den Zutaten: so viele ergibt das echte Rezept, und wo es entsteht
             const float tp2 = std::max(2.f, std::floor(b.s * 0.045f)), rows = float((std::min(ni, 9) + 2) / 3);
@@ -4933,15 +5079,15 @@ void Game::drawBook() {
             std::snprintf(t, sizeof t, lang::tr("ERGIBT %d"), int(info->n));
             const bool saw = sawRecipe(*info), station = saw || info->table || anvilItem(info->out);  // ab 1.75 Holzmöbel: Sägetisch
             const float is2 = b.s * 0.5f, tw = textW(t, tp2), tot = tw + (station ? is2 + b.g : 0.f), x2 = b.detX + 1.5f * b.step - tot * 0.5f;
-            drawText(t, x2, y2 + (is2 - 7.f * tp2) * 0.5f, tp2, 0.92f, 0.92f, 0.95f, 1.f);
+            drawText(t, x2, y2 + (is2 - 7.f * tp2) * 0.5f, tp2, 0.79f, 0.75f, 0.88f, 1.f);
             if (saw) drawStack(Stack{FURNITURE, 1, furnDmg(FK_SAWTABLE, 0)}, x2 + tw + b.g, y2, is2);
             else if (station) texRect(x2 + tw + b.g, y2, is2, is2, anvilItem(info->out) ? int(TILE_ANVIL_ICON) : int(TILE_CRAFT_TOP));
         }
         {   // ab 1.71 Pfeil wie im Handbuch
             const float ax = b.detX + 3 * b.s + 2 * b.g + b.arrW * 0.12f, ay = b.top + b.step + b.s * 0.5f, aw = b.arrW * 0.72f, th = b.s * 0.10f;
-            rect(ax, ay - th * 0.5f, aw, th, 0.85f, 0.85f, 0.88f, 1.f);
-            line(ax + aw, ay, ax + aw - b.s * 0.24f, ay - b.s * 0.22f, th, 0.85f, 0.85f, 0.88f, 1.f);
-            line(ax + aw, ay, ax + aw - b.s * 0.24f, ay + b.s * 0.22f, th, 0.85f, 0.85f, 0.88f, 1.f);
+            rect(ax, ay - th * 0.5f, aw, th, 0.79f, 0.75f, 0.88f, 1.f);
+            line(ax + aw, ay, ax + aw - b.s * 0.24f, ay - b.s * 0.22f, th, 0.79f, 0.75f, 0.88f, 1.f);
+            line(ax + aw, ay, ax + aw - b.s * 0.24f, ay + b.s * 0.22f, th, 0.79f, 0.75f, 0.88f, 1.f);
         }
         if (!godCraft) {  // ab 1.74 Stern über dem Ergebnis: Lieblingsrezept an/aus
             float fx, fy, fs;
@@ -4949,7 +5095,7 @@ void Game::drawBook() {
             drawStar(fx, fy, fs, isFav(rc));
         }
         float rx = b.detX + 3 * b.s + 2 * b.g + b.arrW, ry = b.top + b.step;
-        rect(rx - 4 * uiPx(), ry - 4 * uiPx(), b.s + 8 * uiPx(), b.s + 8 * uiPx(), 0.40f, 0.38f, 0.55f, 1.f);
+        uiBox(rx - 4 * uiPx(), ry - 4 * uiPx(), b.s + 8 * uiPx(), b.s + 8 * uiPx(), UB_ACC);
         slotBox(rx, ry, b.s);
         drawStack(Stack{rc.out, uint8_t(rc.n * bookQty), rc.outDmg}, rx, ry, b.s);
         const bool needsAnvil = !godCraft && anvilItem(rc.out) && !inv.anvilStation;  // ab 1.71: nur am Amboss
@@ -4966,9 +5112,9 @@ void Game::drawBook() {
 void Game::drawBookSearch(const BookGeo& b) {
     float x, y, w, h; bookSearchRect(b, x, y, w, h);
     const bool active = kbOpen && kbFor == 2;
-    rect(x, y, w, h, 0.07f, 0.07f, 0.09f, 1.f);
-    rect(x, y, w, uiPx(), 0.55f, 0.55f, 0.62f, 1.f); rect(x, y + h - uiPx(), w, uiPx(), 0.55f, 0.55f, 0.62f, 1.f);
-    rect(x, y, uiPx(), h, 0.55f, 0.55f, 0.62f, 1.f); rect(x + w - uiPx(), y, uiPx(), h, 0.55f, 0.55f, 0.62f, 1.f);
+    rect(x, y, w, h, 0.086f, 0.063f, 0.137f, 1.f);
+    rect(x, y, w, uiPx(), 0.357f, 0.290f, 0.525f, 1.f); rect(x, y + h - uiPx(), w, uiPx(), 0.357f, 0.290f, 0.525f, 1.f);
+    rect(x, y, uiPx(), h, 0.357f, 0.290f, 0.525f, 1.f); rect(x + w - uiPx(), y, uiPx(), h, 0.357f, 0.290f, 0.525f, 1.f);
     {   // Lupe
         const float cx = x + h * 0.45f, cy = y + h * 0.44f, r = h * 0.20f, t = std::max(1.f, h * 0.07f);
         for (int i = 0; i < 20; ++i) {
@@ -4993,7 +5139,7 @@ void Game::drawBookSearch(const BookGeo& b) {
     if (!bookSearch.empty() && bookList().empty()) {  // nichts gefunden
         const char* nf = lang::tr("NICHTS GEFUNDEN");
         const float np = std::max(1.f, std::floor(b.s * 0.08f));
-        drawTextShadowC(nf, b.x0 + b.gridW * 0.5f, b.top + b.step * 2.4f, np, 0.85f, 0.85f, 0.9f);
+        drawTextShadowC(nf, b.x0 + b.gridW * 0.5f, b.top + b.step * 2.4f, np, 0.79f, 0.75f, 0.88f);
     }
 }
 
@@ -5161,6 +5307,7 @@ Touch* Game::findTouch(int id) {
 void Game::touchDown(int id, float x, float y) {
     if (id != PAD_TOUCH_ID) lastTouchT = now();  // ab 2.18 (padRecent)
     if (mode == Mode::MENU) { menuTap(x, y); return; }
+    if (mode == Mode::PAUSE) { pauseTap(x, y); return; }  // ab 2.34
     if (mode == Mode::WORLDS) { worldsTap(x, y); return; }
     if (mode == Mode::MULTI) { multiTap(x, y); return; }  // ab 2.03
     if (mode == Mode::HANDBOOK) { handbookTap(x, y); return; }
@@ -5249,7 +5396,8 @@ void Game::touchDown(int id, float x, float y) {
         if (x >= mx && x <= mx + mw && y >= my && y <= my + mh) {
             t->role = Touch::BAGBTN;
             sfx.playFx(FX_CLICK, 0.5f);
-            goMenuSoon();  // ab 1.70: vorher noch das Vorschaubild
+            *t = Touch();
+            openPause();  // ab 2.34 das Weltmenü (vorher gleich ins Hauptmenü)
             return;
         }
     }

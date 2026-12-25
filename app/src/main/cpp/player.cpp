@@ -99,7 +99,7 @@ void Game::playerUpdate(float dt) {
     double t = now();
     moveX = moveY = 0;
     jumpHeld = false;
-    bool breakHeld = false;
+    bool breakHeld = false, touchBreak = false;  // touchBreak ab 2.34: mit dem Finger, dann vibriert das Gerät
     balVert = 0.f;
     const float joyR = H * 0.15f * hudK();
     for (auto& tc : touches) {
@@ -118,7 +118,7 @@ void Game::playerUpdate(float dt) {
             // ab 1.61 zusätzlich mindestens 3 Bilder: Nach dem Setzen baut das Spiel den Chunk sofort neu; ein dabei langes Bild ließ
             // ein kurzes Tippen wie Halten aussehen (es wurde abgebaut statt gesetzt und als abgebauter Block gezählt)
             if (!tc.breaking && !tc.moved && t - tc.t0 >= HOLD_BREAK_S && tc.frames >= 3) tc.breaking = true;
-            if (tc.breaking) breakHeld = true;
+            if (tc.breaking) breakHeld = touchBreak = true;
         }
     }
     padPlay(dt, breakHeld);  // Controller (falls benutzt)
@@ -147,10 +147,11 @@ void Game::playerUpdate(float dt) {
             if (mbHitT <= 0.f) {
                 const Balloon& b = balloons[size_t(bi)];
                 sfx.play(SM_WOOD, SK_HIT, 0.5f);
+                if (touchBreak && balProg < 1.f) haptic(HAPTIC_HIT);  // ab 2.34
                 spawnBreakParticles((int)std::floor(b.x), (int)std::floor(b.y), (int)std::floor(b.z), PLANKS, 2);
                 mbHitT = 0.27f;
             }
-            if (balProg >= 1.f) { breakBalloon(bi); balBreak = -1; balProg = 0.f; }
+            if (balProg >= 1.f) { if (touchBreak) haptic(HAPTIC_BREAK); breakBalloon(bi); balBreak = -1; balProg = 0.f; }
         } else if (!h.hit || unbreakable(world.get(h.x, h.y, h.z)) || roomChestLocked(h.x, h.y, h.z)) {  // Grundgestein lässt sich nicht abbauen (ab 2.06 auch keine verschlossene Truhe)
             mbValid = false;
             mbProg = 0.f;
@@ -172,6 +173,7 @@ void Game::playerUpdate(float dt) {
                 if (bt == TC_PICK) sfx.playRec(REC_PICK, 0.50f);  // ab 1.76 weichere Aufnahme
                 else if (bt == TC_SHOVEL) sfx.playRec(REC_SHOVEL, 0.55f);
                 else sfx.play(soundMatM(hb, world.getMeta(mbx, mby, mbz)), SK_HIT, 0.5f);
+                if (touchBreak && mbProg < 1.f) haptic(HAPTIC_HIT);  // ab 2.34
                 mbHitT = 0.27f;
             }
             mbPartT -= dt;
@@ -180,6 +182,7 @@ void Game::playerUpdate(float dt) {
                 mbPartT = 0.2f;
             }
             if (mbProg >= 1.f) {
+                if (touchBreak) haptic(HAPTIC_BREAK);  // ab 2.34
                 breakBlock(mbx, mby, mbz);
                 mbValid = false;
                 mbProg = 0.f;
@@ -207,6 +210,9 @@ void Game::playerUpdate(float dt) {
     if (steps == 16) physAcc = 0.f;
     {   // ab 1.60 Statistik: Spielzeit, gelaufene und geschwommene Strecke (Sprünge über 3 Blöcke = Teleport, zählt nicht)
         stats.playTime += dt;
+        worldPlaySum += dt;
+        if (worldTime < dayLastT - daynight::DAY_LEN * 0.5f) ++worldDay;  // ab 2.34 ein neuer Morgen
+        dayLastT = worldTime;
         worldPlayAcc += dt;  // ab 2.09 Spielzeit dieser Welt (beim Speichern in die .cfg)
         const float ddx = pos.x - statPX, ddz = pos.z - statPZ, dd = std::sqrt(ddx * ddx + ddz * ddz);
         if (statPrevOk && dd < 3.f && riding < 0) {  // im Ballon zählt nichts als gelaufen

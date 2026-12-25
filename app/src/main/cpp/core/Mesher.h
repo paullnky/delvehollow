@@ -360,6 +360,65 @@ inline void computeSkyLight(const std::vector<uint8_t>& blk, SkyField& L, int wl
     }
 }
 
+// ab 2.34: Himmelslicht (0..15) in einer einzelnen Zelle, nach denselben Regeln wie computeSkyLight, für Tiere und Figuren.
+// Gesucht wird von der Zelle aus nach außen, das kürzeste Stück zuerst; sobald nichts Weiteres heller sein kann, ist Schluss
+// (im Freien nach der ersten Zelle, in einer Höhle nach höchstens 7 Blöcken zur Seite und 14 nach oben und unten).
+template <class W>
+inline int skyLevelAt(const W& w, int x, int y, int z) {
+    constexpr int RS = 7, RY = 14, NS = RS * 2 + 1, NY = RY * 2 + 1;
+    if (y >= CY) return 15;
+    struct Col { const uint8_t* b; uint8_t lv[NY]; bool done; };
+    thread_local Col cols[NS * NS];
+    thread_local uint8_t cost[NS * NS * NY];
+    thread_local std::vector<int> buck[16];
+    for (Col& c : cols) c.done = false;
+    std::fill(std::begin(cost), std::end(cost), uint8_t(255));
+    for (auto& b : buck) b.clear();
+    auto column = [&](int i, int k) -> Col& {
+        Col& c = cols[i * NS + k];
+        if (c.done) return c;
+        c.done = true;
+        std::fill(std::begin(c.lv), std::end(c.lv), uint8_t(0));
+        const int wx = x + i - RS, wz = z + k - RS;
+        const int cx = wx >= 0 ? wx / CX : -((CX - 1 - wx) / CX), cz = wz >= 0 ? wz / CZ : -((CZ - 1 - wz) / CZ);
+        const Chunk* ch = w.find(cx, cz);
+        c.b = ch ? ch->raw() + size_t(wz - cz * CZ) * CX + size_t(wx - cx * CX) : nullptr;
+        if (!c.b) return c;
+        int lv = 15;
+        for (int yy = CY - 1; yy >= std::max(0, y - RY) && lv > 0; --yy) {
+            const uint8_t b = c.b[size_t(yy) * CX * CZ];
+            if (b != AIR) { if (blocksLight(b)) break; lv = std::max(0, lv - skyAbsorb(b)); }
+            if (yy <= y + RY) c.lv[yy - y + RY] = uint8_t(lv);
+        }
+        return c;
+    };
+    int best = 0;
+    const int start = (RS * NS + RS) * NY + RY;
+    cost[start] = 0; buck[0].push_back(start);
+    for (int g = 0; g < 15 && 15 - g > best; ++g)
+        for (size_t q = 0; q < buck[g].size(); ++q) {
+            const int id = buck[g][q];
+            if (cost[id] != g) continue;
+            const int j = id % NY, k = id / NY % NS, i = id / NY / NS;
+            const Col& c = column(i, k);
+            if (!c.b) continue;
+            best = std::max(best, int(c.lv[j]) - g);
+            const uint8_t here = c.b[size_t(y + j - RY) * CX * CZ];
+            const int out = g + skyAbsorb(here);  // was das Licht beim Eintritt in diese Zelle verliert
+            const int ni[6] = {i + 1, i - 1, i, i, i, i}, nk[6] = {k, k, k + 1, k - 1, k, k}, nj[6] = {j, j, j, j, j + 1, j - 1};
+            for (int d = 0; d < 6; ++d) {
+                const int yy = y + nj[d] - RY, n2 = out + (d < 4 ? 2 : 1);
+                if (n2 > 14 || ni[d] < 0 || ni[d] >= NS || nk[d] < 0 || nk[d] >= NS || nj[d] < 0 || nj[d] >= NY || yy < 0 || yy >= CY) continue;
+                const int n = (ni[d] * NS + nk[d]) * NY + nj[d];
+                if (cost[n] <= n2) continue;
+                const Col& nc = column(ni[d], nk[d]);
+                if (!nc.b || blocksLight(nc.b[size_t(yy) * CX * CZ])) continue;
+                cost[n] = uint8_t(n2); buck[n2].push_back(n);
+            }
+        }
+    return best;
+}
+
 // Fackel- und Lavalicht der Region; false, wenn keine Lichtquelle in Reichweite ist
 // ab 1.54: Phantomfackeln leuchten hellblau in einem eigenen Lichtfeld (blue, nur wenn übergeben; sonst zählen sie als Fackeln).
 // blueLit meldet, ob es blaues Licht gibt. Rückgabe: ob es warmes Licht (Fackeln, Lava) gibt.
@@ -496,7 +555,14 @@ inline float torchBrightness(float lvl) {  // auch für gemittelte Stufen: linea
 }
 
 // Kacheln ohne erkennbare Richtung: dürfen je Block zufällig gedreht/gespiegelt werden
+// ab 2.34 Böden mit vier Bildern (Textures234.h): Reihenfolge der weiteren Bilder ab TILE_GROUND0
+inline constexpr int GROUND_T[GROUND_MATS] = {TILE_STONE, TILE_DIRT, TILE_SAND, TILE_GRASS_TOP, TILE_RUBY_GRASS_TOP, TILE_AZURE_GRASS_TOP, TILE_YELLOW_GRASS_TOP, TILE_RUST_GRASS_TOP, TILE_VGRASS_TOP};
+inline int groundMat(int t) {
+    for (int m = 0; m < GROUND_MATS; ++m) if (GROUND_T[m] == t) return m;
+    return -1;
+}
 inline bool rotatableTile(int t) {
+    if (t >= TILE_GROUND0 && t < TILE_GROUND0 + GROUND_MATS * 3) return true;
     switch (t) {
         case TILE_GRASS_TOP: case TILE_DIRT: case TILE_WET_DIRT: case TILE_STONE: case TILE_SAND: case TILE_GRAVEL: case TILE_SNOW:
         case TILE_COBBLE: case TILE_BEDROCK: case TILE_LEAVES: case TILE_WOOD_TOP: case TILE_SANDSTONE_TOP:
@@ -505,7 +571,6 @@ inline bool rotatableTile(int t) {
         case TILE_AZURE_GRASS_TOP: case TILE_AZURE_LEAVES: case TILE_AZURE_LOG_TOP: case TILE_AZURITE_ORE:
         case TILE_YELLOW_GRASS_TOP: case TILE_GOLD_LEAVES: case TILE_GOLD_LOG_TOP:
         case TILE_FLUORITE: case TILE_RHYOLITE: case TILE_LIMONITE: case TILE_MARBLE: case TILE_BLUESCHIST:
-        case TILE_RHODO:  // ab 2.33
         case TILE_BASALT: case TILE_SULFUR_BLOCK:  // ab 1.82
         case TILE_RUST_GRASS_TOP: case TILE_RUST_LEAVES: case TILE_RUST_LOG_TOP:  // ab 1.89
             return true;
@@ -516,6 +581,17 @@ inline uint32_t texHash(int x, int y, int z, int f) {
     uint32_t h = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ uint32_t(z) * 83492791u ^ uint32_t(f) * 2654435761u;
     h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
     return h;
+}
+// ab 2.34 Rhodochrosit: Jeder Block zeigt den Ausschnitt des 4 x 4 Blöcke großen Bildes, der zu seiner Lage in der Welt gehört.
+// So läuft die Maserung über die Blockgrenzen weiter, mit und ohne TEXTURDREHUNG (gedreht wird er deshalb nicht).
+inline int rhodoTile(int t, int f, int wx, int y, int wz) {
+    if (const int m = groundMat(t); m >= 0) {  // ab 2.34 Stein, Erde, Sand, Gras: eins von vier Bildern, fest aus der Lage in der Welt
+        const int k = int(texHash(wx, y, wz, f) >> 11 & 3u);
+        return k ? TILE_GROUND0 + m * 3 + k - 1 : t;
+    }
+    if (t != TILE_RHODO) return t;
+    const int u = f < 2 ? wz : wx, v = (f == 2 || f == 3) ? wz : 3 - (y & 3);  // wie cu und cv in emit
+    return TILE_RHODO_W0 + (v & 3) * 4 + (u & 3);
 }
 
 // Baut das Mesh eines Chunks.
@@ -753,6 +829,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
         }
         if (b == DIRT && (c.getMeta(wx - c.cx * CX, y, wz - c.cz * CZ) & DIRT_WET)) t = TILE_WET_DIRT;  // ab 1.80 gegossen oder beregnet
         if (isLeaves(b) && g_opaqueLeaves.load(std::memory_order_relaxed)) t = solidLeafTile(t);  // ab 2.07
+        t = rhodoTile(t, f, wx, y, wz);  // ab 2.34
         if (tileOverride >= 0) t = tileOverride;
         float tx = float(t % ATLAS_N), ty = float(t / ATLAS_N);
         // Zufällige Drehung/Spiegelung je Block und Fläche (fest aus der Weltposition), damit große Flächen nicht wie ein Raster
@@ -894,7 +971,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
         }
         if (b == DIRT && (meta & DIRT_WET)) t = TILE_WET_DIRT;
         if (isLeaves(b)) t = solidLeafTile(t);
-        return t;
+        return rhodoTile(t, f, ox + lx, y, oz + lz);  // ab 2.34
     };
     // Lage in der Kachel für einen Punkt (Würfelkoordinaten 0..1) auf der Würfelfläche f, wie in emit
     auto oktaUV = [](int f, const float* q, float& cu, float& cv) {
@@ -1457,7 +1534,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         const float lo[3] = {q.x0, q.y0, q.z0}, hi[3] = {q.x1, q.y1, q.z1};
                         for (int f = 0; f < 6; ++f) {
                             if (k >= 1 && f == (upsd ? 2 : 3)) continue;  // Unter- (umgedreht: Ober-)seite der Stufenteile liegt an der Platte
-                            const int t = tileFor(b, f, (isShaped(b) || isDoor(b)) ? meta : 0);  // ab 1.71 Türen: Holzart  // ab 1.70 auch Stufen mit zweitem Material
+                            const int t = rhodoTile(tileFor(b, f, (isShaped(b) || isDoor(b)) ? meta : 0), f, wx, y, wz);  // ab 1.71 Türen: Holzart  // ab 1.70 auch Stufen mit zweitem Material
                             const float tx = float(t % ATLAS_N), ty = float(t / ATLAS_N);
                             const int axis = f / 2;
                             const bool posSide = (f % 2) == 0;

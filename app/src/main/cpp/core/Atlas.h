@@ -5,6 +5,7 @@
 // daher kacheln die Texturen ohne Nähte.
 #include "Noise.h"
 #include "RefTextures.h"
+#include "Textures234.h"
 #include "MobTextures.h"
 #include "ItemTextures.h"
 #include "ItemTextures2.h"
@@ -132,7 +133,8 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
         if (alpha) *alpha = p[3] / 255.f;
         return Col{p[0] / 255.f, p[1] / 255.f, p[2] / 255.f};
     };
-    auto stoneCol = [&](int x, int y, float, float) { return ref(reftex::STONE, x, y); };  // Stein (und Grundlage der Erze) aus der Vorlage
+    auto t234 = [](const uint8_t* t, int x, int y) { const uint8_t* q = t + ((y * 16 / TILE_PX) * 16 + x * 16 / TILE_PX) * 3; return Col{q[0] / 255.f, q[1] / 255.f, q[2] / 255.f}; };  // ab 2.34
+    auto stoneCol = [&](int x, int y, float, float) { return t234(tex234::STONE, x, y); };  // Stein (und Grundlage der Erze) aus der Vorlage
 
     // Erze: 4-5 einzelne Klumpen (Radius 1,7-2,3 Pixel) mit Abstand zueinander, alle mindestens 2 Pixel vom Rand entfernt,
     // damit sich auf benachbarten Blöcken keine Flecken über die Kante ziehen. 0 = Stein, 1 = Rand (dunkel), 2 = Erz, 3 = Glanz.
@@ -181,23 +183,11 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
                     c = Col{d[0] / 255.f, d[1] / 255.f, d[2] / 255.f};
                 } else
                 switch (tile) {
-                    case TILE_GRASS_TOP: {  // Moosiges Grün in den Tönen der Vorlage, fleckig in 2-4-Pixel-Gruppen
-                        const auto& GP = reftex::grassPalette();
-                        int i = pick(0.45f * ph + 0.55f * tn(u, v, 4, S), 5);
-                        if (rnd01(x, y, S + 7) > 0.95f) i = 4;  // helle Halme
-                        c = Col{GP[i][0], GP[i][1], GP[i][2]};
-                        break;
-                    }
-                    case TILE_GRASS_SIDE: c = ref(reftex::GRASS_SIDE, x, y); break;  // aus der Vorlage
-                    case TILE_DIRT: c = ref(reftex::DIRT, x, y); break;  // aus der Vorlage
-                    case TILE_STONE:
-                        c = stoneCol(x, y, u, v);
-                        break;
-                    case TILE_SAND: {  // ab 1.36 aus der Vorlage (wird wie Stein und Erde zufällig gedreht)
-                        const uint8_t* q = itemtex::SAND_TEX + ((y * 16 / TILE_PX) * 16 + x * 16 / TILE_PX) * 3;
-                        c = Col{q[0] / 255.f, q[1] / 255.f, q[2] / 255.f};
-                        break;
-                    }
+                    case TILE_GRASS_TOP: c = t234(tex234::GRASS_TOP, x, y); break;    // ab 2.34 neue Vorlagen (Textures234.h)
+                    case TILE_GRASS_SIDE: c = t234(tex234::GRASS_SIDE, x, y); break;
+                    case TILE_DIRT: c = t234(tex234::DIRT, x, y); break;
+                    case TILE_STONE: c = stoneCol(x, y, u, v); break;
+                    case TILE_SAND: c = t234(tex234::SAND, x, y); break;
                     case TILE_WOOD_SIDE:
                     case TILE_WOOD_TOP: {
                         if (tile == TILE_WOOD_SIDE) {
@@ -1173,7 +1163,7 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
                 if (gs[1] > gs[0] * 0.9f) {  // Grasüberhang (auch die dunklen Halme)
                     const float ks = lum(gs) / lg;
                     for (int c = 0; c < 3; ++c) ds[c] = v == 0 ? gs[c] : uint8_t(std::min(255.f, vs[v].m[c] * ks));
-                } else for (int c = 0; c < 3; ++c) ds[c] = dirt[size_t(i) * 4 + c];
+                } else for (int c = 0; c < 3; ++c) ds[c] = gs[c];  // ab 2.34 aus der Seite selbst (mit dem Schatten unter dem Gras)
                 ds[3] = 255;
             }
         // ab 1.62: Wildgras in den Farben von Gras, Rubin-, Azur- und gelbem Gras (Helligkeit aus der grauen Vorlage)
@@ -1588,10 +1578,14 @@ constexpr int TILE_SLEAF0 = TILE_C206_END, TILE_C207_END = TILE_SLEAF0 + 7;
 static_assert(TILE_C207_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 // ab 2.33 Rhodochrosit und seine Ziegel
 constexpr int TILE_RHODO = TILE_C207_END, TILE_RHODO_BRICKS = TILE_RHODO + 1, TILE_C233_END = TILE_RHODO_BRICKS + 1;
+// ab 2.34 Rhodochrosit in der Welt: 4 x 4 Ausschnitte eines zusammenhängenden Bildes (TILE_RHODO bleibt für Symbole und Splitter)
+constexpr int TILE_RHODO_W0 = TILE_C233_END;
+// ab 2.34 Stein der Menüwand (das Bild, das der Stein in der Welt bis 2.33 hatte)
+constexpr int TILE_WALL_STONE = TILE_RHODO_W0 + 16, TILE_GROUND0 = TILE_WALL_STONE + 1, GROUND_MATS = 9, TILE_C234_END = TILE_GROUND0 + GROUND_MATS * 3;  // TILE_GROUND0: je drei weitere Bilder für Stein, Erde, Sand und die sechs Grasarten (GROUND_T in Mesher.h)
 // ab 2.33 Laub in der Ferne: Zu jeder Laubkachel t liegt dieselbe ohne Löcher (wie TILE_SLEAF0..) auf t + LEAF_SOLID_OFF, genau
 // einen halben Atlas tiefer. Ferne Chunks zeichnen ihr Laub damit ganz deckend, ohne neue Ecken (WORLD_VS, u_leafSolid).
 constexpr int LEAF_SOLID_OFF = ATLAS_N * ATLAS_N / 2;
-static_assert(TILE_C233_END <= LEAF_SOLID_OFF, "Atlas voll (die untere Hälfte gehört dem fernen Laub)");
+static_assert(TILE_C234_END <= LEAF_SOLID_OFF, "Atlas voll (die untere Hälfte gehört dem fernen Laub)");
 static_assert(TILE_C206_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 static_assert(TILE_C190_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 inline int rwDoorTile0() { return TILE_RW_DOOR0; }

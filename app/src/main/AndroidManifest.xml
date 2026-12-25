@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- ab 2.34: kurze Vibration beim Abbauen (Schalter VIBRATION in den Optionen) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- ab 1.73 für Android 16 (API 36): als Spiel eingetragen (bleibt auch auf Tablets und Faltgeräten im Querformat),
          die Zurück-Taste kommt weiter als Tastendruck im Spiel an (ohne vorhersagende Zurück-Geste) -->
     <application

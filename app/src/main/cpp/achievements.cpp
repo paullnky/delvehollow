@@ -193,13 +193,12 @@ void Game::drawAchToast() {
     const float np = fitPx(name, W * 0.6f, std::max(hp0, std::floor(H * 0.0068f)));
     const float w = is + 3.f * pad + std::max(textW(head, hp0), textW(name, np)), x = (W - w) * 0.5f;
     const float y = H * 0.03f - (1.f - k) * (h + H * 0.05f);
-    bevel(x, y, w, h, 0.16f, 0.15f, 0.20f, 0.96f);
-    rect(x + H * 0.006f, y + H * 0.006f, H * 0.006f, h - H * 0.012f, 1.f, 0.80f, 0.30f, 1.f);
+    uiBox(x, y, w, h, UB_PANEL);
     slotBox(x + pad, y + (h - is) * 0.5f, is, false, true);
     drawStack(d.icon, x + pad, y + (h - is) * 0.5f, is);
     const float tx = x + pad + is + pad;
-    drawTextShadow(head, tx, y + h * 0.24f, hp0, 1.f, 0.82f, 0.38f);
-    drawTextShadow(name, tx, y + h * 0.24f + 7.f * hp0 + H * 0.018f, np, 1.f, 1.f, 1.f);
+    drawTextShadow(head, tx, y + h * 0.24f, hp0, 1.f, 0.62f, 0.43f);
+    drawTextShadow(name, tx, y + h * 0.24f + 7.f * hp0 + H * 0.018f, np, 1.f, 0.96f, 0.91f);
 }
 
 // ----- Seite ERFOLGE -----
@@ -239,11 +238,11 @@ void Game::drawAch() {
     // Kopf: Titel, Zahl und Balken über alle Erfolge
     char b[64];
     std::snprintf(b, sizeof b, "%s  %d / %d", lang::tr("ERFOLGE"), achv.count(), int(ach::COUNT));
-    const float tp = fitPx(b, W * 0.45f, std::floor(H * 0.0095f));
-    drawTextShadowC(b, W * 0.5f, H * 0.034f, tp, 1.f, 0.85f, 0.45f);
+    const float tp = fitPx(b, W * 0.45f, std::floor(H * 0.0066f));
+    drawTextShadowC(b, W * 0.5f, H * 0.050f, tp, 1.f, 0.96f, 0.91f);
     const float bw = std::min(W * 0.40f, H * 0.80f), bh = H * 0.020f, bx = (W - bw) * 0.5f, by = H * 0.114f;
-    rect(bx, by, bw, bh, 0.f, 0.f, 0.f, 0.55f);
-    rect(bx, by, bw * float(achv.count()) / float(ach::COUNT), bh, 1.f, 0.78f, 0.28f, 1.f);
+    uiBox(bx - H * 0.004f, by - H * 0.004f, bw + H * 0.008f, bh + H * 0.008f, UB_PANEL);
+    rect(bx, by, bw * float(achv.count()) / float(ach::COUNT), bh, UC::ORANGE[0], UC::ORANGE[1], UC::ORANGE[2], 1.f);
     // Rubriken
     const float tabPx = stablePx([&](std::vector<std::string>& o) { for (int c = 0; c < ach::CATS; ++c) o.push_back(lang::tr(achCatName(c))); },
                                  g.tabW * 0.90f, std::floor(H * 0.0062f));
@@ -251,20 +250,21 @@ void Game::drawAch() {
         const std::vector<int> L = achList(c);
         int n = 0;
         for (int i : L) n += achv.e[i].done ? 1 : 0;
-        if (c == achCat) bevel(g.tabX[c], g.tabY, g.tabW, g.tabH, 0.20f, 0.50f, 0.24f, 1.f);
-        else bevel(g.tabX[c], g.tabY, g.tabW, g.tabH, 0.36f, 0.36f, 0.39f, 1.f);
+        const bool on = c == achCat;
+        uiBox(g.tabX[c], g.tabY, g.tabW, g.tabH, on ? UB_SEL : UB_PANEL);
         const float cx = g.tabX[c] + g.tabW * 0.5f, sp = tabPx;
-        drawTextShadowC(achCatName(c), cx, g.tabY + g.tabH * 0.33f - 7.f * tabPx * 0.5f, tabPx, 1.f, 1.f, 1.f);
+        uiLabelC(achCatName(c), cx, g.tabY + g.tabH * 0.31f - 7.f * tabPx * 0.5f, tabPx, on ? UB_SEL : UB_PANEL);
         std::snprintf(b, sizeof b, "%d / %d", n, int(L.size()));
         const bool all = n == int(L.size());
-        drawTextShadowC(b, cx, g.tabY + g.tabH * 0.70f - 7.f * sp * 0.5f, sp, all ? 1.f : 0.80f, all ? 0.85f : 0.80f, all ? 0.45f : 0.84f);
+        const float* sc = on ? UC::INK : all ? UC::ORANGE : UC::LILAC;
+        drawTextC(b, cx, g.tabY + g.tabH * 0.71f - 7.f * sp * 0.5f, sp, sc[0], sc[1], sc[2], 1.f);
     }
     // Karten
     const std::vector<int> L = achList(achCat);
     const int pages = achPages(achCat);
     achPage = std::max(0, std::min(pages - 1, achPage));
     const float cardH = g.rowH - H * 0.014f, is = cardH * 0.74f, pad = (cardH - is) * 0.5f;
-    float namePx = std::max(1.f, std::floor(H * 0.0058f));
+    float namePx = std::max(1.f, std::floor(H * 0.0048f));
     for (int i : L) namePx = std::min(namePx, fitPx(en ? ach::defs()[i].en : ach::defs()[i].de, (g.w - 3.f * pad - is - H * 0.018f) * 0.66f, namePx));  // auf der Seite alle gleich groß
     const float condPx = std::max(1.f, std::min(namePx, std::floor(H * 0.0044f)));
     for (int k = 0; k < ACH_PER_PAGE; ++k) {
@@ -275,12 +275,12 @@ void Game::drawAch() {
         const ach::Store::E& e = achv.e[id];
         const bool hide = d.cat == ach::C_HIDDEN && !e.done;
         const float x = g.x[k / ACH_ROWS], y = g.y + float(k % ACH_ROWS) * g.rowH;
-        if (e.done) bevel(x, y, g.w, cardH, 0.25f, 0.33f, 0.22f, 1.f); else bevel(x, y, g.w, cardH, 0.23f, 0.23f, 0.25f, 1.f);
+        uiBox(x, y, g.w, cardH, UB_PANEL);  // ab 2.34 geschafft: Name orange, Platz violett
         slotBox(x + pad, y + pad, is, false, e.done);
-        if (hide) { const float qp = std::floor(is / 11.f); drawTextShadowC("?", x + pad + is * 0.5f, y + pad + (is - 7.f * qp) * 0.5f, qp, 0.7f, 0.7f, 0.74f); }
+        if (hide) { const float qp = std::floor(is / 11.f); drawTextShadowC("?", x + pad + is * 0.5f, y + pad + (is - 7.f * qp) * 0.5f, qp, 0.79f, 0.75f, 0.88f); }
         else {
             drawStack(d.icon, x + pad, y + pad, is);
-            if (!e.done) rect(x + pad, y + pad, is, is, 0.13f, 0.13f, 0.14f, 0.62f);  // noch nicht geschafft: abgedunkelt
+            if (!e.done) uiBoxC(x + pad, y + pad, is, is, 0.224f, 0.180f, 0.333f, 0.62f);  // noch nicht geschafft: abgedunkelt
         }
         const float tx = x + 2.f * pad + is + H * 0.010f, tw = g.w - (tx - x) - pad - H * 0.008f;
         const char* name = hide ? "???" : (en ? d.en : d.de);
@@ -290,12 +290,12 @@ void Game::drawAch() {
         if (e.done) right = dateText((long long)e.when);
         else if (bar) { std::snprintf(b, sizeof b, "%ld / %ld", long(std::min(e.val, d.goal)), long(d.goal)); right = b; }
         const float rpx = fitPx(right.c_str(), tw * 0.30f, condPx), rw = right.empty() ? 0.f : textW(right.c_str(), rpx) + H * 0.02f;
-        const float np = fitPx(name, tw - rw, namePx), ny = y + cardH * 0.08f;
-        drawTextShadow(name, tx, ny, np, e.done ? 1.f : 0.86f, e.done ? 0.88f : 0.86f, e.done ? 0.52f : 0.90f);
-        if (!right.empty()) drawText(right.c_str(), tx + tw - textW(right.c_str(), rpx), ny + 7.f * (np - rpx) * 0.5f, rpx, 0.80f, 0.80f, 0.84f, 1.f);
+        const float np = fitPx(name, tw - rw, namePx), ny = y + cardH * 0.13f;
+        drawTextShadow(name, tx, ny, np, 1.f, e.done ? 0.62f : 0.96f, e.done ? 0.43f : 0.91f);
+        if (!right.empty()) drawText(right.c_str(), tx + tw - textW(right.c_str(), rpx), ny + 7.f * (np - rpx) * 0.5f, rpx, 0.79f, 0.75f, 0.88f, 1.f);
         const std::string cond = hide ? "???" : (en ? d.condEn : d.condDe);
         // die Bedingung in der größten Schrift, mit der sie (samt Balken) in die Karte passt
-        const float ly = ny + 7.f * namePx + H * 0.0065f, yb = y + cardH - H * 0.017f, room = (bar ? yb - H * 0.004f : y + cardH * 0.95f) - ly;
+        const float ly = ny + 7.f * namePx + H * 0.0095f, yb = y + cardH - H * 0.017f, room = (bar ? yb - H * 0.004f : y + cardH * 0.95f) - ly;
         std::vector<std::string> lines;
         float cpx = condPx, lh = 0.f;
         for (;; cpx -= 1.f) {  // (die Schrift gibt es nur in ganzen Bildpunkten)
@@ -303,19 +303,14 @@ void Game::drawAch() {
             lh = 8.5f * cpx;
             if (float(lines.size()) * lh <= room + cpx * 1.5f || cpx <= 1.f) break;
         }
-        for (size_t i = 0; i < lines.size(); ++i) drawText(lines[i].c_str(), tx, ly + float(i) * lh, cpx, 0.80f, 0.80f, 0.84f, 1.f);
+        for (size_t i = 0; i < lines.size(); ++i) drawText(lines[i].c_str(), tx, ly + float(i) * lh, cpx, 0.79f, 0.75f, 0.88f, 1.f);
         if (bar) {
-            rect(tx, yb, tw, H * 0.008f, 0.f, 0.f, 0.f, 0.55f);
-            rect(tx, yb, tw * float(std::min(1.0, e.val / d.goal)), H * 0.008f, 0.36f, 0.70f, 0.38f, 1.f);
+            rect(tx, yb, tw, H * 0.008f, 0.224f, 0.180f, 0.333f, 1.f);
+            rect(tx, yb, tw * float(std::min(1.0, e.val / d.goal)), H * 0.008f, UC::ORANGE[0], UC::ORANGE[1], UC::ORANGE[2], 1.f);
         }
     }
     if (pages > 1) {
-        auto arrow = [&](float x, bool left, bool on) {
-            slotBox(x, g.navY, g.navS, false, on, on ? 1.f : 0.45f);
-            const float cx = x + g.navS * 0.5f, cy = g.navY + g.navS * 0.5f, a = g.navS * 0.18f, th = g.navS * 0.10f, sg = left ? -1.f : 1.f, c = on ? 0.95f : 0.5f;
-            line(cx + sg * a, cy, cx - sg * a * 0.4f, cy - a * 1.2f, th, c, c, c, 1.f);
-            line(cx + sg * a, cy, cx - sg * a * 0.4f, cy + a * 1.2f, th, c, c, c, 1.f);
-        };
+        auto arrow = [&](float x, bool left, bool on) { uiArrowBtn(x, g.navY, g.navS, left, on); };
         arrow(g.prevX, true, achPage > 0);
         arrow(g.nextX, false, achPage < pages - 1);
     }

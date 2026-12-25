@@ -24,6 +24,8 @@
     double saveBuildMs = 0.0;  // (Anzeige/Tests: Zeit im Hauptthread fürs Zusammenstellen)
 
     // sync = warten, bis die Datei geschrieben ist (App geht in den Hintergrund, wird beendet, Hauptmenü)
+    int worldDay = 1; float dayLastT = 0.f;  // ab 2.34 der wievielte Tag in dieser Welt (Weltmenü)
+    double worldPlaySum = 0.0;  // Spielzeit dieser Welt
     double worldPlayAcc = 0.0;  // ab 2.09 Spielzeit seit dem letzten Speichern
     void saveGame(bool sync = false);
 

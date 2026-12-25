@@ -33,6 +33,7 @@ Game::WorldCfg Game::readWorldCfg(int slot) const {
             { long long ll; double dd;  // ab 2.09
               if (std::sscanf(line, "lastplayed=%lld", &ll) == 1) c.lastPlayed = ll;
               if (std::sscanf(line, "playtime=%lf", &dd) == 1) c.playSec = std::max(0.0, dd); }
+            if (std::sscanf(line, "day=%d", &v) == 1) c.day = std::max(0, v);  // ab 2.34
             if (std::strncmp(line, "name=", 5) == 0) {  // ab 1.68: eigener Name der Welt
                 c.name = line + 5;
                 while (!c.name.empty() && (c.name.back() == '\n' || c.name.back() == '\r')) c.name.pop_back();
@@ -63,6 +64,7 @@ void Game::writeWorldCfg(int slot, const WorldCfg& c) const {
     if (!c.name.empty()) std::fprintf(f, "name=%s\n", c.name.c_str());  // ab 1.68
     if (c.lastPlayed > 0) std::fprintf(f, "lastplayed=%lld\n", c.lastPlayed);  // ab 2.09
     if (c.playSec > 0.0) std::fprintf(f, "playtime=%.0f\n", c.playSec);
+    if (c.day > 0) std::fprintf(f, "day=%d\n", c.day);  // ab 2.34
     fclose(f);
 }
 
@@ -93,6 +95,7 @@ void Game::loadOptions() {
             if (std::sscanf(line, "raytracing=%d", &v) == 1) { rtOn = v != 0; rtUltra = v >= 2; }  // ab 2.19; ab 2.24: 2 = ULTRA
             if (std::sscanf(line, "waves2=%d", &v) == 1) wavesOn = v != 0;  // ab 2.32 (2.21 bis 2.31: waves)
             if (std::sscanf(line, "clouds2=%d", &v) == 1) fxCloudsOn = v != 0;  // ab 2.32 (2.29 bis 2.31: clouds)
+            if (std::sscanf(line, "vibration=%d", &v) == 1) vibrateOn = v != 0;  // ab 2.34
             if (std::sscanf(line, "mapplayers=%d", &v) == 1) mapShowPlayers = v != 0;  // ab 2.04
             if (std::strncmp(line, "name=", 5) == 0) {  // ab 2.03 Name im Mehrspieler
                 std::string nm(line + 5);
@@ -137,6 +140,7 @@ void Game::saveOptions() {
     std::fprintf(f, "raytracing=%d\n", rtOn ? (rtUltra ? 2 : 1) : 0);  // ab 2.19; ab 2.24: 2 = ULTRA
     std::fprintf(f, "waves2=%d\nclouds2=%d\n", wavesOn ? 1 : 0, fxCloudsOn ? 1 : 0);  // ab 2.32
     if (!playerName.empty()) std::fprintf(f, "name=%s\n", playerName.c_str());  // ab 2.03
+    std::fprintf(f, "vibration=%d\n", vibrateOn ? 1 : 0);  // ab 2.34
     std::fprintf(f, "mapplayers=%d\n", mapShowPlayers ? 1 : 0);  // ab 2.04
     std::fprintf(f, "look=%d\nclock=%d\nlowperf=%d\ntexrot=%d\ninvert=%d\n", lookPct, showClock ? 1 : 0, perfLevel, texRotate ? 1 : 0, invertLook ? 1 : 0);
     for (int c = 0; c < SND_CATS; ++c) std::fprintf(f, "snd%d=%d\n", c, sndPct[c]);
@@ -169,6 +173,7 @@ void Game::saveGame(bool sync) {
     {   // ab 2.09: zuletzt gespielt und Spielzeit der Welt
         WorldCfg c = readWorldCfg(curSlot);
         c.playSec += worldPlayAcc; worldPlayAcc = 0.0;
+        c.day = worldDay;
         c.lastPlayed = (long long)std::time(nullptr);
         writeWorldCfg(curSlot, c);
     }

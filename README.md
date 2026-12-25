@@ -29,7 +29,7 @@ Alle Änderungen je Version stehen in [CHANGELOG.md](CHANGELOG.md). Die aktuelle
 - **Springen und Schwimmen:** grauer Pfeil-Knopf unten rechts.
 - **Essen:** Mit etwas Essbarem in der Hand erscheint über dem Sprung-Knopf der Knopf ESSEN.
 - **Hotbar:** Platz antippen zum Auswählen. Oben rechts öffnet der Rucksack-Knopf das Inventar.
-- **Zurück:** schließt Fenster; im Spiel speichert es und führt ins Startmenü.
+- **Zurück:** schließt Fenster; im Spiel öffnet es das Weltmenü (WEITERSPIELEN, Optionen, Statistiken, Erfolge, Handbuch, VERLASSEN).
 - Ein Controller wird ebenfalls unterstützt.
 
 ## Welten und Speichern

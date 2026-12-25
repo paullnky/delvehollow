@@ -2,6 +2,42 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.34 – 25.12.2026
+
+### Neue Oberfläche
+- **Alle Menüs haben ein neues, eigenes Aussehen:** flache Flächen in dunklem Violett mit eingekerbten Ecken, Orange für
+  Gewähltes und den Hauptknopf, cremefarbene Schrift und Bildzeichen. Das gilt für Hauptmenü, Weltliste, Welteinstellungen,
+  Optionen mit allen Reglern und Schaltern, Handbuch, Erfolge, Statistiken, Mehrspieler, Skins und Ladebildschirm ebenso wie
+  für Schnellleiste, Inventar, Rezeptbuch, Karte und die Knöpfe im Spiel.
+- **Hauptmenü** mit zwei großen Kacheln für EINZELSPIELER und MEHRSPIELER und einer Leiste für alles Weitere. In der Weltliste
+  ist die zuletzt gespielte Welt orange markiert.
+- **Neues Weltmenü:** MENU im Inventar, die Zurück-Taste und die Menü-Taste am Controller halten das Spiel an und zeigen Namen,
+  Tag und Spielzeit der Welt, dazu WEITERSPIELEN, OPTIONEN, STATISTIKEN, ERFOLGE, HANDBUCH und VERLASSEN. Der Tag wird ab
+  dieser Version gezählt, in vorhandenen Welten beginnt er mit einem Schätzwert aus der Spielzeit.
+- In den Statistiken überlappen sich die Zeilen nicht mehr: Sie stehen jetzt in drei Spalten.
+
+### Neue Texturen
+- **Stein, Erde, Gras und Sand** haben neue Bilder, je vier Varianten mit gleichem Rand. Große Flächen wirken dadurch ruhiger
+  und ohne Kanten zwischen den Blöcken, mit und ohne TEXTURDREHUNG. Die Grasarten der anderen Wälder, Erze, nasse Erde und
+  Steinziegel richten sich danach. Sandstein ist unverändert.
+
+### Vibration beim Abbauen
+- **Handy und Tablet vibrieren beim Abbauen mit dem Finger:** leicht bei jedem Schlag, deutlicher, wenn der Block zerbricht.
+  Das gilt auch für den Heißluftballon. Mit Controller oder Tastatur bleibt das Gerät still.
+- Neuer Schalter **VIBRATION** in den Optionen unter ALLGEMEIN, ab Werk an. Auf Xbox und Mac gibt es ihn nicht.
+
+### Tiere und Gegner im Schatten
+- **Unter Bäumen und Dächern sind Tiere und Gegner nicht mehr fast schwarz.** Sie bekommen jetzt dasselbe Himmelslicht wie die
+  Blöcke an ihrer Stelle und bleiben am Tag im Schatten mindestens halb so hell wie in der Sonne, ihre Texturen also sichtbar.
+  Vorher waren sie unter hohen Bäumen so dunkel wie in einer Höhle, mit RAYTRACING: ULTRA noch dunkler.
+- Der Wechsel zwischen Schatten und Sonne geht weich über. Höhlen und Nächte bleiben dunkel. Das gilt auch für die eigene
+  Figur, Mitspieler, Ballons und den Gegenstand in der Hand.
+
+### Rhodochrosit
+- **Keine Linien mehr zwischen den Blöcken.** Die Maserung des rohen Gesteins ist jetzt ein zusammenhängendes Bild über
+  4 x 4 Blöcke und läuft über die Blockgrenzen weiter, mit und ohne TEXTURDREHUNG. Das gilt auch für Treppen und Stufen aus
+  dem Gestein. Muster und Farben sind geblieben, die Ziegel sind unverändert.
+
 ## 2.33.1 – 24.12.2026
 
 ### Xbox und Mac

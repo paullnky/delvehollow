@@ -839,7 +839,7 @@ void Game::mpClientHandle(uint8_t type, const std::vector<uint8_t>& data) {
             for (Mob& m : nm) {
                 auto it = old.find(m.netId);
                 const Mob* o = it != old.end() ? it->second : nullptr;
-                if (o) { const Mob r = interpMob(*o); m.px = r.x; m.py = r.y; m.pz = r.z; m.pyaw = r.yaw; m.pphase = r.phase; m.litX = o->litX; m.litY = o->litY; m.litZ = o->litZ; m.litL = o->litL; m.litT = o->litT; m.litB = o->litB; m.litAge = o->litAge; }
+                if (o) { const Mob r = interpMob(*o); m.px = r.x; m.py = r.y; m.pz = r.z; m.pyaw = r.yaw; m.pphase = r.phase; m.litX = o->litX; m.litY = o->litY; m.litZ = o->litZ; m.litL = o->litL; m.litT = o->litT; m.litB = o->litB; m.litAge = o->litAge; m.litShow = o->litShow; m.litShowT = o->litShowT; }
                 else { m.px = m.x; m.py = m.y; m.pz = m.z; m.pyaw = m.yaw; m.pphase = m.phase; m.litX = -999999; }
                 m.hasPrev = true; m.stepN = 1; m.stepI = 0;
             }
@@ -1035,7 +1035,7 @@ void Game::mpPeerMeshes(std::vector<Vertex>& V, float maxD, std::vector<Vertex>*
         if (hiddenByTerrain(p.x, p.y - 0.2f, p.y + 2.2f, p.z, 1.f)) continue;  // ab 2.13 hinter Gelände (Namensschild bleibt)
         float light, torchL, blueL;
         approxLight(p.x, p.y + 1.f, p.z, light, torchL, blueL);
-        light *= rtxFigureShade(p.x, p.y + 1.f, p.z);  // ab 2.24 RAYTRACING: ULTRA: im Schatten dunkler
+        light = rtxFigureLight(light, p.x, p.y + 1.f, p.z);  // ab 2.24 RAYTRACING: ULTRA: im Schatten dunkler
         const size_t v0 = V.size();
         ++g_rtBoxGroup;  // ab 2.24 (RAYTRACING: ULTRA, core/Mobs.h): jeder Mitspieler ist eine eigene Figur
         playerTileBase() = TILE_MP_SKIN0 + p.skinSlot * 36;
@@ -1095,8 +1095,8 @@ void Game::mpDrawNote() {
 Game::MpGeo Game::mpGeo() const {
     MpGeo g;
     g.w = std::min(W * 0.62f, H * 1.1f); g.x = (W - g.w) * 0.5f; g.bh = H * 0.080f;
-    g.nameY = H * 0.252f;
-    g.b1Y = H * 0.315f; g.b2Y = g.b1Y + g.bh + H * 0.02f; g.b3Y = g.b2Y + g.bh + H * 0.02f;
+    g.nameY = H * 0.185f;
+    g.b1Y = H * 0.245f; g.b2Y = g.b1Y + g.bh + H * 0.02f; g.b3Y = g.b2Y + g.bh + H * 0.02f;
     g.listY = g.b3Y + g.bh + H * 0.075f; g.rowH = H * 0.075f;
     g.rows = std::max(1, int((H * 0.97f - g.listY) / (g.rowH + H * 0.012f)));
     return g;
@@ -1110,33 +1110,29 @@ void Game::openMulti() {
 }
 
 void Game::drawMulti() {
-    const MenuGeo m = menuGeo();
-    drawTitle(H * 0.035f, std::max(2.f, std::floor(m.titlePx * 0.55f)));
     drawBackArrow();
-    const float hp0 = std::floor(H * 0.0085f);
     mpScan.poll(mpFound, now());
     if (kbOpen && (kbFor == 3 || kbFor == 4)) {  // Tastatur: nur die Frage und die Tasten
         const char* q = kbFor == 3 ? "DEIN NAME IM MEHRSPIELER" : "ADRESSE DES GASTGEBERS";
-        drawTextShadowC(q, W * 0.5f, H * 0.17f, fitPx(q, W * 0.8f, std::max(2.f, std::floor(H * 0.0070f))), 1.f, 0.85f, 0.45f);
+        drawTextShadowC(q, W * 0.5f, H * 0.17f, fitPx(q, W * 0.8f, std::max(2.f, std::floor(H * 0.0070f))), 1.f, 0.96f, 0.91f);
         drawKeyboard();
         mpDrawNote();
         return;
     }
-    drawTextShadowC("MEHRSPIELER", W * 0.5f, H * 0.17f, fitPx("MEHRSPIELER", W * 0.5f, hp0), 1.f, 0.85f, 0.45f);
+    uiHeading("MEHRSPIELER");
     const MpGeo g = mpGeo();
-    const float lp = std::max(2.f, std::floor(H * 0.0060f));
+    const float lp = std::max(1.f, std::floor(H * 0.0048f));
     auto button = [&](float y, const char* label) {
-        bevel(g.x, y, g.w, g.bh, 0.42f, 0.42f, 0.45f, 1.f);
         const float p = fitPx(lang::tr(label), g.w * 0.9f, lp);
-        drawTextShadowC(label, W * 0.5f, y + (g.bh - 7.f * p) * 0.5f, p, 1.f, 1.f, 1.f);
+        uiButton(g.x, y, g.w, g.bh, label, p, y == g.b1Y ? UB_SEL : UB_PANEL);
     };
     if (!mpMenuPick) {  // ab 2.18 nicht bei der Auswahl der Welt (dort steht die Frage)
         char nb[64]; std::snprintf(nb, sizeof nb, lang::tr("NAME: %s"), playerName.c_str());
-        drawTextShadowC(nb, W * 0.5f, g.nameY, std::max(1.f, std::floor(H * 0.0045f)), 0.8f, 0.85f, 0.9f);
+        drawTextShadowC(nb, W * 0.5f, g.nameY, std::max(1.f, std::floor(H * 0.0045f)), 0.79f, 0.75f, 0.88f);
     }
     if (mpMenuPick) {  // Einzelspielerwelt wählen (ab 2.18 dieselbe Liste wie unter EINZELSPIELER, ohne Kopieren und Zahnrad)
         const MenuGeo m = mpPickGeo();
-        drawTextShadowC("WELCHE WELT OEFFNEN?", W * 0.5f, m.y0 - H * 0.045f, std::max(1.f, std::floor(H * 0.0045f)), 0.9f, 0.9f, 0.9f);
+        drawTextShadowC("WELCHE WELT OEFFNEN?", W * 0.5f, m.y0 - H * 0.045f, std::max(1.f, std::floor(H * 0.0045f)), 0.79f, 0.75f, 0.88f);
         for (int i = 0; i < NUM_WORLDS; ++i) drawWorldRow(m, i, false);
         (void)lp;
     } else {
@@ -1144,22 +1140,22 @@ void Game::drawMulti() {
         button(g.b2Y, "EINZELSPIELERWELT OEFFNEN");
         button(g.b3Y, "ADRESSE EINGEBEN");
         const float sp = std::max(1.f, std::floor(H * 0.0045f));
-        drawTextShadowC("SPIELE IM WLAN", W * 0.5f, g.listY - H * 0.045f, sp, 0.9f, 0.85f, 0.6f);
-        if (mpFound.empty()) drawTextShadowC("SUCHE ...", W * 0.5f, g.listY + H * 0.01f, sp, 0.7f, 0.7f, 0.7f);
+        drawTextShadowC("SPIELE IM WLAN", W * 0.5f, g.listY - H * 0.045f, sp, 1.f, 0.96f, 0.91f);
+        if (mpFound.empty()) drawTextShadowC("SUCHE ...", W * 0.5f, g.listY + H * 0.01f, sp, 0.79f, 0.75f, 0.88f);
         for (int i = 0; i < int(mpFound.size()) && i < g.rows; ++i) {
             const net::Found& f = mpFound[size_t(i)];
             const float y = g.listY + float(i) * (g.rowH + H * 0.012f);
             const bool same = f.version == DELVEHOLLOW_VERSION;
-            bevel(g.x, y, g.w, g.rowH, same ? 0.30f : 0.40f, same ? 0.42f : 0.28f, same ? 0.32f : 0.28f, 1.f);
+            uiBox(g.x, y, g.w, g.rowH, same ? UB_ACC : UB_OFF);
             char b[128];  // die Pixelschrift hat keine Klammern
             if (same) std::snprintf(b, sizeof b, "%s - %s - %d/%d", f.host.c_str(), f.world.c_str(), f.players, MP_MAX_PEERS + 1);
             else std::snprintf(b, sizeof b, "%s - %s - %s %s", f.host.c_str(), f.world.c_str(), lang::tr("VERSION"), f.version.c_str());
             const float p = fitPx(b, g.w * 0.9f, sp);
-            drawText(b, W * 0.5f - textW(b, p) * 0.5f, y + (g.rowH - 7.f * p) * 0.5f, p, 1.f, 1.f, 1.f, 1.f);
+            drawText(b, W * 0.5f - textW(b, p) * 0.5f, y + (g.rowH - 7.f * p) * 0.5f, p, 1.f, 0.96f, 0.91f, 1.f);
         }
         const std::string ip = net::localIp();
         char ib[64]; std::snprintf(ib, sizeof ib, lang::tr("DEINE ADRESSE: %s"), ip.empty() ? "-" : ip.c_str());
-        drawTextShadowC(ib, W * 0.5f, H * 0.955f, std::max(1.f, std::floor(H * 0.0035f)), 0.6f, 0.6f, 0.65f);
+        drawTextShadowC(ib, W * 0.5f, H * 0.955f, std::max(1.f, std::floor(H * 0.0035f)), 0.79f, 0.75f, 0.88f);
     }
     mpDrawNote();
 }

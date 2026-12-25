@@ -380,7 +380,7 @@
     // ab 1.47: peaceful = Schwierigkeit "friedlich" (Tiere greifen nicht an); biome = beim Erstellen gewähltes Start-Biom (-1 = zufällig)
     struct WorldCfg { bool craft = false, immortal = false, keep = false, peaceful = false, noclip = false, xray = false; int dayMode = 0; int weather = 0; int biome = -1;  // noclip/xray ab 1.70, dayMode ab 1.71, weather ab 1.72
                        int terrain = -1; std::string name;
-                       long long lastPlayed = 0; double playSec = 0.0; };  // name ab 1.68; lastPlayed (Unix-Zeit) und playSec ab 2.09  // terrain (ab 1.63 als mountains=1): Geländestand der Welt, -1/0 = wie bis 1.62
+                       long long lastPlayed = 0; double playSec = 0.0; int day = 0; };  // day ab 2.34 (0 = noch nicht gezählt)  // name ab 1.68; lastPlayed (Unix-Zeit) und playSec ab 2.09  // terrain (ab 1.63 als mountains=1): Geländestand der Welt, -1/0 = wie bis 1.62
     WorldCfg newCfg;
 
     // Einstellungen je Welt in worldN.cfg (neben worldN.sav), damit das Startmenü sie ohne Laden der Welt ändern kann
@@ -555,7 +555,8 @@
     float rtxSunAt(float x, float y, float z) const;
 
     // Faktor für das Licht einer Figur an dieser Stelle (1 = unverändert; ohne ULTRA immer 1)
-    float rtxFigureShade(float x, float y, float z) const;
+    static constexpr float FIGURE_MIN = 0.50f;  // ab 2.34 so hell bleiben Tiere und Figuren im Schatten mindestens (Anteil am Tageslicht)
+    float rtxFigureLight(float light, float x, float y, float z) const;
     void mobLight(const Mob& m0, const Mob& m, float& light, float& torchL, float& blueL);
 
     // Boden unter (x, y, z) bis 6 Blöcke tiefer: Höhe der Oberkante, oder -1e9 ohne Boden

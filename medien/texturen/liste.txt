@@ -633,3 +633,16 @@ Kachel  Datei
   636   tiere/mumie_bein_hinten.png
  1970   bloecke/rhodochrosit.png
  1971   bloecke/rhodochrositziegel.png
+ 1972   bloecke/rhodochrosit_wand.png (64 x 64, 16 Kacheln 1972 bis 1987)
+ 1989   bloecke/stein_b.png
+ 1990   bloecke/stein_c.png
+ 1991   bloecke/stein_d.png
+ 1992   bloecke/grasblock_unten_b.png
+ 1993   bloecke/grasblock_unten_c.png
+ 1994   bloecke/grasblock_unten_d.png
+ 1995   bloecke/sand_b.png
+ 1996   bloecke/sand_c.png
+ 1997   bloecke/sand_d.png
+ 1998   bloecke/grasblock_oben_b.png
+ 1999   bloecke/grasblock_oben_c.png
+ 2000   bloecke/grasblock_oben_d.png
