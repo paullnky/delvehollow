@@ -41,7 +41,7 @@ inline bool reddish(const uint8_t* q) { return q[0] > q[1] + 30 && q[0] > q[2] +
 inline void makeAtlas189(std::vector<uint8_t>& px) {
     using namespace tex189;
     // Rostholz: rotbraune Rinde, Jahresringe und Bretter in warmem Orange; Laub und Gras orange-braun
-    static const float BARK[3] = {116, 62, 36}, RINGS[3] = {182, 104, 58}, PLANK[3] = {184, 102, 50};
+    static const float BARK[3] = {124, 66, 39}, RINGS[3] = {182, 104, 58}, PLANK[3] = {184, 102, 50};
     static const float LEAF[3] = {190, 92, 34}, GRASS_C[3] = {170, 94, 40}, SAP[3] = {204, 104, 38};
     tint(px, TILE_RUST_LOG_SIDE, TILE_WOOD_SIDE, BARK, anyPx);
     tint(px, TILE_RUST_LOG_TOP, TILE_WOOD_TOP, RINGS, anyPx);

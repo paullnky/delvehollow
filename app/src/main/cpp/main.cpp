@@ -180,6 +180,7 @@ void Game::frame() {
 #ifdef DVH_DEV
     devTick(dt);
 #endif
+    isoTick();  // ab 2.36 Weltbild in Arbeit
     applyRaytracing();  // ab 2.19: wurde RAYTRACING umgeschaltet, die Welt-Programme jetzt neu bauen
     if (mode == Mode::PLAY) {
         ripUpdate(float(dt));  // ab 2.21 Wellen auf dem Wasser

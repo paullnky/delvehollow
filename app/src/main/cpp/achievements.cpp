@@ -168,6 +168,17 @@ void Game::achTick(float dt) {
         for (const auto& is : isl)
             if (std::hypot(is.x - double(pos.x), is.z - double(pos.z)) < is.R * 1.2 && std::fabs(float(is.top) - pos.y) < 12.f) achUnlock(ach::ISLAND);
     }
+    if (!achv.e[ach::SEA_RUIN].done && pos.y < float(SEA_LEVEL - 4) && world.terrain() >= 11) {  // ab 2.36: getaucht, eine Ruine in der Nähe
+        const ruins::Site s = ruins::siteOf(world.seed(), World::floorDiv(px, ruins::CELL), World::floorDiv(pz, ruins::CELL));
+        if (s.on && std::hypot(float(s.x - px), float(s.z - pz)) < 20.f) {
+            const int py = (int)std::floor(pos.y);
+            bool near = false;  // Treppen gibt es dort unten nur an Ruinen
+            for (int y = py - 7; y <= py + 7 && !near; ++y)
+                for (int x = px - 8; x <= px + 8 && !near; ++x)
+                    for (int z = pz - 8; z <= pz + 8 && !near; ++z) near = world.get(x, y, z) == STONE_STAIRS;
+            if (near) achUnlock(ach::SEA_RUIN);
+        }
+    }
     if (inSporeHall) achUnlock(ach::MUSHROOM_CAVE);
     if (wx.local[weather::RAIN] > 0.3f) achMark(ach::ALL_WEATHER, 0);
     if (wx.local[weather::SNOW] > 0.3f) achMark(ach::ALL_WEATHER, 1);

@@ -20,6 +20,7 @@
 #include "CaveFeatures.h"
 #include "SulfurDepth.h"
 #include "Fortress.h"
+#include "Ruins.h"
 
 namespace wgen {
 
@@ -675,6 +676,7 @@ public:
         std::vector<uint8_t> wm(size_t(16) * 16 * H, 0);  // ab 1.70 Zustand der Blöcke im mittleren Chunk [(x*16+z)*H+y]
         undergroundRoom(w, W, wm, clean, cx, cz);    // ab 1.70: unterirdische Räume mit Möbeln
         basaltCave(w, W, wm, clean, cx, cz);         // ab 1.81: Basalthöhle mit dem Schwefelloch
+        seaRuins(w, W, wm, cx, cz);                  // ab 2.36: versunkene Ruinen im Ozean
         decorateFeatureCaves(w, W, cx, cz);          // ab 1.75: Spinnweben, Nest, violettes Gras, Pilze (ab 1.76 ohne Bach)
         // ab 1.59: unter Wasser gibt es kein Gras, dort liegt Erde (die Ascheöde ist ab 1.89 entfernt)
         for (int z = 0; z < 16; ++z)
@@ -714,6 +716,42 @@ public:
             for (int z = 0; z < 16; ++z)
                 for (int x = 0; x < 16; ++x) biomeCols[z * 16 + x] = bases[1][1]->biome[x * 16 + z];
         trimCache(cx, cz);
+    }
+
+    // ---------- ab 2.36: versunkene Ruinen im Ozean (siehe Ruins.h) ----------
+    std::unordered_map<int64_t, std::shared_ptr<const ruins::Plan>> ruinCache_;
+    int seaFloor(int x, int z) {  // Höhe des Grunds unter dem Wasser, -1 = hier ist kein Wasser
+        const int cx = x >= 0 ? x / 16 : -((-x + 15) / 16), cz = z >= 0 ? z / 16 : -((-z + 15) / 16);
+        const uint8_t* col = &base(cx, cz).b[size_t((x - cx * 16) * 16 + (z - cz * 16)) * H];
+        if (col[SEA_Y] != WATER) return -1;
+        int y = SEA_Y;
+        while (y > 1 && col[y] == WATER) --y;
+        return y;
+    }
+    void seaRuins(std::vector<uint8_t>& w, int W, std::vector<uint8_t>& wm, int cx, int cz) {
+        if (terrain_ < 11) return;
+        const int X0 = cx * 16, Z0 = cz * 16;
+        auto fl = [](int a) { return a >= 0 ? a / ruins::CELL : -((-a + ruins::CELL - 1) / ruins::CELL); };
+        for (int gx = fl(X0 - ruins::REACH); gx <= fl(X0 + 15 + ruins::REACH); ++gx)
+            for (int gz = fl(Z0 - ruins::REACH); gz <= fl(Z0 + 15 + ruins::REACH); ++gz) {
+                const ruins::Site s = ruins::siteOf(uint32_t(seed_), gx, gz);
+                if (!s.on || s.x + ruins::REACH < X0 || s.x - ruins::REACH > X0 + 15 || s.z + ruins::REACH < Z0 || s.z - ruins::REACH > Z0 + 15) continue;
+                if (oceanAt(double(s.x), double(s.z)) < 0.30) continue;
+                auto it = ruinCache_.find(key(gx, gz));
+                if (it == ruinCache_.end()) {
+                    if (ruinCache_.size() > 48) ruinCache_.clear();
+                    auto p = std::make_shared<const ruins::Plan>(ruins::build(s, [this](int x, int z) { return seaFloor(x, z); }));
+                    it = ruinCache_.emplace(key(gx, gz), std::move(p)).first;
+                }
+                for (const ruins::B& b : it->second->blocks) {
+                    const int lx = b.x - X0, lz = b.z - Z0;
+                    if (lx < 0 || lz < 0 || lx > 15 || lz > 15) continue;
+                    uint8_t& c = w[(size_t(16 + lx) * W + size_t(16 + lz)) * H + size_t(b.y)];
+                    if (c == BEDROCK || c == AIR) continue;
+                    c = b.b;
+                    wm[size_t(lx * 16 + lz) * H + size_t(b.y)] = b.m;
+                }
+            }
     }
 
     // ---------- ab 2.03: Wasser und Erdöl ruhen schon nach dem Erzeugen ----------
@@ -1728,7 +1766,7 @@ public:
     }
     // ab 1.64 Geländestand: 0 = wie bis 1.62, 1 = mit Bergen (1.63), 2 = dazu breitere, verschnörkeltere Flüsse (1.64), 3 = sanftere Gewässerböden (1.65),
     // 4 = seltenere Berge mit Ebenen dazwischen (1.66)
-    static constexpr int TERRAIN_LATEST = 10;  // 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen; 6 ab 1.90: Ozeane; 7 ab 1.91: flachere Ozeane mit sanften Hängen; 8 ab 1.92: Ozean an den tiefsten Stellen 2 Blöcke tiefer; 9 ab 1.93: weniger tiefe Höhlengänge; 10 ab 2.01: sanfte Küsten
+    static constexpr int TERRAIN_LATEST = 11;  // 11 ab 2.36: sanftere Flusstäler in den Bergen (valleyTop); 3 ab 1.65: sanftere Gewässerböden; 4 ab 1.66: weniger Berge, mehr Ebenen; 5 ab 1.71: Lichtungen; 6 ab 1.90: Ozeane; 7 ab 1.91: flachere Ozeane mit sanften Hängen; 8 ab 1.92: Ozean an den tiefsten Stellen 2 Blöcke tiefer; 9 ab 1.93: weniger tiefe Höhlengänge; 10 ab 2.01: sanfte Küsten
     // ab 1.90 Ozean (Geländestand 6): eigenes Rauschen. Wo es hoch ist, sinkt das Gelände um bis zu gut
     // 30 Blöcke unter den Meeresspiegel (weicher Übergang zur Küste); im Kern liegt das Biom Ozean.
     // Abgestimmt über 6 Welten zu je 9,6 x 9,6 km: es gibt etwa so viele Ozeane wie Gebiete jedes anderen Bioms, aber jeder ist im
@@ -2647,7 +2685,7 @@ public:
     // ---------- Flüsse (ab 1.33) ----------
     // Ein eigenes Rauschen bildet ein Netz aus Linien (dort, wo es durch 0 geht). Entlang dieser Linien wird ein Flussbett bis
     // unter den Meeresspiegel gegraben (2-4 Blöcke tief) und mit Wasser gefüllt; zu beiden Seiten steigt das Ufer zum Gelände an
-    // (in Bergen entstehen so Schluchten). Die Flüsse münden ins Meer, weil ihr Wasserspiegel der Meeresspiegel ist.
+    // (in Bergen entstehen so Schluchten, ab 2.36 breite Täler, siehe valleyTop). Die Flüsse münden ins Meer, weil ihr Wasserspiegel der Meeresspiegel ist.
     // Im Aschebiom und an seinem Rand laufen sie aus.
     static constexpr double RIVER_SCALE = 0.0055, RIVER_BED = 0.046, RIVER_BANK = 0.130, RIVER_WARP = 45.0, RIVER_WARP_SCALE = 0.008;  // bis 1.41: Bett 0,040, Ufer 0,120, Verzerrung 30
     static constexpr double RIVER_WARP2 = 14.0, RIVER_WARP_SCALE2 = 0.015;                     // ab 1.42: feinere Schlingen
@@ -2685,6 +2723,85 @@ public:
         riv_.gen(one, double(x) + wx, double(z) + wz, 1, 1, RIVER_SCALE, RIVER_SCALE, 0.5);
         return one[0];
     }
+    // ab 2.36 (Geländestand 11): Rasterpunkte des Fluss-Rauschens je Chunk (4 x 4) behalten, die Täler brauchen sie im weiten Umkreis
+    struct RivPts { float v[16]; };
+    mutable std::unordered_map<int64_t, RivPts> rivCache_;
+    const RivPts& rivPts(int cx, int cz) const {
+        auto it = rivCache_.find(key(cx, cz));
+        if (it != rivCache_.end()) return it->second;
+        if (rivCache_.size() > 6000)
+            for (auto i = rivCache_.begin(); i != rivCache_.end();) {
+                const int ex = int(i->first >> 32), ez = int(uint32_t(i->first & 0xffffffffu));
+                if (std::abs(ex - cx) > 16 || std::abs(ez - cz) > 16) i = rivCache_.erase(i); else ++i;
+            }
+        RivPts p;
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j) p.v[i * 4 + j] = float(riverPoint(cx * 16 + i * 4, cz * 16 + j * 4));
+        return rivCache_.emplace(key(cx, cz), p).first->second;
+    }
+    // Abstand jeder Spalte des Chunks zum nächsten Flussbett in Blöcken (VALLEY_R = weiter weg)
+    static constexpr int VALLEY_CH = 4;             // so viele Chunks weit wird nach Flüssen gesucht
+    static constexpr float VALLEY_R = 62.f;         // so weit reicht ein Tal
+    bool riverDist(int cx, int cz, float* out) const {
+        constexpr int N = (2 * VALLEY_CH + 1) * 4;
+        thread_local std::vector<float> v, px;
+        v.assign(size_t(N) * N, 0.f); px.clear();
+        for (int a = -VALLEY_CH; a <= VALLEY_CH; ++a)
+            for (int b = -VALLEY_CH; b <= VALLEY_CH; ++b) {
+                const RivPts& p = rivPts(cx + a, cz + b);
+                for (int i = 0; i < 4; ++i)
+                    for (int j = 0; j < 4; ++j) v[size_t((a + VALLEY_CH) * 4 + i) * N + size_t((b + VALLEY_CH) * 4 + j)] = float(std::fabs(p.v[i * 4 + j]) - rivBed());
+            }
+        // Uferpunkte: wo das Rauschen zwischen zwei Rasterpunkten die Grenze des Betts überschreitet
+        const float o = -float(VALLEY_CH * 16);
+        for (int i = 0; i < N; ++i)
+            for (int j = 0; j < N; ++j) {
+                const float a = v[size_t(i) * N + j];
+                for (int d = 0; d < 2; ++d) {
+                    if ((d ? j : i) + 1 >= N) continue;
+                    const float b = d ? v[size_t(i) * N + j + 1] : v[size_t(i + 1) * N + j];
+                    if ((a <= 0.f) == (b <= 0.f)) continue;
+                    const float t = a / (a - b);
+                    px.push_back(o + 4.f * (float(i) + (d ? 0.f : t))); px.push_back(o + 4.f * (float(j) + (d ? t : 0.f)));
+                }
+            }
+        if (px.empty()) return false;
+        bool any = false;
+        for (int x = 0; x < 16; ++x)
+            for (int z = 0; z < 16; ++z) {
+                float best = VALLEY_R * VALLEY_R;
+                for (size_t k = 0; k < px.size(); k += 2) {
+                    const float dx = px[k] - float(x), dz = px[k + 1] - float(z);
+                    best = std::min(best, dx * dx + dz * dz);
+                }
+                out[x * 16 + z] = std::sqrt(best);
+                any |= best < VALLEY_R * VALLEY_R;
+            }
+        return any;
+    }
+    // glattes Rauschen 0..1 mit etwa 24 Blöcken Wellenlänge: mal steigt das Ufer etwas früher, mal später an
+    static float valleyNoise(int wx, int wz) {
+        auto h = [](int x, int z) {
+            uint32_t v = uint32_t(x) * 374761393u + uint32_t(z) * 668265263u + 77u * 2246822519u;
+            v = (v ^ (v >> 13)) * 1274126177u;
+            return float((v ^ (v >> 16)) & 0xFFFFFF) / float(0x1000000);
+        };
+        const float x = float(wx) / 24.f, z = float(wz) / 24.f;
+        const int xi = int(std::floor(x)), zi = int(std::floor(z));
+        float tx = x - float(xi), tz = z - float(zi);
+        tx = tx * tx * (3.f - 2.f * tx); tz = tz * tz * (3.f - 2.f * tz);
+        const float a = h(xi, zi), b = h(xi + 1, zi), c = h(xi, zi + 1), d = h(xi + 1, zi + 1);
+        return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * tz;
+    }
+    // Höhe des Geländes im Abstand d vom Flussbett: am Wasser flach, dann immer steiler (aber nie als Wand), was darüber liegt, wird
+    // zum Fluss hin zusammengedrückt statt abgeschnitten; am Rand des Tals bleibt der Berg, wie er ist
+    static int valleyTop(int top, float d, float n) {
+        const float w = d * (0.80f + 0.45f * n), base = float(SEA_Y) - 0.4f + 0.33f * w + 0.008f * w * w;
+        if (float(top) <= base) return top;
+        float k = std::min(1.f, d / VALLEY_R);
+        k = k * k * (3.f - 2.f * k);
+        return int(std::lround(base + (float(top) - base) * k));
+    }
     void riverNoise(int x0, int z0, int xs, int zs, std::vector<double>& out) const {
         constexpr int G = 4;
         auto fl = [](int a) { return a >= 0 ? a / G : -((-a + G - 1) / G); };
@@ -2707,11 +2824,16 @@ private:
     void carveRivers(int cx, int cz, uint8_t* a, const double* ashV) {
         std::vector<double> rv;
         riverNoise(cx * 16, cz * 16, 16, 16, rv);
+        // ab 2.36 (Geländestand 11): Täler mit echtem Abstand zum Flussbett statt mit dem Wert des Rauschens. Vorher stieg der Berg
+        // auf den letzten Blöcken neben dem Fluss auf seine ganze Höhe an, es standen glatte, fast senkrechte Wände am Wasser.
+        float dist[256];
+        const bool valley = terrain_ >= 11 && riverDist(cx, cz, dist);
         for (int x = 0; x < 16; ++x)
             for (int z = 0; z < 16; ++z) {
                 const int i = x * 16 + z;
                 const float s = riverStrength(rv[i], ashV[i]);
-                if (s <= 0.f) continue;
+                const bool slope = valley && std::fabs(rv[i]) > rivBed();
+                if (slope ? dist[i] >= VALLEY_R : (s <= 0.f || (terrain_ >= 11 && std::fabs(rv[i]) > rivBed()))) continue;
                 uint8_t* col = &a[i * H];
                 int top = H - 1;
                 while (top > 0 && col[top] != STONE) --top;  // oberster fester Block (das Gelände ist hier noch nur Stein/Wasser/Luft)
@@ -2720,6 +2842,12 @@ private:
                 const double r = std::fabs(rv[i]);
                 int newTop;
                 const double BED = rivBed(), BANK = rivBank();
+                if (slope) {
+                    if (top < SEA_Y) continue;
+                    newTop = valleyTop(top, dist[i], valleyNoise(cx * 16 + x, cz * 16 + z));
+                    for (int y = newTop + 1; y <= top; ++y) col[y] = y <= SEA_Y ? uint8_t(WATER) : uint8_t(AIR);
+                    continue;
+                }
                 if (r <= BED) newTop = SEA_Y - 3 - int(std::lround(3.0 * (1.0 - r / BED)));
                 else {
                     const double t = (r - BED) / (BANK - BED);         // 0 am Bett .. 1 am Rand des Tals

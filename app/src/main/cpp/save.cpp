@@ -1,6 +1,7 @@
 // Speichern: Spielstände, Einstellungen, Weltplätze, Welten exportieren und importieren.
 // Was es gibt, steht in save.h.
 #include "game.h"
+#include "core/NameFilter.h"
 
 // Anzeigename einer Welt: eigener Name oder "WELT n"
 std::string Game::worldName(int slot) const {
@@ -101,6 +102,7 @@ void Game::loadOptions() {
                 std::string nm(line + 5);
                 while (!nm.empty() && (nm.back() == '\n' || nm.back() == '\r')) nm.pop_back();
                 playerName = nm.substr(0, PLAYER_NAME_MAX);
+                if (!namefilter::allowed(playerName)) playerName.clear();  // ab 2.36 nicht erlaubt: unter MEHRSPIELER wird neu gefragt
             }
             if (std::sscanf(line, "fov=%d", &v) == 1) fovDeg = std::max(FOV_MIN, std::min(FOV_MAX, v));
             if (std::sscanf(line, "look=%d", &v) == 1) lookPct = std::max(0, std::min(100, v));

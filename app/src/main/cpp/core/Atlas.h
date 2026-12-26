@@ -6,6 +6,7 @@
 #include "Noise.h"
 #include "RefTextures.h"
 #include "Textures234.h"
+#include "Textures236.h"
 #include "MobTextures.h"
 #include "ItemTextures.h"
 #include "ItemTextures2.h"
@@ -608,7 +609,16 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
                 p[0] = to8(c.r); p[1] = to8(c.g); p[2] = to8(c.b); p[3] = to8(a);
             }
 
-    // Rubinwald: Kacheln aus den normalen umfärben (Helligkeit bleibt, Farbton wird ein gedecktes Rot; Rinde fast schwarz)
+    // ab 2.36 alle Rinden etwa gleich hell (mittlere Helligkeit um 80 von 255): Nadel- und Azurholz waren viel dunkler als Eiche
+    // und Palme und wirkten im Schatten fast schwarz
+    for (const auto& tk : {std::pair<int, float>{TILE_SPRUCE_SIDE, 1.62f}, std::pair<int, float>{TILE_AZURE_LOG_SIDE, 1.49f}})
+        for (int y = 0; y < TILE_PX; ++y)
+            for (int x = 0; x < TILE_PX; ++x) {
+                uint8_t* q = &px[(size_t((tk.first / ATLAS_N) * TILE_PX + y) * ATLAS_PX + (tk.first % ATLAS_N) * TILE_PX + x) * 4];
+                for (int c = 0; c < 3; ++c) q[c] = uint8_t(std::min(255.f, q[c] * tk.second + 0.5f));
+            }
+
+    // Rubinwald: Kacheln aus den normalen umfärben (Helligkeit bleibt, Farbton wird ein gedecktes Rot)
     {
         auto P = [&](int tile, int x, int y) { return &px[(size_t((tile / ATLAS_N) * TILE_PX + y) * ATLAS_PX + (tile % ATLAS_N) * TILE_PX + x) * 4]; };
         auto derive = [&](int dst, int src, auto fn) {
@@ -631,7 +641,7 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
             const float l = lum(r, g, b);
             r = 0.10f + 0.98f * l; g = 0.10f + 0.62f * l; b = 0.09f + 0.56f * l;
         };
-        auto bark = [&](float& r, float& g, float& b) { const float l = lum(r, g, b); r = 0.06f + 0.30f * l; g = 0.04f + 0.15f * l; b = 0.045f + 0.15f * l; };
+        auto bark = [&](float& r, float& g, float& b) { const float l = lum(r, g, b); r = 0.15f + 0.88f * l; g = 0.085f + 0.53f * l; b = 0.083f + 0.51f * l; };  // ab 2.36 so hell wie Eichenrinde
         auto redWood = [&](float& r, float& g, float& b) { const float l = lum(r, g, b); r = 0.22f + 0.78f * l; g = 0.06f + 0.24f * l; b = 0.07f + 0.22f * l; };
         derive(TILE_RUBY_GRASS_TOP, TILE_GRASS_TOP, [&](int, int, float& r, float& g, float& b, float&) { grassRed(r, g, b); });
         derive(TILE_RUBY_GRASS_SIDE, TILE_GRASS_SIDE, [&](int, int, float& r, float& g, float& b, float&) { if (g > r * 1.04f) grassRed(r, g, b); });
@@ -651,7 +661,7 @@ inline void makeAtlas(std::vector<uint8_t>& px) {
             if (al < 0.5f || g > r) softRed(r, g, b); else bark(r, g, b);
         });
         {   // ab 1.60 Goldholz: dunkelbraune Rinde, innen gelbes Holz, gelbes Laub, gelbe Bretter (gleiche Muster wie die Eiche)
-            auto bark2 = [&](float& r, float& g, float& b) { const float l = lum(r, g, b); r = 0.10f + 0.55f * l; g = 0.07f + 0.40f * l; b = 0.05f + 0.28f * l; };
+            auto bark2 = [&](float& r, float& g, float& b) { const float l = lum(r, g, b); r = 0.145f + 0.80f * l; g = 0.10f + 0.58f * l; b = 0.072f + 0.41f * l; };  // ab 2.36 heller
             auto goldWood = [&](float& r, float& g, float& b) { const float l = lum(r, g, b); r = 0.30f + 0.80f * l; g = 0.22f + 0.62f * l; b = 0.04f + 0.20f * l; };
             auto goldLeaf = [&](float& r, float& g, float& b) { const float l = lum(r, g, b); r = 0.28f + 1.05f * l; g = 0.21f + 0.82f * l; b = 0.02f + 0.10f * l; };
             derive(TILE_GOLD_LOG_SIDE, TILE_WOOD_SIDE, [&](int, int, float& r, float& g, float& b, float&) { bark2(r, g, b); });
@@ -1581,10 +1591,14 @@ constexpr int TILE_RHODO = TILE_C207_END, TILE_RHODO_BRICKS = TILE_RHODO + 1, TI
 // ab 2.34 Rhodochrosit in der Welt: 4 x 4 Ausschnitte eines zusammenhängenden Bildes (TILE_RHODO bleibt für Symbole und Splitter)
 constexpr int TILE_RHODO_W0 = TILE_C233_END;
 // ab 2.34 Stein der Menüwand (das Bild, das der Stein in der Welt bis 2.33 hatte)
-constexpr int TILE_WALL_STONE = TILE_RHODO_W0 + 16, TILE_GROUND0 = TILE_WALL_STONE + 1, GROUND_MATS = 9, TILE_C234_END = TILE_GROUND0 + GROUND_MATS * 3;  // TILE_GROUND0: je drei weitere Bilder für Stein, Erde, Sand und die sechs Grasarten (GROUND_T in Mesher.h)
+constexpr int TILE_WALL_STONE = TILE_RHODO_W0 + 16, TILE_C234_END = TILE_WALL_STONE + 1;
 // ab 2.33 Laub in der Ferne: Zu jeder Laubkachel t liegt dieselbe ohne Löcher (wie TILE_SLEAF0..) auf t + LEAF_SOLID_OFF, genau
 // einen halben Atlas tiefer. Ferne Chunks zeichnen ihr Laub damit ganz deckend, ohne neue Ecken (WORLD_VS, u_leafSolid).
 constexpr int LEAF_SOLID_OFF = ATLAS_N * ATLAS_N / 2;
+// ab 2.36 Bodenbilder über 8 x 8 Blöcke (Textures236.h), je Bodenart 64 Kacheln; im freien Teil der unteren Hälfte, hinter dem fernen Laub
+constexpr int GROUND_MATS = 10, GROUND_WET = 9, TILE_GROUND0 = 53 * ATLAS_N;
+inline constexpr int GROUND_T[GROUND_MATS] = {TILE_STONE, TILE_DIRT, TILE_SAND, TILE_GRASS_TOP, TILE_RUBY_GRASS_TOP, TILE_AZURE_GRASS_TOP, TILE_YELLOW_GRASS_TOP, TILE_RUST_GRASS_TOP, TILE_VGRASS_TOP, TILE_WET_DIRT};
+static_assert(TILE_GROUND0 + GROUND_MATS * 64 <= ATLAS_N * ATLAS_N - 1 && TILE_GROUND0 > TILE_RUST_LEAVES + LEAF_SOLID_OFF, "Bodenbilder: Platz im Atlas");
 static_assert(TILE_C234_END <= LEAF_SOLID_OFF, "Atlas voll (die untere Hälfte gehört dem fernen Laub)");
 static_assert(TILE_C206_END <= ATLAS_N * ATLAS_N, "Atlas voll");
 static_assert(TILE_C190_END <= ATLAS_N * ATLAS_N, "Atlas voll");

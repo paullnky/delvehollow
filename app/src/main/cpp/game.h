@@ -258,7 +258,7 @@ struct Game {
 
     // Startmenü, Weltplätze (bis zu 3, jede mit eigenem zufälligem Seed)
     // ab 1.68: MENU ist das Hauptmenü (Welten, Optionen, Statistiken, Handbuch, Spiel verlassen); WORLDS die Weltenauswahl
-    enum class Mode { MENU, LOADING, PLAY, OPTIONS, CREATE, STATS, WORLDS, HANDBOOK, SKINS, MULTI, ACHIEVE, PAUSE };  // PAUSE ab 2.34 (Weltmenü)  // ACHIEVE ab 2.33  // MULTI ab 2.03  // SKINS ab 1.74  // STATS ab 1.60  // CREATE: neue Welt bzw. Einstellungen einer Welt
+    enum class Mode { MENU, LOADING, PLAY, OPTIONS, CREATE, STATS, WORLDS, HANDBOOK, SKINS, MULTI, ACHIEVE, PAUSE, GALLERY };  // GALLERY ab 2.36  // PAUSE ab 2.34 (Weltmenü)  // ACHIEVE ab 2.33  // MULTI ab 2.03  // SKINS ab 1.74  // STATS ab 1.60  // CREATE: neue Welt bzw. Einstellungen einer Welt
     Mode mode = Mode::MENU;
     static constexpr int NUM_WORLDS = 10;     // ab 2.18 zehn Welten in zwei Spalten (1.69 bis 2.17: drei, 1.68: fünf)
     static constexpr int WORLD_ROWS = 5;      // ab 2.18 je Spalte
@@ -304,6 +304,7 @@ struct Game {
 #include "ui.h"
 #include "multiplayer.h"
 #include "achievements.h"
+#include "shots.h"
 
 #ifdef DVH_DEV
 #include "dev/DevHook.inc"  // nur Entwickler-Builds: Befehle und Messungen (siehe dort)

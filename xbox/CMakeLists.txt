@@ -57,7 +57,7 @@ set(PLATFORM_SOURCES
 )
 # Spielcode, ab 2.33 nach Aufgabe aufgeteilt (dieselben Dateien wie in app/src/main/cpp/CMakeLists.txt)
 set(GAME_CPP)
-foreach(part main world renderer player entities inventory ui audio save multiplayer achievements)
+foreach(part main world renderer player entities inventory ui audio save multiplayer achievements shots)
   list(APPEND GAME_CPP ${GAME_DIR}/${part}.cpp)
 endforeach()
 set(GAME_SOURCES

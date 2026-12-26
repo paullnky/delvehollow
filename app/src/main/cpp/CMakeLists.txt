@@ -13,7 +13,7 @@ set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u ANativeActivity_o
 # ab 1.50: Ogg-Vorbis-Decoder für die Musik (stb_vorbis, gemeinfrei/MIT, als C übersetzt)
 # ab 2.33 nach Aufgabe aufgeteilt (bis 2.32 alles in android_main.cpp); den Aufbau beschreibt game.h
 add_library(delvehollow SHARED
-  main.cpp world.cpp renderer.cpp player.cpp entities.cpp inventory.cpp ui.cpp audio.cpp save.cpp multiplayer.cpp achievements.cpp
+  main.cpp world.cpp renderer.cpp player.cpp entities.cpp inventory.cpp ui.cpp audio.cpp save.cpp multiplayer.cpp achievements.cpp shots.cpp
   third_party/stb_vorbis.c)
 set_source_files_properties(third_party/stb_vorbis.c PROPERTIES COMPILE_FLAGS "-w")
 target_include_directories(delvehollow PRIVATE . core)

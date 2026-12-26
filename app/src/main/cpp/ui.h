@@ -488,7 +488,7 @@
     struct UC { static constexpr float CREAM[3] = {1.f, 0.957f, 0.910f}, LILAC[3] = {0.788f, 0.749f, 0.878f}, ORANGE[3] = {1.f, 0.620f, 0.427f},
                                        VIOLET[3] = {0.357f, 0.290f, 0.525f}, PINK[3] = {1.f, 0.702f, 0.627f}, INK[3] = {0.169f, 0.122f, 0.235f}; };
     enum UiSt { UB_PANEL, UB_SEL, UB_ACC, UB_OFF, UB_RED, UB_FIELD, UB_SLOT, UB_COUNT };  // Feld/Knopf, gewählt, zweite Farbe, blass, löschen, Eingabe, Platz
-    enum UiIc { UI_GEAR, UI_BARS, UI_CUP, UI_BOOK, UI_MAN, UI_DOOR, UI_PLAY, UI_BACK, UI_COPY, UI_PLUS, UI_BIGMAN, UI_PREV, UI_NEXT, UI_MINUS, UI_ICONS };
+    enum UiIc { UI_GEAR, UI_BARS, UI_CUP, UI_BOOK, UI_MAN, UI_DOOR, UI_PLAY, UI_BACK, UI_COPY, UI_PLUS, UI_BIGMAN, UI_PREV, UI_NEXT, UI_MINUS, UI_CAMERA, UI_PICTURE, UI_ICONS };
     void uiBox(float x, float y, float w, float h, int st, float al = 1.f);
     void uiBoxC(float x, float y, float w, float h, float r, float g, float b, float a);
     void uiLabelC(const char* t, float cx, float y, float px, int st);
@@ -500,7 +500,7 @@
     void uiBar(const int* icons, const char* const* labels, int n, float bw, float by, float bh);
 
     // ab 2.34 Weltmenü (Mode::PAUSE)
-    static constexpr int PAUSE_BTNS = 6;
+    static constexpr int PAUSE_BTNS = 7;  // ab 2.36 mit SCREENSHOT
     static const char* pauseBtnLabel(int i);
     void pauseBtnRect(int i, float& x, float& y, float& w, float& h) const;
     void openPause();
@@ -540,7 +540,7 @@
     void drawBackArrow();
 
     // ----- ab 1.68: Hauptmenü: Knöpfe untereinander -----
-    static constexpr int MAIN_BTNS = 8;  // ab 2.33 mit ERFOLGE (über HANDBUCH)  // ab 1.74 mit SKINS, ab 2.03 mit MEHRSPIELER (WELTEN heißt jetzt EINZELSPIELER)
+    static constexpr int MAIN_BTNS = 9;  // ab 2.36 mit GALERIE  // ab 2.33 mit ERFOLGE (über HANDBUCH)  // ab 1.74 mit SKINS, ab 2.03 mit MEHRSPIELER (WELTEN heißt jetzt EINZELSPIELER)
     static const char* mainBtnLabel(int i);
     void mainBtnRect(int i, float& x, float& y, float& w, float& h) const;
     void drawMenu();

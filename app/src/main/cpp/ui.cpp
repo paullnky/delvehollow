@@ -93,7 +93,7 @@ bool Game::padRecent() const {
 #endif
 }
 
-bool Game::padCursorMode() const { return mode == Mode::MENU || mode == Mode::PAUSE || mode == Mode::OPTIONS || mode == Mode::STATS || mode == Mode::ACHIEVE || mode == Mode::SKINS || mode == Mode::CREATE || mode == Mode::WORLDS || mode == Mode::MULTI || mode == Mode::HANDBOOK || (mode == Mode::PLAY && invOpen); }
+bool Game::padCursorMode() const { return mode == Mode::MENU || mode == Mode::GALLERY || mode == Mode::PAUSE || mode == Mode::OPTIONS || mode == Mode::STATS || mode == Mode::ACHIEVE || mode == Mode::SKINS || mode == Mode::CREATE || mode == Mode::WORLDS || mode == Mode::MULTI || mode == Mode::HANDBOOK || (mode == Mode::PLAY && invOpen); }
 
 float Game::padDead(float v, float dz) {  // Totzone, danach wieder auf 0..1 gestreckt
     const float a = std::fabs(v);
@@ -356,6 +356,12 @@ void Game::padTargets(std::vector<PadT>& T) {
         }
     } else if (mode == Mode::STATS) {
         add(ax, ay, as, as);
+    } else if (mode == Mode::GALLERY) {  // ab 2.36
+        add(ax, ay, as, as);
+        const GalGeo g = galGeo();
+        if (galView >= 0 || galPages() > 1) { add(g.prevX, g.navY, g.navS, g.navS); add(g.nextX, g.navY, g.navS, g.navS); }
+        if (galView >= 0) { add(g.bx[0], g.by, g.bh, g.bh); add(g.bx[1], g.by, g.bh, g.bh); add(g.bx[2], g.by, H * 0.42f, g.bh); }
+        else for (int k = 0; k < GAL_PAGE && galPage * GAL_PAGE + k < int(shots.size()); ++k) { float cx, cy; galCell(g, k, cx, cy); add(cx, cy, g.cw, g.ch); }
     } else if (mode == Mode::ACHIEVE) {  // ab 2.33
         add(ax, ay, as, as);
         const AchGeo g = achGeo();
@@ -453,6 +459,7 @@ void Game::padFocus() {
         sfx.playFx(FX_CLICK, 0.5f);
         return;
     }
+    if (mode == Mode::GALLERY) galPad();  // ab 2.36
     if (mode == Mode::HANDBOOK && (padPressed(PB_LB) || padPressed(PB_RB))) {
         hbCat = (hbCat + (padPressed(PB_RB) ? 1 : HB_CATS - 1)) % HB_CATS;
         hbPage = 0; hbSel = 0; hbTextPage = 0; pad.fsel = -1;
@@ -491,6 +498,7 @@ void Game::padFocus() {
         else if (mode == Mode::OPTIONS) { if (t.tag < 0) optionsTap(t.tx, t.ty); }  // ab 2.18 A auf einem Regler: nichts
         else if (mode == Mode::STATS) statsTap(t.tx, t.ty);
         else if (mode == Mode::ACHIEVE) achTap(t.tx, t.ty);  // ab 2.33
+        else if (mode == Mode::GALLERY) { galTap(t.tx, t.ty); galDrag = false; }  // ab 2.36
         else if (mode == Mode::SKINS) { skinTouch(t.tx, t.ty, true); skinStroke = false; }  // ab 1.74
         else if (mode == Mode::CREATE) createTap(t.tx, t.ty);
         else if (mode == Mode::PLAY && invOpen && screenMode == 4) bookTap(t.tx, t.ty);
@@ -1130,6 +1138,7 @@ void Game::onBack() {  // Zurück-Taste/-Geste: Buch -> Inventar -> geschlossen 
     if (mode == Mode::MULTI) { multiBack(); return; }  // ab 2.03
     if (mode == Mode::PAUSE) { sfx.playFx(FX_CLICK, 0.6f); mode = Mode::PLAY; return; }  // ab 2.34
     if (mode == Mode::STATS || mode == Mode::WORLDS || mode == Mode::ACHIEVE) { sfx.playFx(FX_CLICK, 0.6f); armedSlot = -1; mode = menuBackMode(); return; }
+    if (mode == Mode::GALLERY) { galBack(); return; }  // ab 2.36
     if (mode == Mode::SKINS) { skinBack(); return; }  // ab 1.74
     if (mode == Mode::HANDBOOK) { handbookBack(); return; }
     if (mode == Mode::CREATE) { if (delAsk) { delAsk = false; return; } if (seedPad) { closeSeedPad(); return; } if (kbOpen) { kbOpen = false; kbFor = 0; return; } mode = mpCreateBackMode(); createSlot = -1; return; }
@@ -1311,6 +1320,8 @@ void Game::uiIcon(int id, float cx, float cy, float px, const float* c, float a)
         {".....##.", "....###.", "...###..", "..###...", ".###....", "..###...", "...###..", "....###.", ".....##."},                      // Blättern zurück
         {".##.....", ".###....", "..###...", "...###..", "....###.", "...###..", "..###...", ".###....", ".##....."},                      // Blättern vor
         {"#########"},                                                                                                                      // Minus
+        {"...####....", "..######...", "###########", "####...####", "###.###.###", "###.###.###", "####...####", "###########"},           // Kamera
+        {"###########", "#.........#", "#..#......#", "#.........#", "#.....#...#", "#..#.###..#", "#.#######.#", "#.........#", "###########"},  // Bild
     };
     int rows = 0;
     while (rows < 14 && G[id][rows]) ++rows;
@@ -2679,7 +2690,7 @@ void Game::drawBackArrow() {
 }
 
 const char* Game::mainBtnLabel(int i) {
-    static const char* L[MAIN_BTNS] = {"EINZELSPIELER", "MEHRSPIELER", "OPTIONEN", "STATISTIKEN", "ERFOLGE", "HANDBUCH", "SKINS", "VERLASSEN"};
+    static const char* L[MAIN_BTNS] = {"EINZELSPIELER", "MEHRSPIELER", "OPTIONEN", "STATISTIKEN", "ERFOLGE", "HANDBUCH", "SKINS", "GALERIE", "VERLASSEN"};
     return L[i];
 }
 
@@ -2731,7 +2742,7 @@ void Game::drawMenu() {
         else { uiIcon(UI_BIGMAN, cx - 6.5f * ip, cy, ip, c); uiIcon(UI_BIGMAN, cx + 6.5f * ip, cy, ip, c); }
         drawTextC(mainBtnLabel(i), cx, std::floor(y + h * 0.82f - 3.5f * p), p, c[0], c[1], c[2], 1.f);
     }
-    static const int IC[MAIN_BTNS - 2] = {UI_GEAR, UI_BARS, UI_CUP, UI_BOOK, UI_MAN, UI_DOOR};
+    static const int IC[MAIN_BTNS - 2] = {UI_GEAR, UI_BARS, UI_CUP, UI_BOOK, UI_MAN, UI_PICTURE, UI_DOOR};
     const char* L[MAIN_BTNS - 2];
     for (int i = 2; i < MAIN_BTNS; ++i) L[i - 2] = mainBtnLabel(i);
     mainBtnRect(2, x, y, w, h);
@@ -2748,7 +2759,7 @@ void Game::drawMenu() {
 
 // ab 2.34 Weltmenü: Knopf MENU im Inventar, Menü-Taste am Controller, Zurück-Taste. Das Spiel hält solange an.
 const char* Game::pauseBtnLabel(int i) {
-    static const char* L[PAUSE_BTNS] = {"WEITERSPIELEN", "OPTIONEN", "STATISTIKEN", "ERFOLGE", "HANDBUCH", "VERLASSEN"};
+    static const char* L[PAUSE_BTNS] = {"WEITERSPIELEN", "OPTIONEN", "STATISTIKEN", "ERFOLGE", "HANDBUCH", "SCREENSHOT", "VERLASSEN"};
     return L[i];
 }
 
@@ -2784,7 +2795,7 @@ void Game::drawPause() {
     const float tp = fitPx(t, w * 0.68f, std::floor(H * 0.0057f)), pp = std::max(1.f, std::floor(H * 0.0066f)), tw = textW(t, tp), tot = 9.f * pp + H * 0.034f + tw;
     uiIcon(UI_PLAY, W * 0.5f - tot * 0.5f + 4.5f * pp, y + h * 0.5f, pp, UC::INK);
     drawText(t, std::floor(W * 0.5f + tot * 0.5f - tw), std::floor(y + (h - 7.f * tp) * 0.5f), tp, UC::INK[0], UC::INK[1], UC::INK[2], 1.f);
-    static const int IC[PAUSE_BTNS - 1] = {UI_GEAR, UI_BARS, UI_CUP, UI_BOOK, UI_DOOR};
+    static const int IC[PAUSE_BTNS - 1] = {UI_GEAR, UI_BARS, UI_CUP, UI_BOOK, UI_CAMERA, UI_DOOR};
     const char* L[PAUSE_BTNS - 1];
     for (int i = 1; i < PAUSE_BTNS; ++i) L[i - 1] = pauseBtnLabel(i);
     pauseBtnRect(1, x, y, w, h);
@@ -2801,6 +2812,7 @@ void Game::pauseTap(float x, float y) {
         pad.fsel = -1;
         if (i == 0) { mode = Mode::PLAY; return; }
         if (i == PAUSE_BTNS - 1) { mode = Mode::PLAY; goMenuSoon(); return; }  // ein Bild fürs Vorschaubild, dann gespeichert ins Hauptmenü
+        if (i == 5) { isoStart(); return; }  // ab 2.36 SCREENSHOT
         fromPause = true;
         if (i == 1) { optFromGame = true; openOptions(); }
         else if (i == 2) mode = Mode::STATS;
@@ -2824,6 +2836,7 @@ void Game::menuTap(float x, float y) {
         else if (i == 4) openAch();    // ab 2.33
         else if (i == 5) openHandbook();
         else if (i == 6) openSkins();  // ab 1.74
+        else if (i == 7) openGallery();  // ab 2.36
         else quitApp();
         return;
     }
@@ -4062,7 +4075,7 @@ void Game::drawOptions() {
     }
     if (kbOpen && kbFor == 3) {  // ab 2.03 Name im Mehrspieler
         rect(0, 0, float(W), float(H), 0.f, 0.f, 0.f, 0.55f);
-        drawTextShadowC("DEIN NAME IM MEHRSPIELER", W * 0.5f, H * 0.12f, std::max(2.f, std::floor(H * 0.0060f)), 1.f, 0.9f, 0.5f);
+        drawTextShadowC(now() < nameBadUntil ? "DIESER NAME IST NICHT ERLAUBT" : "DEIN NAME IM MEHRSPIELER", W * 0.5f, H * 0.12f, std::max(2.f, std::floor(H * 0.0060f)), 1.f, 0.9f, 0.5f);
         drawKeyboard();
     }
 }
@@ -4183,7 +4196,7 @@ void Game::beginUi() {
 
 void Game::renderMenuContent() {
     if (mode == Mode::LOADING) drawLoading(); else if (mode == Mode::OPTIONS) drawOptions(); else if (mode == Mode::STATS) drawStats(); else if (mode == Mode::ACHIEVE) drawAch(); else if (mode == Mode::CREATE) drawCreate();
-    else if (mode == Mode::WORLDS) drawWorlds(); else if (mode == Mode::MULTI) drawMulti(); else if (mode == Mode::HANDBOOK) drawHandbook(); else if (mode == Mode::SKINS) drawSkins(); else if (mode == Mode::PAUSE) drawPause(); else drawMenu();
+    else if (mode == Mode::WORLDS) drawWorlds(); else if (mode == Mode::MULTI) drawMulti(); else if (mode == Mode::HANDBOOK) drawHandbook(); else if (mode == Mode::SKINS) drawSkins(); else if (mode == Mode::PAUSE) drawPause(); else if (mode == Mode::GALLERY) drawGallery(); else drawMenu();
 }
 
 // ab 2.35 Hintergrund des Weltmenüs (und der Seiten, die daraus oder aus dem Inventar geöffnet werden): die Sicht des Spielers.
@@ -5362,6 +5375,7 @@ void Game::touchDownAt(int id, float x, float y) {
     if (mode == Mode::OPTIONS) { optionsTap(x, y); return; }
     if (mode == Mode::STATS) { statsTap(x, y); return; }
     if (mode == Mode::ACHIEVE) { achTap(x, y); return; }  // ab 2.33
+    if (mode == Mode::GALLERY) { galTap(x, y); return; }  // ab 2.36
     if (mode == Mode::SKINS) { skinTouch(x, y, true); return; }  // ab 1.74
     if (mode == Mode::CREATE) { createTap(x, y); return; }
     if (mode == Mode::LOADING) return;
@@ -5555,6 +5569,7 @@ void Game::touchDownAt(int id, float x, float y) {
 
 void Game::touchMove(int id, float x, float y) {
     if (mode == Mode::OPTIONS) { if (optDrag >= 0) setOptionFromX(optDrag, x); return; }
+    if (mode == Mode::GALLERY) { galMove(x, y); return; }  // ab 2.36
     if (mode == Mode::SKINS) { skinTouch(x, y, false); return; }  // ab 1.74 Malen mit dem Finger
     Touch* t = findTouch(id);
     if (!t) return;
@@ -5587,6 +5602,7 @@ void Game::touchMove(int id, float x, float y) {
 
 void Game::touchUp(int id) {
     if (mode == Mode::OPTIONS) { optDrag = -1; return; }
+    if (mode == Mode::GALLERY) { galDrag = false; return; }  // ab 2.36
     if (mode == Mode::SKINS) { skinStroke = false; return; }
     Touch* t = findTouch(id);
     if (!t) return;

@@ -174,6 +174,10 @@ public:
         set(x, y, z, b, m);
         netApplying_ = false;
     }
+    void pendingChanges(int cx, int cz, std::vector<NetChange>& out) const {  // ab 2.36 (Weltbild)
+        const auto it = netPending_.find(key(cx, cz));
+        if (it != netPending_.end()) out.insert(out.end(), it->second.begin(), it->second.end());
+    }
     size_t netPendingCount() const { size_t n = 0; for (const auto& kv : netPending_) n += kv.second.size(); return n; }
     void netClear() { netLog.clear(); netPending_.clear(); netLogOn = false; netNoLoad = false; }
     Chunk* findMut(int cx, int cz) {

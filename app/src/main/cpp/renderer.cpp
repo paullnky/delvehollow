@@ -4240,6 +4240,7 @@ bool Game::initGL(ANativeWindow* win) {
 
 void Game::termGL() {
     ready = false;
+    isoCancel(); galLoseGL();  // ab 2.36
     gpu.clear();
     shTex = 0; shTexFull = true;  // ab 2.13
     glu::reset();  // ab 2.19

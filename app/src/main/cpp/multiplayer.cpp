@@ -1,6 +1,7 @@
 // Mehrspieler: Mehrspieler im WLAN: Gastgeber, Mitspieler und ihre Nachrichten.
 // Was es gibt, steht in multiplayer.h.
 #include "game.h"
+#include "core/NameFilter.h"
 
 void Game::mpMulticast(bool on) {
     if (!app || !app->activity) return;
@@ -483,8 +484,8 @@ void Game::mpHurtPeer(int id, float dmg, int cause, float fx, float fz, float kb
 // Wird der Name in den Optionen geändert, sehen ihn die anderen sofort; der Gastgeber trägt die gespeicherten Daten
 // (Inventar) unter dem neuen Namen weiter.
 std::string Game::mpUniqueName(std::string name, int selfId) const {
-    if (name.empty()) name = "SPIELER";
     name = name.substr(0, PLAYER_NAME_MAX);
+    if (name.empty() || !namefilter::allowed(name)) name = "SPIELER";  // ab 2.36 der Gastgeber prüft jeden Namen, beim Beitreten und Umbenennen
     const std::string base = name;
     for (int n = 2; ; ++n) {
         bool clash = selfId != 0 && name == playerName;
@@ -1113,8 +1114,9 @@ void Game::drawMulti() {
     drawBackArrow();
     mpScan.poll(mpFound, now());
     if (kbOpen && (kbFor == 3 || kbFor == 4)) {  // Tastatur: nur die Frage und die Tasten
-        const char* q = kbFor == 3 ? "DEIN NAME IM MEHRSPIELER" : "ADRESSE DES GASTGEBERS";
-        drawTextShadowC(q, W * 0.5f, H * 0.17f, fitPx(q, W * 0.8f, std::max(2.f, std::floor(H * 0.0070f))), 1.f, 0.96f, 0.91f);
+        const bool bad = kbFor == 3 && now() < nameBadUntil;  // ab 2.36
+        const char* q = bad ? "DIESER NAME IST NICHT ERLAUBT" : kbFor == 3 ? "DEIN NAME IM MEHRSPIELER" : "ADRESSE DES GASTGEBERS";
+        drawTextShadowC(q, W * 0.5f, H * 0.17f, fitPx(q, W * 0.8f, std::max(2.f, std::floor(H * 0.0070f))), 1.f, bad ? 0.62f : 0.96f, bad ? 0.43f : 0.91f);
         drawKeyboard();
         mpDrawNote();
         return;
@@ -1148,8 +1150,9 @@ void Game::drawMulti() {
             const bool same = f.version == DELVEHOLLOW_VERSION;
             uiBox(g.x, y, g.w, g.rowH, same ? UB_ACC : UB_OFF);
             char b[128];  // die Pixelschrift hat keine Klammern
-            if (same) std::snprintf(b, sizeof b, "%s - %s - %d/%d", f.host.c_str(), f.world.c_str(), f.players, MP_MAX_PEERS + 1);
-            else std::snprintf(b, sizeof b, "%s - %s - %s %s", f.host.c_str(), f.world.c_str(), lang::tr("VERSION"), f.version.c_str());
+            const std::string host = f.host == "GASTGEBER" || namefilter::allowed(f.host) ? f.host : "SPIELER";  // ab 2.36
+            if (same) std::snprintf(b, sizeof b, "%s - %s - %d/%d", host.c_str(), f.world.c_str(), f.players, MP_MAX_PEERS + 1);
+            else std::snprintf(b, sizeof b, "%s - %s - %s %s", host.c_str(), f.world.c_str(), lang::tr("VERSION"), f.version.c_str());
             const float p = fitPx(b, g.w * 0.9f, sp);
             drawText(b, W * 0.5f - textW(b, p) * 0.5f, y + (g.rowH - 7.f * p) * 0.5f, p, 1.f, 0.96f, 0.91f, 1.f);
         }
@@ -1208,6 +1211,11 @@ void Game::multiBack() {
 // Tastatur fertig (Name oder Adresse)
 void Game::mpKeyboardDone(int forWhat, const std::string& text) {
     if (forWhat == 3) {
+        if (!text.empty() && !namefilter::allowed(text)) {  // ab 2.36 Namensfilter: die Tastatur bleibt offen, der Name lässt sich gleich ändern
+            kbFor = 3; kbText = text; kbOpen = true;
+            nameBadUntil = now() + 4.0;
+            return;
+        }
         if (!text.empty()) { const std::string old = playerName; playerName = text; saveOptions(); mpOnNameChanged(old); }  // ab 2.04 auch im laufenden Spiel
         else if (playerName.empty() && mode == Mode::MULTI) { mode = Mode::MENU; mpScan.close(); mpMulticast(false); }
     } else if (forWhat == 4 && !text.empty()) {

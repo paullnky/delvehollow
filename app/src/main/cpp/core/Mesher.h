@@ -555,14 +555,12 @@ inline float torchBrightness(float lvl) {  // auch für gemittelte Stufen: linea
 }
 
 // Kacheln ohne erkennbare Richtung: dürfen je Block zufällig gedreht/gespiegelt werden
-// ab 2.34 Böden mit vier Bildern (Textures234.h): Reihenfolge der weiteren Bilder ab TILE_GROUND0
-inline constexpr int GROUND_T[GROUND_MATS] = {TILE_STONE, TILE_DIRT, TILE_SAND, TILE_GRASS_TOP, TILE_RUBY_GRASS_TOP, TILE_AZURE_GRASS_TOP, TILE_YELLOW_GRASS_TOP, TILE_RUST_GRASS_TOP, TILE_VGRASS_TOP};
+// ab 2.34 Bodenart einer Kachel (Reihenfolge wie GROUND_T in Atlas.h) oder -1
 inline int groundMat(int t) {
     for (int m = 0; m < GROUND_MATS; ++m) if (GROUND_T[m] == t) return m;
     return -1;
 }
 inline bool rotatableTile(int t) {
-    if (t >= TILE_GROUND0 && t < TILE_GROUND0 + GROUND_MATS * 3) return true;
     switch (t) {
         case TILE_GRASS_TOP: case TILE_DIRT: case TILE_WET_DIRT: case TILE_STONE: case TILE_SAND: case TILE_GRAVEL: case TILE_SNOW:
         case TILE_COBBLE: case TILE_BEDROCK: case TILE_LEAVES: case TILE_WOOD_TOP: case TILE_SANDSTONE_TOP:
@@ -585,9 +583,12 @@ inline uint32_t texHash(int x, int y, int z, int f) {
 // ab 2.34 Rhodochrosit: Jeder Block zeigt den Ausschnitt des 4 x 4 Blöcke großen Bildes, der zu seiner Lage in der Welt gehört.
 // So läuft die Maserung über die Blockgrenzen weiter, mit und ohne TEXTURDREHUNG (gedreht wird er deshalb nicht).
 inline int rhodoTile(int t, int f, int wx, int y, int wz) {
-    if (const int m = groundMat(t); m >= 0) {  // ab 2.34 Stein, Erde, Sand, Gras: eins von vier Bildern, fest aus der Lage in der Welt
-        const int k = int(texHash(wx, y, wz, f) >> 11 & 3u);
-        return k ? TILE_GROUND0 + m * 3 + k - 1 : t;
+    if (const int m = groundMat(t); m >= 0) {
+        // ab 2.36 Stein, Erde, Sand, Gras: Ausschnitt des 8 x 8 Blöcke großen Bildes nach der Lage in der Welt (nicht gedreht). Jede
+        // Ebene liest das Bild an einer anderen Stelle, damit sich Stufen und Terrassen nicht gleichen.
+        const uint32_t h = texHash(f < 2 ? wx : f >= 4 ? wz : y, f, 0, 7);
+        const int u = (f < 2 ? wz : wx) + int(h & 7u), v = ((f == 2 || f == 3) ? wz : -1 - y) + int(h >> 3 & 7u);
+        return TILE_GROUND0 + m * 64 + (v & 7) * 8 + (u & 7);
     }
     if (t != TILE_RHODO) return t;
     const int u = f < 2 ? wz : wx, v = (f == 2 || f == 3) ? wz : 3 - (y & 3);  // wie cu und cv in emit
@@ -1608,6 +1609,13 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     if (!vis && !okta && BT.opaque[b] && oktaB(nb) && ((f == 0 && x == CX - 1) || (f == 1 && x == 0) || (f == 4 && z == CZ - 1) || (f == 5 && z == 0)))
                         for (int k = 0; k < 4 && !vis; ++k) vis = !bFullCalc(x + int(F[f][k][0]), y + int(F[f][k][1]), z + int(F[f][k][2]));
 #endif
+                    // ab 2.36 Treppen und Stufen unter Wasser: keine Wasserwände um ihre Zelle herum (sie sahen aus wie in einem Glaskasten)
+                    if (vis && isWaterLike(b) && isShaped(nb)) {
+                        const int ax = x + D[f][0], ay = y + D[f][1], az = z + D[f][2];
+                        int wet = P(ax, ay + 1, az) == b ? 1 : 0;
+                        for (int k : {0, 1, 4, 5}) { const int qx = ax + D[k][0], qz = az + D[k][2]; if (qx >= -1 && qx <= CX && qz >= -1 && qz <= CZ) wet += P(qx, ay, qz) == b ? 1 : 0; }
+                        if (f != 2 ? (P(ax, ay + 1, az) == b || (wet >= 2 && !BT.thin[P(ax, ay + 1, az)])) : wet >= 2) vis = false;
+                    }
                     if (!vis) continue;
                     if (isLeaves(b) && isLeaves(nb)) m.leafIn.push_back(uint32_t(m.vertices.size()));  // ab 2.33
                     if (b == JELLY_BLOCK || b == DGLASS_B) {  // ab 1.63: halbdurchsichtig, im Wasser-Durchgang gezeichnet (Alpha aus der Textur); ab 1.75 Buntglas
@@ -1687,6 +1695,7 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                     }
                     int ao[4];
                     float sl[4], tl[4];
+                    const bool trunk = isLog(b) && f != 2 && f != 3 && !(c.getMeta(x, y, z) & 16);  // (Bit 4 = vom Spieler gesetzt)
                     const int na = f / 2, ta = (na + 1) % 3, tb = (na + 2) % 3;
                     for (int k = 0; k < 4; ++k) {
                         int base[3] = {x + D[f][0], y + D[f][1], z + D[f][2]};
@@ -1706,6 +1715,9 @@ inline void buildMesh(const W& w, const Chunk& c, Mesh& m, uint8_t secMask = 0xF
                         if (!s2) { ss += sky.at(p2[0], p2[1], p2[2]); if (lit) ts += tlight.at(p2[0], p2[1], p2[2]); ++n; }
                         if (!cr && !(s1 && s2)) { ss += sky.at(p3[0], p3[1], p3[2]); if (lit) ts += tlight.at(p3[0], p3[1], p3[2]); ++n; }
                         sl[k] = skyBrightness(ss / float(n));
+                        // ab 2.36 gewachsene Stämme bekommen unter ihrer Krone mehr Himmelslicht ab (sonst wirkte jede Rinde dort fast
+                        // schwarz); in Höhlen, ohne Himmelslicht, bleibt es dunkel
+                        if (trunk) sl[k] = std::max(sl[k], 0.17f + 0.49f * std::min(1.f, ss / float(n) / 3.f));
                         tl[k] = lit ? torchBrightness(ts / float(n)) : 0.f;
                     }
                     emit(m.vertices, m.indices, f, b, wx, y, wz, 0.f, sl, ao, tl);

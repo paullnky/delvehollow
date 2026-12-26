@@ -24,7 +24,7 @@ enum Cat : uint8_t { C_START, C_MINING, C_EXPLORE, C_COMBAT, C_SULFUR, C_BUILD, 
 enum Id : int {
     FIRST_BLOCK, CRAFT_TABLE, STONE_PICKAXE, FIRST_TORCH, FIRST_IRON, WARM_MEAL, FIRST_NIGHT, FIRST_BACKPACK,
     FIRST_DIAMOND, FIRST_ANVIL, ALL_GEMS, GEM_ARMOR, SHADOW_PIECE, SHADOW_ARMOR, MINE_10000, RECYCLED,
-    ALL_BIOMES, ISLAND, BALLOON_1000, RAFT_1000, MUSHROOM_CAVE, SILVER_KEY, OIL, MARATHON, CLIMB_500, ALL_WEATHER,
+    ALL_BIOMES, ISLAND, BALLOON_1000, RAFT_1000, MUSHROOM_CAVE, SILVER_KEY, SEA_RUIN, OIL, MARATHON, CLIMB_500, ALL_WEATHER,
     GHOST, NIGHT_WATCH, CRYPT_25, QUEEN, CROC, ORCA, FIRST_WAND, THREE_WANDS, ALL_MOBS,
     RIFT, WALKER, EYE, TOXIC_CRUISE, FORTRESS, KING, CORE,
     FISH_50, ALL_VEGS, SOUP, PLACE_5000, SEAT, GRANULATE, ALL_COLORS, ALL_JEWELS, TOGETHER,
@@ -73,6 +73,7 @@ inline const Def* defs() {
         {"raft_1000", C_EXPLORE, "Leinen los", "Cast Off", "1.000 m mit dem Floss fahren.", "Travel 1,000 m by raft.", 1000, {BALLOON, 1, raftDmg(0)}},
         {"mushroom_cave", C_EXPLORE, "Violettes Leuchten", "Violet Glow", "Eine Pilzhoehle entdecken.", "Discover a mushroom cave.", 1, {XITEM, 1, XI_MUSHROOM}},
         {"silver_key", C_EXPLORE, "Schluesselmoment", "Key Moment", "Eine verschlossene Truhe mit einem Silberschluessel oeffnen.", "Open a locked chest with a silver key.", 1, {XITEM, 1, XI_SILVER_KEY}},
+        {"sea_ruin", C_EXPLORE, "Versunkene Pracht", "Sunken Splendour", "Zu einer Ruine im Ozean tauchen.", "Dive to a ruin in the ocean.", 1, {SANDSTONE, 1, 0}},  // ab 2.36
         {"oil", C_EXPLORE, "Schwarzes Gold", "Black Gold", "Einen Eimer mit Erdoel fuellen.", "Fill a bucket with crude oil.", 1, {OIL_BUCKET, 1, 0}},
         {"marathon", C_EXPLORE, "Marathon", "Marathon", "42.195 m laufen.", "Walk 42,195 m.", 42195, {IRON_BOOTS, 1, 0}},
         {"climb_500", C_EXPLORE, "Hoch hinaus", "Going Up", "500 m klettern.", "Climb 500 m.", 500, {LADDER, 1, 0}},

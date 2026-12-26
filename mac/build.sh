@@ -115,7 +115,7 @@ for arch in $ARCHS; do
   # ab 2.33 nach Aufgabe aufgeteilt (dieselben Dateien wie in app/src/main/cpp/CMakeLists.txt), gleichzeitig übersetzt
   GAMEOBJ=()
   PIDS=""
-  for part in main world renderer player entities inventory ui audio save multiplayer achievements; do
+  for part in main world renderer player entities inventory ui audio save multiplayer achievements shots; do
     "$CXX" $T $GAMEFLAGS $DEFS $INC $WARN -include "$HERE/compat/dvh_mac_prefix.h" -c "$GAME/$part.cpp" -o "$OBJ/$arch/$part.o" &
     PIDS="$PIDS $!"
     GAMEOBJ+=("$OBJ/$arch/$part.o")

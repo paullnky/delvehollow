@@ -63,24 +63,29 @@ inline int solidLeafTile(int t) {
     for (int k = 0; k < 7; ++k) if (LEAF_TILES[k] == t) return TILE_SLEAF0 + k;
     return t;
 }
-inline void makeAtlas234(std::vector<uint8_t>& px) {  // ab 2.34 die weiteren Bilder von Stein, Erde, Sand und Gras (als Letztes)
-    static const uint8_t* const V[4][4] = {{tex234::STONE, tex234::STONE1, tex234::STONE2, tex234::STONE3}, {tex234::DIRT, tex234::DIRT1, tex234::DIRT2, tex234::DIRT3},
-                                           {tex234::SAND, tex234::SAND1, tex234::SAND2, tex234::SAND3}, {tex234::GRASS_TOP, tex234::GRASS_TOP1, tex234::GRASS_TOP2, tex234::GRASS_TOP3}};
-    static const int GT[GROUND_MATS] = {TILE_STONE, TILE_DIRT, TILE_SAND, TILE_GRASS_TOP, TILE_RUBY_GRASS_TOP, TILE_AZURE_GRASS_TOP, TILE_YELLOW_GRASS_TOP, TILE_RUST_GRASS_TOP, TILE_VGRASS_TOP};
+inline void makeAtlas236(std::vector<uint8_t>& px) {  // ab 2.36 die Bodenbilder über 8 x 8 Blöcke (als Letztes)
+    struct Img { const char* const* px; const uint8_t (*pal)[3]; int n; };
+    static const Img V[4] = {{tex236::STONE, tex236::STONE_PAL, int(sizeof(tex236::STONE_PAL) / 3)}, {tex236::DIRT, tex236::DIRT_PAL, int(sizeof(tex236::DIRT_PAL) / 3)},
+                             {tex236::SAND, tex236::SAND_PAL, int(sizeof(tex236::SAND_PAL) / 3)}, {tex236::GRASS, tex236::GRASS_PAL, int(sizeof(tex236::GRASS_PAL) / 3)}};
     auto lum = [](const uint8_t* q) { return 0.299f * q[0] + 0.587f * q[1] + 0.114f * q[2]; };
     for (int m = 0; m < GROUND_MATS; ++m) {
-        const uint8_t* const* S = V[std::min(m, 3)];
-        for (int k = 1; k < 4; ++k)
-            for (int i = 0; i < 256; ++i) {
-                const uint8_t* s = S[k] + i * 3;
-                uint8_t* d = tex189::pxAt(px, TILE_GROUND0 + m * 3 + k - 1, i % 16, i / 16);
-                d[3] = 255;
-                if (m <= 3) { d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; continue; }
-                // farbiges Gras: die Farbe, die dort der Bildpunkt gleicher Helligkeit des ersten Bildes hat
+        const Img& I = V[m <= 3 ? m : m == GROUND_WET ? 1 : 3];
+        uint8_t col[10][3];
+        for (int c = 0; c < I.n; ++c) {
+            const uint8_t* q = I.pal[c];
+            if (m > 3) {  // farbiges Gras, nasse Erde: die Farbe, die dort der Bildpunkt gleicher Helligkeit des Grundbilds hat
+                const int src = m == GROUND_WET ? TILE_DIRT : TILE_GRASS_TOP;
                 int best = 0; float bd = 1e9f;
-                for (int j = 0; j < 256; ++j) { const float e = std::fabs(lum(S[0] + j * 3) - lum(s)); if (e < bd) { bd = e; best = j; } }
-                const uint8_t* q = tex189::pxAt(px, GT[m], best % 16, best / 16);
-                d[0] = q[0]; d[1] = q[1]; d[2] = q[2];
+                for (int j = 0; j < 256; ++j) { const float e = std::fabs(lum(tex189::pxAt(px, src, j % 16, j / 16)) - lum(q)); if (e < bd) { bd = e; best = j; } }
+                q = tex189::pxAt(px, GROUND_T[m], best % 16, best / 16);
+            }
+            for (int k = 0; k < 3; ++k) col[c][k] = q[k];
+        }
+        for (int y = 0; y < tex236::S; ++y)
+            for (int x = 0; x < tex236::S; ++x) {
+                const uint8_t* q = col[I.px[y][x] - '0'];
+                uint8_t* d = tex189::pxAt(px, TILE_GROUND0 + m * 64 + (y / 16) * 8 + x / 16, x % 16, y % 16);
+                d[0] = q[0]; d[1] = q[1]; d[2] = q[2]; d[3] = 255;
             }
     }
 }
@@ -144,5 +149,5 @@ inline void makeAtlas206(std::vector<uint8_t>& px) {
                     q[0] = tex189::clamp8(l * 1.9f); q[1] = tex189::clamp8(l * 1.95f); q[2] = tex189::clamp8(l * 2.1f);
                 }
             }
-    makeAtlas234(px);
+    makeAtlas236(px);
 }

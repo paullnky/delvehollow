@@ -2,6 +2,36 @@
 
 Alle Änderungen an Delvehollow, die neueste Version zuerst. Die Versionsnummer steht unten im Startmenü.
 
+## 2.36 – 26.12.2026
+
+### Screenshots und Galerie
+- **Neuer Knopf SCREENSHOT im Weltmenü:** Er macht ein isometrisches Bild der Welt, 208 × 208 Blöcke groß, mit der Position
+  des Spielers in der Mitte. Der Ausschnitt ist ringsum glatt geschnitten und zeigt auch Bodenschichten, Höhlen und Erze.
+  Spieler und Wolken sind nicht darauf. Das Bild entsteht im Hintergrund, das Spiel läuft weiter.
+- **Neue Seite GALERIE im Hauptmenü** mit allen Bildern: groß ansehen, vergrößern, verschieben, löschen.
+- Auf Android liegen die Bilder zusätzlich in den Bildern des Geräts (Album „Delvehollow“), auf dem Mac im Ordner Bilder.
+
+### Versunkene Ruinen
+- **Im Ozean neuer Welten liegen ab und zu Ruinen auf dem Grund:** Tempel mit Säulen und Treppe, Bögen, Hausmauern und
+  Pflaster aus Sandstein und Stein, ihren Treppen und Stufen. Jede sieht anders aus.
+- Neuer Erfolg: **Versunkene Pracht.**
+- Treppen und Stufen unter Wasser stehen nicht mehr in einem sichtbaren Kasten aus Wasserflächen.
+
+### Mehrspieler
+- **Namensfilter für Spielernamen:** Beleidigende, anstößige und irreführende Namen, auch in abgewandelter Schreibweise, und
+  Telefonnummern werden nicht mehr angenommen. Der Gastgeber prüft zusätzlich jeden Namen beim Beitreten und Umbenennen und
+  ersetzt nicht erlaubte durch SPIELER. Ist ein schon gespeicherter Name nicht erlaubt, fragt das Spiel nach einem neuen.
+
+### Gelände (neue Welten)
+- **Sanftere Flusstäler in den Bergen.** Das Land steigt vom Wasser aus erst flach und dann allmählich an. Bisher standen dort
+  oft glatte, fast senkrechte Wände direkt am Fluss. Vorhandene Welten behalten ihr Gelände.
+
+### Texturen und Licht
+- **Keine Linien mehr auf großen Flächen aus Erde, Stein, Sand und Gras.** Ihre Bilder laufen jetzt über acht Blöcke durch
+  statt an jeder Blockkante denselben Rand zu zeigen.
+- **Hellere Baumstämme:** Rubin-, Azur-, Nadel- und Goldholz haben jetzt etwa so helle Rinden wie Eiche, Rostholz und Palme.
+  Unter der Krone bekommen alle Stämme mehr Licht und wirken im Schatten nicht mehr fast schwarz.
+
 ## 2.35 – 25.12.2026
 
 ### Musik

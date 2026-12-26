@@ -31,6 +31,7 @@
     static constexpr float MP_MOB_R = 96.f;            // so weit um einen Mitspieler bekommt er die Tiere
 
     uint8_t mpRole = MP_NONE;
+    double nameBadUntil = 0.0;  // ab 2.36 so lange steht über der Tastatur, dass der Name nicht erlaubt ist
     std::string playerName;   // in options.cfg (name=); ohne Namen kein Mehrspieler
     struct MpPeer {
         uint8_t id = 0;
